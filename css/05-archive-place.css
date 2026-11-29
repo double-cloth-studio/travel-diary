@@ -9,6 +9,7 @@
     gap: 12px;
     padding: 18px 0;
     color: var(--ink);
+    transition: color 160ms ease-out, background-color 160ms ease-out;
 }
 
 .archive-media-link h2 {
@@ -37,15 +38,44 @@
     fill: none;
     stroke: currentColor;
     stroke-width: 1.5;
+    transition: transform 160ms ease-out;
 }
 
-.archive-media-link:hover h2 {
-    color: var(--stamp);
+@media (hover: hover) {
+    .archive-media-link:hover {
+        color: var(--stamp);
+        background-color: color-mix(in srgb, var(--stamp) 5%, transparent);
+    }
+
+    .archive-media-link:hover svg {
+        transform: translateX(3px);
+    }
 }
 
 .archive-media-link:focus-visible {
+    color: var(--stamp);
+    background-color: color-mix(in srgb, var(--stamp) 5%, transparent);
     outline: 2px solid var(--stamp);
     outline-offset: 4px;
+}
+
+.archive-media-link:focus-visible svg {
+    transform: translateX(3px);
+}
+
+.archive-media-link:active {
+    background-color: color-mix(in srgb, var(--stamp) 9%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .archive-media-link svg {
+        transform: none;
+        transition: none;
+    }
+
+    .archive-media-link:is(:hover, :focus-visible) svg {
+        transform: none;
+    }
 }
 
 .overview-metric-grid {
