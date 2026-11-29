@@ -1,30 +1,30 @@
-import { orderMedia } from './media-order.mjs?v=2.1.154';
-import { createRecycleManager } from './recycle-manager.js?v=2.1.154';
-import { loadTravelData, loadTravelRecords } from './data.js?v=2.1.154';
-import { createRecordEditor } from './record-editor.js?v=2.1.154';
-import { createPasswordChangeDialog, createPasswordGate } from './record-password.js?v=2.1.154';
-import { createDataTransfer } from './data-transfer.js?v=2.1.154';
-import { createMediaManager } from './media-manager.js?v=2.1.154';
-import { detectWriterCapability } from './writer-capability.js?v=2.1.154';
-import { createRecordDeleteDialog } from './record-delete-dialog.js?v=2.1.154';
-import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=2.1.154';
-import { prepareProfilePicture, uploadProfilePicture } from './profile-picture.js?v=2.1.154';
-import { DEFAULT_OWNER_NAME, loadOwnerName, saveOwnerName } from './profile-owner.js?v=2.1.154';
-import { createOwnerNameDialog } from './profile-owner-dialog.js?v=2.1.154';
-import { createOperationProgress, downloadWithProgress, saveBlobDownload } from './operation-progress.js?v=2.1.154';
-import { buildRecordSetSnapshot, deriveOverviewAnalytics } from './analytics.mjs?v=2.1.154';
-import { buildFallbackTitle, escapeHtml, getMediaFileUrl } from './utils.js?v=2.1.154';
-import { createMediaPreview, getMediaPreviewUrl, loadMediaPreview, releaseMediaPreview, saveMediaPreview, clearMediaPreviewCache, observeMediaVisibility, isMediaPreviewVisible, prefetchMediaPreview } from './media-preview.mjs?v=2.1.154';
-import { loadOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=2.1.154';
-import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=2.1.154';
-import { enhanceCustomSelects } from './custom-select.js?v=2.1.154';
-import { buildItineraryGroups, countDistinctVisits, getVisitKey } from './visits.mjs?v=2.1.154';
+import { orderMedia } from './media-order.mjs?v=2.1.155';
+import { createRecycleManager } from './recycle-manager.js?v=2.1.155';
+import { loadTravelData, loadTravelRecords } from './data.js?v=2.1.155';
+import { createRecordEditor } from './record-editor.js?v=2.1.155';
+import { createPasswordChangeDialog, createPasswordGate } from './record-password.js?v=2.1.155';
+import { createDataTransfer } from './data-transfer.js?v=2.1.155';
+import { createMediaManager } from './media-manager.js?v=2.1.155';
+import { detectWriterCapability } from './writer-capability.js?v=2.1.155';
+import { createRecordDeleteDialog } from './record-delete-dialog.js?v=2.1.155';
+import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=2.1.155';
+import { prepareProfilePicture, uploadProfilePicture } from './profile-picture.js?v=2.1.155';
+import { DEFAULT_OWNER_NAME, loadOwnerName, saveOwnerName } from './profile-owner.js?v=2.1.155';
+import { createOwnerNameDialog } from './profile-owner-dialog.js?v=2.1.155';
+import { createOperationProgress, downloadWithProgress, saveBlobDownload } from './operation-progress.js?v=2.1.155';
+import { buildRecordSetSnapshot, deriveOverviewAnalytics } from './analytics.mjs?v=2.1.155';
+import { buildFallbackTitle, escapeHtml, getMediaFileUrl } from './utils.js?v=2.1.155';
+import { createMediaPreview, getMediaPreviewUrl, loadMediaPreview, releaseMediaPreview, saveMediaPreview, clearMediaPreviewCache, observeMediaVisibility, isMediaPreviewVisible, prefetchMediaPreview } from './media-preview.mjs?v=2.1.155';
+import { loadOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=2.1.155';
+import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=2.1.155';
+import { enhanceCustomSelects } from './custom-select.js?v=2.1.155';
+import { buildItineraryGroups, countDistinctVisits, getVisitKey } from './visits.mjs?v=2.1.155';
 import {
     formatLocationText,
     getAdminAreaFilterLabel,
     getCountryLocationLabels,
     isDomesticLocation
-} from './location.mjs?v=2.1.154';
+} from './location.mjs?v=2.1.155';
 import {
     constrainPhotoViewerTranslate,
     getInitialPhotoScale as calculateInitialPhotoScale,
@@ -33,7 +33,7 @@ import {
     getPhotoViewerBounds as calculatePhotoViewerBounds,
     getPhotoViewerRenderMetrics,
     getPhotoViewerZoomTranslate
-} from './photo-viewer-transform.mjs?v=2.1.154';
+} from './photo-viewer-transform.mjs?v=2.1.155';
 
 const DEFAULT_LEDGER_SORT = 'desc';
 const LEDGER_VIEW_STORAGE_KEY = 'travel-diary-ledger-view';
@@ -471,7 +471,6 @@ function bindGlobalEvents() {
     document.addEventListener('pointercancel', handlePhotoPointerEnd);
     document.addEventListener('lostpointercapture', handlePhotoPointerEnd);
     document.addEventListener('dblclick', handlePhotoDoubleClick);
-    document.addEventListener('wheel', handlePhotoWheel, { passive: false });
     document.addEventListener('fullscreenchange', handlePhotoViewerFullscreenChange);
     window.addEventListener('hashchange', () => syncRouteFromHash());
     window.addEventListener('resize', handleViewportResize);
@@ -2304,13 +2303,13 @@ async function deleteTravelRecord(record, authenticatedCapability = null) {
     return { refreshFailed: false };
 }
 
-function openPhotoViewer(photos, index = 0) {
+function openPhotoViewer(photos, index = 0, trigger = document.activeElement) {
     if (!Array.isArray(photos) || photos.length === 0 || !getPhotoViewerRoot()) {
         return;
     }
 
     if (!photoViewerState) {
-        photoViewerTrigger = document.activeElement;
+        photoViewerTrigger = trigger;
         photoViewerShellWasInert = Boolean(refs.shell?.inert);
         // 用独立的原生对话框进入顶层，保留背后的编辑器和删除确认状态。
         if (document.querySelector('dialog[open]')) {
@@ -2340,10 +2339,10 @@ function openPhotoViewer(photos, index = 0) {
         videoRate: 1
     };
     photoGestureState = createPhotoGestureState();
-    renderPhotoViewer();
+    renderPhotoViewer(trigger?.querySelector('img'));
 }
 
-function renderPhotoViewer() {
+function renderPhotoViewer(previewImage) {
     clearPhotoViewerLoading();
     stopObservingPhotoViewerStage();
     const previousImage = document.querySelector('[data-photo-viewer-image]');
@@ -2412,6 +2411,8 @@ function renderPhotoViewer() {
     }
 
     enhanceCustomSelects(root.querySelector('[data-photo-viewer]'));
+    // 只有查看器舞台需要阻止原生滚动，附件页的滚轮交给浏览器合成线程。
+    if (!viewer) root.querySelector('[data-photo-viewer-stage]').addEventListener('wheel', handlePhotoWheel, { passive: false });
     const panel = root.querySelector('.photo-viewer-panel');
     if (!panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
     syncViewerFullscreenButton();
@@ -2458,6 +2459,16 @@ function renderPhotoViewer() {
 
     syncPhotoMoreControlsLayout();
     const image = getPhotoViewerRoot()?.querySelector('[data-photo-viewer-image]');
+    if (!previousFrame && previewImage?.complete && previewImage.naturalWidth && image) {
+        // 点击后先复用已经解码的缩略图，原图仍独立读取，避免大文件让舞台长时间空白。
+        const preview = previewImage.cloneNode(false);
+        preview.className = 'photo-viewer-preview';
+        preview.removeAttribute('data-src');
+        preview.loading = 'eager';
+        preview.alt = '';
+        preview.setAttribute('aria-hidden', 'true');
+        image.closest('[data-photo-viewer-stage]').prepend(preview);
+    }
     if (previousFrame && image) {
         // 新图加载、适配完成前保留旧图，避免切换大照片时露出空白舞台。
         previousFrame.removeAttribute('data-photo-viewer-frame');
@@ -2495,6 +2506,7 @@ async function revealPhotoViewerImage(image) {
         updatePhotoViewerBackground(image);
         image.closest('[data-photo-viewer-frame]').style.visibility = '';
         clearPhotoViewerLoading();
+        getPhotoViewerRoot()?.querySelector('.photo-viewer-preview')?.remove();
         getPhotoViewerRoot()?.querySelector('[data-photo-viewer-previous]')?.remove();
     });
 }
@@ -3003,6 +3015,7 @@ function showViewerMediaError(media) {
         src: media?.currentSrc || media?.src || current.src
     });
     const root = getPhotoViewerRoot();
+    root?.querySelector('.photo-viewer-preview')?.remove();
     root?.querySelector('[data-photo-viewer-previous]')?.remove();
     const notice = root?.querySelector('[data-photo-viewer-media-error]');
     const frame = root?.querySelector('[data-photo-viewer-frame]');
@@ -4528,7 +4541,7 @@ function handleDocumentClick(event) {
     if (openPhoto) {
         event.preventDefault();
         const photos = getPhotoViewerItems(openPhoto);
-        openPhotoViewer(photos, Number(openPhoto.dataset.mediaIndex || 0));
+        openPhotoViewer(photos, Number(openPhoto.dataset.mediaIndex || 0), openPhoto);
         return;
     }
 
@@ -5170,10 +5183,10 @@ function mountPhotoSleeves() {
         photoSleeveMedia.set(sleeve, media);
         disposePhotoSleeves.push(mountVirtualPhotoSleeve(sleeve, {
             media, grouped, renderItem: renderPhotoSleeveItem, renderHeading: renderPhotoSleeveHeading,
-            mountMedia: (image, waitForScrollIdle) => {
+            mountMedia: (image, waitForDisplayFrame) => {
                 const button = image.closest('.photo-sleeve-button');
                 void prefetchMediaPreview(button.dataset.mediaSrc, button.dataset.mediaKind, () => image.isConnected);
-                observePageMedia(image, image, () => loadPhotoSleeveMedia(image, true, waitForScrollIdle));
+                observePageMedia(image, image, () => loadPhotoSleeveMedia(image, true, waitForDisplayFrame));
             },
             releaseMedia: releasePhotoSleeveMedia
         }));

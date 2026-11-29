@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPhotoSleeveRows } from '../js/photo-sleeve-virtual.mjs';
+import { buildPhotoSleeveRows, mountVirtualPhotoSleeve } from '../js/photo-sleeve-virtual.mjs';
 
 test('虚拟媒体行保留全量索引，尾行不足列数时不丢失附件', () => {
     const media = Array.from({ length: 10001 }, () => ({}));
@@ -27,4 +27,111 @@ test('跨日记分组独立起行，重新计算列数后标题和媒体顺序�
     const resized = buildPhotoSleeveRows(media, 4, true);
     assert.deepEqual(resized.filter(row => row.heading), rows.filter(row => row.heading));
     assert.deepEqual(resized.filter(row => !row.heading).map(row => [row.start, row.end]), [[0, 3], [3, 4], [4, 6]]);
+});
+
+function virtualSleeveFixture(t) {
+    const frames = new Map();
+    const listeners = new Map();
+    let frameId = 0;
+    class Element {
+        children = [];
+        dataset = {};
+        style = { setProperty() {} };
+        images = [];
+        isConnected = true;
+        append(...nodes) { for (const node of nodes) this.insertBefore(node, null); }
+        insertBefore(node, next) {
+            node.parent = this;
+            this.children.splice(next ? this.children.indexOf(next) : this.children.length, 0, node);
+        }
+        remove() { this.parent?.children.splice(this.parent.children.indexOf(this), 1); }
+        set innerHTML(html) { this.images = [...html.matchAll(/data-index="(\d+)"/g)].map(match => ({ index: Number(match[1]) })); }
+        querySelectorAll() { return this.images; }
+        contains(node) { return node && (node === this || this.children.some(child => child.contains(node))); }
+        getBoundingClientRect() { return { top: -page.scrollTop }; }
+        addEventListener() {}
+        removeEventListener() {}
+    }
+    const page = { scrollTop: 0, getBoundingClientRect: () => ({ top: 0, bottom: 600, height: 600 }) };
+    const sleeve = new Element();
+    sleeve.clientWidth = 400;
+    sleeve.closest = () => page;
+    page.contains = node => node === sleeve;
+    const overrides = {
+        document: { createElement: () => new Element(), activeElement: null },
+        innerHeight: 600,
+        getComputedStyle: node => node === sleeve ? { gridTemplateColumns: '190px 190px', rowGap: '10px' }
+            : node === page ? { overflowY: 'auto' } : { height: '100px' },
+        requestAnimationFrame: callback => { frames.set(++frameId, callback); return frameId; },
+        cancelAnimationFrame: id => frames.delete(id),
+        addEventListener: (name, callback) => listeners.set(name, callback),
+        removeEventListener: (name, callback) => { if (listeners.get(name) === callback) listeners.delete(name); },
+        ResizeObserver: undefined
+    };
+    const previous = Object.getOwnPropertyDescriptors(globalThis);
+    Object.assign(globalThis, overrides);
+    t.after(() => {
+        for (const name of Object.keys(overrides)) {
+            if (previous[name]) Object.defineProperty(globalThis, name, previous[name]);
+            else delete globalThis[name];
+        }
+    });
+    const tick = () => {
+        const callbacks = [...frames.values()];
+        frames.clear();
+        callbacks.forEach(callback => callback());
+    };
+    return { sleeve, page, frames, listeners, tick };
+}
+
+test('万项附件连续快速滚动仍在下一帧覆盖视口，挂载数量有界且释放旧行', t => {
+    const { sleeve, page, listeners, tick } = virtualSleeveFixture(t);
+    let mounted = 0, released = 0;
+    const dispose = mountVirtualPhotoSleeve(sleeve, {
+        media: Array.from({ length: 10000 }, () => ({})), grouped: false,
+        renderItem: (_item, index) => `<img data-index="${index}">`,
+        mountMedia: () => mounted++, releaseMedia: () => released++
+    });
+    const content = sleeve.children[0];
+    for (let step = 1; step <= 40; step++) {
+        page.scrollTop = step * 350;
+        listeners.get('scroll')({ target: page });
+        listeners.get('scroll')({ target: page });
+        tick();
+        const positions = content.children.map(row => parseFloat(row.style.top));
+        assert.ok(Math.min(...positions) <= page.scrollTop, '持续滚动不等待 scrollend 才更新');
+        assert.ok(Math.max(...positions) + 100 >= page.scrollTop + 600);
+        assert.ok(content.children.length <= 30, 'DOM 数量取决于视口而非附件总数');
+    }
+    assert.ok(released > 0);
+    dispose();
+    assert.equal(mounted, released);
+    assert.equal(content.children.length, 0);
+    assert.equal(listeners.size, 0);
+});
+
+test('缩略图显示按帧合批，连续滚动不阻塞解码，卸载解除待显示任务', async t => {
+    const { sleeve, page, frames, listeners, tick } = virtualSleeveFixture(t);
+    let beforeDisplay;
+    const dispose = mountVirtualPhotoSleeve(sleeve, {
+        media: Array.from({ length: 100 }, () => ({})), grouped: false,
+        renderItem: (_item, index) => `<img data-index="${index}">`,
+        mountMedia: (_image, wait) => { beforeDisplay = wait; }, releaseMedia() {}
+    });
+    let displayed = 0;
+    const first = beforeDisplay().then(() => displayed++);
+    const second = beforeDisplay().then(() => displayed++);
+    assert.equal(frames.size, 1, '同一批共用一个动画帧');
+    page.scrollTop = 500;
+    listeners.get('scroll')({ target: page });
+    assert.equal(displayed, 0);
+    tick();
+    await Promise.all([first, second]);
+    assert.equal(displayed, 2, '无需等待滚动停止');
+    const pending = beforeDisplay();
+    dispose();
+    await pending;
+    assert.equal(frames.size, 0);
+    await beforeDisplay();
+    assert.equal(frames.size, 0, '卸载后不再请求动画帧');
 });

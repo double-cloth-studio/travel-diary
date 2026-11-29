@@ -14,7 +14,7 @@ const imageResponse = () => new Response(new Blob(['thumbnail'], { type: 'image/
 const hostResponse = () => new Response(null, { headers: { 'X-Travel-Media-Cache': 'disk-v1' } });
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-test('缓存读取完成后仍等待滚动停稳，切页及离开视口的图片不会开始解码', async t => {
+test('缓存读取完成后仍等待显示调度，切页及离开视口的图片不会开始解码', async t => {
     const preview = await previewModule(t, { fetch: async () => imageResponse() });
     let resume;
     const idle = new Promise(resolve => { resume = resolve; });
@@ -23,18 +23,18 @@ test('缓存读取完成后仍等待滚动停稳，切页及离开视口的图�
     const requests = images.map((image, index) => preview.loadMediaPreview(image, `data/photos/idle-${index}.jpg`, 'image', () => index !== 1 || visible, () => idle));
     const outcomes = requests.map(request => request.catch(error => error.name));
     await tick();
-    assert.ok(images.every(image => !image.src), '已有缓存也不能在滚动中触发新图解码');
+    assert.ok(images.every(image => !image.src), '已有缓存也需要等待显示调度');
     visible = false;
     preview.releaseMediaPreview(images[0]);
     resume();
     assert.deepEqual(await Promise.all(outcomes), [undefined, 'AbortError', undefined]);
     assert.equal(images[0].src, undefined, '切页取消后不回填');
-    assert.equal(images[1].src, undefined, '停止时已经离开视口的图片不解码');
+    assert.equal(images[1].src, undefined, '调度时已经离开视口的图片不解码');
     assert.match(images[2].src, /^blob:/, '当前窗口继续加载');
     images[2].dispatchEvent(new Event('load'));
 });
 
-test('虚拟列表最多同时解码两张新图，普通附件不被等待滚动的队列堵住', async t => {
+test('虚拟列表最多同时解码两张新图，普通附件不被等待显示的队列堵住', async t => {
     const preview = await previewModule(t, { fetch: async () => imageResponse() });
     const finishes = [];
     let firstBatchReady, secondBatchReady;

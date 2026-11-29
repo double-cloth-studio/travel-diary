@@ -616,6 +616,15 @@
 
 .photo-viewer-stage.is-media-error { cursor: default; }
 
+.photo-viewer-preview {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    pointer-events: none;
+}
+
 .photo-viewer-loading {
     position: absolute;
     left: 50%;
