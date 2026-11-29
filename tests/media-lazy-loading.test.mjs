@@ -27,7 +27,7 @@ test('缓存读取完成后仍等待显示调度，切页及离开视口的图�
     visible = false;
     preview.releaseMediaPreview(images[0]);
     resume();
-    assert.deepEqual(await Promise.all(outcomes), [undefined, 'AbortError', undefined]);
+    assert.deepEqual(await Promise.all(outcomes), ['AbortError', 'AbortError', undefined]);
     assert.equal(images[0].src, undefined, '切页取消后不回填');
     assert.equal(images[1].src, undefined, '调度时已经离开视口的图片不解码');
     assert.match(images[2].src, /^blob:/, '当前窗口继续加载');
@@ -417,12 +417,66 @@ test('虚拟行卸载后旧请求不会回填，再挂载可以共享尚未完�
     const old = Object.assign(new EventTarget(), { isConnected: true });
     const next = Object.assign(new EventTarget(), { isConnected: true });
     const request = preview.loadMediaPreview(old, 'data/photos/recycled.jpg', 'image');
+    const cancelled = assert.rejects(request, { name: 'AbortError' });
     await tick();
     preview.releaseMediaPreview(old);
     const replacement = preview.loadMediaPreview(next, 'data/photos/recycled.jpg', 'image');
     finish(imageResponse());
-    await Promise.all([request, replacement]);
+    await Promise.all([cancelled, replacement]);
     assert.equal(old.src, undefined);
     assert.match(next.src, /^blob:/);
     next.dispatchEvent(new Event('load'));
+});
+
+test('卸载卡住的解码会立即释放显示名额，旧排队图片不再等待动画帧', async t => {
+    const preview = await previewModule(t, { fetch: async () => imageResponse() });
+    let started = 0, frames = 0;
+    let startBatch;
+    const batch = new Promise(resolve => { startBatch = resolve; });
+    const images = Array.from({ length: 8 }, (_, index) => Object.assign(new EventTarget(), {
+        isConnected: true,
+        decode: () => { if (++started === 2) startBatch(); return index < 2 ? new Promise(() => {}) : Promise.resolve(); }
+    }));
+    const requests = images.map((image, index) => preview.loadMediaPreview(image, `data/photos/cancel-${index}.jpg`, 'image', () => true, async () => { frames++; }));
+    const results = requests.map(request => request.catch(error => error.name));
+    await batch;
+    assert.equal(started, 2);
+    images.slice(0, 7).forEach(image => preview.releaseMediaPreview(image));
+    assert.deepEqual(await Promise.all(results), [...Array(7).fill('AbortError'), undefined]);
+    assert.equal(frames, 3, '废弃任务直接跳过，只有当前图片再等待一次动画帧');
+    assert.match(images[7].src, /^blob:/);
+    images[7].dispatchEvent(new Event('load'));
+});
+
+test('解码长时间无结果时显示失败并放行后续图片，避免一直加载中', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const preview = await previewModule(t, { fetch: async () => imageResponse() });
+    let errors = 0;
+    const stuck = Object.assign(new EventTarget(), { isConnected: true, decode: () => new Promise(() => {}) });
+    stuck.addEventListener('error', () => errors++);
+    const rejected = assert.rejects(preview.loadMediaPreview(stuck, 'data/photos/timeout.jpg', 'image', () => true, async () => {}), { name: 'TimeoutError' });
+    await tick();
+    t.mock.timers.tick(20000);
+    await rejected;
+    assert.equal(errors, 1);
+    const next = Object.assign(new EventTarget(), { isConnected: true, decode: async () => {} });
+    await preview.loadMediaPreview(next, 'data/photos/after-timeout.jpg', 'image', () => true, async () => {});
+    assert.match(next.src, /^blob:/);
+    next.dispatchEvent(new Event('load'));
+});
+
+test('大量慢预读不会占满可见图片的缓存读取名额', async t => {
+    const finish = [];
+    const preview = await previewModule(t, { fetch: async url => {
+        if (url.includes('visible-now')) return imageResponse();
+        return new Promise(resolve => finish.push(() => resolve(imageResponse())));
+    } });
+    const warming = Array.from({ length: 20 }, (_, index) => preview.prefetchMediaPreview(`data/photos/warm-${index}.jpg`, 'image', () => true));
+    await tick();
+    assert.equal(finish.length, 2);
+    const visible = await preview.getMediaPreviewBlob('data/photos/visible-now.jpg', 'image');
+    assert.equal(visible.size, 9);
+    globalThis.fetch = async () => imageResponse();
+    finish.forEach(done => done());
+    await Promise.all(warming);
 });

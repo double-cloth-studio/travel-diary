@@ -191,9 +191,25 @@ function createPreviewQueue(limit) {
 
 // 小型缓存读取不被原图解码和后台生成占满，耗时生成仍限制为两个。
 const readPreview = createPreviewQueue(6);
+const prefetchPreview = createPreviewQueue(2);
 const generatePreview = createPreviewQueue(2);
 // 虚拟窗口的图片显示单独排队，避免一批缓存同时解码并上传纹理。
 const displayPreview = createPreviewQueue(2);
+
+function waitForPreview(task, signal) {
+    if (signal.aborted) return Promise.reject(signal.reason);
+    return new Promise((resolve, reject) => {
+        const finish = (error, value) => {
+            clearTimeout(timer);
+            signal.removeEventListener('abort', cancel);
+            error ? reject(error) : resolve(value);
+        };
+        const cancel = () => finish(signal.reason);
+        const timer = setTimeout(() => finish(new DOMException('缩略图显示超时。', 'TimeoutError')), 20000);
+        signal.addEventListener('abort', cancel, { once: true });
+        Promise.resolve(task).then(value => finish(null, value), finish);
+    });
+}
 
 function readCachedPreview(source, kind, isNeeded) {
     const key = `${kind}:${source}`;
@@ -222,7 +238,8 @@ function readCachedPreview(source, kind, isNeeded) {
 // 仅预读虚拟窗口内已有的缩略图，不为屏外附件读取原文件或启动生成。
 export async function prefetchMediaPreview(source, kind, isNeeded) {
     if (!getMediaPreviewUrl(source)) return;
-    try { await readCachedPreview(source, kind, isNeeded); }
+    // 屏外预读最多占用两个读取名额，当前视口不必排在整批预读之后。
+    try { await prefetchPreview(() => readCachedPreview(source, kind, isNeeded)); }
     catch { /* 可见时沿用正常加载与重试，不将预读失败显示为附件错误。 */ }
 }
 
@@ -376,16 +393,21 @@ export async function saveMediaPreview(source, blob) {
 export function loadMediaPreview(image, source, kind, isNeeded = () => image.isConnected, beforeDisplay) {
     const previous = imageRequests.get(image);
     if (previous?.source === source && previous.kind === kind && previous.generation === cacheGeneration) return previous.promise;
+    previous?.controller.abort();
     previous?.release?.();
-    const request = { source, kind, generation: cacheGeneration };
+    const request = { source, kind, generation: cacheGeneration, controller: new AbortController() };
+    const { signal } = request.controller;
     imageRequests.set(image, request);
+    const needed = () => !signal.aborted && image.isConnected && imageRequests.get(image) === request
+        && request.generation === cacheGeneration && isNeeded();
     request.promise = (async () => {
         try {
-            const blob = await getMediaPreviewBlob(source, kind, isNeeded);
+            const blob = await waitForPreview(getMediaPreviewBlob(source, kind, needed), signal);
             const display = async () => {
-                await beforeDisplay?.();
-                if (!image.isConnected || imageRequests.get(image) !== request || request.generation !== cacheGeneration) return;
-                requirePreview(isNeeded);
+                // 旧窗口在进入队列时就跳过，不再为每张废弃图片占用一个动画帧。
+                requirePreview(needed);
+                if (beforeDisplay) await waitForPreview(beforeDisplay(), signal);
+                requirePreview(needed);
                 let entry = previewUrls.get(blob);
                 if (!entry) {
                     entry = { url: URL.createObjectURL(blob), users: 0, cached: previews.get(`${kind}:${source}`) === blob };
@@ -415,17 +437,20 @@ export function loadMediaPreview(image, source, kind, isNeeded = () => image.isC
                 // 已经通过可见性检测，避免原生 lazy 再延迟 Blob 解码。
                 image.loading = 'eager';
                 image.src = entry.url;
-                // 仅虚拟列表等待解码后再放行下一项，普通附件保持原有加载契约。
-                if (beforeDisplay) await image.decode?.();
+                // 虚拟列表在双项队列内解码，普通附件独立解码；两者都可取消且有超时保护。
+                request.decoding = true;
+                try { await waitForPreview(image.decode?.(), signal); }
+                finally { request.decoding = false; }
             };
             if (beforeDisplay) await displayPreview(display);
             else await display();
         } catch (error) {
             const current = imageRequests.get(image) === request && request.generation === cacheGeneration;
+            request.release?.();
             if (current) imageRequests.delete(image);
             if (error.name === 'AbortError') throw error;
             if (current && image.isConnected) image.dispatchEvent(new Event('error'));
-            if (beforeDisplay) throw error;
+            throw error;
         }
     })();
     return request.promise;
@@ -434,6 +459,8 @@ export function loadMediaPreview(image, source, kind, isNeeded = () => image.isC
 export function releaseMediaPreview(image) {
     const request = imageRequests.get(image);
     imageRequests.delete(image);
+    request?.controller.abort();
+    if (request?.decoding) image.removeAttribute?.('src');
     request?.release?.();
 }
 

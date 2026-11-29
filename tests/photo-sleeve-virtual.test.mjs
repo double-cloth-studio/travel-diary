@@ -33,6 +33,7 @@ function virtualSleeveFixture(t) {
     const frames = new Map();
     const listeners = new Map();
     let frameId = 0;
+    let now = 0;
     class Element {
         children = [];
         dataset = {};
@@ -66,7 +67,8 @@ function virtualSleeveFixture(t) {
         cancelAnimationFrame: id => frames.delete(id),
         addEventListener: (name, callback) => listeners.set(name, callback),
         removeEventListener: (name, callback) => { if (listeners.get(name) === callback) listeners.delete(name); },
-        ResizeObserver: undefined
+        ResizeObserver: undefined,
+        performance: { now: () => now }
     };
     const previous = Object.getOwnPropertyDescriptors(globalThis);
     Object.assign(globalThis, overrides);
@@ -81,7 +83,7 @@ function virtualSleeveFixture(t) {
         frames.clear();
         callbacks.forEach(callback => callback());
     };
-    return { sleeve, page, frames, listeners, tick };
+    return { sleeve, page, frames, listeners, tick, advance: ms => { now += ms; } };
 }
 
 test('万项附件连续快速滚动仍在下一帧覆盖视口，挂载数量有界且释放旧行', t => {
@@ -108,6 +110,36 @@ test('万项附件连续快速滚动仍在下一帧覆盖视口，挂载数量�
     assert.equal(mounted, released);
     assert.equal(content.children.length, 0);
     assert.equal(listeners.size, 0);
+});
+
+test('快速滚动只推迟媒体显示，停止 100 毫秒后当前窗口自动恢复', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { sleeve, page, frames, listeners, tick, advance } = virtualSleeveFixture(t);
+    let beforeDisplay;
+    const dispose = mountVirtualPhotoSleeve(sleeve, {
+        media: Array.from({ length: 100 }, () => ({})), grouped: false,
+        renderItem: (_item, index) => `<img data-index="${index}">`,
+        mountMedia: (_image, wait) => { beforeDisplay = wait; }, releaseMedia() {}
+    });
+    listeners.get('scroll')({ target: page });
+    let displayed = false;
+    const ready = beforeDisplay().then(() => { displayed = true; });
+    for (let index = 1; index <= 10; index++) {
+        page.scrollTop += 350;
+        advance(16);
+        listeners.get('scroll')({ target: page });
+        tick();
+        t.mock.timers.tick(16);
+        assert.equal(displayed, false);
+        assert.ok(sleeve.children[0].children.some(row => parseFloat(row.style.top) >= page.scrollTop));
+    }
+    advance(100);
+    t.mock.timers.tick(100);
+    tick();
+    await ready;
+    assert.equal(displayed, true);
+    dispose();
+    assert.equal(frames.size, 0);
 });
 
 test('缩略图显示按帧合批，连续滚动不阻塞解码，卸载解除待显示任务', async t => {

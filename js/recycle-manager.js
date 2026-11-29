@@ -1,12 +1,12 @@
-import { escapeHtml, getMediaFileUrl, formatFileSize } from './utils.js?v=2.1.155';
-import { createPasswordGate } from './record-password.js?v=2.1.155';
-import { detectWriterCapability } from './writer-capability.js?v=2.1.155';
-import { confirmFeedback } from './feedback-dialog.js?v=2.1.155';
-import { createContentPreviewScope, mediaKind } from './content-preview.js?v=2.1.155';
-import { enhanceCustomSelects } from './custom-select.js?v=2.1.155';
-import { renderRecordDifference, loadDifferenceMedia } from './record-diff-view.js?v=2.1.155';
-import { recordIdentity } from './record-identity.mjs?v=2.1.155';
-import { buildRecycleTree, buildRestorePreviewTree, groupRecycleItems, recycleRestoreConflicts, recycleRecordLabel, recycleFileType, recycleSelectionGroups, selectRecycleParts } from './recycle-tree.mjs?v=2.1.155';
+import { escapeHtml, getMediaFileUrl, formatFileSize } from './utils.js?v=2.1.156';
+import { createPasswordGate } from './record-password.js?v=2.1.156';
+import { detectWriterCapability } from './writer-capability.js?v=2.1.156';
+import { confirmFeedback } from './feedback-dialog.js?v=2.1.156';
+import { createContentPreviewScope, mediaKind } from './content-preview.js?v=2.1.156';
+import { enhanceCustomSelects } from './custom-select.js?v=2.1.156';
+import { renderRecordDifference, loadDifferenceMedia } from './record-diff-view.js?v=2.1.156';
+import { recordIdentity } from './record-identity.mjs?v=2.1.156';
+import { buildRecycleTree, buildRestorePreviewTree, groupRecycleItems, recycleRestoreConflicts, recycleRecordLabel, recycleFileType, recycleSelectionGroups, selectRecycleParts } from './recycle-tree.mjs?v=2.1.156';
 
 function restoreChangeTitle(record, comparison) {
     const diary = record.date ? record : comparison.previous?.date ? comparison.previous : null;

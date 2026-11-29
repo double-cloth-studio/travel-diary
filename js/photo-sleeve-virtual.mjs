@@ -30,26 +30,53 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
     let windowFrom = Infinity;
     let windowTo = -Infinity;
     let displayFrame;
+    let displayTimer;
+    let lastScrollPosition;
+    let displayAfter = 0;
     const displayWaiters = new Set();
 
     function flushDisplay() {
         displayFrame = undefined;
+        displayTimer = undefined;
         for (const resolve of displayWaiters) resolve();
         displayWaiters.clear();
     }
 
+    function scheduleDisplay() {
+        if (displayFrame !== undefined || displayTimer !== undefined || !displayWaiters.size) return;
+        const delay = displayAfter - performance.now();
+        if (delay > 0) displayTimer = setTimeout(() => {
+            displayTimer = undefined;
+            scheduleDisplay();
+        }, delay);
+        else displayFrame = requestAnimationFrame(flushDisplay);
+    }
+
     function waitForDisplayFrame() {
         if (disposed) return Promise.resolve();
-        // 共用的两项解码队列每帧最多放行一批，连续滚动时也能显示已读到的缩略图。
+        // 共用的两项解码队列按帧放行；快速掠过时先等待短暂空隙再处理当前窗口。
         return new Promise(resolve => {
             displayWaiters.add(resolve);
-            if (displayFrame === undefined) displayFrame = requestAnimationFrame(flushDisplay);
+            scheduleDisplay();
         });
     }
 
     function handleScroll(event) {
         // 左页筛选和查看器的滚动不阻塞右页附件；手机由文档滚动。
         if (event.target !== document && !event.target.contains?.(sleeve)) return;
+        const position = event.target === document ? window.scrollY : event.target.scrollTop;
+        const now = performance.now();
+        const delta = Math.abs(position - lastScrollPosition);
+        if (delta >= 80) {
+            // 高速掠过时仍更新行窗口，仅将预读和纹理上传推迟到最后一次快速滚动后的短暂空隙。
+            displayAfter = now + 100;
+            cancelAnimationFrame(displayFrame);
+            displayFrame = undefined;
+            clearTimeout(displayTimer);
+            displayTimer = undefined;
+            scheduleDisplay();
+        }
+        lastScrollPosition = position;
         scheduleUpdate();
     }
 
@@ -226,6 +253,7 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
         observer?.disconnect();
         removeEventListener('scroll', handleScroll, true);
         cancelAnimationFrame(displayFrame);
+        clearTimeout(displayTimer);
         flushDisplay();
         removeEventListener('resize', invalidateLayout);
         document.fonts?.removeEventListener('loadingdone', invalidateLayout);
