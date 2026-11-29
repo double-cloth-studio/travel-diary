@@ -137,7 +137,7 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: |
           docker build -f tests/fixtures/Dockerfile.offline -t travel-diary:offline-test-tools .
-          node scripts/test-offline-deployment.mjs "dist/travel-diary-offline-linux-$ARCH-$RELEASE_TAG.tar.gz"
+          npm run test:offline -- "dist/travel-diary-offline-linux-$ARCH-$RELEASE_TAG.tar.gz"
           npm run test:portal -- "dist/travel-diary-offline-linux-$ARCH-$RELEASE_TAG.tar.gz"
       - name: Attach verified offline bundle to Release
         env:

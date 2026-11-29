@@ -50,6 +50,18 @@ docker compose up -d --no-build --wait
 
 密码由交互命令直接写入卷中的 `.secrets/auth.json`。明文密码应仅通过交互终端输入。更换密码优先使用网页「访问安全」，强制重置可重复运行上面的设密命令。
 
+## 统一运维入口
+
+Standalone、Portal、在线与离线部署均通过同一 `scripts/deploy.sh` 管理。容器内运行命令也使用该入口，避免原生 `docker compose exec` 遗漏模式覆盖文件：
+
+```bash
+bash scripts/deploy.sh exec npm run config:check
+bash scripts/deploy.sh exec npm run fonts:core
+bash scripts/deploy.sh exec npm run media:previews
+```
+
+`exec` 要求 `app` 已启动，自动设置工作目录为运行卷 `/var/lib/travel-diary`，命令参数按原样传递；非交互脚本使用 `deploy.sh exec -T <命令>`。直接使用 Compose 时，调用方须自行保持相同的环境文件与覆盖文件组合。源码构建仅负责镜像来源，后续运行及维护仍走相同入口。
+
 ## 配置
 
 | `.env` 变量 | 默认值 | 用途 |
@@ -64,12 +76,15 @@ docker compose up -d --no-build --wait
 | `CADDY_CONFIG` | `./deploy/Caddyfile` | 在线自动 HTTPS；离线模板及证书设置见离线指南。 |
 | `BACKUP_DIR` | `./backups` | 专用宿主机备份目录，建议设为项目外绝对路径。 |
 
-Compose 仅发布 Caddy 端口。应用固定监听内部 `0.0.0.0:9000`，端口被占用时直接报错。容器入口根据 `SITE_DOMAIN` 自动设置唯一来源 `https://<域名>`，local 模式使用空来源数组。应用会在监听前核对 remote 所需的密码配置。应用内的 Host、Origin、会话、令牌与路径校验继续执行。
+Compose 仅发布 Caddy 端口。应用固定监听内部 `0.0.0.0:9000`，端口被占用时直接报错。共用配置模块根据 `SITE_DOMAIN` 自动设置唯一来源 `https://<域名>`，local 模式使用空来源数组。应用会在监听前核对 remote 所需的密码配置。应用内的 Host、Origin、会话、令牌与路径校验继续执行。
 
 原生 Node.js 的服务配置优先级依次为 CLI、环境变量、本机 JSON、共享 JSON、内置默认值。每层配置的类型错误都会报错。
 
 | Node.js 环境变量 | 格式 | 对应字段 |
 | --- | --- | --- |
+| `TRAVEL_RUNTIME_DIR` | 完整站点目录路径 | 所有运行命令的默认目录；显式 `--dir` 优先。Docker 镜像固定为 `/var/lib/travel-diary`。 |
+| `TRAVEL_BASE_PATH` | `/` 或合法子路径 | `server.basePath`，由网关剥离公开前缀 |
+| `TRAVEL_PUBLIC_ORIGIN` | 完整 HTTPS Origin，可含端口 | `server.publicOrigin`，remote 模式的默认来源 |
 | `TRAVEL_LOCAL` | `true` / `false` | `server.local` |
 | `TRAVEL_PORT` | 1～65535 的整数 | `server.port` |
 | `TRAVEL_MAX_PORT_RETRIES` | 1～65535 的整数 | `server.maxPortRetries` |
@@ -249,8 +264,8 @@ Caddy 将全部业务路径转发给 Node.js，保留 Host 和 Origin。代理�
 导入后需要提前生成缓存时，在部署目录执行以下命令。更多命令及离线用法见 [Docker 中执行 npm 命令](../README.md#docker-中执行-npm-命令)。
 
 ```bash
-docker compose exec -w /var/lib/travel-diary app npm run media:previews
-docker compose exec -w /var/lib/travel-diary app npm run fonts
+bash scripts/deploy.sh exec npm run media:previews
+bash scripts/deploy.sh exec npm run fonts
 ```
 
 | 现象 | 排查 |
@@ -265,7 +280,7 @@ docker compose exec -w /var/lib/travel-diary app npm run fonts
 
 ```bash
 docker compose logs --tail 100 app caddy
-docker compose exec -T app node -e "fetch('http://127.0.0.1:9000/readyz').then(r=>console.log(r.status))"
+bash scripts/deploy.sh exec -T node -e "fetch('http://127.0.0.1:9000/readyz').then(r=>console.log(r.status))"
 ```
 
 六位数字密码仅保护写入。公开域名下的日记与媒体默认可读，阅读访问控制可在部署层使用独立认证、VPN 或 Zero Trust。镜像及代码发布前核对真实数据、凭据和备份的隔离。

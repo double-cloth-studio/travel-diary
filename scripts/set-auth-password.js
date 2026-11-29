@@ -1,5 +1,5 @@
+const { parseDirectoryArgs } = require('../js/command-options.js');
 const readline = require('readline');
-const path = require('path');
 const { createAuthConfig, PASSWORD_LENGTH, writeAuthConfig } = require('../js/auth.js');
 
 function readSecret(prompt) {
@@ -41,10 +41,12 @@ function readSecret(prompt) {
 
 async function main() {
     const argv = process.argv.slice(2);
-    if (argv.length && (argv.length !== 2 || argv[0] !== '--dir' || !argv[1])) {
-        throw new Error('用法 npm run auth:set -- [--dir 项目目录]');
+    if (argv.length === 1 && ['--help', '-h'].includes(argv[0])) {
+        console.log('用法 npm run auth:set -- [--dir 项目目录]');
+        return;
     }
-    const root = path.resolve(argv[1] || path.join(__dirname, '..'));
+    const { root, args } = parseDirectoryArgs(argv);
+    if (args.length) throw new Error('用法 npm run auth:set -- [--dir 项目目录]');
     process.stdout.write(`请设置 ${PASSWORD_LENGTH} 位数字访问密码。输入过程不会回显数字。\n`);
     const password = await readSecret('新访问密码：');
     const confirmation = await readSecret('再次输入：');

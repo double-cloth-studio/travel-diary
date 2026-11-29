@@ -182,6 +182,8 @@ test('三个构建模式在无 PATH、无 node_modules、禁止联网和外部�
     }
     await cp(new URL('assets/wasm/', root), join(directory, 'assets/wasm'), { recursive: true });
     for (const name of ['build-fonts.mjs', 'font-tools.mjs']) await cp(new URL(`scripts/${name}`, root), join(directory, 'scripts', name));
+    await mkdir(join(directory, 'js'));
+    await cp(new URL('js/command-options.js', root), join(directory, 'js/command-options.js'));
     // 小型真实字体保留中文、非 BMP、复合字形与完整回退字符，避免重复压缩整套大字库。
     const source = await readFile(new URL('assets/fonts/LXGWWenKaiMono-Regular.ttf', root));
     const fixture = await subsetFont(source, '旅行日记龘\u{20003}魑魅魍魉', 'U+0000-00FF,U+2000-206F,U+3000-303F');

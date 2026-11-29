@@ -136,6 +136,7 @@ bash scripts/deploy.sh doctor
 | 启动或应用配置 | `bash scripts/deploy.sh up` | 检查配置、创建服务并等待就绪。 |
 | 停止服务 | `bash scripts/deploy.sh down` | 停止并移除容器，保留数据卷与证书卷。 |
 | 查看状态 | `bash scripts/deploy.sh status` | 查看 Compose 服务状态。 |
+| 容器内运行命令 | `bash scripts/deploy.sh exec npm run config:check` | 自动沿用在线、离线与门户配置，在应用运行目录执行命令。 |
 | 跟踪日志 | `bash scripts/deploy.sh logs` | 显示最近 100 行并持续跟踪，按 Ctrl+C 结束查看。 |
 | 部署诊断 | `bash scripts/deploy.sh doctor` | 检查配置、卷权限及就绪状态，在线模式还检查 DNS 与外部 HTTPS。 |
 | 创建备份 | `bash scripts/deploy.sh backup` | 停止应用，备份数据、认证与回收站并校验，成功后恢复原先运行状态。 |
@@ -196,36 +197,32 @@ bash scripts/deploy.sh doctor
 
 ## Docker 中执行 npm 命令
 
-在部署目录执行以下命令，`app` 服务需已启动。使用 `-w /var/lib/travel-diary` 进入持久卷中的运行目录，脚本会读取实际日记并将生成缓存写入同一运行卷。`exec` 的工作目录选项见 [Docker Compose 文档](https://docs.docker.com/reference/cli/docker/compose/exec/)。
+在部署目录执行以下命令，`app` 服务需已启动。统一通过 `deploy.sh exec` 自动沿用 `.env` 中的在线、离线与门户模式，并进入 `/var/lib/travel-diary`，读取实际日记和持久化缓存。
 
 ```bash
 # 批量生成图片、视频和头像缩略图，有效缓存自动跳过
-docker compose exec -w /var/lib/travel-diary app npm run media:previews
+bash scripts/deploy.sh exec npm run media:previews
 # 提前生成完整 WOFF2、轻量字集与字体 CSS
-docker compose exec -w /var/lib/travel-diary app npm run fonts
+bash scripts/deploy.sh exec npm run fonts
 # 仅生成轻量字集，或生成项目文字的完整字体子集
-docker compose exec -w /var/lib/travel-diary app npm run fonts:core
-docker compose exec -w /var/lib/travel-diary app npm run fonts:subset
+bash scripts/deploy.sh exec npm run fonts:core
+bash scripts/deploy.sh exec npm run fonts:subset
 # 向 npm 脚本传入参数
-docker compose exec -w /var/lib/travel-diary app npm run media:previews -- --help
+bash scripts/deploy.sh exec npm run media:previews -- --help
 ```
 
-镜像默认工作目录为 `/opt/travel-diary`，启动时将程序与脚本同步到 `/var/lib/travel-diary`。容器内运维命令统一使用上面的 `-w`，以便操作持久化数据和缓存。缩略图与字体默认按需自动生成，批量生成可用于导入后的缓存预热。服务器 `.env` 中的 `TRAVEL_MEDIA_PREVIEWS_ENABLED=false` 可关闭后端自动缩略图生成，修改后执行 `bash scripts/deploy.sh up`。
+镜像默认工作目录为 `/opt/travel-diary`，启动时将程序与脚本同步到 `/var/lib/travel-diary`。镜像通过 `TRAVEL_RUNTIME_DIR=/var/lib/travel-diary` 固定运行命令的默认目录，管理脚本的 `exec` 同时设置工作目录。两者共同保证命令读取运行卷中的数据和配置；自定义 Compose 命令仍需显式叠加当前模式所需的覆盖文件。缩略图与字体默认按需自动生成，批量生成可用于导入后的缓存预热。服务器 `.env` 中的 `TRAVEL_MEDIA_PREVIEWS_ENABLED=false` 可关闭后端自动缩略图生成，修改后执行 `bash scripts/deploy.sh up`。
 
-部署配置与健康状态通过 `bash scripts/deploy.sh doctor` 检查，该入口会补齐容器启动时根据域名计算的远程写入来源。
+部署配置与健康状态通过 `bash scripts/deploy.sh doctor` 检查，服务和检查命令都通过共用配置模块根据域名与公开 Origin 计算远程写入来源。
 
 在非交互脚本中添加 `-T`，交互设密则保留默认终端。
 
 ```bash
-docker compose exec -T -w /var/lib/travel-diary app npm run media:previews
-docker compose exec -w /var/lib/travel-diary app npm run auth:set
+bash scripts/deploy.sh exec -T npm run media:previews
+bash scripts/deploy.sh exec npm run auth:set
 ```
 
-离线部署在 `docker compose` 后加 `-f compose.yaml -f compose.offline.yaml`，例如以下命令。
-
-```bash
-docker compose -f compose.yaml -f compose.offline.yaml exec -w /var/lib/travel-diary app npm run media:previews
-```
+离线与门户模式由管理脚本自动选择，以上命令无需额外拼接 Compose 覆盖文件。
 
 镜像提供服务运行、认证、数据归档与排序、配置检查、缓存清理、字体和媒体预览脚本。地点目录更新、资源版本同步、测试及发布打包命令在源码仓库执行。部署数据的完整备份与恢复使用 [部署脚本](#备份与恢复)。
 
@@ -263,7 +260,25 @@ npm start
 | `npm run china-locations` | `node scripts/update-china-locations.mjs` | 联网更新中国省市区目录。 |
 | `npm run assets:version` | `node scripts/sync-asset-versions.js` | 同步浏览器资源引用的版本参数。 |
 | `npm test` | `node --test tests/*.test.mjs` | 执行全部 Node.js 测试。 |
+| `npm run test:offline` | `node scripts/test-offline-deployment.mjs` | 使用已生成的完整离线包执行断网安装与升级演练。 |
+| `npm run test:portal` | `node scripts/test-portal-deployment.mjs` | 使用完整离线包验证共享网关与门户部署生命周期。 |
 | `npm run test:deployment` | `node scripts/test-deployment.mjs` | 使用虚拟数据执行 Docker 部署演练，需先准备验证镜像。 |
+
+### 统一运行目录
+
+服务、配置检查、密码设置、缓存清理、索引排序、数据备份、媒体预览和字体命令使用同一规则：`--dir <目录>`（也支持 `--dir=<目录>`）优先，其次是 `TRAVEL_RUNTIME_DIR`，最后是程序所在的项目根目录。相对目录以调用时的工作目录解析；默认目录不受当前 Shell 所在位置影响。`npm start`、`npm run serve` 和直接执行 `node js/server.js` 走同一启动逻辑。
+
+```bash
+# 在同一个指定运行目录检查配置、排序和导出备份
+npm run config:check -- --dir "项目目录"
+npm run data:sort -- --dir "项目目录" --check
+npm run data:archive -- --dir "项目目录" dist/travel-diary-data.zip
+npm run fonts:core -- --dir "项目目录"
+```
+
+运行目录是包含页面、代码、公共资源和个人数据的完整站点目录，不能只指定 `data/`。`data:archive` 的相对输出路径以所选运行目录为基准。国家与地区目录更新、资源版本同步和发布打包属于源码维护命令，继续操作源码仓库。
+
+从其他目录用绝对路径调用 `server.js` 时，现在默认服务其所属项目；需要服务当前目录时显式传入 `--dir .`。
 
 ### 本机配置
 
@@ -366,7 +381,7 @@ npm run data:archive
 npm run data:archive -- dist/travel-diary-backup.zip
 ```
 
-`data:archive` 导出源码项目目录下的 `data/` 和认证配置，输出路径须以 `.zip` 结尾，并位于 `data/`、`.secrets/` 和 `.cache/` 之外。服务器容器中的运行数据使用上方 `deploy.sh backup` 备份，该命令还保存回收站。迁移和停机恢复可使用下方的 `deployment-backup.js`。
+`data:archive` 导出所选运行目录下的 `data/` 和认证配置，输出路径须以 `.zip` 结尾，并位于 `data/`、`.secrets/` 和 `.cache/` 之外。服务器容器中的运行数据使用上方 `deploy.sh backup` 备份，该命令还保存回收站。迁移和停机恢复可使用下方的 `deployment-backup.js`。
 
 ### 日记索引排序
 
@@ -486,9 +501,11 @@ node scripts/deployment-backup.js restore "/path/to/travel-diary" "/secure/trave
 | 文件 | 调用入口与职责 |
 | --- | --- |
 | `scripts/offline-images.sh` | 由 `scripts/deploy.sh` 加载，校验离线包、架构和镜像 ID，并导入镜像。 |
+| `js/command-options.js`、`js/server-options.js` | 共用运行目录和服务启动参数解析，配置检查与 HTTP 入口复用相同结果。 |
+| `js/browser-path.js` | 查找已有浏览器，供配置检查与媒体生成共用。 |
 | `scripts/font-tools.mjs` | 由字体构建逻辑导入，封装 HarfBuzz / WOFF2 WASM。 |
 | `scripts/media-preview-batch.mjs` | 由 `npm run media:previews` 启动的浏览器页面加载，执行媒体压缩及进度回传。 |
-| `deploy/entrypoint.sh` | 由 Docker 容器启动时自动执行，同步运行目录、设置服务参数并启动 Node.js。 |
+| `deploy/entrypoint.sh` | 由 Docker 容器启动时自动执行，同步运行目录、复用共用来源校验并启动 Node.js。 |
 
 ## 项目目录结构
 

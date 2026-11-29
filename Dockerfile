@@ -1,6 +1,7 @@
 FROM node:24-bookworm-slim
 
 ENV NODE_ENV=production \
+    TRAVEL_RUNTIME_DIR=/var/lib/travel-diary \
     TRAVEL_BROWSER_PATH=/usr/bin/chromium \
     CHROMIUM_FLAGS="--no-sandbox --disable-dev-shm-usage"
 # Chromium 复用容器隔离，适配非 root、no-new-privileges 和默认共享内存大小。

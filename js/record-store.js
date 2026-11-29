@@ -1,5 +1,5 @@
 const { serializeRecords } = require('./record-order.js');
-const { normalizeBasePath } = require('./deployment-config.js');
+const { normalizeBasePath, normalizeAllowedOrigins } = require('./deployment-config.js');
 const { Readable } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { createHash } = require('node:crypto');
@@ -42,23 +42,6 @@ function isValidHostHeader(host) {
     } catch {
         return false;
     }
-}
-
-function normalizeAllowedOrigins(origins) {
-    if (!Array.isArray(origins)) throw new Error('allowedOrigins 必须是数组。');
-    return [...new Set(origins.map(origin => {
-        if (typeof origin !== 'string' || !origin || origin !== origin.trim()) {
-            throw new Error('remote write mode 的允许来源无效。');
-        }
-        let parsed;
-        try { parsed = new URL(origin); }
-        catch { throw new Error(`remote write mode 的允许来源无效：${origin}`); }
-        if (parsed.protocol !== 'https:' || parsed.origin !== origin || parsed.pathname !== '/'
-            || parsed.username || parsed.password) {
-            throw new Error(`remote write mode 只允许完整的 HTTPS Origin：${origin}`);
-        }
-        return parsed.origin;
-    }))];
 }
 
 function isWriterRequestAllowed(request, writeMode = 'local', allowedOrigins = []) {

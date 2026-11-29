@@ -1,5 +1,45 @@
 # 架构说明
 
+## 启动方式与依赖方向
+
+项目是原生 ES modules 前端与 Node.js 单体服务。认证、日记、媒体、回收站和备份共享一套文件存储与数据锁；保持无运行时 npm 依赖、无前端构建的结构。
+
+| 使用方式 | 管理入口 | 配置与运行边界 |
+| --- | --- | --- |
+| 本机默认 | `npm start` / `npm run serve` / `node js/server.js` | 同一服务入口，默认回环监听、local 写入，端口可重试。 |
+| 局域网浏览 | `npm start -- --network` | 只改变监听范围，写入权限仍由独立策略控制。 |
+| 原生 HTTPS 代理 | 服务参数或 JSON 设置 remote 与来源 | 代理负责 TLS，服务在监听前检查认证配置。 |
+| Docker Standalone | `deploy.sh init` → `deploy.sh up` | `compose.yaml`，自带 Caddy；容器固定内部端口、不重试。 |
+| Docker Portal | 同上，`.env` 设置 portal | 管理脚本叠加 `compose.portal.yaml`，接入共享网络，公开路径由网关剥离。 |
+| 完整离线包 | `install.sh` 或 `deploy.sh --offline init/up` | 安装器调用同一部署脚本；叠加 `compose.offline.yaml`，只使用已导入镜像。 |
+| 源码构建容器 | `compose.build.yaml` + `TRAVEL_BUILD=1` | 改变镜像获取方式，启动、数据卷和维护流程复用部署脚本。 |
+
+离线与 Portal 是可组合的部署维度。`deploy.sh exec <命令>` 自动复用同一环境文件及覆盖文件，在运行卷目录执行命令；管理命令无需再次手工选择模式。完整离线安装器只编排初始化与启动，不实现第二套应用生命周期。
+
+服务与配置检查的依赖方向为：
+
+```text
+server.js / scripts/check-runtime-config.js
+  └─ server-options.js：服务 CLI 覆盖、写入策略校验、最终配置
+       ├─ command-options.js：运行目录与 --dir 参数
+       └─ runtime-config.js：JSON、环境变量、字段校验
+            └─ deployment-config.js：公开路径与 HTTPS 来源纯校验
+
+配置检查 / 媒体批处理 → browser-path.js：已有浏览器查找
+运行维护脚本         → command-options.js → 各领域模块
+HTTP 服务           → 认证、记录、归档、回收站、字体与媒体模块
+```
+
+配置检查不导入 HTTP 服务或媒体批处理脚本。HTTP 入口在启动时解析一次配置，将同一结果传给初始化后的监听与请求处理，端口重试不会重新读取配置。程序内部直接使用 `createHandler`、`listenWithRetries` 时仍可省略配置，由该入口读取；显式传入 `runtimeConfig` 时复用调用方的解析结果。`SITE_DOMAIN`、`SITE_SCHEME` 与公开 Origin 的来源推导同样由共用模块处理，容器入口和后续 exec 检查不依赖彼此的临时环境变量。`record-store.js` 保留来源校验的既有导出，但实现集中在无存储依赖的 `deployment-config.js`。
+
+## 运行目录与管理约定
+
+服务、配置检查、密码设置、缓存清理、日记排序、数据导出、媒体预览和字体命令统一按 `--dir` → `TRAVEL_RUNTIME_DIR` → 程序所在项目根目录选择站点，支持 `--dir PATH` 和 `--dir=PATH`。相对目录以调用时的进程工作目录为基准。源码地点目录更新、浏览器资源版本同步、发布打包与部署演练继续以源码仓库为对象。
+
+运行目录包含页面、程序、公共资源和个人状态，`--dir` 不是单独的数据目录。Docker 镜像的发布来源位于 `/opt/travel-diary`，应用启动时将程序同步到 `/var/lib/travel-diary`；单个运行父目录卷承载数据、认证、缓存、锁及原子重命名所需的暂存和回退目录。镜像设置 `TRAVEL_RUNTIME_DIR=/var/lib/travel-diary`，因此从镜像目录执行 npm 运行命令也会选择持久卷。
+
+这次调整保留现有运行卷布局和代码同步机制，已有备份与迁移协议继续兼容。后续若拆分发布资源与状态目录，需要先让静态服务、字体字集收集、媒体生成及导入恢复显式支持两个根目录，配套旧卷迁移后再实施；不能只修改 Docker 挂载路径。修改配置后重启服务，不在请求途中热切换写入策略。
+
 ## 运行入口与页面
 
 前端为原生 ES modules，入口是 `index.html`、`js/app.js` 和 `css/journal.css`。`js/server.js` 提供页面资源、字体与媒体缓存、认证、记录写入和完整备份，运行和部署统一依赖 Node.js 服务。项目没有运行时 npm 依赖，也不需要前端构建。
@@ -54,6 +94,8 @@
 | `recycle-bin.js`、`recycle-manager.js` | 数据锁内留存与恢复日记、文件和整站数据；独立回收站入口、版本校验和永久删除。 |
 | `server.js`、`record-store.js`、`auth.js`、`data-archive.js` | 静态服务、API、写入策略、认证、数据锁与恢复。 |
 | `runtime-config.js` | 按顺序读取项目根目录的 `travel-diary.config.json` 和 Git 忽略的 `travel-diary.config.local.json`，按字段合并默认值并校验字段、类型与范围，供服务、配置检查和批量预览命令共用。 |
+| `command-options.js`、`server-options.js` | 共用运行目录解析及服务 CLI 覆盖，服务入口与配置检查复用同一最终配置。 |
+| `deployment-config.js`、`browser-path.js` | 无业务写入的公开路径、HTTPS 来源校验与已有浏览器查找，避免配置层反向依赖 HTTP 和记录存储。 |
 | `record-order.js`、`sort-travel-data.js` | 索引稳定排序与序列化、磁盘校验和原子替换；启动服务与维护命令共用同一实现。 |
 | `scripts/` | 密码恢复、备份导出、调用本机浏览器批量生成媒体预览、字体生成、固定版本地点目录更新。 |
 | `js/vendor/pinyin-pro.mjs` | 随仓库分发的第三方拼音实现。 |

@@ -1,14 +1,12 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { parseArgs } = require('../js/server.js');
-const { CONFIG_FILENAME, LOCAL_CONFIG_FILENAME, loadRuntimeConfig } = require('../js/runtime-config.js');
-const { findBrowser } = require('./build-media-previews.js');
+const { resolveServerOptions } = require('../js/server-options.js');
+const { CONFIG_FILENAME, LOCAL_CONFIG_FILENAME } = require('../js/runtime-config.js');
+const { findBrowser } = require('../js/browser-path.js');
 
 async function checkRuntimeConfig(argv = []) {
-    const args = parseArgs(argv);
-    const root = path.resolve(args.dir);
+    const { root, config } = resolveServerOptions(argv);
     if (!(await fs.stat(root)).isDirectory()) throw new Error(`项目目录无效：${root}`);
-    const config = loadRuntimeConfig(root);
     const files = [];
     for (const name of [CONFIG_FILENAME, LOCAL_CONFIG_FILENAME]) {
         try {
@@ -30,7 +28,7 @@ async function checkRuntimeConfig(argv = []) {
     return {
         root,
         configFiles: files,
-        server: { ...config.server, port: args.port, local: args.local, writeMode: args.writeMode, allowedOrigins: args.allowedOrigins },
+        server: config.server,
         mediaPreviews: config.mediaPreviews,
         browser: {
             source: process.env.TRAVEL_BROWSER_PATH ? 'TRAVEL_BROWSER_PATH' : config.mediaPreviews.browserPath ? 'mediaPreviews.browserPath' : '自动查找',

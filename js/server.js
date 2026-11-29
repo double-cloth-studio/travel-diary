@@ -4,17 +4,14 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { createHash } = require('node:crypto');
-const { createRecordApi, normalizeAllowedOrigins } = require('./record-store.js');
+const { createRecordApi } = require('./record-store.js');
 const { readAuthConfig } = require('./auth.js');
 const { createMediaPreviewStore, MAXIMUM_PREVIEW_BYTES } = require('./media-preview-store.js');
 const { createMediaPreviewGenerator } = require('./media-preview-generator.js');
 const { CONFIG_FILENAME, LOCAL_CONFIG_FILENAME, loadRuntimeConfig } = require('./runtime-config.js');
 const { normalizeBasePath } = require('./deployment-config.js');
 
-const CONFIG = {
-  defaultPort: 9000,
-  defaultDir: '.'
-};
+const { parseArgs, resolveServerOptions } = require('./server-options.js');
 
 const STATIC_SECURITY_HEADERS = Object.freeze({
   'X-Travel-Media-Cache': 'disk-v1',
@@ -26,72 +23,6 @@ const STATIC_SECURITY_HEADERS = Object.freeze({
   'X-Frame-Options': 'DENY'
 });
 
-function parseArgs(argv) {
-  const args = {};
-
-  for (let index = 0; index < argv.length; index += 1) {
-    const current = argv[index];
-
-    if (current === '--dir' && index + 1 < argv.length) {
-      args.dir = argv[index + 1];
-      index += 1;
-    } else if (current.startsWith('--dir=')) {
-      args.dir = current.slice('--dir='.length);
-    } else if (current === '--port' && index + 1 < argv.length) {
-      args.port = Number(argv[index + 1]);
-      index += 1;
-    } else if (current.startsWith('--port=')) {
-      args.port = Number(current.slice('--port='.length));
-    } else if (current === '--local') {
-      args.local = true;
-    } else if (current === '--network') {
-      args.local = false;
-    } else if (current === '--no-request-log' || current === '--request-log') {
-      args.requestLog = current === '--request-log';
-    } else if (current === '--write-mode' && index + 1 < argv.length) {
-      args.writeMode = argv[index + 1];
-      index += 1;
-    } else if (current.startsWith('--write-mode=')) {
-      args.writeMode = current.slice('--write-mode='.length);
-    } else if (current === '--allowed-origin' && index + 1 < argv.length) {
-      (args.allowedOrigins ||= []).push(argv[index + 1]);
-      index += 1;
-    } else if (current.startsWith('--allowed-origin=')) {
-      (args.allowedOrigins ||= []).push(current.slice('--allowed-origin='.length));
-    } else if (current === '--help' || current === '-h') {
-      printHelpAndExit();
-    } else {
-      throw new Error(`未知参数或缺少参数值：${current}`);
-    }
-  }
-
-  args.dir ??= CONFIG.defaultDir;
-  if (!args.dir.trim() || args.dir.startsWith('--')) {
-    throw new Error('请指定有效的目录路径。');
-  }
-  const defaults = loadRuntimeConfig(path.resolve(args.dir)).server;
-  args.port ??= defaults.port;
-  args.local ??= defaults.local;
-  args.requestLog ??= false;
-  args.writeMode ??= defaults.writeMode;
-  args.allowedOrigins ??= defaults.publicOrigin && args.writeMode === 'remote' ? [defaults.publicOrigin] : defaults.allowedOrigins;
-  if (!Number.isInteger(args.port) || args.port <= 0 || args.port > 65535) {
-    throw new Error('端口必须是 1 到 65535 之间的整数。');
-  }
-  if (!['local', 'remote'].includes(args.writeMode)) {
-    throw new Error('写入模式必须是 local 或 remote。');
-  }
-  args.allowedOrigins = normalizeAllowedOrigins(args.allowedOrigins);
-  if (args.writeMode === 'remote' && !args.allowedOrigins.length) {
-    throw new Error('remote write mode 必须通过 --allowed-origin 或 server.allowedOrigins 指定至少一个 HTTPS 站点来源。');
-  }
-  if (args.writeMode === 'local' && args.allowedOrigins.length) {
-    throw new Error('--allowed-origin 仅能与 --write-mode=remote 同时使用。');
-  }
-
-  return args;
-}
-
 function printHelpAndExit() {
   const message = `
 Travel Diary server
@@ -102,8 +33,8 @@ Usage:
 Options:
   ${CONFIG_FILENAME}  从服务目录读取默认配置
   ${LOCAL_CONFIG_FILENAME}  本机覆盖配置，命令行参数优先
-  --dir PATH    Directory to serve (default: ${CONFIG.defaultDir})
-  --port PORT   Starting port (default: ${CONFIG.defaultPort})
+  --dir PATH    Directory to serve (default: 项目根目录，TRAVEL_RUNTIME_DIR 可覆盖)
+  --port PORT   Starting port (default: 9000)
   --local       Bind to 127.0.0.1 only (default)
   --network     Bind to 0.0.0.0 for LAN access
   --request-log  开启 GET 和 POST 请求日志（默认关闭，--no-request-log 可显式关闭）
@@ -312,7 +243,7 @@ async function ensureDataStructure(rootDir) {
 
 function createHandler(rootDir, options = {}) {
   rootDir = fs.realpathSync(rootDir);
-  const config = loadRuntimeConfig(rootDir);
+  const config = options.runtimeConfig ?? loadRuntimeConfig(rootDir);
   const basePath = normalizeBasePath(options.basePath ?? config.server.basePath);
   const writeMode = options.writeMode ?? config.server.writeMode;
   const mediaPreviews = createMediaPreviewStore(rootDir);
@@ -547,7 +478,7 @@ function createHandler(rootDir, options = {}) {
 }
 
 async function listenWithRetries(rootDir, port, bindAll, options = {}) {
-  const config = loadRuntimeConfig(rootDir);
+  const config = options.runtimeConfig ?? loadRuntimeConfig(rootDir);
   const maxPortRetries = options.maxPortRetries ?? config.server.maxPortRetries;
   const structure = await ensureDataStructure(rootDir);
   if ((options.writeMode ?? config.server.writeMode) === 'remote') {
@@ -559,7 +490,7 @@ async function listenWithRetries(rootDir, port, bindAll, options = {}) {
   return new Promise((resolve, reject) => {
     const tryListen = () => {
       const lifecycle = { stopping: false, pending: new Set() };
-      const handler = createHandler(rootDir, { ...options, lifecycle });
+      const handler = createHandler(rootDir, { ...options, runtimeConfig: config, lifecycle });
       const server = http.createServer((req, res) => {
         if (options.requestLog && (req.method === 'GET' || req.method === 'POST')) {
           const target = req.url.split('?', 1)[0];
@@ -625,16 +556,17 @@ function stopServer(server, timeoutMs = 120_000) {
 }
 
 async function main() {
-  const args = parseArgs(process.argv.slice(2));
-  const rootDir = path.resolve(args.dir);
+  const argv = process.argv.slice(2);
+  if (argv.includes('--help') || argv.includes('-h')) return printHelpAndExit();
+  const { root: rootDir, config, requestLog } = resolveServerOptions(argv);
+  const args = { ...config.server, requestLog };
 
   if (!fs.existsSync(rootDir) || !fs.statSync(rootDir).isDirectory()) {
     throw new Error(`Directory does not exist: ${rootDir}`);
   }
 
   const { server, port, structure } = await listenWithRetries(rootDir, args.port, !args.local, {
-    writeMode: args.writeMode,
-    allowedOrigins: args.allowedOrigins,
+    runtimeConfig: config,
     requestLog: args.requestLog
   });
   const localhostUrl = `http://localhost:${port}`;

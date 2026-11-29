@@ -1,3 +1,4 @@
+const { parseDirectoryArgs } = require('../js/command-options.js');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
@@ -31,13 +32,8 @@ async function main() {
         console.log('用法：npm run cache:clear -- [--dir 项目目录]\n清除目标项目的缓存，保留 .cache/recycle-bin 回收站；原始媒体、日记和浏览器缓存不受影响。');
         return;
     }
-    let root = path.resolve(__dirname, '..');
-    if (args.length) {
-        if (args.length !== 2 || args[0] !== '--dir' || !args[1].trim() || args[1].startsWith('--')) {
-            throw new Error('参数无效。用法：npm run cache:clear -- [--dir 项目目录]');
-        }
-        root = path.resolve(args[1]);
-    }
+    const { root, args: remaining } = parseDirectoryArgs(args);
+    if (remaining.length) throw new Error(`未知参数：${remaining.join(', ')}`);
     const result = await clearCache(root);
     console.log(result.removed ? `已清除缓存：${result.cachePath}` : `无需清理，缓存目录不存在：${result.cachePath}`);
 }

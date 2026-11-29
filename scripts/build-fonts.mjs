@@ -5,8 +5,8 @@ import { basename, extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { compressFont, subsetFont, readCmap, unicodeRanges } from './font-tools.mjs';
+import { parseDirectoryArgs } from '../js/command-options.js';
 
-const projectRoot = fileURLToPath(new URL('../', import.meta.url));
 const textExtensions = new Set(['.html', '.css', '.js', '.mjs', '.json', '.md']);
 const excludedDirs = new Set(['.git', '.github', '.secrets', '.cache', '.codex', '.playwright-cli', 'node_modules', '_site', 'dist', 'build', 'coverage', 'tmp', 'temp', 'output', 'test-results', 'playwright-report', 'logs', 'screenshots']);
 const commonUnicodeRanges = 'U+0000-00FF,U+2000-206F,U+3000-303F';
@@ -214,11 +214,16 @@ export function createFontCache(root, { background = false } = {}) {
 }
 
 async function main() {
-    const args = process.argv.slice(2);
+    const argv = process.argv.slice(2);
+    if (argv.length === 1 && ['--help', '-h'].includes(argv[0])) {
+        console.log('用法 npm run fonts -- [--dir 项目目录] [--core | --subset]');
+        return;
+    }
+    const { root, args } = parseDirectoryArgs(argv);
     const unknown = args.filter(argument => !['--subset', '--core'].includes(argument));
     if (unknown.length) throw new Error(`未知参数：${unknown.join(', ')}。可用参数为 --subset 或 --core。`);
     if (args.includes('--subset') && args.includes('--core')) throw new Error('--subset 与 --core 不能同时使用。');
-    const cache = createFontCache(await realpath(projectRoot));
+    const cache = createFontCache(await realpath(root));
     await cache.build({ coreOnly: args.includes('--core'), subsetMode: args.includes('--subset'), log: console.log });
     console.log('字体缓存已生成：.cache/fonts/');
 }

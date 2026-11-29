@@ -13,6 +13,7 @@ help() {
   init [域名] [模式]    创建 .env、准备镜像、初始化空数据并交互设置密码
   up / down           启动 / 停止服务，保留所有卷
   status / logs       查看状态 / 跟踪最近日志
+  exec [-T] 命令 [参数] 在应用运行目录执行命令，-T 用于非交互脚本
   backup              短暂停写，生成并校验宿主机备份
   verify 备份名称      校验完整备份
   restore 备份名称     两次确认、停机、备份当前状态后恢复
@@ -206,6 +207,13 @@ case "$command" in
         ;;
     status) dc ps ;;
     logs) dc logs --tail 100 -f ;;
+    exec)
+        shift
+        exec_options=()
+        if [[ "${1:-}" == -T ]]; then exec_options=(-T); shift; fi
+        [[ $# -gt 0 ]] || fail '用法 bash scripts/deploy.sh exec [-T] 命令 [参数]'
+        dc exec "${exec_options[@]}" -w /var/lib/travel-diary app "$@"
+        ;;
     backup)
         running=false; if app_running; then running=true; fi
         dc stop app

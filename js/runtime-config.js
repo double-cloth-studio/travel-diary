@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { normalizeBasePath, normalizePublicOrigin } = require('./deployment-config.js');
+const { normalizeBasePath, normalizePublicOrigin, normalizeAllowedOrigins, resolveDeploymentOrigin } = require('./deployment-config.js');
 
 const CONFIG_FILENAME = 'travel-diary.config.json';
 const LOCAL_CONFIG_FILENAME = 'travel-diary.config.local.json';
@@ -77,7 +77,7 @@ function loadRuntimeConfig(root, environment = process.env) {
             config[section][field] = type === 'boolean' ? value === 'true'
                 : type === 'integer' ? Number(value) : type === 'json' ? JSON.parse(value) : value;
             validateConfig(config);
-            if (field === 'allowedOrigins') require('./record-store.js').normalizeAllowedOrigins(config.server.allowedOrigins);
+            if (field === 'allowedOrigins') normalizeAllowedOrigins(config.server.allowedOrigins);
         } catch (error) {
             throw new Error(`环境变量 ${name} 无效：${error.message}`);
         }
@@ -85,6 +85,8 @@ function loadRuntimeConfig(root, environment = process.env) {
     const { server, mediaPreviews } = config;
     server.basePath = normalizeBasePath(server.basePath);
     server.publicOrigin = normalizePublicOrigin(server.publicOrigin);
+    const deploymentOrigin = resolveDeploymentOrigin(environment, server.writeMode);
+    if (deploymentOrigin) server.allowedOrigins = server.writeMode === 'remote' ? [server.publicOrigin || deploymentOrigin] : [];
     if (server.publicOrigin && server.writeMode === 'remote') server.allowedOrigins = [server.publicOrigin];
     server.allowedOrigins = [...server.allowedOrigins];
     if (mediaPreviews.browserPath.trim()) mediaPreviews.browserPath = path.resolve(root, mediaPreviews.browserPath.trim());

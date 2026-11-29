@@ -5,6 +5,8 @@ const http = require('node:http');
 const { spawn } = require('node:child_process');
 const { randomBytes } = require('node:crypto');
 const { createHandler } = require('../js/server.js');
+const { findBrowser } = require('../js/browser-path.js');
+const { parseDirectoryArgs } = require('../js/command-options.js');
 const { sourceForPreview } = require('../js/media-preview-store.js');
 const { CONFIG_FILENAME, LOCAL_CONFIG_FILENAME, loadRuntimeConfig } = require('../js/runtime-config.js');
 
@@ -25,24 +27,6 @@ function collectMedia(records) {
         }
     }
     return [...items.values()];
-}
-
-async function findBrowser(explicit) {
-    const executableNames = [
-        'msedge.exe', 'chrome.exe', 'google-chrome', 'chromium', 'chromium-browser', 'microsoft-edge',
-        'Google Chrome', 'Microsoft Edge', 'Contents/MacOS/Google Chrome', 'Contents/MacOS/Microsoft Edge'
-    ];
-    const candidates = explicit ? [explicit, ...executableNames.map(file => path.join(explicit, file))] : [
-        ...[process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)'], process.env.LOCALAPPDATA]
-            .filter(Boolean).flatMap(base => ['Microsoft/Edge/Application/msedge.exe', 'Google/Chrome/Application/chrome.exe'].map(file => path.join(base, file))),
-        '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-        '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
-        ...(process.env.PATH || '').split(path.delimiter).flatMap(base => ['google-chrome', 'chromium', 'chromium-browser', 'microsoft-edge'].map(file => path.join(base, file)))
-    ];
-    for (const candidate of candidates) {
-        try { if ((await fs.stat(candidate)).isFile()) return candidate; } catch { /* 继续查找本机已有浏览器。 */ }
-    }
-    throw new Error(`未找到 Edge 或 Chrome${explicit ? `（指定路径：${explicit}）` : ''}。请通过 --browser、TRAVEL_BROWSER_PATH 或 ${CONFIG_FILENAME} 的 mediaPreviews.browserPath 指定已有浏览器可执行文件或所在目录。`);
 }
 
 async function buildMediaPreviews(root, options = {}) {
@@ -169,20 +153,18 @@ async function buildMediaPreviews(root, options = {}) {
 }
 
 async function main() {
-    const args = process.argv.slice(2);
-    if (args.length === 1 && ['--help', '-h'].includes(args[0])) {
+    const argv = process.argv.slice(2);
+    if (argv.length === 1 && ['--help', '-h'].includes(argv[0])) {
         console.log(`用法：npm run media:previews -- [--dir 项目目录] [--browser 浏览器路径或目录] [--skip-missing]\n依次读取项目目录下的 ${CONFIG_FILENAME} 和 ${LOCAL_CONFIG_FILENAME}，本机配置优先。浏览器优先级为 --browser、TRAVEL_BROWSER_PATH、mediaPreviews.browserPath、自动查找。\n使用已有 Edge / Chrome 批量生成图片、视频和头像缩略图；有效缓存自动跳过。--skip-missing 仅跳过未随项目提供的原文件，解码或写入失败仍报错。`);
         return;
     }
+    const { root, args } = parseDirectoryArgs(argv);
     const options = {};
-    let root = path.resolve(__dirname, '..');
     while (args.length) {
         const arg = args.shift();
         if (arg === '--skip-missing') options.skipMissing = true;
-        else if ((arg === '--dir' || arg === '--browser') && args.length && !args[0].startsWith('--')) {
-            const value = args.shift();
-            if (arg === '--dir') root = path.resolve(value); else options.browser = value;
-        } else throw new Error(`未知参数或缺少参数值：${arg}`);
+        else if (arg === '--browser' && args.length && !args[0].startsWith('--')) options.browser = args.shift();
+        else throw new Error(`未知参数或缺少参数值：${arg}`);
     }
     const result = await buildMediaPreviews(root, options);
     console.log(`缩略图生成完成：新生成 ${result.generated} 项，缓存有效 ${result.cached} 项，失败 ${result.failed} 项。`);

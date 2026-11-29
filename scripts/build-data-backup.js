@@ -1,3 +1,4 @@
+const { parseDirectoryArgs } = require('../js/command-options.js');
 const fs = require('fs/promises');
 const { randomBytes } = require('node:crypto');
 const { Readable } = require('node:stream');
@@ -45,10 +46,16 @@ async function writeDataBackup(root, outputFile) {
 }
 
 async function main() {
-    const root = path.resolve(__dirname, '..');
-    const outputFile = path.resolve(root, process.argv[2] || 'dist/travel-diary-data.zip');
+    const argv = process.argv.slice(2);
+    if (argv.length === 1 && ['--help', '-h'].includes(argv[0])) {
+        console.log('用法 npm run data:archive -- [--dir 项目目录] [输出文件.zip]');
+        return;
+    }
+    const { root, args } = parseDirectoryArgs(argv);
+    if (args.length > 1 || args.some(arg => arg.startsWith('--'))) throw new Error('用法 npm run data:archive -- [--dir 项目目录] [输出文件.zip]');
+    const outputFile = path.resolve(root, args[0] || 'dist/travel-diary-data.zip');
     const result = await writeDataBackup(root, outputFile);
-    process.stdout.write(`Data backup: ${result.outputFile} (${result.bytes} bytes)\n`);
+    process.stdout.write(`数据备份： ${result.outputFile} (${result.bytes} bytes)\n`);
 }
 
 if (require.main === module) {

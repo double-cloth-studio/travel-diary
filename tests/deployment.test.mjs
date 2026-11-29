@@ -52,6 +52,29 @@ test('环境变量错误值明确报告变量名', async t => {
     ]) assert.throws(() => loadRuntimeConfig(root, { [name]: value }), error => error.message.includes(name));
 });
 
+test('容器启动与 exec 配置检查共用来源推导，不依赖入口临时导出的环境变量', async t => {
+    const { root } = await fixture(t);
+    const { resolveServerOptions } = await import('../js/server-options.js');
+    const environment = { SITE_DOMAIN: 'diary.example', SITE_SCHEME: 'https', TRAVEL_WRITE_MODE: 'remote' };
+    assert.deepEqual(loadRuntimeConfig(root, environment).server.allowedOrigins, ['https://diary.example']);
+    assert.deepEqual(resolveServerOptions(['--dir', root], environment).config.server.allowedOrigins, ['https://diary.example']);
+    assert.deepEqual(loadRuntimeConfig(root, { ...environment, TRAVEL_PUBLIC_ORIGIN: 'https://portal.example:63445' })
+        .server.allowedOrigins, ['https://portal.example:63445']);
+    assert.deepEqual(loadRuntimeConfig(root, { ...environment, TRAVEL_WRITE_MODE: 'local' }).server.allowedOrigins, []);
+    assert.deepEqual(resolveServerOptions(['--dir', root, '--write-mode=remote'], { ...environment, TRAVEL_WRITE_MODE: 'local' })
+        .config.server.allowedOrigins, ['https://diary.example']);
+    assert.deepEqual(resolveServerOptions(['--dir', root, '--allowed-origin=https://override.example'], environment)
+        .config.server.allowedOrigins, ['https://override.example']);
+    for (const domain of ['https://diary.example', 'diary.example:9000', 'diary.example/path']) {
+        assert.throws(() => loadRuntimeConfig(root, { ...environment, SITE_DOMAIN: domain }), /SITE_DOMAIN/);
+    }
+    assert.throws(() => loadRuntimeConfig(root, { ...environment, SITE_SCHEME: 'ftp' }), /SITE_SCHEME/);
+    assert.throws(() => loadRuntimeConfig(root, { ...environment, SITE_SCHEME: 'http' }), /HTTP 仅支持只读/);
+    assert.throws(() => resolveServerOptions(['--dir', root, '--write-mode=remote'], {
+        ...environment, SITE_SCHEME: 'http', TRAVEL_WRITE_MODE: 'local'
+    }), /HTTP 仅支持只读/);
+});
+
 test('健康接口不缓存、不泄漏内容，缺少数据返回未就绪，停止可重复调用', async t => {
     const { root } = await fixture(t);
     const { server } = await listenWithRetries(root, 0, false, { generateMediaPreviews: false });
