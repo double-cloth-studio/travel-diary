@@ -105,16 +105,12 @@ try {
     await fs.copyFile(path.join(root, '.env.example'), path.join(root, '.env'));
     for (const [key, value] of Object.entries({
         SITE_DOMAIN: 'diary.test', TRAVEL_OFFLINE: '1', CADDY_CONFIG: './deploy/Caddyfile.internal',
-        TRAVEL_IMAGE: manifest.TRAVEL_IMAGE, CADDY_IMAGE: manifest.CADDY_IMAGE,
-        TRAVEL_DEPLOYMENT_MODE: 'portal', TRAVEL_BASE_PATH: '/diary',
-        TRAVEL_PUBLIC_ORIGIN: 'https://diary.test:63445', TRAVEL_PORTAL_NETWORK: `${project}-shared`,
-        TRAVEL_PORTAL_ALIAS: 'travel-diary', COMPOSE_PROJECT_NAME: project
+        TRAVEL_IMAGE: manifest.TRAVEL_IMAGE, CADDY_IMAGE: manifest.CADDY_IMAGE, COMPOSE_PROJECT_NAME: project
     })) await setConfig(key, value);
-    await docker(['network', 'create', `${project}-shared`]);
 
-    // 使用旧的独立部署模型初始化卷，再由 Portal 复用同一个卷和密码。
-    await docker(['compose', '-p', project, '--env-file', path.join(root, '.env'), '-f', path.join(root, 'compose.yaml'),
-        'run', '--rm', '--no-deps', '-T', 'app', 'node', '-e', `
+    // 启动旧站的实际容器，验证切换后可直接满足 PageHub 的单容器接管条件。
+    const standalone = args => docker(['compose', '-f', 'compose.yaml', '-f', 'compose.offline.yaml', ...args], { cwd: root, env });
+    await standalone(['run', '--rm', '--no-deps', '-T', 'app', 'node', '-e', `
         (async()=>{
             const root='/var/lib/travel-diary';
             await require('/opt/travel-diary/js/server.js').ensureDataStructure(root);
@@ -122,7 +118,20 @@ try {
             await auth.writeAuthConfig(root,await auth.createAuthConfig('483920'));
             require('node:fs').writeFileSync(root+'/data/profile/owner-name.txt','迁移前虚拟用户');
         })().catch(e=>{console.error(e);process.exit(1)});
-    `], { env });
+    `]);
+    await deploy(['up']);
+    assert.ok((await standalone(['ps', '--status', 'running', '-q', 'caddy'])).output.trim());
+    const oldApp = (await standalone(['ps', '-q', 'app'])).output.trim();
+    const oldMounts = JSON.parse((await docker(['inspect', '--format', '{{json .Mounts}}', oldApp])).output);
+    const oldVolume = oldMounts.find(m => m.Destination === '/var/lib/travel-diary').Name;
+    await standalone(['stop', 'caddy', 'app']);
+    await standalone(['rm', '-f', 'caddy']);
+    await docker(['network', 'create', `${project}-shared`]);
+    for (const [key, value] of Object.entries({
+        TRAVEL_DEPLOYMENT_MODE: 'portal', TRAVEL_BASE_PATH: '/diary',
+        TRAVEL_PUBLIC_ORIGIN: 'https://diary.test:63445', TRAVEL_PORTAL_NETWORK: `${project}-shared`,
+        TRAVEL_PORTAL_ALIAS: 'travel-diary'
+    })) await setConfig(key, value);
     await deploy(['init']);
     await setConfig('TRAVEL_WRITE_MODE', 'remote');
     await deploy(['up']);
@@ -132,16 +141,19 @@ try {
     assert.equal(config.networks.portal.external, true);
     const container = (await dc(['ps', '-q', 'app'])).output.trim();
     const inspected = JSON.parse((await docker(['inspect', container])).output)[0];
+    const projectContainers = await docker(['ps', '--all', '--no-trunc', '--filter', `label=com.docker.compose.project=${project}`, '--format', '{{.ID}}']);
+    assert.equal(projectContainers.output.trim(), inspected.Id);
     const volume = inspected.Mounts.find(m => m.Destination === '/var/lib/travel-diary').Name;
     assert.equal(volume, `${project}_runtime`);
+    assert.equal(volume, oldVolume);
     assert.ok(inspected.NetworkSettings.Networks[`${project}-shared`]);
     assert.notEqual(inspected.Config.User, 'root');
     assert.deepEqual(inspected.HostConfig.CapDrop, ['ALL']);
     await appCode(`assert.equal(await fs.readFile('/var/lib/travel-diary/data/profile/owner-name.txt','utf8'),'迁移前虚拟用户');`);
 
-    await fs.mkdir(path.join(root, 'portal'));
+    await fs.mkdir(path.join(root, 'home'));
     await fs.mkdir(path.join(root, 'blog'));
-    await fs.writeFile(path.join(root, 'portal/index.html'), 'portal homepage');
+    await fs.writeFile(path.join(root, 'home/index.html'), 'portal homepage');
     await fs.writeFile(path.join(root, 'blog/index.html'), 'other application');
     let caddyfile = await fs.readFile(path.join(root, 'deploy/Caddyfile.portal.example'), 'utf8');
     await fs.writeFile(path.join(root, 'Caddyfile.shared'), caddyfile);
@@ -155,13 +167,12 @@ try {
     ports: ["127.0.0.1::80"]
     volumes:
       - ./Caddyfile.shared:/etc/caddy/Caddyfile:ro
-      - ./portal:/srv/portal:ro
     networks: [shared]
   home:
     image: ${manifest.CADDY_IMAGE}
     pull_policy: never
     command: [caddy, file-server, --root, /srv, --listen, ':80']
-    volumes: [./portal:/srv:ro]
+    volumes: [./home:/srv:ro]
     networks: [shared]
   blog:
     image: ${manifest.CADDY_IMAGE}
@@ -176,7 +187,7 @@ networks:
 `);
     await gateway(['run', '--rm', '--no-deps', 'gateway', 'caddy', 'validate', '--config', '/etc/caddy/Caddyfile', '--adapter', 'caddyfile']);
     caddyfile = caddyfile.replace('    # 在此添加', '    handle_path /blog/* {\n        reverse_proxy blog:80\n    }\n\n    # 在此添加')
-        .replace('root * /srv/portal\n        file_server', 'reverse_proxy home:80');
+        .replace(/root \* \/srv\/portal\r?\n        file_server/, 'reverse_proxy home:80');
     await fs.writeFile(path.join(root, 'Caddyfile.shared'), caddyfile);
     await gateway(['up', '-d']);
     port = Number((await gateway(['port', 'gateway', '80'])).output.trim().split(':').at(-1));

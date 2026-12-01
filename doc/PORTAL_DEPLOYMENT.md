@@ -128,7 +128,7 @@ SakuraFrp 的目标为 `127.0.0.1:8080`。如果隧道客户端位于其他容�
 
 ## PageHub 受管模式
 
-PageHub 可以复用上述 Portal 能力，将公开入口固定为 `/diary/`，并将应用和共享网关同时接入 `pagehub-ingress`。Travel Diary 仍负责数据格式、认证、备份与恢复工具；PageHub 负责生成受管运行配置、构建并固定镜像、路由、启停、更新、回滚、卸载和操作审计。受管状态下 PageHub 是唯一生命周期协调者，不要同时运行 `deploy.sh update`、`rollback`、`up` 或 `down` 操作相同容器。`backup`、`verify` 和 `doctor` 只能由 PageHub 的受限 Runner 按审核后的固定动作调用，不能把远程元数据直接拼接成宿主机命令。
+PageHub 通过共享网关发布日记，默认入口为 `/diary/`。公开路径由 PageHub 的应用配置决定，应用和网关接入 `pagehub-ingress`。Travel Diary 提供数据格式、认证和原生备份恢复工具。接管完成后，统一通过 `pagehub` 命令管理启停、更新、回滚、备份和恢复。
 
 PageHub 生成的配置应至少满足以下约束。该配置保存在受管部署目录，不是用户需要维护的第二份应用配置。
 
@@ -143,13 +143,27 @@ TRAVEL_PORTAL_NETWORK=pagehub-ingress
 TRAVEL_PORTAL_ALIAS=travel-diary
 TRAVEL_WRITE_MODE=local
 TRAVEL_MEDIA_PREVIEWS_ENABLED=true
-TRAVEL_IMAGE=pagehub-travel-diary:git-完整提交SHA
-BACKUP_DIR=/srv/pagehub/backups/travel-diary
+TRAVEL_IMAGE=pagehub-managed-travel-diary:完整提交SHA
 ```
 
 `SITE_DOMAIN` 只包含域名；`TRAVEL_PUBLIC_ORIGIN` 是不带路径的完整 Origin；应用内基路径使用无末尾斜杠的 `/diary`。共享网关将 `/diary/api/...` 一次性剥离为 `/api/...`，不得重复添加或剥离前缀。应用只暴露 Docker 内部端口 `9000`，PageHub 不启动本项目的 `caddy` service，也不把 `9000`、`80` 或 `443` 发布到宿主机。网络别名必须在 `pagehub-ingress` 中唯一。
 
-迁移已有安装时，PageHub 必须先记录并沿用原 `COMPOSE_PROJECT_NAME`、`runtime` 卷和实际镜像 ID。切换前执行并验证备份，停止原独立 Caddy，再将现有应用接入共享网络。不能以新的项目名启动空卷，也不能执行 `docker compose down -v`、`docker volume rm` 或带卷清理；删除应用登记或容器时默认保留运行卷及备份。镜像回滚只恢复程序版本，不能替代不兼容数据格式所需的授权恢复流程。
+已有独立安装先按下方“从 Standalone 迁移”完成切换，使用 PageHub 网关的 `pagehub-ingress` 作为共享网络。已有 Portal 安装可直接准备接管。在日记部署目录读取原项目名、镜像和挂载，将 PageHub 应用配置的 `deployment.project` 填成同一项目名。PageHub 会检查这个项目的所有容器，包括已停止的容器。列表中应只有 `app`，其 `/var/lib/travel-diary` 应挂载原来的 `<项目名>_runtime` 具名卷。
+
+```bash
+app_id=$(docker compose -f compose.yaml -f compose.portal.yaml ps --all -q app)
+project=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "$app_id")
+docker ps --all --filter "label=com.docker.compose.project=$project" --format '{{.Names}} {{.Status}}'
+docker inspect --format '{{.Image}} {{json .Mounts}}' "$app_id"
+```
+
+在已安装的 PageHub 上执行以下命令，核对计划中的项目名、原镜像 ID、卷名及公开路径后批准。随平台首次安装一起接管时，在 PageHub 源码目录执行 `sudo bash install.sh --config ./pagehub.yaml --adopt`。切换使用日记原生工具备份并校验数据。完成后查看状态，打开配置的公开路径并核对旧日记、媒体和登录。
+
+```bash
+sudo pagehub plan --adopt
+sudo pagehub apply --adopt
+sudo pagehub status
+```
 
 ### 从提交 SHA 构建和核验镜像
 
@@ -157,9 +171,9 @@ BACKUP_DIR=/srv/pagehub/backups/travel-diary
 
 ```bash
 revision='固定的四十位完整提交 SHA'
-docker build --build-arg "VCS_REF=$revision" -t "pagehub-travel-diary:git-$revision" .
+docker build --build-arg "VCS_REF=$revision" -t "pagehub-managed-travel-diary:$revision" .
 docker image inspect --format '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}' \
-  "pagehub-travel-diary:git-$revision"
+  "pagehub-managed-travel-diary:$revision"
 ```
 
 PageHub 应校验输出的 revision 与锁定 SHA 完全一致，并持久化实际镜像 ID、冻结后的受管配置和部署时间；更新与回滚引用已验收的镜像 ID。未传 `VCS_REF` 的本地或离线构建继续可用，标签明确为 `unknown`，不能将其推测成真实提交。
@@ -180,23 +194,27 @@ chmod 600 .env.before-portal
 docker compose config --environment | sed -n 's/^COMPOSE_PROJECT_NAME=//p'
 docker inspect "$(docker compose ps -q app)" --format '{{json .Mounts}}'
 docker compose config --images
-# 在切换配置前停止原自带网关，保留全部卷及 Caddy 状态
+# 在切换配置前停止旧服务，只移除旧网关容器，证书和日记继续保存在原具名卷
 docker compose stop caddy app
-docker network inspect portal >/dev/null 2>&1 || docker network create portal
+docker compose rm -f caddy
+# 通用共享网关使用 portal，准备接入 PageHub 时改为 pagehub-ingress
+network=portal
+docker network inspect "$network" >/dev/null 2>&1 || docker network create "$network"
 ```
 
-编辑 `.env` 的 Portal 配置，`COMPOSE_PROJECT_NAME` 必须使用刚记录的原项目名。保留 `TRAVEL_IMAGE`、备份目录及其他旧配置。在共享网关配置对应路径后执行以下命令。
+编辑 `.env` 的 Portal 配置，`COMPOSE_PROJECT_NAME` 使用刚记录的原项目名，`TRAVEL_PORTAL_NETWORK` 填入上面的网络名。保留 `TRAVEL_IMAGE`、备份目录及其他旧配置。启动后，在共享网关配置对应路径，再执行 `doctor` 验证公开入口。PageHub 在批准接管并建立路由后提供该入口。
 
 ```bash
 bash scripts/deploy.sh init
 bash scripts/deploy.sh up
-bash scripts/deploy.sh doctor
 docker inspect "$(docker compose -f compose.yaml -f compose.portal.yaml ps -q app)" --format '{{json .Mounts}}'
 ```
 
 核对前后 `/var/lib/travel-diary` 的卷名一致，再检查旧日记、媒体、登录和备份。请保持原部署目录或复制固定后的 `.env`，单独移动部署文件会影响 Compose 项目名推导。使用过自定义 `-p`、`COMPOSE_FILE` 或卷覆盖文件的部署须继续保留原设置。
 
 ## 更新、恢复与回滚
+
+以下命令适用于自行管理的 Portal。PageHub 已接管的日记使用 `pagehub backup <应用 ID>`、`pagehub restore <应用 ID> <备份目录>`、`pagehub update <应用 ID>` 和 `pagehub rollback <应用 ID>`。
 
 ```bash
 bash scripts/deploy.sh backup
