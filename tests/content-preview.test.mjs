@@ -47,6 +47,79 @@ test('零字节文件直接显示状态，文本默认收起，空 JSON 与空�
     }
 });
 
+test('远端文本按实际字节限制预览，超限时取消读取，重新展开可显示跨块的中文', async t => {
+    const original = globalThis.document;
+    t.after(() => { globalThis.document = original; });
+    globalThis.document = {
+        createElement() {
+            return { children: [], events: {},
+                append(...items) { this.children.push(...items); },
+                querySelector() { return this.children.find(item => item.className === 'content-file-body'); },
+                remove() { this.removed = true; },
+                addEventListener(name, callback) { this.events[name] = callback; }
+            };
+        }
+    };
+    const scope = createContentPreviewScope();
+    t.after(() => scope.dispose());
+    const limit = 16 * 1024 * 1024;
+    let response;
+    t.mock.method(globalThis, 'fetch', () => Promise.resolve(response));
+    for (const declaredLength of [null, '1', String(limit + 1)]) {
+        let reads = 0;
+        let cancelled = false;
+        const body = new ReadableStream({
+            pull(controller) {
+                reads++;
+                controller.enqueue(new Uint8Array(reads === 1 ? 1 : limit));
+            },
+            cancel() { cancelled = true; }
+        }, { highWaterMark: 0 });
+        response = new Response(body, { headers: declaredLength ? { 'Content-Length': declaredLength } : {} });
+        const entry = await scope.file({ name: 'diary.md', url: '/diary.md' });
+        entry.open = true;
+        await entry.events.toggle();
+        assert.match(entry.children.at(-1).textContent, /文件过大/);
+        assert.equal(reads, Number(declaredLength) > limit ? 0 : 2);
+        assert.equal(cancelled, true);
+        assert.equal(body.locked, false);
+
+        const bytes = new TextEncoder().encode('# 江南📷');
+        response = new Response(new ReadableStream({
+            start(controller) {
+                for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+                controller.close();
+            }
+        }));
+        const errorBody = entry.children.at(-1);
+        entry.open = false;
+        await entry.events.toggle();
+        entry.open = true;
+        await entry.events.toggle();
+        assert.equal(errorBody.removed, true);
+        assert.match(entry.children.at(-1).innerHTML, /<h3>江南📷<\/h3>/);
+    }
+
+    // 精确达到上限仍是可读的文本，最后一个不完整的字符则必须报错。
+    const block = new Uint8Array(1024 * 1024).fill(32);
+    response = new Response(new ReadableStream({
+        start(controller) {
+            for (let bytes = 0; bytes < limit; bytes += block.length) controller.enqueue(block);
+            controller.close();
+        }
+    }));
+    const boundary = await scope.file({ name: 'limit.txt', url: '/limit.txt' });
+    boundary.open = true;
+    await boundary.events.toggle();
+    assert.match(boundary.children.at(-1).innerHTML, /文件仅含空白字符/);
+    response = new Response(Uint8Array.of(0xe6, 0xb1));
+    const truncated = await scope.file({ name: 'partial.txt', url: '/partial.txt' });
+    truncated.open = true;
+    await truncated.events.toggle();
+    assert.equal(truncated.children.at(-1).innerHTML, undefined);
+    assert.match(truncated.children.at(-1).textContent, /utf-8/i);
+});
+
 test('空正文差异区分文件不存在、零字节与空白内容，空预览无需二次展开', () => {
     const record = { desc_md: 'data/empty.md' };
     const comparison = { status: 'added', fields: [], media: [], markdownChanged: true, currentMarkdown: '', markdown: '' };

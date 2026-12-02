@@ -4,6 +4,39 @@ import { createMediaFileLink, showMediaFilePreviewError } from './media-file-lin
 import { createMediaPreview, getMediaPreviewBlob, observeMediaVisibility, isMediaPreviewVisible } from './media-preview.mjs?v=2.1.156';
 import { sourceOf, readSourceText } from './zip-stream.mjs';
 
+const MAXIMUM_TEXT_PREVIEW_BYTES = 16 * 1024 * 1024;
+
+async function readPreviewText(fileSource, size, url, signal) {
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    if (fileSource) return decoder.decode(await readSourceText(fileSource));
+    if (size === 0) return '';
+
+    const response = await fetch(url, {
+        cache: 'no-store', credentials: 'same-origin',
+        signal: AbortSignal.any([signal, AbortSignal.timeout(20000)])
+    });
+    const reader = response.body?.getReader();
+    try {
+        if (!response.ok) throw new Error('内容已变化或不可用，请刷新后重试。');
+        if (Number(response.headers.get('Content-Length')) > MAXIMUM_TEXT_PREVIEW_BYTES) throw new Error('文件过大，请恢复后查看。');
+        if (!reader) return '';
+        let bytes = 0;
+        let text = '';
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) return text + decoder.decode();
+            bytes += value.byteLength;
+            if (bytes > MAXIMUM_TEXT_PREVIEW_BYTES) throw new Error('文件过大，请恢复后查看。');
+            text += decoder.decode(value, { stream: true });
+        }
+    } catch (error) {
+        void reader?.cancel(error).catch(() => {});
+        throw error;
+    } finally {
+        reader?.releaseLock();
+    }
+}
+
 export function markdownPreview(source) {
     const parsed = parseMarkdown(source);
     const title = source.match(/^#\s+(.+)$/m)?.[1];
@@ -105,7 +138,7 @@ export function createContentPreviewScope() {
             if (!/\.(md|json|txt)$/i.test(name)) { heading.textContent += ' · 暂不支持预览'; return entry; }
             let loaded = false;
             const load = async () => {
-                if ((collapsible && !entry.open) || loaded) return;
+                if (disposed || (collapsible && !entry.open) || loaded) return;
                 loaded = true;
                 entry.querySelector('.content-file-body')?.remove();
                 const content = document.createElement('div');
@@ -113,17 +146,8 @@ export function createContentPreviewScope() {
                 content.textContent = '正在读取内容…';
                 entry.append(content);
                 try {
-                    let bytes;
-                    if (sourceSize === 0) bytes = fileSource ? await readSourceText(fileSource) : new Uint8Array();
-                    else if (source) bytes = await readSourceText(sourceOf(source));
-                    else {
-                        const response = await fetch(url, { cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]) });
-                        if (!response.ok) throw new Error('内容已变化或不可用，请刷新后重试。');
-                        if (Number(response.headers.get('Content-Length')) > 16 * 1024 * 1024) throw new Error('文件过大，请恢复后查看。');
-                        bytes = new Uint8Array(await response.arrayBuffer());
-                    }
+                    const text = await readPreviewText(fileSource, sourceSize, url, controller.signal);
                     if (disposed) return;
-                    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
                     if (!text.trim()) content.innerHTML = `<p class="content-preview-empty">${text.length ? '文件仅含空白字符' : '空文件'}</p>`;
                     else if (/\.md$/i.test(name)) content.innerHTML = markdownPreview(text);
                     else if (name === 'data/travel_data.json') {
