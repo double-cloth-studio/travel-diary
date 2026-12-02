@@ -4,7 +4,7 @@ import { loadBrowserModule } from './helpers/browser-modules.mjs';
 
 globalThis.document = { addEventListener() {} };
 const app = await loadBrowserModule(new URL('../js/app.js', import.meta.url), `
-export { renderPhotoViewerCaption, formatMediaFileSize, updatePhotoViewerFileSize };
+export { renderPhotoViewerCaption, formatMediaFileSize, updatePhotoViewerFileSize, clearMediaCaches };
 `);
 delete globalThis.document;
 
@@ -57,6 +57,30 @@ test('待上传文件直接读取 Blob 大小，不对临时地址发起网络�
     const label = { isConnected: true, textContent: '' };
     await app.updatePhotoViewerFileSize({ src: 'blob:pending-upload', blob: new Blob(['hello']) }, label);
     assert.equal(label.textContent, '5 B');
+});
+
+test('同名附件并发查看共用请求，数据刷新后旧请求不会覆盖或清除新大小', async t => {
+    const pending = [];
+    t.mock.method(globalThis, 'fetch', () => new Promise(resolve => pending.push(resolve)));
+    for (const oldStatus of [200, 404]) {
+        const photo = { src: `/replaced-${oldStatus}.jpg` };
+        const label = { isConnected: true };
+        const previous = app.updatePhotoViewerFileSize(photo, label);
+        const duplicate = app.updatePhotoViewerFileSize(photo, { isConnected: true });
+        assert.equal(pending.length, 1);
+        app.clearMediaCaches();
+        label.isConnected = false;
+        const currentLabel = { isConnected: true };
+        const current = app.updatePhotoViewerFileSize(photo, currentLabel);
+        assert.equal(pending.length, 2);
+        pending.pop()(new Response(null, { headers: { 'Content-Length': '1024' } }));
+        await current;
+        pending.pop()(new Response(null, { status: oldStatus, headers: { 'Content-Length': '0' } }));
+        await Promise.all([previous, duplicate]);
+        await app.updatePhotoViewerFileSize(photo, currentLabel);
+        assert.equal(currentLabel.textContent, '1 KB');
+        assert.equal(pending.length, 0);
+    }
 });
 
 test('缺失或无效长度、HTTP 错误及网络失败显示大小未知，之后可重试', async t => {

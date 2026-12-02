@@ -128,6 +128,7 @@ function getRefreshKey() {
 }
 
 function clearMediaCaches() {
+    mediaFileSizeCache.clear();
     clearMediaPreviewCache();
     clearOriginalImageCache();
 }
@@ -788,13 +789,17 @@ function deriveTravelModel(records) {
         };
     });
     const itineraryGroups = buildItineraryGroups(enhancedAsc);
+    const recordsByTrip = new Map();
     const recordsWithTripCounts = enhancedAsc.map((record) => {
         const tripGroup = itineraryGroups.get(record.visitKey);
-        return {
+        const enhanced = {
             ...record,
             tripRecordCount: tripGroup?.count || 0,
             tripGroupLabel: tripGroup?.label || ''
         };
+        if (!recordsByTrip.has(record.visitKey)) recordsByTrip.set(record.visitKey, []);
+        recordsByTrip.get(record.visitKey).push(enhanced);
+        return enhanced;
     });
     const enhancedByRecord = new Map(sortedAsc.map((record, index) => [record, recordsWithTripCounts[index]]));
     const enhanced = records.map(record => enhancedByRecord.get(record));
@@ -822,6 +827,7 @@ function deriveTravelModel(records) {
         records: enhanced,
         recordsDesc,
         recordsById,
+        recordsByTrip,
         years,
         dateRangeLabel,
         countries,
@@ -1024,8 +1030,7 @@ function buildLocationIndex(records) {
             visits: new Set(),
             localities: new Set(),
             areas: new Map(),
-            latestDate: '',
-            searchText: ''
+            latestDate: ''
         };
         country.country = record.country;
         const area = country.areas.get(areaGroupKey) || {
@@ -1039,20 +1044,19 @@ function buildLocationIndex(records) {
             visits: new Set(),
             localities: new Set(),
             latestDate: '',
-            searchText: ''
+            searchParts: []
         };
 
         country.visits.add(getVisitKey(record));
         country.count = country.visits.size;
         country.localities.add(record.locationKey);
         country.latestDate = maxDate(country.latestDate, record.date);
-        country.searchText = `${country.searchText} ${record.searchText || ''}`.toLowerCase();
 
         area.visits.add(getVisitKey(record));
         area.count = area.visits.size;
         area.localities.add(record.locality);
         area.latestDate = maxDate(area.latestDate, record.date);
-        area.searchText = `${area.searchText} ${record.searchText || ''}`.toLowerCase();
+        area.searchParts.push(record.searchText || '');
 
         country.areas.set(areaGroupKey, area);
         countryMap.set(countryKey, country);
@@ -1065,8 +1069,9 @@ function buildLocationIndex(records) {
             labels: getCountryLocationLabels(country),
             localityCount: country.localities.size,
             areas: Array.from(country.areas.values())
-                .map(area => ({
+                .map(({ searchParts, ...area }) => ({
                     ...area,
+                    searchText: searchParts.join(' ').toLowerCase(),
                     visits: undefined,
                     country: country.country,
                     localityCount: area.localities.size,
@@ -1457,7 +1462,7 @@ function renderLedgerSelect(label, key, options, activeValue, settings = {}) {
 function renderArchive(params = {}) {
     const query = (params.q || '').trim().toLowerCase();
     const latest = travelModel.latestRecord;
-    const tripCount = new Set(travelModel.records.map(record => record.visitKey).filter(Boolean)).size;
+    const tripCount = travelModel.recordsByTrip.size;
     const topYear = getTopYearStat(travelModel.yearStats);
     const topMonth = getTopMonthStat(travelModel.monthStats);
     const leadingAdminArea = travelModel.topAdminAreas[0] || null;
@@ -1865,8 +1870,7 @@ function getTripRoutePlaces(records) {
 }
 
 function getTripRecords(key) {
-    return travelModel.records.filter(record => getVisitKey(record) === key)
-        .sort((a, b) => a.date.localeCompare(b.date));
+    return travelModel.recordsByTrip.get(key) || [];
 }
 
 function renderTripNeighbor(trip, direction) {
@@ -1883,12 +1887,7 @@ function renderTrip(params = {}) {
         renderLedger({ view: 'trips' });
         return;
     }
-    const groups = new Map();
-    for (const record of [...travelModel.records].sort((a, b) => a.date.localeCompare(b.date))) {
-        const key = getVisitKey(record);
-        if (!groups.has(key)) groups.set(key, []);
-        groups.get(key).push(record);
-    }
+    const groups = travelModel.recordsByTrip;
     const records = groups.get(params.id);
     const returnHash = serializeRoute({ name: 'ledger', params: { view: 'trips' } });
     if (!records) {
@@ -2852,26 +2851,36 @@ function formatMediaFileSize(bytes) {
     return `${Number((bytes / (1024 ** index)).toFixed(index ? 2 : 0))} ${units[index]}`;
 }
 
+async function fetchMediaFileSize(src) {
+    const response = await fetch(src, {
+        method: 'HEAD',
+        credentials: 'same-origin',
+        signal: AbortSignal.timeout(10000)
+    });
+    const length = response.headers.get('Content-Length');
+    if (!response.ok || !/^\d+$/.test(length || '') || !Number.isSafeInteger(Number(length))) {
+        throw new Error('无法读取文件大小');
+    }
+    return Number(length);
+}
+
 async function updatePhotoViewerFileSize(photo, sizeLabel) {
     if (!sizeLabel) return;
+    let request;
     try {
-        let bytes = photo.blob?.size ?? mediaFileSizeCache.get(photo.src);
+        let bytes = photo.blob?.size;
         if (bytes === undefined) {
-            const response = await fetch(photo.src, {
-                method: 'HEAD',
-                credentials: 'same-origin',
-                signal: AbortSignal.timeout(10000)
-            });
-            const length = response.headers.get('Content-Length');
-            if (!response.ok || !/^\d+$/.test(length || '') || !Number.isSafeInteger(Number(length))) {
-                throw new Error('无法读取文件大小');
+            request = mediaFileSizeCache.get(photo.src);
+            if (!request) {
+                request = fetchMediaFileSize(photo.src);
+                mediaFileSizeCache.set(photo.src, request);
             }
-            bytes = Number(length);
-            mediaFileSizeCache.set(photo.src, bytes);
+            bytes = await request;
         }
         // 仅更新本次渲染的节点，避免快速切换时将旧文件大小写入新文件。
         if (sizeLabel.isConnected) sizeLabel.textContent = formatMediaFileSize(bytes);
     } catch {
+        if (mediaFileSizeCache.get(photo.src) === request) mediaFileSizeCache.delete(photo.src);
         if (sizeLabel.isConnected) sizeLabel.textContent = '大小未知';
     }
 }
@@ -5213,9 +5222,8 @@ function getLedgerRecords(params) {
         const visitMatch = normalized.visit.length === 0
             || normalized.visit.some(value => value === 'repeat' ? record.isRepeated : !record.isRepeated);
         const mediaMatch = matchesMediaFilter(record, normalized.media);
-        const hasNote = hasRecordNoteContent(record);
         const noteMatch = normalized.note.length === 0
-            || normalized.note.some(value => value === 'filled' ? hasNote : !hasNote);
+            || (normalized.note[0] === 'filled') === hasRecordNoteContent(record);
         const searchMatch = !query || record.searchText.includes(query);
         return yearMatch && monthMatch && countryMatch && adminAreaMatch && localityMatch && visitMatch && mediaMatch && noteMatch && searchMatch;
     });
@@ -5374,18 +5382,12 @@ function renderLedgerEntry(record) {
 }
 
 function getLedgerTrips(filtered) {
-    const groups = new Map();
-    for (const record of travelModel.records) {
-        const key = getVisitKey(record);
-        if (!groups.has(key)) groups.set(key, []);
-        groups.get(key).push(record);
-    }
     const seen = new Set();
     return filtered.flatMap(record => {
         const key = getVisitKey(record);
         if (seen.has(key)) return [];
         seen.add(key);
-        return [{ ...record, tripKey: key, tripRecords: groups.get(key).sort((a, b) => a.date.localeCompare(b.date)) }];
+        return [{ ...record, tripKey: key, tripRecords: getTripRecords(key) }];
     });
 }
 

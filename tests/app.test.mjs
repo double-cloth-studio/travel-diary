@@ -358,6 +358,35 @@ test('全部媒体在空档案或无附件时保留归档入口和空状态', ()
     }
 });
 
+test('归档搜索合并同一区域的正文，保留大小写和跨记录短语的匹配规则', () => {
+    const records = [
+        { admin_area: '江苏省', locality: '苏州市', searchText: 'First Garden' },
+        { admin_area: '浙江省', locality: '杭州市', searchText: '西湖' },
+        { admin_area: '江苏省', locality: '南京市', searchText: 'Second Bridge' }
+    ].map((record, index) => normalizeTravelLocation({ country: '中国', country_code: 'CN', date: '2026-10-01', desc_md: `data/${index}.md`, ...record }));
+    const { left } = app.renderTestSummary(records, 'archive', { q: 'GARDEN SECOND' });
+    assert.match(left, /江苏省/);
+    assert.doesNotMatch(left, /浙江省/);
+    assert.match(app.renderTestSummary(records, 'archive', { q: '西湖 bridge' }).left, /没有找到匹配的地点/);
+    const all = app.renderTestSummary(records, 'archive', { q: '中国' }).left;
+    assert.match(all, /江苏省/);
+    assert.match(all, /浙江省/);
+});
+
+test('行程跨日期排序，同日维持录入顺序，筛选单篇仍显示整段行程', () => {
+    const records = [
+        { date: '2026-10-02', trip_id: 'holiday', locality: '杭州', searchText: '唯一命中' },
+        { date: '2026-10-01', trip_id: 'other', locality: '北京', searchText: '' },
+        { date: '2026-10-01', trip_id: 'holiday', locality: '苏州', searchText: '' },
+        { date: '2026-10-01', trip_id: 'holiday', locality: '南京', searchText: '' }
+    ].map((record, index) => normalizeTravelLocation({ country_code: 'CN', desc_md: `data/${index}.md`, ...record }));
+    const { left } = app.renderTestSummary(records, 'ledger', { q: '唯一命中', view: 'trips' });
+    assert.match(left, /苏州 → 南京 → 杭州/);
+    assert.match(left, /3 篇笔记/);
+    assert.match(left, /打开行程 2/);
+    assert.doesNotMatch(left, /北京/);
+});
+
 test('没有媒体的省份保留记录列表，空附件页提供返回入口', t => {
     const previous = globalThis.requestAnimationFrame;
     globalThis.requestAnimationFrame = () => 1;
