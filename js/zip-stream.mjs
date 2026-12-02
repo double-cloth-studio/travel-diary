@@ -1,6 +1,6 @@
 // 使用固定大小分块与随机读取，避免将大型媒体或整个 ZIP 放入内存。
 export const ZIP_CHUNK_BYTES = 1024 * 1024;
-const MAXIMUM_ZIP_TEXT_BYTES = 16 * 1024 * 1024;
+const MAXIMUM_ZIP_METADATA_BYTES = 16 * 1024 * 1024;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true });
 const table = new Uint32Array(8 * 256);
@@ -75,7 +75,7 @@ export function sourceOf(value) {
 }
 
 export async function readSourceText(source) {
-    if (source.size > MAXIMUM_ZIP_TEXT_BYTES) throw new Error('ZIP 文本或清单不能超过 16 MiB。');
+    if (source.size > MAXIMUM_ZIP_METADATA_BYTES) throw new Error('ZIP 文本或清单不能超过 16 MiB。');
     const bytes = await source.read(0, source.size);
     if (source.checksum !== undefined && ((updateCrc(0xffffffff, bytes) ^ 0xffffffff) >>> 0) !== source.checksum) {
         throw new Error('ZIP 文件校验失败。');
@@ -157,25 +157,35 @@ function endHeaders(count, start, size) {
     return [end64.bytes, locator.bytes, end.bytes];
 }
 
-function checkEntries(entries) {
+function prepareZipDirectory(entries) {
     if (!Array.isArray(entries) || !entries.length || entries.length > 50000) throw new Error('ZIP 文件数量必须为 1 至 50000。');
+    const seen = new Set();
+    let directorySize = 0;
+    const files = entries.map(({ name, data }) => {
+        const encodedName = safeName(name, seen);
+        // 每项包含 46 字节目录头和 28 字节 ZIP64 扩展，文件名按 UTF-8 字节数计。
+        directorySize += 46 + 28 + encodedName.length;
+        if (directorySize > MAXIMUM_ZIP_METADATA_BYTES) throw new Error('ZIP 中央目录不能超过 16 MiB。');
+        return { name, encodedName, data };
+    });
+    return { files, directorySize };
 }
 
 export function zipStreamSize(entries) {
-    checkEntries(entries);
-    return entries.reduce((size, entry) => size + sourceOf(entry.data).size + 30 + 20 + 24 + 46 + 28 + encoder.encode(entry.name).length * 2, 98);
+    const { files, directorySize } = prepareZipDirectory(entries);
+    return files.reduce((size, file) => size + sourceOf(file.data).size + 30 + 20 + 24 + file.encodedName.length, directorySize + 98);
 }
 
 // 数据描述符使导出只需顺序读取一次，pipeline 会将网络背压传到文件读取。
 export async function* createZipStream(entries, { signal, onEntry } = {}) {
-    checkEntries(entries);
+    signal?.throwIfAborted();
+    const { files, directorySize } = prepareZipDirectory(entries);
     const central = [];
-    const seen = new Set();
     let offset = 0;
-    for (const entry of entries) {
+    for (const file of files) {
         signal?.throwIfAborted();
-        const name = safeName(entry.name, seen);
-        const source = sourceOf(entry.data);
+        const name = file.encodedName;
+        const source = sourceOf(file.data);
         const local = localHeader(name, source.size, 0, true);
         for (const part of local) yield part;
         let crc = 0xffffffff;
@@ -185,7 +195,7 @@ export async function* createZipStream(entries, { signal, onEntry } = {}) {
             yield bytes;
         }
         crc = (crc ^ 0xffffffff) >>> 0;
-        await onEntry?.({ name: entry.name, size: source.size, checksum: crc });
+        await onEntry?.({ name: file.name, size: source.size, checksum: crc });
         signal?.throwIfAborted();
         const descriptor = header(24, 0x08074b50);
         descriptor.view.setUint32(4, crc, true);
@@ -195,23 +205,21 @@ export async function* createZipStream(entries, { signal, onEntry } = {}) {
         central.push(...centralHeader(name, source.size, crc, offset, true));
         offset += 30 + name.length + 20 + source.size + 24;
     }
-    const size = central.reduce((sum, part) => sum + part.length, 0);
     yield* central;
-    yield* endHeaders(entries.length, offset, size);
+    yield* endHeaders(files.length, offset, directorySize);
 }
 
 // 浏览器保留原 File/Blob，仅扫描 CRC 并组合小头部，避免拷贝媒体到大数组。
 export async function createZipBlob(entries, onProgress = () => {}) {
-    checkEntries(entries);
+    const { files, directorySize } = prepareZipDirectory(entries);
     const parts = [];
     const central = [];
-    const seen = new Set();
     let offset = 0;
     let processed = 0;
-    const total = entries.reduce((sum, entry) => sum + sourceOf(entry.data).size, 0);
-    for (const entry of entries) {
-        const name = safeName(entry.name, seen);
-        const source = sourceOf(entry.data);
+    const total = files.reduce((sum, file) => sum + sourceOf(file.data).size, 0);
+    for (const file of files) {
+        const name = file.encodedName;
+        const source = sourceOf(file.data);
         let crc = source.cachedCrc;
         if (crc === undefined) {
             crc = 0xffffffff;
@@ -226,13 +234,12 @@ export async function createZipBlob(entries, onProgress = () => {}) {
             processed += source.size;
             onProgress(processed, total);
         }
-        const blob = source.blob || new Blob([entry.data instanceof ByteSource ? await readSourceText(source) : entry.data]);
+        const blob = source.blob || new Blob([file.data instanceof ByteSource ? await readSourceText(source) : file.data]);
         parts.push(...localHeader(name, source.size, crc, false), blob);
         central.push(...centralHeader(name, source.size, crc, offset, false));
         offset += 30 + name.length + 20 + source.size;
     }
-    const size = central.reduce((sum, part) => sum + part.length, 0);
-    return new Blob([...parts, ...central, ...endHeaders(entries.length, offset, size)], { type: 'application/zip' });
+    return new Blob([...parts, ...central, ...endHeaders(files.length, offset, directorySize)], { type: 'application/zip' });
 }
 
 function number64(view, offset) {
@@ -298,7 +305,7 @@ export async function readZipSource(value) {
         start = number64(zip64, 48);
         centralEnd = position;
     }
-    if (!count || count > 50000 || start + centralSize !== centralEnd || centralSize > MAXIMUM_ZIP_TEXT_BYTES) throw new Error('ZIP 目录大小或数量无效。');
+    if (!count || count > 50000 || start + centralSize !== centralEnd || centralSize > MAXIMUM_ZIP_METADATA_BYTES) throw new Error('ZIP 目录大小或数量无效。');
     const bytes = await source.read(start, centralSize);
     const directory = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const seen = new Set();

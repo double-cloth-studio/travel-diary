@@ -96,6 +96,35 @@ test('ZIP64 流与 Blob 包含正确 CRC、长度和数据描述符，并兼容�
     }
 });
 
+test('ZIP64 写入和预检接受恰好 16 MiB 的中央目录，超出一个字节时不读取媒体', async () => {
+    // 每个目录项占 64 KiB，包括固定头、ZIP64 扩展和带多字节字符的唯一文件名。
+    const stem = '旅'.repeat((65536 - 46 - 28 - 8) / 3);
+    const entries = Array.from({ length: 256 }, (_, index) => ({
+        name: String(index).padStart(8, '0') + stem,
+        data: ''
+    }));
+    const streamed = await collect(createZipStream(entries));
+    assert.equal(streamed.length, zipStreamSize(entries));
+    const blob = await createZipBlob(entries);
+    for (const archive of [streamed, blob]) {
+        const parsed = await readZipSource(archive);
+        assert.equal(parsed.length, entries.length);
+        assert.equal(parsed.at(-1).name, entries.at(-1).name);
+    }
+
+    entries.at(-1).name += 'x';
+    let reads = 0;
+    entries[0].data = new ByteSource(1, async () => {
+        reads += 1;
+        return Uint8Array.of(1);
+    });
+    const tooLarge = /ZIP 中央目录不能超过 16 MiB/;
+    assert.throws(() => zipStreamSize(entries), tooLarge);
+    await assert.rejects(createZipStream(entries).next(), tooLarge);
+    await assert.rejects(createZipBlob(entries), tooLarge);
+    assert.equal(reads, 0);
+});
+
 test('随机读取解析跨越 4 GiB 与 40 GiB 的条目和目录，不分配巨大缓冲区', async () => {
     const template = await collect(createZipStream([{ name: 'video.mp4', data: Uint8Array.of(7) }]));
     const dataStart = 30 + 9 + 20;
