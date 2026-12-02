@@ -4,7 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { mkdtemp, mkdir, writeFile, readFile, rm, symlink, access } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { createMediaPreviewStore, sourceForPreview, isPreviewJpeg } from '../js/media-preview-store.js';
+import { createMediaPreviewStore, sourceForPreview, isPreviewJpeg, MAXIMUM_PREVIEW_BYTES } from '../js/media-preview-store.js';
 import { createHandler } from '../js/server.js';
 import previewBuilder from '../scripts/build-media-previews.js';
 import { getMediaPreviewUrl, getMediaPreviewBlob, saveMediaPreview, clearMediaPreviewCache, createMediaPreview } from '../js/media-preview.mjs';
@@ -179,8 +179,13 @@ test('缓存缺失不读取原文件，保存后跨实例复用，源变更拒�
     const updated = await store.get(previewPath);
     assert.equal(updated.image, null);
     assert.notEqual(updated.etag, cached.etag);
-    await assert.rejects(store.put(previewPath, jpeg, cached.etag), { status: 409 });
-    await store.put(previewPath, jpeg, updated.etag);
+    const [oldVersion, currentVersion] = await Promise.allSettled([
+        store.put(previewPath, jpeg, cached.etag), store.put(previewPath, jpeg, updated.etag)
+    ]);
+    assert.equal(oldVersion.status, 'rejected');
+    assert.equal(oldVersion.reason.status, 409);
+    assert.equal(currentVersion.status, 'fulfilled', '同一路径的旧预览失败后，新版本应继续写入');
+    assert.deepEqual(await store.get(previewPath), { image: jpeg, etag: updated.etag });
     assert.equal(await readFile(path.join(root, 'data/photos/trip/image.png'), 'utf8'), 'updated-original');
 });
 
@@ -250,6 +255,33 @@ test('HTTP 自动缓存接口只接受同源小型预览，支持 ETag、HEAD �
     const video = await fetch(base + '/data/videos/trip/video.mp4', { headers: { Range: 'bytes=3-5' } });
     assert.equal(video.status, 206);
     assert.equal(await video.text(), '345');
+});
+
+test('预览上传在已声明或分块数据超限时立即返回 413，后续正常上传仍成功', async t => {
+    const root = await fixture(t);
+    const server = http.createServer(createHandler(root, { generateMediaPreviews: false }));
+    const base = await listenOnFetchSafePort(server);
+    t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
+    const missing = await fetch(base + previewPath);
+    const headers = { Origin: base, 'Content-Type': 'image/jpeg', 'If-Match': missing.headers.get('etag') };
+    for (const chunked of [false, true]) {
+        const status = await new Promise((resolve, reject) => {
+            const req = http.request(base + previewPath, { method: 'PUT', headers: {
+                ...headers, ...(chunked ? { 'Transfer-Encoding': 'chunked' } : { 'Content-Length': MAXIMUM_PREVIEW_BYTES + 1 })
+            } }, res => {
+                res.on('error', reject);
+                res.on('end', () => { req.end(); resolve(res.statusCode); });
+                res.resume();
+            });
+            req.on('error', reject);
+            req.setTimeout(5000, () => req.destroy(new Error('等待预览大小校验超时。')));
+            req.flushHeaders();
+            if (chunked) req.write(Buffer.alloc(MAXIMUM_PREVIEW_BYTES + 1));
+        });
+        assert.equal(status, 413);
+    }
+    assert.equal((await fetch(base + previewPath)).status, 204);
+    assert.equal((await fetch(base + previewPath, { method: 'PUT', headers, body: jpeg })).status, 204);
 });
 
 test('后端浏览器缺失时回退前端压缩，保存后跨服务实例直接复用磁盘缩略图', async t => {

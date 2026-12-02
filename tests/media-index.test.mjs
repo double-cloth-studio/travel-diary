@@ -22,10 +22,14 @@ test('媒体索引跨实例复用哈希，只读取同大小候选，并识别�
     assert.equal(reads, 1);
     assert.equal(first.find(file => file.path.endsWith('IMAGE.PNG')).digest, createHash('sha256').update('first').digest('hex'));
     assert.equal(first.find(file => file.path.endsWith('other.png')).digest, null);
-    const cached = JSON.parse(await fsp.readFile(path.join(root, '.cache/media-index.json'), 'utf8'));
+    const indexFile = path.join(root, '.cache/media-index.json');
+    const cached = JSON.parse(await fsp.readFile(indexFile, 'utf8'));
     assert.equal(cached.version, 1);
+    await fsp.utimes(indexFile, 1000, 1000);
+    const originalTime = (await fsp.stat(indexFile)).mtimeMs;
     assert.deepEqual(await readMediaIndex(root, new Set([5])), first);
     assert.equal(reads, 1, '有效索引不重新读取原媒体内容');
+    assert.equal((await fsp.stat(indexFile)).mtimeMs, originalTime, '内容相同的索引不重新写盘');
     await fsp.writeFile(image, 'other');
     const changed = await readMediaIndex(root, new Set([5]));
     assert.equal(reads, 2);

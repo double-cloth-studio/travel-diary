@@ -147,6 +147,44 @@ test('视频使用正确 MIME 并支持单段 Range 请求与进度拖动', asyn
     assert.equal(quicktime.headers['content-type'], 'video/quicktime');
 });
 
+test('公共资源重验后返回 304，文件更新会使验证器失效，个人路径仍禁止缓存', async () => {
+    const assets = path.join(root, 'assets');
+    await mkdir(assets);
+    const file = path.join(assets, 'theme.txt');
+    await writeFile(file, 'first');
+    const first = await request('/assets/theme.txt?v=1');
+    assert.equal(first.status, 200);
+    assert.equal(first.body, 'first');
+    assert.equal(first.headers['cache-control'], 'private, no-cache');
+    const tag = first.headers.etag;
+    assert.match(tag, /^W\/".+"$/);
+    for (const [method, condition] of [['GET', tag], ['HEAD', `"old", ${tag.slice(2)}`], ['GET', '*']]) {
+        const repeat = await request('/assets/theme.txt?v=1', method, { 'If-None-Match': condition });
+        assert.equal(repeat.status, 304);
+        assert.equal(repeat.headers.etag, tag);
+        assert.equal(repeat.body, '');
+    }
+    const partial = await request('/assets/theme.txt', 'GET', { Range: 'bytes=0-1' });
+    assert.equal(partial.status, 206);
+    assert.equal(partial.body, 'fi');
+    const resumed = await request('/assets/theme.txt', 'GET', { Range: 'bytes=0-1', 'If-Range': tag });
+    assert.equal(resumed.status, 200);
+    assert.equal(resumed.body, 'first');
+    await writeFile(file, 'updated');
+    const updated = await request('/assets/theme.txt?v=1', 'GET', { 'If-None-Match': tag });
+    assert.equal(updated.status, 200);
+    assert.equal(updated.body, 'updated');
+    assert.notEqual(updated.headers.etag, tag);
+
+    await symlink(path.join(root, 'nested'), path.join(assets, 'alias'), process.platform === 'win32' ? 'junction' : 'dir');
+    for (const url of ['/', '/assets/alias/index.html', '/clip.mp4']) {
+        const uncached = await request(url, 'GET', { 'If-None-Match': '*' });
+        assert.equal(uncached.status, 200);
+        assert.match(uncached.headers['cache-control'], /no-store/);
+        assert.equal(uncached.headers.etag, undefined);
+    }
+});
+
 test('端口参数不能越界且被占用时自动尝试后续端口', async () => {
     const parse = args => parseArgs(['--dir', root, ...args]);
     for (const port of ['0', '-1', '65536', '1.5', 'NaN', 'Infinity']) {

@@ -1510,6 +1510,6 @@ function createRecordApi(root, options = {}) {
 }
 
 module.exports = {
-    createRecordApi, isValidHostHeader, isWriterRequestAllowed,
+    createRecordApi, readBody, isValidHostHeader, isWriterRequestAllowed,
     normalizeAllowedOrigins
 };

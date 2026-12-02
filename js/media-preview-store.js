@@ -21,21 +21,21 @@ function sourceForPreview(urlPath) {
 async function safePath(root, relative, createParents = false) {
     const parts = relative.split('/');
     let current = root;
+    let stat;
     for (let index = 0; index < parts.length; index += 1) {
         current = path.join(current, parts[index]);
         const isParent = index < parts.length - 1;
         if (createParents && isParent) await fs.mkdir(current).catch(error => { if (error.code !== 'EEXIST') throw error; });
-        let stat;
         try { stat = await fs.lstat(current); }
         catch (error) {
-            if (createParents && !isParent && error.code === 'ENOENT') return current;
+            if (createParents && !isParent && error.code === 'ENOENT') return { file: current };
             throw error;
         }
         if (stat.isSymbolicLink() || (isParent && !stat.isDirectory()) || (!isParent && !stat.isFile())) {
             throw failure(403, '媒体路径必须是项目内的普通文件。');
         }
     }
-    return current;
+    return { file: current, stat };
 }
 
 function fingerprint(stat) {
@@ -69,22 +69,21 @@ function createMediaPreviewStore(root) {
     async function locate(urlPath, createParents = false) {
         const relativeSource = sourceForPreview(urlPath);
         if (!relativeSource) throw failure(400, '无效的媒体预览路径。');
-        const source = await safePath(root, relativeSource);
-        const signature = fingerprint(await fs.stat(source));
+        const { file: source, stat } = await safePath(root, relativeSource);
+        const signature = fingerprint(stat);
         const etag = `"${createHash('sha256').update(relativeSource + signature).digest('hex')}"`;
         return { source, signature, etag, destination: createParents
-            ? await safePath(root, urlPath.slice(1), true) : null };
+            ? (await safePath(root, urlPath.slice(1), true)).file : null };
     }
     return {
       async get(urlPath) {
         const { signature, etag } = await locate(urlPath);
         try {
             const metadata = await safePath(root, `${urlPath.slice(1)}.json`);
-            if ((await fs.stat(metadata)).size <= 4096 && JSON.parse(await fs.readFile(metadata, 'utf8'))?.signature === signature) {
+            if (metadata.stat.size <= 4096 && JSON.parse(await fs.readFile(metadata.file, 'utf8'))?.signature === signature) {
                 const destination = await safePath(root, urlPath.slice(1));
-                const stat = await fs.stat(destination);
-                if (stat.size <= MAXIMUM_PREVIEW_BYTES) {
-                    const image = await fs.readFile(destination);
+                if (destination.stat.size <= MAXIMUM_PREVIEW_BYTES) {
+                    const image = await fs.readFile(destination.file);
                     if (isPreviewJpeg(image)) return { image, etag };
                 }
             }
@@ -95,10 +94,13 @@ function createMediaPreviewStore(root) {
       },
       async put(urlPath, image, expectedEtag) {
         if (!isPreviewJpeg(image)) throw failure(422, '预览必须为最长边不超过 640px 的 JPEG。');
-        if (pending.has(urlPath)) {
-            await pending.get(urlPath);
+        let previous;
+        while ((previous = pending.get(urlPath))) {
+            // 同一版本共享写入结果，新版本等待旧任务释放目标文件后独立写入。
+            if (previous.etag === expectedEtag) await previous.task;
+            else await previous.task.catch(() => {});
             if ((await locate(urlPath)).etag !== expectedEtag) throw failure(409, '媒体已更新，请重新生成预览。');
-            return;
+            if (previous.etag === expectedEtag) return;
         }
         if (pending.size >= 16) throw failure(503, '媒体预览繁忙，请稍后重试。');
         const task = (async () => {
@@ -110,10 +112,10 @@ function createMediaPreviewStore(root) {
                 await fs.writeFile(temporary, image, { flag: 'wx' });
                 if (fingerprint(await fs.stat(source)) !== signature) throw failure(409, '媒体已更新，请重试。');
                 await fs.rename(temporary, destination);
-                await fs.writeFile(metadata, JSON.stringify({ signature }));
+                await fs.writeFile(metadata.file, JSON.stringify({ signature }));
             } finally { await fs.unlink(temporary).catch(() => {}); }
         })();
-        pending.set(urlPath, task);
+        pending.set(urlPath, { task, etag: expectedEtag });
         try { await task; } finally { pending.delete(urlPath); }
       }
     };

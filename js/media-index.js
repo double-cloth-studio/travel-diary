@@ -14,14 +14,20 @@ function fileVersion(stat) {
     return [stat.size, stat.mtimeMs, stat.ctimeMs, stat.birthtimeMs, stat.dev, stat.ino];
 }
 
+function sameVersion(first, second) {
+    return first.length === second.length && first.every((value, index) => value === second[index]);
+}
+
 // 调用方持有统一数据锁。只为本批大小相同的候选读取内容，其余文件保留元数据。
 async function readMediaIndex(root, sizes) {
     await fs.mkdir(path.join(root, '.cache')).catch(error => { if (error.code !== 'EEXIST') throw error; });
     await ordinaryPath(root, '.cache', true);
     let previous = new Map();
+    let previousContents;
     try {
         const file = await ordinaryPath(root, '.cache/media-index.json');
-        const value = JSON.parse(await fs.readFile(file, 'utf8'));
+        previousContents = await fs.readFile(file, 'utf8');
+        const value = JSON.parse(previousContents);
         if (value?.version === 1 && Array.isArray(value.files)) {
             previous = new Map(value.files.filter(item => item && typeof item.path === 'string'
                 && Array.isArray(item.version) && /^[a-f0-9]{64}$/.test(item.digest)).map(item => [item.path, item]));
@@ -44,10 +50,10 @@ async function readMediaIndex(root, sizes) {
             const file = await ordinaryPath(root, name);
             const version = fileVersion(await fs.stat(file));
             const cached = previous.get(name);
-            let digest = cached && JSON.stringify(cached.version) === JSON.stringify(version) ? cached.digest : null;
+            let digest = cached && sameVersion(cached.version, version) ? cached.digest : null;
             if (!digest && sizes.has(version[0])) {
                 digest = await digestSource(await fileSource(file));
-                if (JSON.stringify(fileVersion(await fs.stat(file))) !== JSON.stringify(version)) {
+                if (!sameVersion(fileVersion(await fs.stat(file)), version)) {
                     throw Object.assign(new Error('媒体在检测期间发生变化，请重试。'), { status: 409 });
                 }
             }
@@ -56,9 +62,11 @@ async function readMediaIndex(root, sizes) {
     }
     await walk('data/photos');
     await walk('data/videos');
+    const contents = JSON.stringify({ version: 1, files });
+    if (contents === previousContents) return files;
     const temporary = path.join(root, '.cache', `media-index-${randomBytes(16).toString('hex')}.tmp`);
     try {
-        await fs.writeFile(temporary, JSON.stringify({ version: 1, files }), { flag: 'wx' });
+        await fs.writeFile(temporary, contents, { flag: 'wx' });
         await fs.rename(temporary, path.join(root, '.cache/media-index.json'));
     } finally { await fs.unlink(temporary).catch(() => {}); }
     return files;

@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { createHash } = require('node:crypto');
-const { createRecordApi } = require('./record-store.js');
+const { createRecordApi, readBody } = require('./record-store.js');
 const { readAuthConfig } = require('./auth.js');
 const { createMediaPreviewStore, MAXIMUM_PREVIEW_BYTES } = require('./media-preview-store.js');
 const { createMediaPreviewGenerator } = require('./media-preview-generator.js');
@@ -154,6 +154,16 @@ function safeJoin(rootDir, requestPath) {
 function isWithinRoot(rootDir, targetPath) {
   const relativePath = path.relative(rootDir, targetPath);
   return relativePath !== '..' && !relativePath.startsWith(`..${path.sep}`) && !path.isAbsolute(relativePath);
+}
+
+function isPublicAsset(rootDir, filePath) {
+  return ['assets', 'css', 'js'].includes(path.relative(rootDir, filePath).split(path.sep)[0]);
+}
+
+function matchesEtag(condition, etag) {
+  if (typeof condition !== 'string') return false;
+  const tag = etag.replace(/^W\//, '');
+  return condition.trim() === '*' || condition.split(',').some(value => value.trim().replace(/^W\//, '') === tag);
 }
 
 function isPrivateStaticPath(relativePath) {
@@ -325,7 +335,7 @@ function createHandler(rootDir, options = {}) {
         const etag = `"${createHash('sha256').update(data).digest('hex')}"`;
         const headers = { ...STATIC_SECURITY_HEADERS, 'Content-Type': guessContentType(pathname),
           'Cache-Control': 'private, max-age=0, must-revalidate', ETag: etag };
-        if (req.headers['if-none-match'] === etag) {
+        if (matchesEtag(req.headers['if-none-match'], etag)) {
           res.writeHead(304, headers);
           res.end();
         } else {
@@ -350,20 +360,14 @@ function createHandler(rootDir, options = {}) {
             throw Object.assign(new Error('拒绝跨站缓存写入。'), { status: 403 });
           }
           if (req.headers['content-type'] !== 'image/jpeg') throw Object.assign(new Error('无效的预览类型。'), { status: 415 });
-          const chunks = [];
-          let length = 0;
-          for await (const chunk of req) {
-            length += chunk.length;
-            if (length > MAXIMUM_PREVIEW_BYTES) throw Object.assign(new Error('预览过大。'), { status: 413 });
-            chunks.push(chunk);
-          }
-          await mediaPreviews.put(pathname, Buffer.concat(chunks), req.headers['if-match']);
+          const image = await readBody(req, MAXIMUM_PREVIEW_BYTES);
+          await mediaPreviews.put(pathname, image, req.headers['if-match']);
           res.writeHead(204, { ...STATIC_SECURITY_HEADERS, 'Cache-Control': 'no-store' });
           res.end();
           return;
         }
         let { image, etag } = await mediaPreviews.get(pathname);
-        if (!image && req.method === 'GET' && new URL(req.url, 'http://localhost').searchParams.get('cached') !== '1' && generateMediaPreview) {
+        if (!image && req.method === 'GET' && requestUrl.searchParams.get('cached') !== '1' && generateMediaPreview) {
           try {
             await generateMediaPreview(pathname);
           } catch {
@@ -377,7 +381,7 @@ function createHandler(rootDir, options = {}) {
         if (!image) {
           res.writeHead(204, { ...headers, 'Cache-Control': 'no-store' });
           res.end();
-        } else if (req.headers['if-none-match'] === etag) {
+        } else if (matchesEtag(req.headers['if-none-match'], etag)) {
           res.writeHead(304, headers);
           res.end();
         } else {
@@ -386,7 +390,8 @@ function createHandler(rootDir, options = {}) {
         }
       } catch (error) {
         const status = error.status || (error.code === 'ENOENT' ? 404 : 403);
-        res.writeHead(status, { ...STATIC_SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.writeHead(status, { ...STATIC_SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store',
+          ...(status === 413 ? { Connection: 'close' } : {}) });
         res.end(req.method === 'HEAD' ? undefined : '媒体预览不可用。');
       }
       return;
@@ -433,7 +438,21 @@ function createHandler(rootDir, options = {}) {
         return;
       }
 
-      const requestedRange = req.headers.range;
+      let cacheHeaders = { 'Cache-Control': 'no-cache, no-store, must-revalidate', Pragma: 'no-cache', Expires: '0' };
+      let requestedRange = req.headers.range;
+      // 公共资源允许重新验证。入口和真实文件同时检查，个人内容继续使用原缓存策略。
+      if (isPublicAsset(rootDir, filePath) && isPublicAsset(rootDir, targetPath)) {
+        const version = [stats.dev, stats.ino, stats.size, stats.mtimeMs, stats.ctimeMs].join(':');
+        const etag = `W/"${createHash('sha256').update(version).digest('base64url')}"`;
+        cacheHeaders = { 'Cache-Control': 'private, no-cache', ETag: etag };
+        if (matchesEtag(req.headers['if-none-match'], etag)) {
+          res.writeHead(304, { ...STATIC_SECURITY_HEADERS, ...cacheHeaders, 'Access-Control-Allow-Origin': '*' });
+          res.end();
+          return;
+        }
+        // 文件元数据只能提供弱验证器。分段续传需要强验证器，否则应发送完整文件。
+        if (req.headers['if-range']) requestedRange = undefined;
+      }
       const range = requestedRange ? parseByteRange(requestedRange, stats.size) : null;
       if (requestedRange && !range) {
         res.writeHead(416, {
@@ -451,9 +470,7 @@ function createHandler(rootDir, options = {}) {
         'Content-Length': contentLength,
         'Accept-Ranges': 'bytes',
         ...(range ? { 'Content-Range': `bytes ${range.start}-${range.end}/${stats.size}` } : {}),
-        'Cache-Control': 'no-cache, no-store, must-revalidate',
-        Pragma: 'no-cache',
-        Expires: '0',
+        ...cacheHeaders,
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
         'Access-Control-Allow-Headers': 'X-Requested-With, Content-Type',
