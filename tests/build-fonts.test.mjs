@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, mkdir, readFile, writeFile, cp, rm, stat, symlink } from 'node:fs/promises';
+import fsPromises, { mkdtemp, mkdir, readFile, writeFile, cp, rename, rm, stat, symlink, utimes } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -188,7 +189,8 @@ test('三个构建模式在无 PATH、无 node_modules、禁止联网和外部�
     const source = await readFile(new URL('assets/fonts/LXGWWenKaiMono-Regular.ttf', root));
     const fixture = await subsetFont(source, '旅行日记龘\u{20003}魑魅魍魉', 'U+0000-00FF,U+2000-206F,U+3000-303F');
     for (const name of names) await writeFile(join(directory, 'assets/fonts', `${name}.ttf`), fixture);
-    await writeFile(join(directory, 'index.html'), '<h1>旅行日记\u{20003}\u{10ffff}</h1>');
+    // 让四字节字符跨过 UTF-8 读取块边界，仍须保留完整字形。
+    await writeFile(join(directory, 'index.html'), ' '.repeat(65535) + '\u{20003}<h1>旅行日记\u{10ffff}</h1>');
     await writeFile(join(directory, 'data', 'entry.md'), '旅行');
     for (const path of ['tests/ignored.md', '.cache/ignored.md', 'assets/catalogs/ignored.json']) await writeFile(join(directory, path), '龘');
     await writeFile(join(directory, 'offline.cjs'), `
@@ -249,6 +251,7 @@ syncBuiltinESMExports();
     const core = await readFile(corePath);
     assert.notDeepEqual(core, firstCore);
     assert.ok(readCmap(await decompressFont(core)).includes('龘'.codePointAt(0)));
+    await writeFile(join(directory, 'data/entry.md'), '龘行旅龘');
     const cachedCore = run('--core');
     assert.equal(cachedCore.status, 0, cachedCore.stderr);
     assert.deepEqual(cachedCore.stdout.trim().split(/\r?\n/), [
@@ -256,7 +259,7 @@ syncBuiltinESMExports();
         ...outputs.slice(-3).map((name, index) => `[${index + 1}/3] 缓存有效：.cache/fonts/${name}`),
         '字体缓存已生成：.cache/fonts/'
     ]);
-    assert.deepEqual(await readFile(corePath), core, '相同输入应生成相同字体');
+    assert.deepEqual(await readFile(corePath), core, '正文顺序和重复次数不影响已缓存的字形');
     for (const [index, name] of names.entries()) assert.deepEqual(await readFile(join(directory, '.cache/fonts', `${name}.woff2`)), fullFonts[index]);
     const subset = run('--subset');
     assert.equal(subset.status, 0, subset.stderr);
@@ -269,6 +272,9 @@ syncBuiltinESMExports();
     assert.ok(!subsetMap.includes('魑'.codePointAt(0)));
     assert.ok(subsetMap.includes('龘'.codePointAt(0)), '完整子集模式收集目录文字');
     for (const digit of '0123456789') assert.ok(subsetMap.includes(digit.codePointAt(0)));
+    await writeFile(join(directory, 'data/entry.md'), '旅行');
+    assert.equal(run('--core').status, 0);
+    assert.deepEqual(await readFile(corePath), firstCore, '移除最后一处用字后更新字集');
     const restored = await createFontCache(directory).get('LXGWWenKaiMono-Regular.woff2');
     assert.deepEqual(readCmap(await decompressFont(restored)), readCmap(fixture), '运行请求恢复完整字库以覆盖子集外字符');
     for (const args of [['--unknown'], ['--core', '--subset']]) {
@@ -297,6 +303,93 @@ for (const [file, run] of [
 `);
     const retry = spawnSync(process.execPath, [join(directory, 'retry.mjs')], { encoding: 'utf8', timeout: 30000 });
     assert.equal(retry.status, 0, retry.stderr);
+});
+
+test('并发字重共享文字扫描，热命中跳过源字体，保留修改时间的替换仍会失效', async t => {
+    const directory = await mkdtemp(join(tmpdir(), 'travel-font-source-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const folder = join(directory, 'assets/fonts');
+    await mkdir(folder, { recursive: true });
+    const regular = 'LXGWWenKaiMono-Regular';
+    const medium = 'LXGWWenKaiMono-Medium';
+    const original = await readFile(new URL(`assets/fonts/${regular}.ttf`, root));
+    const first = await subsetFont(original, '旅行龘', 'U+0030-0039');
+    const second = await subsetFont(original, '旅行魑', 'U+0030-0039');
+    const size = Math.max(first.length, second.length);
+    const mtime = new Date('2020-01-01T00:00:00Z');
+    async function writeSource(file, bytes) {
+        const padded = Buffer.alloc(size);
+        bytes.copy(padded);
+        await writeFile(file, padded);
+        await utimes(file, mtime, mtime);
+    }
+    const target = join(folder, `${regular}.ttf`);
+    await writeSource(target, first);
+    await writeSource(join(folder, `${medium}.ttf`), first);
+    await writeFile(join(directory, 'index.html'), '旅行');
+    const entry = join(directory, 'entry.md');
+    await writeFile(entry, '龘魑');
+    const cache = createFontCache(directory);
+    const output = join(directory, '.cache/fonts', `${regular}-core.woff2`);
+    const replacement = join(folder, 'next.ttf');
+    let replaceDuringRebuild = false, replaceDuringScan = false;
+    let fontReads = 0, textReads = 0, scans = 0;
+    const open = fsPromises.open, read = fsPromises.readFile, list = fsPromises.readdir;
+    t.mock.method(fsPromises, 'open', async (file, ...args) => {
+        if (typeof file === 'string' && file.endsWith('.ttf')) fontReads++;
+        if (file === entry) {
+            textReads++;
+            if (replaceDuringScan) {
+                replaceDuringScan = false;
+                await rename(`${entry}.next`, entry);
+            }
+        }
+        return open(file, ...args);
+    });
+    t.mock.method(fsPromises, 'readFile', async (file, ...args) => {
+        if (typeof file === 'string' && file.endsWith('.ttf')) fontReads++;
+        if (replaceDuringRebuild && file === `${output}.json`) {
+            replaceDuringRebuild = false;
+            await rename(replacement, target);
+        }
+        return read(file, ...args);
+    });
+    t.mock.method(fsPromises, 'readdir', async (folder, ...args) => {
+        const entries = await list(folder, ...args);
+        return folder === directory && ++scans % 2 === 0 ? entries.reverse() : entries;
+    });
+    syncBuiltinESMExports();
+    t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+    const [initial] = await Promise.all([regular, medium].map(name => cache.get(`${name}-core.woff2`)));
+    assert.ok(readCmap(await decompressFont(initial)).includes('龘'.codePointAt(0)));
+    assert.equal(fontReads, 2);
+    assert.equal(textReads, 1);
+    await cache.get('diary-kai-core.css');
+    assert.equal(textReads, 1, '同一组文件采用不同枚举顺序时仍命中字符集');
+    assert.equal(fontReads, 2, '热命中不再读取源字体');
+
+    await writeSource(replacement, second);
+    await rename(replacement, target);
+    assert.equal((await stat(target)).mtimeMs, mtime.getTime());
+    const replaced = await cache.get(`${regular}-core.woff2`);
+    const cmap = readCmap(await decompressFont(replaced));
+    assert.ok(cmap.includes('魑'.codePointAt(0)));
+    assert.ok(!cmap.includes('龘'.codePointAt(0)));
+    assert.equal(fontReads, 3);
+
+    await writeFile(output, 'broken');
+    await writeSource(replacement, first);
+    replaceDuringRebuild = true;
+    assert.deepEqual(await cache.get(`${regular}-core.woff2`), initial);
+    assert.deepEqual(await cache.get(`${regular}-core.woff2`), initial);
+    assert.equal(fontReads, 4, '重建期间发生替换时，签名应匹配实际生成字节');
+
+    await writeFile(join(directory, 'index.html'), '旅行日记');
+    await writeFile(`${entry}.next`, '旅行');
+    replaceDuringScan = true;
+    await assert.rejects(cache.get(`${regular}-core.woff2`), /字体输入已发生变化/);
+    const retried = await cache.get(`${regular}-core.woff2`);
+    assert.ok(!readCmap(await decompressFont(retried)).includes('龘'.codePointAt(0)), '失败的扫描可以按照现有文件重试');
 });
 
 test('HTTP 字体缓存冷启动、并发、失效、清理、跨实例复用及生成失败回退', async t => {
@@ -346,10 +439,18 @@ test('HTTP 字体缓存冷启动、并发、失效、清理、跨实例复用及
     assert.equal(await readFile(join(directory, cssPath), 'utf8'), css);
     const coreFile = join(directory, '.cache/fonts/LXGWWenKaiMono-Regular-core.woff2');
     assert.ok(!readCmap(await decompressFont(await readFile(coreFile))).includes('龘'.codePointAt(0)));
-    await writeFile(join(directory, 'data/entry.md'), '旅行龘');
+    const entryPath = join(directory, 'data/entry.md');
+    await writeFile(entryPath, '旅行龘');
+    await utimes(entryPath, 1000, 1000);
     const updatedCss = await (await fetch(url + cssPath)).text();
     assert.notEqual(updatedCss, css);
     assert.ok(readCmap(await decompressFont(await readFile(coreFile))).includes('龘'.codePointAt(0)));
+    await writeFile(entryPath, '旅行魑');
+    await utimes(entryPath, 1000, 1000);
+    assert.notEqual(await (await fetch(url + cssPath)).text(), updatedCss, '等长且 mtime 相同的修改也要失效');
+    const replacedMap = readCmap(await decompressFont(await readFile(coreFile)));
+    assert.ok(replacedMap.includes('魑'.codePointAt(0)));
+    assert.ok(!replacedMap.includes('龘'.codePointAt(0)));
     for (const metadata of ['{', 'null', '[]']) {
         await writeFile(`${fontFile}.json`, metadata);
         await writeFile(fontFile, 'broken');

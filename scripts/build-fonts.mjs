@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
-import { lstat, mkdir, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises';
-import { basename, extname, join, relative, resolve } from 'node:path';
+import { constants, readFileSync } from 'node:fs';
+import { lstat, mkdir, open, readFile, readdir, realpath, rename, unlink, writeFile } from 'node:fs/promises';
+import { extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { compressFont, subsetFont, readCmap, unicodeRanges } from './font-tools.mjs';
@@ -27,44 +27,80 @@ function hash(value) {
     return createHash('sha256').update(value).digest('hex');
 }
 
-function collectProjectText(root, coreOnly) {
+function fileVersion(stat) {
+    return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs, stat.birthtimeNs].join(':');
+}
+
+async function readVersionedFile(file, version, read) {
+    // 不支持 O_NOFOLLOW 的平台仍通过已打开句柄的文件身份核对枚举结果。
+    const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    try {
+        const stat = await handle.stat({ bigint: true });
+        if (!stat.isFile()) throw Object.assign(new Error('字体输入必须是项目内的普通文件。'), { status: 403 });
+        if (fileVersion(stat) !== version) throw new Error('字体输入已发生变化，请重试。');
+        const result = await read(handle);
+        if (fileVersion(await handle.stat({ bigint: true })) !== version) throw new Error('读取期间字体输入发生变化，请重试。');
+        return result;
+    } finally { await handle.close(); }
+}
+
+async function collectProjectText(root, coreOnly, cache) {
     const ignored = coreOnly ? new Set([...excludedDirs, 'assets', 'vendor', 'tests', 'doc', 'scripts']) : excludedDirs;
-    const chunks = [];
-    function collect(directory) {
-        for (const entry of readdirSync(directory, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
+    const files = [];
+    const versions = createHash('sha256');
+    async function collect(directory) {
+        const entries = await readdir(directory, { withFileTypes: true });
+        for (const entry of entries.sort((first, second) => first.name < second.name ? -1 : first.name > second.name ? 1 : 0)) {
             const fullPath = join(directory, entry.name);
-            // 缓存及个人内容目录的链接均不参与文字收集。
-            if (entry.isSymbolicLink()) continue;
             if (entry.isDirectory()) {
-                if (!ignored.has(entry.name) && !entry.name.startsWith('.travel-')) collect(fullPath);
-            } else if (textExtensions.has(extname(entry.name)) && !basename(entry.name).includes('.test.')) {
-                chunks.push(readFileSync(fullPath, 'utf8'), relative(root, fullPath).replaceAll('\\', '/'));
+                if (!ignored.has(entry.name) && !entry.name.startsWith('.travel-')) await collect(fullPath);
+            } else if (entry.isFile() && textExtensions.has(extname(entry.name)) && !entry.name.includes('.test.')) {
+                const stat = await lstat(fullPath, { bigint: true });
+                if (!stat.isFile()) continue;
+                const version = fileVersion(stat);
+                files.push({ fullPath, version });
+                versions.update(fullPath).update(`\0${version}\0`);
             }
         }
     }
-    collect(root);
-    return chunks.join('\n');
+    await collect(root);
+    const version = versions.digest('hex');
+    const previous = cache.get(coreOnly);
+    if (previous?.version === version) return previous.text;
+    const characters = new Set(['\n']);
+    for (const { fullPath, version } of files) {
+        for (const character of relative(root, fullPath).replaceAll('\\', '/')) characters.add(character);
+        await readVersionedFile(fullPath, version, async handle => {
+            for await (const chunk of handle.createReadStream({ encoding: 'utf8', autoClose: false })) {
+                for (const character of chunk) characters.add(character);
+            }
+        });
+    }
+    // 字形仅取决于字符集合，调整段落顺序或重复用字无需重新压缩。
+    const text = [...characters].sort().join('');
+    cache.set(coreOnly, { version, text });
+    return text;
 }
 
 // 和媒体缓存一样逐级检查目录，禁止链接将读写引向项目外。
 async function safePath(root, path, createParents = false) {
     const parts = path.split('/');
     let current = root;
+    let stat;
     for (const [index, part] of parts.entries()) {
         current = join(current, part);
         const parent = index < parts.length - 1;
         if (parent && createParents) await mkdir(current).catch(error => { if (error.code !== 'EEXIST') throw error; });
-        let stat;
-        try { stat = await lstat(current); }
+        try { stat = await lstat(current, { bigint: true }); }
         catch (error) {
-            if (createParents && !parent && error.code === 'ENOENT') return current;
+            if (createParents && !parent && error.code === 'ENOENT') return { file: current };
             throw error;
         }
         if (stat.isSymbolicLink() || (parent ? !stat.isDirectory() : !stat.isFile())) {
             throw Object.assign(new Error('字体路径必须是项目内的普通文件。'), { status: 403 });
         }
     }
-    return current;
+    return { file: current, stat };
 }
 
 async function atomicWrite(path, content) {
@@ -121,44 +157,74 @@ function buildInBackground(options) {
 
 export function createFontCache(root, { background = false } = {}) {
     const pending = new Map();
-    async function generate(name, subsetMode = false) {
+    const textCache = new Map();
+    const pendingText = new Map();
+    const sourceHashes = new Map();
+
+    function scanText(coreOnly) {
+        if (!pendingText.has(coreOnly)) {
+            const task = collectProjectText(root, coreOnly, textCache).finally(() => pendingText.delete(coreOnly));
+            pendingText.set(coreOnly, task);
+        }
+        return pendingText.get(coreOnly);
+    }
+
+    async function readSource({ file, stat }) {
+        const version = fileVersion(stat);
+        const data = await readVersionedFile(file, version, handle => handle.readFile());
+        const digest = hash(data);
+        sourceHashes.set(file, { version, digest });
+        return { data, digest };
+    }
+
+    async function generate(name, subsetMode, projectText) {
         const core = name.endsWith('-core.woff2');
         const job = fontJobs.find(job => `${job.name}${core ? '-core' : ''}.woff2` === name);
         if (!job || (core && job.family !== 'Diary Kai')) {
             throw Object.assign(new Error('无效的字体缓存路径。'), { status: 404 });
         }
-        const source = await readFile(await safePath(root, `assets/fonts/${job.name}.ttf`));
-        const text = core || subsetMode ? collectProjectText(root, core) : '';
-        const signature = hash(Buffer.concat([source, Buffer.from(`${implementationHash}:${core}:${subsetMode}:${text}`)]));
+        const sourceName = `assets/fonts/${job.name}.ttf`;
+        const input = await safePath(root, sourceName);
+        const known = sourceHashes.get(input.file);
+        let source;
+        if (known?.version !== fileVersion(input.stat)) source = await readSource(input);
+        const text = core || subsetMode ? await projectText() : '';
+        const signatureFor = digest => hash(`${digest}:${implementationHash}:${core}:${subsetMode}:${text}`);
+        let signature = signatureFor(source?.digest ?? known.digest);
         const output = `.cache/fonts/${name}`;
         try {
-            const metadata = JSON.parse(await readFile(await safePath(root, `${output}.json`), 'utf8'));
-            const data = await readFile(await safePath(root, output));
-            if (metadata?.signature === signature && metadata.hash === hash(data)) {
-                return { job, data, ranges: metadata.ranges, cached: true };
+            const metadata = JSON.parse(await readFile((await safePath(root, `${output}.json`)).file, 'utf8'));
+            if (metadata?.signature === signature) {
+                const data = await readFile((await safePath(root, output)).file);
+                if (metadata.hash === hash(data)) return { job, data, ranges: metadata.ranges, cached: true };
             }
         } catch (error) {
             if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
         }
-        const options = { source, text, subset: core || subsetMode, core,
+        if (!source) {
+            // 重建时按实际读入的字节生成签名，覆盖校验磁盘缓存期间可能发生的字体替换。
+            source = await readSource(await safePath(root, sourceName));
+            signature = signatureFor(source.digest);
+        }
+        const options = { source: source.data, text, subset: core || subsetMode, core,
             ranges: job.family === 'Diary Kai' ? commonUnicodeRanges : 'U+0000-00FF,U+2000-206F' };
         // 服务端压缩放入内置 Worker，避免大字库阻塞页面、媒体和认证请求。
         const { data, ranges } = await (background ? buildInBackground(options) : buildFont(options));
         const destination = await safePath(root, output, true);
         const metadataPath = await safePath(root, `${output}.json`, true);
-        await atomicWrite(destination, data);
-        await atomicWrite(metadataPath, JSON.stringify({ signature, hash: hash(data), ranges }));
+        await atomicWrite(destination.file, data);
+        await atomicWrite(metadataPath.file, JSON.stringify({ signature, hash: hash(data), ranges }));
         return { job, data, ranges, cached: false };
     }
 
-    async function ensure(name, subsetMode = false) {
+    async function ensure(name, subsetMode = false, projectText = () => scanText(true)) {
         // 相同文件的请求共享任务，不同构建模式等待后重新校验缓存。
-        const previous = pending.get(name);
-        if (previous) {
-            await previous.task.catch(() => {});
+        let previous;
+        while ((previous = pending.get(name))) {
             if (previous.subsetMode === subsetMode) return previous.task;
+            await previous.task.catch(() => {});
         }
-        const task = generate(name, subsetMode);
+        const task = generate(name, subsetMode, projectText);
         const entry = { task, subsetMode };
         pending.set(name, entry);
         try { return await task; }
@@ -167,10 +233,12 @@ export function createFontCache(root, { background = false } = {}) {
 
     async function styles(strict = false, report) {
         const cores = [];
+        let text;
+        const projectText = () => text ??= scanText(true);
         for (const job of fontJobs.filter(job => job.family === 'Diary Kai')) {
             const name = `${job.name}-core.woff2`;
             try {
-                const result = await ensure(name);
+                const result = await ensure(name, false, projectText);
                 cores.push(result);
                 report?.(name, result.cached);
             }
@@ -178,7 +246,7 @@ export function createFontCache(root, { background = false } = {}) {
         }
         const data = fontStyles(cores);
         try {
-            const destination = await safePath(root, '.cache/fonts/diary-kai-core.css', true);
+            const { file: destination } = await safePath(root, '.cache/fonts/diary-kai-core.css', true);
             // 内容相同则复用文件，避免无意义地改变缓存时间。
             const existing = await readFile(destination).catch(error => { if (error.code !== 'ENOENT') throw error; });
             const cached = existing?.equals(data) === true;
@@ -202,9 +270,11 @@ export function createFontCache(root, { background = false } = {}) {
             };
             log?.(`开始处理字体缓存，共 ${total} 项。`);
             if (!coreOnly) {
+                let text;
+                const projectText = () => text ??= scanText(false);
                 for (const job of fontJobs) {
                     const name = `${job.name}.woff2`;
-                    const result = await ensure(name, subsetMode);
+                    const result = await ensure(name, subsetMode, projectText);
                     report(name, result.cached);
                 }
             }
