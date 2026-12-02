@@ -4,8 +4,8 @@ const path = require('node:path');
 const { createHash, randomBytes } = require('node:crypto');
 const { Readable } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
-const { writeDataBackup } = require('./build-data-backup.js');
-const { acquireDataLock, importDataArchive } = require('../js/data-archive.js');
+const { resolveBackupDirectory } = require('./build-data-backup.js');
+const { acquireDataLock, exportDataArchive, importDataArchive } = require('../js/data-archive.js');
 const { fileSource, writeSource } = require('../js/file-stream.js');
 const { ensureDataStructure } = require('../js/server.js');
 
@@ -15,6 +15,18 @@ async function checksum(file) {
     const hash = createHash('sha256');
     for await (const bytes of createReadStream(file)) hash.update(bytes);
     return hash.digest('hex');
+}
+
+async function writeArchive(file, chunks) {
+    const hash = createHash('sha256');
+    let bytes = 0;
+    const input = Readable.from(chunks);
+    input.on('data', chunk => {
+        bytes += chunk.length;
+        hash.update(chunk);
+    });
+    await pipeline(input, createWriteStream(file, { flags: 'wx', mode: 0o600 }));
+    return { bytes, sha256: hash.digest('hex') };
 }
 
 async function ordinaryDirectory(directory) {
@@ -40,18 +52,7 @@ async function recycleEntries(root, relative = '.cache/recycle-bin') {
 }
 
 async function outsideRuntime(root, directory) {
-    // 先解析最近的现有父目录，阻止目录别名绕过边界。
-    const missing = [];
-    let existing = path.resolve(directory);
-    while (true) {
-        try { existing = await fs.realpath(existing); break; }
-        catch (error) {
-            if (error.code !== 'ENOENT') throw error;
-            missing.unshift(path.basename(existing));
-            existing = path.dirname(existing);
-        }
-    }
-    const resolved = path.join(existing, ...missing);
+    const resolved = await resolveBackupDirectory(directory);
     const relative = path.relative(root, resolved);
     if (!relative || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative))) {
         throw new Error('运维备份必须位于整个运行目录之外。');
@@ -65,39 +66,39 @@ async function backupBundle(root, directory) {
     await fs.mkdir(path.dirname(directory), { recursive: true, mode: 0o700 });
     await fs.mkdir(directory, { mode: 0o700 });
     // 独占创建备份目录，已有目标一律报错。失败时保留不带完整清单的产物供诊断。
-    await writeDataBackup(root, path.join(directory, 'data.zip'));
-    const release = await acquireDataLock(root);
+    const archive = await exportDataArchive(root);
+    const files = {};
     try {
+        files['data.zip'] = await writeArchive(path.join(directory, 'data.zip'), archive.stream);
         const { createZipStream } = await import('../js/zip-stream.mjs');
         try { await ordinaryDirectory(path.join(root, '.cache')); }
         catch (error) { if (error.code !== 'ENOENT') throw error; }
         const entries = await recycleEntries(root);
         entries.unshift({ name: '.recycle-backup.json', data: Buffer.from('{"version":1}\n') });
-        await pipeline(Readable.from(createZipStream(entries)),
-            createWriteStream(path.join(directory, 'recycle-bin.zip'), { flags: 'wx', mode: 0o600 }));
-        const files = {};
-        for (const name of ARCHIVES) {
-            files[name] = { bytes: (await fs.stat(path.join(directory, name))).size,
-                sha256: await checksum(path.join(directory, name)) };
-        }
-        await fs.writeFile(path.join(directory, 'manifest.json'), JSON.stringify({ version: 1, files }, null, 2),
-            { flag: 'wx', mode: 0o600 });
-        await verifyBundle(directory);
-        return directory;
-    } finally { await release(); }
+        files['recycle-bin.zip'] = await writeArchive(path.join(directory, 'recycle-bin.zip'), createZipStream(entries));
+    } finally { await archive.release(); }
+    await verifyArchives(directory, files);
+    const temporary = path.join(directory, 'manifest.json.tmp');
+    await fs.writeFile(temporary, JSON.stringify({ version: 1, files }, null, 2), { flag: 'wx', mode: 0o600 });
+    await fs.rename(temporary, path.join(directory, 'manifest.json'));
+    return directory;
 }
 
 async function verifyBundle(directory) {
     await ordinaryDirectory(directory);
     const manifestFile = path.join(directory, 'manifest.json');
-    if (!(await fs.lstat(manifestFile)).isFile() || (await fs.lstat(manifestFile)).isSymbolicLink()) throw new Error('备份清单必须是普通文件。');
+    if (!(await fs.lstat(manifestFile)).isFile()) throw new Error('备份清单必须是普通文件。');
     const manifest = JSON.parse(await fs.readFile(manifestFile, 'utf8'));
-    if (manifest.version !== 1) throw new Error('备份版本无效。');
+    if (manifest?.version !== 1) throw new Error('备份版本无效。');
+    await verifyArchives(directory, manifest.files);
+}
+
+async function verifyArchives(directory, files) {
     const { readZipSource } = await import('../js/zip-stream.mjs');
     for (const name of ARCHIVES) {
         const file = path.join(directory, name);
         const stat = await fs.lstat(file);
-        const expected = manifest.files?.[name];
+        const expected = files?.[name];
         if (!stat.isFile() || stat.isSymbolicLink() || stat.size !== expected?.bytes || await checksum(file) !== expected.sha256) {
             throw new Error(`备份完整性校验失败：${name}`);
         }
@@ -164,8 +165,9 @@ async function restoreBundle(root, directory, { confirm = false, backupDirectory
         }
         throw error;
     } finally {
-        if (!rollbackFailed) await fs.rm(stage, { recursive: true, force: true });
-        await release();
+        try {
+            if (!rollbackFailed) await fs.rm(stage, { recursive: true, force: true });
+        } finally { await release(); }
     }
 }
 

@@ -80,14 +80,16 @@ function validateTextField(record, recordNumber, field, { required = false } = {
     return value;
 }
 
-async function collectFiles(directory, prefix = 'data') {
+async function collectFiles(directory, signal, prefix = 'data') {
+    signal?.throwIfAborted();
     const entries = [];
     for (const item of await fs.readdir(directory, { withFileTypes: true })) {
+        signal?.throwIfAborted();
         const filePath = path.join(directory, item.name);
         const archivePath = `${prefix}/${item.name}`;
         const stat = await fs.lstat(filePath);
         if (stat.isSymbolicLink()) throw failure(403, `数据目录包含链接，无法导出：${archivePath}`);
-        if (stat.isDirectory()) entries.push(...await collectFiles(filePath, archivePath));
+        if (stat.isDirectory()) entries.push(...await collectFiles(filePath, signal, archivePath));
         else if (stat.isFile()) entries.push({ name: archivePath, data: await fileSource(filePath) });
         else throw failure(400, `数据目录包含不支持的文件类型：${archivePath}`);
     }
@@ -103,7 +105,8 @@ async function exportDataArchive(root, selectedPaths = null, { signal } = {}) {
         const stat = await fs.lstat(dataDir);
         if (stat.isSymbolicLink() || !stat.isDirectory()) throw failure(403, 'data 必须是项目内的普通目录。');
         await require('./recycle-bin.js').migrateLegacyTrash(root);
-        let entries = await collectFiles(dataDir);
+        let entries = await collectFiles(dataDir, signal);
+        signal?.throwIfAborted();
         if (!entries.length) throw failure(400, 'data 目录为空，无法导出。');
         const secretsDir = path.join(root, '.secrets');
         await fs.mkdir(secretsDir, { recursive: true });
@@ -136,8 +139,11 @@ async function exportDataArchive(root, selectedPaths = null, { signal } = {}) {
             try {
                 const records = selectBackupRecords(await readBackupRecords(entries), selectedPaths);
                 entries = recordBackupEntries(entries, records, { includeAuth: true });
-                await validateImportedRecords(entries);
-            } catch (error) { throw failure(error.status || 400, error.message); }
+                await validateImportedRecords(entries, signal);
+            } catch (error) {
+                signal?.throwIfAborted();
+                throw failure(error.status || 400, error.message);
+            }
         }
         const { createZipStream, zipStreamSize } = await import('./zip-stream.mjs');
         const size = zipStreamSize(entries);
@@ -168,9 +174,11 @@ async function exportDataArchive(root, selectedPaths = null, { signal } = {}) {
     }
 }
 
-async function validateImportedRecords(entries) {
-    const [{ isValidDateString }, { isSafeAsciiFileName }, { MAXIMUM_RECORD_MEDIA_ITEMS }] = await Promise.all([
-        import('./analytics.mjs'), import('./slug.mjs'), import('./file-limits.mjs')
+async function validateImportedRecords(entries, signal) {
+    const [{ isValidDateString }, { isSafeAsciiFileName }, { MAXIMUM_RECORD_MEDIA_ITEMS },
+        { validRecordIdentity, recordIdentity }, { readSourceText }] = await Promise.all([
+        import('./analytics.mjs'), import('./slug.mjs'), import('./file-limits.mjs'),
+        import('./record-identity.mjs'), import('./zip-stream.mjs')
     ]);
     const files = new Map(entries.map(entry => [entry.name, entry.data]));
     const index = files.get('data/travel_data.json');
@@ -182,15 +190,16 @@ async function validateImportedRecords(entries) {
     const recordIds = new Set();
     let missingMediaReferences = 0;
     for (const [indexValue, record] of records.entries()) {
+        signal?.throwIfAborted();
         const recordNumber = indexValue + 1;
         if (!record || typeof record !== 'object' || Array.isArray(record)) {
             throw failure(400, `备份中的旅行记录第 ${recordNumber} 项必须是对象。`);
         }
-        const { validRecordIdentity, recordIdentity } = await import('./record-identity.mjs');
-        if (!validRecordIdentity(recordIdentity(record)) || recordIds.has(recordIdentity(record))) {
+        const id = recordIdentity(record);
+        if (!validRecordIdentity(id) || recordIds.has(id)) {
             throw failure(400, '备份中的记录固定标识无效或重复。');
         }
-        recordIds.add(recordIdentity(record));
+        recordIds.add(id);
         const date = validateTextField(record, recordNumber, 'date', { required: true });
         if (!isValidDateString(date)) {
             throw failure(400, `备份中的旅行记录第 ${recordNumber} 项 date 必须是有效的 YYYY-MM-DD 日期。`);
@@ -218,7 +227,6 @@ async function validateImportedRecords(entries) {
         if (!files.has(markdownPath)) {
             throw failure(400, `备份中的旅行记录第 ${recordNumber} 项缺少正文文件。`);
         }
-        const { readSourceText } = await import('./zip-stream.mjs');
         decodeUtf8(await readSourceText(files.get(markdownPath)), markdownPath);
 
         const photoFolder = validateTextField(record, recordNumber, 'photo_folder');

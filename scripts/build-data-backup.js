@@ -6,22 +6,27 @@ const { pipeline } = require('node:stream/promises');
 const path = require('path');
 const { exportDataArchive } = require('../js/data-archive.js');
 
+// 解析最近的现有目录。Windows 上不存在的盘符或网络共享可能连根目录也无法解析。
+async function resolveBackupDirectory(directory) {
+    let ancestor = path.resolve(directory);
+    const missing = [];
+    while (true) {
+        try { return path.join(await fs.realpath(ancestor), ...missing.reverse()); }
+        catch (error) {
+            const parent = path.dirname(ancestor);
+            if (error.code !== 'ENOENT' || parent === ancestor) throw error;
+            missing.push(path.basename(ancestor));
+            ancestor = parent;
+        }
+    }
+}
+
 async function writeDataBackup(root, outputFile) {
     root = await fs.realpath(root);
     outputFile = path.resolve(outputFile);
     if (path.extname(outputFile).toLowerCase() !== '.zip') throw new Error('备份文件必须使用 .zip 扩展名。');
     // 检查真实父目录，避免通过目录别名把备份写回个人数据或认证目录。
-    let ancestor = path.dirname(outputFile);
-    const missing = [];
-    while (true) {
-        try { ancestor = await fs.realpath(ancestor); break; }
-        catch (error) {
-            if (error.code !== 'ENOENT') throw error;
-            missing.unshift(path.basename(ancestor));
-            ancestor = path.dirname(ancestor);
-        }
-    }
-    outputFile = path.join(ancestor, ...missing, path.basename(outputFile));
+    outputFile = path.join(await resolveBackupDirectory(path.dirname(outputFile)), path.basename(outputFile));
     const relative = path.relative(root, outputFile);
     if (['data', '.secrets', '.cache'].includes(relative.split(path.sep)[0].toLowerCase())) {
         throw new Error('备份必须保存到 data、.secrets 和 .cache 之外，例如 dist 目录。');
@@ -65,4 +70,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { writeDataBackup };
+module.exports = { resolveBackupDirectory, writeDataBackup };

@@ -137,6 +137,26 @@ test('运维备份恢复包含媒体、密码、回收站，保留恢复前备�
     await verifyBundle(path.join(base, 'before-restore'));
 });
 
+test('归档在落盘后发生变化时不发布完成清单，并释放数据锁供重试', async t => {
+    const { root, base } = await fixture(t);
+    const directory = path.join(base, 'incomplete');
+    const archiveFile = path.join(directory, 'recycle-bin.zip');
+    const lstat = fs.lstat;
+    const damaged = t.mock.method(fs, 'lstat', async (file, ...args) => {
+        if (file === archiveFile) {
+            const handle = await fs.open(file, 'r+');
+            try { await handle.write(Buffer.from([0]), 0, 1, 0); }
+            finally { await handle.close(); }
+        }
+        return lstat(file, ...args);
+    });
+    await assert.rejects(backupBundle(root, directory), /完整性校验失败/);
+    damaged.mock.restore();
+    await assert.rejects(fs.stat(path.join(directory, 'manifest.json')), { code: 'ENOENT' });
+    await assert.rejects(fs.stat(path.join(root, '.travel-data.lock')), { code: 'ENOENT' });
+    await verifyBundle(await backupBundle(root, path.join(base, 'retry')));
+});
+
 test('损坏备份、链接和路径穿越在恢复当前数据前拒绝', async t => {
     const { root, base } = await fixture(t);
     const directory = path.join(base, 'backup');

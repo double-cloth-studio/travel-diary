@@ -17,7 +17,7 @@ import { AUTH_CONFIG, AUTH_PASSWORD, installAuth } from './helpers/auth.mjs';
 
 const require = createRequire(import.meta.url);
 const { clearTravelData, exportDataArchive: exportStream, importDataArchive } = require('../js/data-archive.js');
-const { writeDataBackup } = require('../scripts/build-data-backup.js');
+const { resolveBackupDirectory, writeDataBackup } = require('../scripts/build-data-backup.js');
 
 async function exportDataArchive(root) {
     const archive = await exportStream(root);
@@ -60,6 +60,26 @@ test('导出时自动创建缺失的 .secrets 并提示设置访问密码', asyn
     await fs.writeFile(path.join(root, 'data/travel_data.json'), '[]');
     await assert.rejects(exportDataArchive(root), error => error.code === 'AUTH_NOT_CONFIGURED' && error.status === 503);
     assert.equal((await fs.stat(path.join(root, '.secrets'))).isDirectory(), true);
+});
+
+test('准备备份时取消会停止枚举目录项并释放锁', async t => {
+    const root = await fixture(t);
+    const controller = new AbortController();
+    const readdir = fs.readdir;
+    t.mock.method(fs, 'readdir', async (directory, options) => {
+        const entries = await readdir(directory, options);
+        if (directory === path.join(root, 'data')) controller.abort(new Error('下载已取消'));
+        return entries;
+    });
+    const lstat = fs.lstat;
+    let visitedAfterCancel = 0;
+    t.mock.method(fs, 'lstat', (file, ...args) => {
+        if (controller.signal.aborted) visitedAfterCancel += 1;
+        return lstat(file, ...args);
+    });
+    await assert.rejects(exportStream(root, null, { signal: controller.signal }), /下载已取消/);
+    assert.equal(visitedAfterCancel, 0);
+    await assert.rejects(fs.stat(path.join(root, '.travel-data.lock')), { code: 'ENOENT' });
 });
 
 test('完整 ZIP 包含 data 与认证配置，并可恢复访问密码', async t => {
@@ -305,4 +325,17 @@ test('命令行备份拒绝覆盖数据、认证及缓存目录，失败后不�
     await writeDataBackup(root, path.join(root, 'dist/backup.zip'));
     await writeDataBackup(root, path.join(root, 'dist/backup.zip'));
     assert.ok((await fs.stat(path.join(root, 'dist/backup.zip'))).size > 0);
+});
+
+test('备份目标所在文件系统的根目录不可用时立即返回原始错误', async t => {
+    const root = path.parse(os.tmpdir()).root;
+    const missing = Object.assign(new Error('备份卷不可用'), { code: 'ENOENT' });
+    const visited = new Set();
+    t.mock.method(fs, 'realpath', async directory => {
+        assert.ok(!visited.has(directory), '同一父目录最多访问一次');
+        visited.add(directory);
+        throw missing;
+    });
+    await assert.rejects(resolveBackupDirectory(path.join(root, 'backup')), error => error === missing);
+    assert.ok(visited.has(root));
 });
