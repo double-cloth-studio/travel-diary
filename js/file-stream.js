@@ -9,9 +9,9 @@ function fileVersion(stat) {
     return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs, stat.birthtimeNs].join(':');
 }
 
-async function fileSource(file) {
+async function fileSource(file, knownStat) {
     const { ByteSource, ZIP_CHUNK_BYTES, updateCrc } = await import('./zip-stream.mjs');
-    const stat = await fsp.stat(file, { bigint: true });
+    const stat = knownStat ?? await fsp.stat(file, { bigint: true });
     const size = Number(stat.size);
     const source = new ByteSource(size, async (offset, length) => {
         const handle = await fsp.open(file, 'r');

@@ -1,27 +1,17 @@
-const { sortTravelData } = require('./sort-travel-data.js');
+const { ensureDataStructure } = require('./data-init.js');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { createHash } = require('node:crypto');
-const { createRecordApi, readBody } = require('./record-store.js');
+const { createRecordApi } = require('./record-store.js');
+const { createAssetHandler, safeJoin } = require('./asset-handler.js');
+const { STATIC_SECURITY_HEADERS, parseByteRange } = require('./http-response.js');
 const { readAuthConfig } = require('./auth.js');
-const { createMediaPreviewStore, MAXIMUM_PREVIEW_BYTES } = require('./media-preview-store.js');
 const { createMediaPreviewGenerator } = require('./media-preview-generator.js');
 const { CONFIG_FILENAME, LOCAL_CONFIG_FILENAME, loadRuntimeConfig } = require('./runtime-config.js');
 const { normalizeBasePath } = require('./deployment-config.js');
 
 const { parseArgs, resolveServerOptions } = require('./server-options.js');
-
-const STATIC_SECURITY_HEADERS = Object.freeze({
-  'X-Travel-Media-Cache': 'disk-v1',
-  'Content-Security-Policy': "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; connect-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'",
-  'Cross-Origin-Opener-Policy': 'same-origin',
-  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
-  'Referrer-Policy': 'no-referrer',
-  'X-Content-Type-Options': 'nosniff',
-  'X-Frame-Options': 'DENY'
-});
 
 function printHelpAndExit() {
   const message = `
@@ -71,195 +61,15 @@ function getLocalIp() {
   return '127.0.0.1';
 }
 
-function guessContentType(filePath) {
-  const extension = path.extname(filePath).toLowerCase();
-
-  switch (extension) {
-    case '.html':
-      return 'text/html; charset=utf-8';
-    case '.css':
-      return 'text/css; charset=utf-8';
-    case '.mjs':
-    case '.js':
-      return 'text/javascript; charset=utf-8';
-    case '.json':
-      return 'application/json; charset=utf-8';
-    case '.md':
-      return 'text/markdown; charset=utf-8';
-    case '.svg':
-      return 'image/svg+xml';
-    case '.png':
-      return 'image/png';
-    case '.jpg':
-    case '.jpeg':
-      return 'image/jpeg';
-    case '.gif':
-      return 'image/gif';
-    case '.webp':
-      return 'image/webp';
-    case '.mp4':
-    case '.m4v':
-      return 'video/mp4';
-    case '.mov':
-      return 'video/quicktime';
-    case '.webm':
-      return 'video/webm';
-    case '.ogv':
-    case '.ogg':
-      return 'video/ogg';
-    case '.ico':
-      return 'image/x-icon';
-    case '.woff':
-      return 'font/woff';
-    case '.woff2':
-      return 'font/woff2';
-    case '.ttf':
-      return 'font/ttf';
-    default:
-      return 'application/octet-stream';
-  }
-}
-
-function parseByteRange(value, size) {
-  if (typeof value !== 'string' || !value.startsWith('bytes=') || value.includes(',') || size <= 0) return null;
-  const match = /^bytes=(\d*)-(\d*)$/.exec(value.trim());
-  if (!match || (!match[1] && !match[2])) return null;
-  let start;
-  let end;
-  if (!match[1]) {
-    const suffixLength = Number(match[2]);
-    if (!Number.isSafeInteger(suffixLength) || suffixLength <= 0) return null;
-    start = Math.max(0, size - suffixLength);
-    end = size - 1;
-  } else {
-    start = Number(match[1]);
-    end = match[2] ? Number(match[2]) : size - 1;
-    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= size || end < start) return null;
-    end = Math.min(end, size - 1);
-  }
-  return { start, end };
-}
-
-function safeJoin(rootDir, requestPath) {
-  const normalizedPath = requestPath.replace(/\\/g, '/').replace(/^\/+/, '');
-  if (normalizedPath.includes('\0') || normalizedPath.includes(':')) return null;
-  const resolvedPath = path.resolve(rootDir, normalizedPath);
-  if (!isWithinRoot(rootDir, resolvedPath)) {
-    return null;
-  }
-
-  return resolvedPath;
-}
-
-function isWithinRoot(rootDir, targetPath) {
-  const relativePath = path.relative(rootDir, targetPath);
-  return relativePath !== '..' && !relativePath.startsWith(`..${path.sep}`) && !path.isAbsolute(relativePath);
-}
-
-function isPublicAsset(rootDir, filePath) {
-  return ['assets', 'css', 'js'].includes(path.relative(rootDir, filePath).split(path.sep)[0]);
-}
-
-function matchesEtag(condition, etag) {
-  if (typeof condition !== 'string') return false;
-  const tag = etag.replace(/^W\//, '');
-  return condition.trim() === '*' || condition.split(',').some(value => value.trim().replace(/^W\//, '') === tag);
-}
-
-function isPrivateStaticPath(relativePath) {
-  const parts = relativePath.replace(/\\/g, '/').split('/').filter(Boolean);
-  return parts.some(part => part.startsWith('.') || /\.(?:zip|bak|tmp)$/i.test(part))
-    || parts.some(part => [CONFIG_FILENAME, LOCAL_CONFIG_FILENAME].includes(part.toLowerCase()))
-    || ['dist', 'build', 'output', 'tmp', 'temp', 'node_modules', '_site', 'coverage'].includes(parts[0]?.toLowerCase());
-}
-
-async function ensureDataStructure(rootDir) {
-  const resolvedRoot = await fs.promises.realpath(rootDir);
-  const directories = ['.secrets', '.cache', 'data', 'data/travel-diary', 'data/photos', 'data/videos', 'data/profile'];
-  let secretsCreated = false;
-
-  for (const relativePath of directories) {
-    const directory = path.join(resolvedRoot, ...relativePath.split('/'));
-    let created = false;
-    try {
-      await fs.promises.mkdir(directory);
-      created = true;
-    } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-    }
-    if (relativePath === '.secrets') secretsCreated = created;
-    const stats = await fs.promises.lstat(directory);
-    if (stats.isSymbolicLink() || !stats.isDirectory()) {
-      throw new Error(`${relativePath} 必须是项目内的普通目录。`);
-    }
-    const realDirectory = await fs.promises.realpath(directory);
-    if (!isWithinRoot(resolvedRoot, realDirectory)) {
-      throw new Error(`${relativePath} 不能指向项目目录之外。`);
-    }
-  }
-
-  const initialFiles = [
-    {
-      path: path.join(resolvedRoot, 'data', 'travel_data.json'),
-      content: Buffer.from('[]\n', 'utf8'),
-      label: 'data/travel_data.json'
-    },
-    {
-      path: path.join(resolvedRoot, 'data', 'profile', 'profile-picture.png'),
-      content: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5uoAAAAASUVORK5CYII=', 'base64'),
-      label: 'data/profile/profile-picture.png'
-    }
-  ];
-
-  for (const file of initialFiles) {
-    let handle;
-    let created = false;
-    try {
-      handle = await fs.promises.open(file.path, 'wx');
-      created = true;
-      await handle.writeFile(file.content);
-      await handle.sync();
-    } catch (error) {
-      if (error.code !== 'EEXIST') {
-        if (handle) await handle.close().catch(() => {});
-        if (created) await fs.promises.unlink(file.path).catch(() => {});
-        throw error;
-      }
-    } finally {
-      if (handle) await handle.close().catch(() => {});
-    }
-
-    const stats = await fs.promises.lstat(file.path);
-    if (stats.isSymbolicLink() || !stats.isFile()) {
-      throw new Error(`${file.label} 必须是项目内的普通文件。`);
-    }
-  }
-
-  await sortTravelData(resolvedRoot);
-
-  const authFile = path.join(resolvedRoot, '.secrets', 'auth.json');
-  let authConfigured = false;
-  try {
-    const authStat = await fs.promises.lstat(authFile);
-    if (authStat.isSymbolicLink() || !authStat.isFile()) {
-      throw new Error('.secrets/auth.json 必须是项目内的普通文件。');
-    }
-    authConfigured = true;
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
-  return { authConfigured, secretsCreated };
-}
-
 function createHandler(rootDir, options = {}) {
   rootDir = fs.realpathSync(rootDir);
   const config = options.runtimeConfig ?? loadRuntimeConfig(rootDir);
   const basePath = normalizeBasePath(options.basePath ?? config.server.basePath);
   const writeMode = options.writeMode ?? config.server.writeMode;
-  const mediaPreviews = createMediaPreviewStore(rootDir);
-  let fontCache;
   const generateMediaPreview = (options.generateMediaPreviews ?? config.mediaPreviews.enabled)
     ? createMediaPreviewGenerator(rootDir, undefined, config.mediaPreviews) : null;
+  if (options.lifecycle) options.lifecycle.closeMediaPreviews = generateMediaPreview?.close;
+  const serveAsset = createAssetHandler(rootDir, { basePath, generateMediaPreview });
   const recordApi = createRecordApi(rootDir, {
     writeMode,
     allowedOrigins: options.allowedOrigins ?? (config.server.publicOrigin && writeMode === 'remote'
@@ -286,211 +96,11 @@ function createHandler(rootDir, options = {}) {
       res.end(req.method === 'HEAD' ? undefined : status === 200 ? 'ok\n' : 'unavailable\n');
       return;
     }
-    if (['/api/travel-auth', '/api/travel-auth/setup', '/api/travel-records', '/api/travel-data', '/api/travel-profile'].includes(req.url.split('?')[0])) {
+    if (['/api/travel-auth', '/api/travel-auth/setup', '/api/travel-records', '/api/travel-data', '/api/travel-profile'].includes(probe)) {
       await recordApi(req, res);
       return;
     }
-    if (req.method === 'OPTIONS') {
-      res.writeHead(200, {
-        'Cache-Control': 'no-cache, no-store, must-revalidate',
-        Pragma: 'no-cache',
-        Expires: '0',
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
-        'Access-Control-Allow-Headers': 'X-Requested-With, Content-Type'
-      });
-      res.end('ok');
-      return;
-    }
-
-    const previewRequest = req.url.split('?')[0].startsWith('/.cache/media-previews/');
-    if (req.method !== 'GET' && req.method !== 'HEAD' && !(previewRequest && req.method === 'PUT')) {
-      res.writeHead(405, {
-        'Content-Type': 'text/plain; charset=utf-8',
-        Allow: 'GET, HEAD, OPTIONS'
-      });
-      res.end('Method Not Allowed');
-      return;
-    }
-
-    let requestUrl;
-    let pathname;
-    try {
-      requestUrl = new URL(req.url, 'http://localhost');
-      pathname = decodeURIComponent(requestUrl.pathname);
-    } catch {
-      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('Bad Request');
-      return;
-    }
-    if (pathname === '/') {
-      pathname = '/index.html';
-    }
-
-    if (pathname.startsWith('/.cache/fonts/')) {
-      try {
-        fontCache ??= import('../scripts/build-fonts.mjs').then(({ createFontCache }) => createFontCache(rootDir, { background: true }))
-          .catch(error => { fontCache = undefined; throw error; });
-        const data = await (await fontCache).get(pathname.slice('/.cache/fonts/'.length));
-        const etag = `"${createHash('sha256').update(data).digest('hex')}"`;
-        const headers = { ...STATIC_SECURITY_HEADERS, 'Content-Type': guessContentType(pathname),
-          'Cache-Control': 'private, max-age=0, must-revalidate', ETag: etag };
-        if (matchesEtag(req.headers['if-none-match'], etag)) {
-          res.writeHead(304, headers);
-          res.end();
-        } else {
-          res.writeHead(200, { ...headers, 'Content-Length': data.length });
-          res.end(req.method === 'HEAD' ? undefined : data);
-        }
-      } catch (error) {
-        res.writeHead(error.status || 503, { ...STATIC_SECURITY_HEADERS,
-          'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
-        res.end(req.method === 'HEAD' ? undefined : '字体生成失败，请使用回退字体。');
-      }
-      return;
-    }
-
-    if (pathname.startsWith('/.cache/media-previews/')) {
-      try {
-        if (req.method === 'PUT') {
-          // 缓存只接收同源页面生成的小型预览，不修改原文件或个人数据。
-          const origin = new URL(req.headers.origin || 'about:blank');
-          if (!['http:', 'https:'].includes(origin.protocol) || origin.host !== req.headers.host
-              || (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin')) {
-            throw Object.assign(new Error('拒绝跨站缓存写入。'), { status: 403 });
-          }
-          if (req.headers['content-type'] !== 'image/jpeg') throw Object.assign(new Error('无效的预览类型。'), { status: 415 });
-          const image = await readBody(req, MAXIMUM_PREVIEW_BYTES);
-          await mediaPreviews.put(pathname, image, req.headers['if-match']);
-          res.writeHead(204, { ...STATIC_SECURITY_HEADERS, 'Cache-Control': 'no-store' });
-          res.end();
-          return;
-        }
-        let { image, etag } = await mediaPreviews.get(pathname);
-        if (!image && req.method === 'GET' && requestUrl.searchParams.get('cached') !== '1' && generateMediaPreview) {
-          try {
-            await generateMediaPreview(pathname);
-          } catch {
-            // 后端浏览器不可用或解码失败时，交由前端生成并通过 PUT 保存。
-          }
-          // 生成期间原文件或缓存可能变化，重新读取以返回当前版本与可用预览。
-          ({ image, etag } = await mediaPreviews.get(pathname));
-        }
-        const headers = { ...STATIC_SECURITY_HEADERS, 'Content-Type': 'image/jpeg',
-          'Cache-Control': 'private, max-age=0, must-revalidate', ETag: etag };
-        if (!image) {
-          res.writeHead(204, { ...headers, 'Cache-Control': 'no-store' });
-          res.end();
-        } else if (matchesEtag(req.headers['if-none-match'], etag)) {
-          res.writeHead(304, headers);
-          res.end();
-        } else {
-          res.writeHead(200, { ...headers, 'Content-Length': image.length });
-          res.end(req.method === 'HEAD' ? undefined : image);
-        }
-      } catch (error) {
-        const status = error.status || (error.code === 'ENOENT' ? 404 : 403);
-        res.writeHead(status, { ...STATIC_SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store',
-          ...(status === 413 ? { Connection: 'close' } : {}) });
-        res.end(req.method === 'HEAD' ? undefined : '媒体预览不可用。');
-      }
-      return;
-    }
-
-    if (isPrivateStaticPath(pathname)) {
-      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('Forbidden');
-      return;
-    }
-
-    const filePath = safeJoin(rootDir, pathname);
-    if (!filePath) {
-      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('Forbidden');
-      return;
-    }
-
-    try {
-      let targetPath = await fs.promises.realpath(filePath);
-      if (!isWithinRoot(rootDir, targetPath) || isPrivateStaticPath(path.relative(rootDir, targetPath))) {
-        res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end('Forbidden');
-        return;
-      }
-      let stats = await fs.promises.stat(targetPath);
-      if (stats.isDirectory()) {
-        if (!pathname.endsWith('/')) {
-          res.writeHead(301, { Location: `${basePath === '/' ? '' : basePath}${requestUrl.pathname}/${requestUrl.search}` });
-          res.end();
-          return;
-        }
-        targetPath = await fs.promises.realpath(path.join(targetPath, 'index.html'));
-        stats = await fs.promises.stat(targetPath);
-      }
-      if (!isWithinRoot(rootDir, targetPath) || isPrivateStaticPath(path.relative(rootDir, targetPath))) {
-        res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end('Forbidden');
-        return;
-      }
-      if (!stats.isFile()) {
-        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end('Not Found');
-        return;
-      }
-
-      let cacheHeaders = { 'Cache-Control': 'no-cache, no-store, must-revalidate', Pragma: 'no-cache', Expires: '0' };
-      let requestedRange = req.headers.range;
-      // 公共资源允许重新验证。入口和真实文件同时检查，个人内容继续使用原缓存策略。
-      if (isPublicAsset(rootDir, filePath) && isPublicAsset(rootDir, targetPath)) {
-        const version = [stats.dev, stats.ino, stats.size, stats.mtimeMs, stats.ctimeMs].join(':');
-        const etag = `W/"${createHash('sha256').update(version).digest('base64url')}"`;
-        cacheHeaders = { 'Cache-Control': 'private, no-cache', ETag: etag };
-        if (matchesEtag(req.headers['if-none-match'], etag)) {
-          res.writeHead(304, { ...STATIC_SECURITY_HEADERS, ...cacheHeaders, 'Access-Control-Allow-Origin': '*' });
-          res.end();
-          return;
-        }
-        // 文件元数据只能提供弱验证器。分段续传需要强验证器，否则应发送完整文件。
-        if (req.headers['if-range']) requestedRange = undefined;
-      }
-      const range = requestedRange ? parseByteRange(requestedRange, stats.size) : null;
-      if (requestedRange && !range) {
-        res.writeHead(416, {
-          'Content-Range': `bytes */${stats.size}`,
-          'Accept-Ranges': 'bytes',
-          ...STATIC_SECURITY_HEADERS
-        });
-        res.end();
-        return;
-      }
-      const responseStatus = range ? 206 : 200;
-      const contentLength = range ? range.end - range.start + 1 : stats.size;
-      res.writeHead(responseStatus, {
-        'Content-Type': guessContentType(targetPath),
-        'Content-Length': contentLength,
-        'Accept-Ranges': 'bytes',
-        ...(range ? { 'Content-Range': `bytes ${range.start}-${range.end}/${stats.size}` } : {}),
-        ...cacheHeaders,
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
-        'Access-Control-Allow-Headers': 'X-Requested-With, Content-Type',
-        ...STATIC_SECURITY_HEADERS
-      });
-
-      if (req.method === 'HEAD') {
-        res.end();
-        return;
-      }
-
-      const stream = fs.createReadStream(targetPath, range ? { start: range.start, end: range.end } : undefined);
-      stream.on('error', () => res.destroy());
-      res.on('close', () => stream.destroy());
-      stream.pipe(res);
-    } catch (error) {
-      const status = error.code === 'EACCES' || error.code === 'EPERM' ? 403 : 404;
-      res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end(status === 403 ? 'Forbidden' : 'Not Found');
-    }
+    return serveAsset(req, res);
   };
 }
 
@@ -520,8 +130,9 @@ async function listenWithRetries(rootDir, port, bindAll, options = {}) {
           return;
         }
         const task = handler(req, res).catch(error => {
-          console.error(`请求失败：${error.message}`);
-          if (!res.headersSent) res.writeHead(500);
+          console.error('请求处理失败', req.method, error.code || error.name);
+          if (res.headersSent) return res.destroy();
+          res.writeHead(500, { 'Cache-Control': 'no-store' });
           res.end();
         }).finally(() => lifecycle.pending.delete(task));
         lifecycle.pending.add(task);
@@ -564,7 +175,7 @@ function stopServer(server, timeoutMs = 120_000) {
     }, timeoutMs);
     const closed = new Promise((done, fail) => server.close(error => error ? fail(error) : done()));
     // 响应连接关闭后仍须等待异步校验、提交及回滚结束。
-    Promise.all([closed, Promise.allSettled([...server.lifecycle.pending])]).then(() => {
+    Promise.all([closed, Promise.allSettled([...server.lifecycle.pending]), server.lifecycle.closeMediaPreviews?.()]).then(() => {
       clearTimeout(timer);
       resolve();
     }, error => { clearTimeout(timer); reject(error); });

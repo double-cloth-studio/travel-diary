@@ -22,6 +22,22 @@ export function matchRecord(incoming, current) {
     const identity = recordIdentity(incoming);
     const sameId = current.find(record => recordIdentity(record) === identity);
     const samePath = current.find(record => record.desc_md === incoming.desc_md);
+    return resolveMatch(incoming, sameId, samePath);
+}
+
+// 批量比对只构建一次索引。调用方修改记录或替换正文路径后须重新创建。
+export function createRecordMatcher(records) {
+    const byId = new Map();
+    const byPath = new Map();
+    for (const record of records) {
+        const id = recordIdentity(record);
+        if (!byId.has(id)) byId.set(id, record);
+        if (!byPath.has(record.desc_md)) byPath.set(record.desc_md, record);
+    }
+    return incoming => resolveMatch(incoming, byId.get(recordIdentity(incoming)), byPath.get(incoming.desc_md));
+}
+
+function resolveMatch(incoming, sameId, samePath) {
     if (sameId && samePath && sameId !== samePath) throw new Error('固定标识与正文路径分别指向不同记录，请先调整路径。');
     if (sameId) return sameId;
     if (samePath && incoming.record_id && samePath.record_id && incoming.record_id !== samePath.record_id) {

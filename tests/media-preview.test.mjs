@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import path from 'node:path';
+import fs from 'node:fs/promises';
 import { mkdtemp, mkdir, writeFile, readFile, rm, symlink, access } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { createMediaPreviewStore, sourceForPreview, isPreviewJpeg, MAXIMUM_PREVIEW_BYTES } from '../js/media-preview-store.js';
@@ -219,6 +220,78 @@ test('损坏的预览与元数据视为缓存未命中，修复后可以继续�
     await writeFile(metadataPath, metadata);
     await writeFile(path.join(root, previewPath), '损坏图片');
     assert.equal((await store.get(previewPath)).image, null);
+    await store.put(previewPath, jpeg, etag);
+    assert.deepEqual((await store.get(previewPath)).image, jpeg);
+});
+
+test('同版本并发请求只读一份元数据和预览，后续读取仍复核源文件与磁盘缓存', async t => {
+    const root = await fixture(t);
+    const store = createMediaPreviewStore(root);
+    const { etag } = await store.get(previewPath);
+    await store.put(previewPath, jpeg, etag);
+    const source = path.join(root, 'data/photos/trip/image.png');
+    const lstat = fs.lstat;
+    const readers = 16;
+    let loaded = 0, release;
+    const gate = new Promise(resolve => { release = resolve; });
+    t.mock.method(fs, 'lstat', async file => {
+        const stat = await lstat(file);
+        // 同时返回源文件检查结果，确保 16 次读取确实重叠，不依赖磁盘调度时序。
+        if (file === source && loaded < readers) {
+            if (++loaded === readers) release();
+            await gate;
+        }
+        return stat;
+    });
+    const reads = t.mock.method(fs, 'readFile');
+    const results = await Promise.all(Array.from({ length: readers }, () => store.get(previewPath)));
+    for (const result of results) assert.deepEqual(result, { image: jpeg, etag });
+    assert.equal(reads.mock.callCount(), 2);
+    await store.get(previewPath);
+    assert.equal(reads.mock.callCount(), 4, '任务结束后不得用旧的内存值掩盖缓存损坏');
+    await writeFile(source, 'new source');
+    assert.equal((await store.get(previewPath)).image, null);
+});
+
+test('批量预热全部命中时不用查找或启动浏览器，源文件变化后恢复正常生成流程', async t => {
+    const root = await fixture(t);
+    const store = createMediaPreviewStore(root);
+    await writeFile(path.join(root, 'data/travel_data.json'), JSON.stringify([
+        { photo_folder: 'data/photos/trip', photos: ['missing.png', 'image.png'] }
+    ]));
+    const { etag } = await store.get(previewPath);
+    await store.put(previewPath, jpeg, etag);
+    const completed = [];
+    const options = { browser: path.join(root, 'missing-browser'), skipMissing: true, log() {}, onProgress: item => completed.push(item) };
+    assert.deepEqual(await previewBuilder.buildMediaPreviews(root, options), { generated: 0, cached: 1, failed: 0 });
+    assert.deepEqual(completed, [previewPath]);
+    await writeFile(path.join(root, 'data/photos/trip/image.png'), 'changed source');
+    await assert.rejects(previewBuilder.buildMediaPreviews(root, options), /未找到 Edge 或 Chrome/);
+});
+
+test('JPEG 头尾完好但内容与元数据不符时拒绝复用，旧格式记录仍可读取', async t => {
+    const root = await fixture(t);
+    const store = createMediaPreviewStore(root);
+    const { etag } = await store.get(previewPath);
+    await store.put(previewPath, jpeg, etag);
+    const destination = path.join(root, previewPath);
+    const metadata = JSON.parse(await readFile(destination + '.json', 'utf8'));
+    const changed = Buffer.from(jpeg);
+    changed[14] = 1;
+    assert.ok(isPreviewJpeg(changed));
+    await writeFile(destination, changed);
+    assert.equal((await store.get(previewPath)).image, null);
+    await writeFile(destination, jpeg);
+    await writeFile(destination + '.json', JSON.stringify({ signature: metadata.signature }));
+    assert.deepEqual((await store.get(previewPath)).image, jpeg);
+    const rename = fs.rename;
+    const intercepted = t.mock.method(fs, 'rename', async (from, to) => {
+        if (to === destination + '.json') throw new Error('模拟元数据替换失败');
+        await rename(from, to);
+    });
+    await assert.rejects(store.put(previewPath, jpeg, etag), /模拟元数据替换失败/);
+    assert.deepEqual((await fs.readdir(path.dirname(destination))).sort(), ['image.png.jpg', 'image.png.jpg.json']);
+    intercepted.mock.restore();
     await store.put(previewPath, jpeg, etag);
     assert.deepEqual((await store.get(previewPath)).image, jpeg);
 });

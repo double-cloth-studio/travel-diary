@@ -1,7 +1,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomBytes } = require('node:crypto');
-const { acquireDataLock } = require('./data-archive.js');
+const { acquireDataLock } = require('./data-lock.js');
 const { serializeRecords } = require('./record-order.js');
 
 async function sortTravelData(root, { check = false } = {}) {

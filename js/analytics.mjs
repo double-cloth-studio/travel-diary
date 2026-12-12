@@ -4,27 +4,44 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 export function buildRecordSetSnapshot(records = []) {
-    const dates = records
-        .map(record => record.date || '')
-        .filter(isValidDateString)
-        .sort();
-    const localities = new Set(records
-        .map(record => record.locationKey || [record.countryCode || record.country, record.adminArea || record.province, record.locality || record.city].filter(Boolean).join('|'))
-        .filter(Boolean));
-    const adminAreas = new Set(records
-        .filter(record => record.adminArea || record.province)
-        .map(record => record.adminAreaKey || [record.countryCode || record.country, record.adminArea || record.province].filter(Boolean).join('|'))
-        .filter(Boolean));
+    const localities = new Set();
+    const adminAreas = new Set();
+    let firstDate = '';
+    let latestDate = '';
+    let photoCount = 0;
+    let videoCount = 0;
+    // 筛选结果顺序由目录决定，统计首末日期只需遍历一次。
+    for (const record of records) {
+        const { date, photos, videos } = record;
+        if (isValidDateString(date)) {
+            if (!firstDate || date < firstDate) firstDate = date;
+            if (date > latestDate) latestDate = date;
+        }
+        const locality = locationIdentity(record);
+        if (locality) localities.add(locality);
+        const area = record.adminArea || record.province;
+        if (area) adminAreas.add(record.adminAreaKey || [record.countryCode || record.country, area].filter(Boolean).join('|'));
+        if (Array.isArray(photos)) photoCount += photos.length;
+        if (Array.isArray(videos)) videoCount += videos.length;
+    }
 
     return {
         count: records.length,
         localityCount: localities.size,
         adminAreaCount: adminAreas.size,
-        photoCount: records.reduce((sum, record) => sum + (Array.isArray(record.photos) ? record.photos.length : 0), 0),
-        videoCount: records.reduce((sum, record) => sum + (Array.isArray(record.videos) ? record.videos.length : 0), 0),
-        firstDate: dates[0] || '',
-        latestDate: dates[dates.length - 1] || ''
+        photoCount,
+        videoCount,
+        firstDate,
+        latestDate
     };
+}
+
+function locationIdentity(record) {
+    return record.locationKey || [
+        record.countryCode || record.country,
+        record.adminArea || record.province,
+        record.locality || record.city
+    ].filter(Boolean).join('|');
 }
 
 export function deriveOverviewAnalytics(records = [], rangeEndDate = '') {
@@ -42,11 +59,7 @@ export function deriveOverviewAnalytics(records = [], rangeEndDate = '') {
     let longestGap = null;
 
     records.forEach((record) => {
-        const locationKey = record.locationKey || [
-            record.countryCode || record.country,
-            record.adminArea || record.province,
-            record.locality || record.city
-        ].filter(Boolean).join('|');
+        const locationKey = locationIdentity(record);
         if (!locationKey) return;
 
         const visits = locationVisits.get(locationKey) || new Set();
@@ -92,10 +105,11 @@ function countInclusiveMonths(fromDate, toDate) {
 export function isValidDateString(date) {
     if (typeof date !== 'string' || !DATE_PATTERN.test(date)) return false;
 
-    const [year, month, day] = date.split('-').map(Number);
-    const parsed = new Date(`${date}T00:00:00Z`);
-
-    return parsed.getUTCFullYear() === year
-        && parsed.getUTCMonth() === month - 1
-        && parsed.getUTCDate() === day;
+    const year = Number(date.slice(0, 4));
+    const month = Number(date.slice(5, 7));
+    const day = Number(date.slice(8));
+    if (month < 1 || month > 12 || day < 1) return false;
+    if (month !== 2) return day <= (month === 4 || month === 6 || month === 9 || month === 11 ? 30 : 31);
+    const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+    return day <= (leapYear ? 29 : 28);
 }

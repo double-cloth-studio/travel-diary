@@ -79,8 +79,9 @@ test('TTF 源文件随项目分发，生成字体统一使用缓存', async () =
 test('运行时数据请求只根据当前本地页面解析', () => {
     assert.match(dataJs, /new URL\('data\/travel_data\.json', window\.location\.href\)/);
     assert.match(dataJs, /new URL\('assets\/catalogs\/countries\.json', window\.location\.href\)/);
-    assert.match(dataJs, /new URL\(markdownPath, window\.location\.href\)/);
-    assert.match(dataJs, /export async function loadTravelData\(cacheKey = ''\)/);
+    assert.match(dataJs, /const path = getMarkdownFileUrl\(markdownPath\);\s*if \(!path\) throw [^;]+;\s*const resolvedUrl = new URL\(path, window\.location\.href\)/);
+    assert.match(dataJs, /export async function loadTravelData\(cacheKey = '', signal\)/);
+    assert.match(dataJs, /fetch\(url, \{ mode: 'same-origin'/);
     assert.match(dataJs, /resolvedUrl\.searchParams\.set\('refresh', cacheKey\)/);
     assert.doesNotMatch(dataJs, /https?:\/\//);
 });

@@ -5,7 +5,7 @@ import { createOperationProgress, downloadWithProgress, uploadWithProgress } fro
 import { readZipSource, createZipBlob, readSourceText, sourceOf } from './zip-stream.mjs';
 import { readBackupRecords, selectBackupRecords, recordBackupEntries, sortBackupRecords } from './record-backup.mjs?v=2.1.157';
 import { verifyBackupPassword } from './backup-password.js?v=2.1.157';
-import { MAXIMUM_ARCHIVE_BYTES } from './file-limits.mjs?v=2.1.157';
+import { MAXIMUM_ARCHIVE_BYTES, MAXIMUM_RECORDS } from './file-limits.mjs?v=2.1.157';
 import { compareBackup, fileSignature } from './record-diff.mjs?v=2.1.157';
 import { recordIdentity } from './record-identity.mjs?v=2.1.157';
 import { createContentPreviewScope } from './content-preview.js?v=2.1.157';
@@ -52,7 +52,7 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
     let comparisons = new Map();
     let importAuthorization;
     let importProgress;
-    let deleteRecords = [];
+    let deleteRecords = new Map();
     let selectionSuspended = false;
     let returnFocus;
     let listScrollTop = 0;
@@ -67,7 +67,10 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
         dialog.close();
         selectionSuspended = false;
         previews.dispose();
-        if (mode === 'delete') onDeleteClose();
+        if (mode === 'delete') {
+            deleteRecords.clear();
+            onDeleteClose();
+        }
         if (mode === 'export') onExportClose();
         restoreFocus();
     };
@@ -87,6 +90,7 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
 
     function filteredRecords() {
         const query = dialog.querySelector('input[type="search"]').value.trim().toLowerCase();
+        if (!query) return records;
         return records.filter(record => [record.date, record.descTitle, record.country, record.admin_area, record.locality, record.desc_md]
             .some(value => String(value || '').toLowerCase().includes(query)));
     }
@@ -114,7 +118,7 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
         dialog.querySelector('[data-record-transfer-list]').hidden = !filtered.length;
         dialog.querySelector('[data-record-transfer-empty]').textContent = records.length ? '没有匹配的日记，清除搜索后可查看全部记录。' : mode === 'delete' ? '还没有可删除的日记。' : mode === 'export' ? '还没有可导出的日记，新增日记后再来备份。' : '备份中没有可导入的日记，请重新选择备份。';
         dialog.querySelectorAll('input').forEach(control => { if (busy) control.disabled = true; });
-        updateSelection();
+        updateSelection(filtered);
     }
 
     dialog.addEventListener('toggle', async event => {
@@ -129,24 +133,32 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
         }, () => scope === previews);
     }, true);
 
-    function updateSelection() {
-        const filtered = filteredRecords();
+    function canSubmit() {
+        return !busy && selected.size > 0 && selected.size <= MAXIMUM_RECORDS;
+    }
+
+    function updateSelection(filtered = filteredRecords()) {
         const hidden = selected.size - filtered.filter(record => selected.has(record.desc_md)).length;
-        dialog.querySelector('[data-record-transfer-count]').textContent = `显示 ${filtered.length} / ${records.length} 篇 · 已选 ${selected.size} 篇${hidden ? `（含筛选外 ${hidden} 篇）` : ''}`;
+        const limit = selected.size > MAXIMUM_RECORDS ? ` · 每次最多选择 ${MAXIMUM_RECORDS} 篇，请分批操作。` : '';
+        dialog.querySelector('[data-record-transfer-count]').textContent = `显示 ${filtered.length} / ${records.length} 篇 · 已选 ${selected.size} 篇${hidden ? `（含筛选外 ${hidden} 篇）` : ''}${limit}`;
         dialog.querySelector('[data-record-transfer-reset]').hidden = !dialog.querySelector('input[type="search"]').value;
-        dialog.querySelector('[data-record-transfer-submit]').disabled = busy || selected.size === 0;
+        dialog.querySelector('[data-record-transfer-submit]').disabled = !canSubmit();
         dialog.querySelector('[data-record-transfer-clear]').disabled = busy || selected.size === 0;
         dialog.querySelector('[data-record-transfer-all]').disabled = busy || !filtered.some(record => !selected.has(record.desc_md) && (mode !== 'import' || comparisons.get(record.desc_md)?.status !== 'conflict'));
         dialog.querySelector('[data-record-transfer-changes]').disabled = busy || !records.length;
     }
 
-    function open(nextMode, nextRecords) {
+    function open(nextMode, nextRecords, paths = []) {
         mode = nextMode;
         selectionSuspended = false;
         returnFocus = undefined;
         dialog.classList.toggle('record-transfer-import', mode === 'import');
         records = sortBackupRecords(nextRecords);
         selected.clear();
+        if (paths.length) {
+            const available = new Set(records.map(record => record.desc_md));
+            for (const path of paths) if (available.has(path)) selected.add(path);
+        }
         dialog.querySelector('input[type="search"]').value = '';
         dialog.querySelector('input[type="search"]').placeholder = mode === 'delete' ? '筛选要删除的日记' : mode === 'export' ? '筛选要备份的日记' : '筛选要导入的日记';
         dialog.querySelector('#recordTransferTitle').textContent = mode === 'delete' ? '批量删除日记' : mode === 'export' ? '导出部分记录' : '导入部分记录';
@@ -294,7 +306,7 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
             const result = await response.json();
             if (!response.ok || !Array.isArray(result.records)) throw new Error(result.error || '无法读取当前记录，请重试。');
             if (context.mode === 'import') {
-                comparisons = await compareBackup(context.records, context.entries, result);
+                comparisons = await compareBackup(context.records, context.entries, result, { signal: progress.signal });
                 const changed = [...comparisons.values()].filter(comparison => comparison.status === 'changed' && comparison.markdownChanged);
                 let next = 0;
                 await Promise.all(Array.from({ length: Math.min(8, changed.length) }, async () => {
@@ -305,7 +317,7 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
                         const response = await fetch(new URL(name, window.location.href), { cache: 'no-store', signal: AbortSignal.any([progress.signal, AbortSignal.timeout(20000)]) });
                         if (!response.ok) throw new Error('无法读取当前正文，请重新选择备份后比较。');
                         const bytes = await readSourceText(sourceOf(await response.blob()));
-                        if (await fileSignature(bytes) !== result.signatures[name]) throw new Error('比较期间当前正文已变化，请重新选择备份。');
+                        if (await fileSignature(bytes, { signal: progress.signal }) !== result.signatures[name]) throw new Error('比较期间当前正文已变化，请重新选择备份。');
                         comparison.currentMarkdown = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
                     }
                 }));
@@ -343,9 +355,7 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
         entries = undefined;
         importAuthorization = undefined;
         comparisons = new Map();
-        open('export', getRecords());
-        paths.forEach(path => { if (records.some(record => record.desc_md === path)) selected.add(path); });
-        render();
+        open('export', getRecords(), paths);
     }
     const authorizeExport = createPasswordGate((_capability, paths) => {
         if (selectionSuspended && mode === 'export' && paths === undefined) resumeSelection();
@@ -367,7 +377,7 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
         const current = await response.json();
         if (!response.ok || !Array.isArray(current)) throw new Error('无法读取日记列表，请刷新后重试。');
         if (!isDeleteActive()) return;
-        deleteRecords = current;
+        deleteRecords = new Map(current.map(record => [record.desc_md, record]));
         const titles = new Map(getRecords().map(record => [record.desc_md, record.descTitle]));
         comparisons = new Map();
         entries = undefined;
@@ -402,7 +412,7 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
             const response = await fetch(capability.endpoint, {
                 method: 'DELETE', credentials: 'same-origin', signal: AbortSignal.timeout(120000),
                 headers: { 'Content-Type': 'application/json', 'X-Travel-Token': capability.token },
-                body: JSON.stringify({ paths, expectedRecords: paths.map(name => deleteRecords.find(record => record.desc_md === name)) })
+                body: JSON.stringify({ paths, expectedRecords: paths.map(name => deleteRecords.get(name)) })
             });
             const result = await response.json();
             if (!response.ok || !result.deleted) throw new Error(result.error || '未收到删除确认，请刷新核对后再操作。');
@@ -448,7 +458,7 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
             setBusy(true);
             void loadInventory({ mode: 'export' }).catch(failure => error(failure.message)).finally(() => { setBusy(false); });
         }
-        if (event.target.closest('[data-record-transfer-submit]') && selected.size) {
+        if (event.target.closest('[data-record-transfer-submit]') && canSubmit()) {
             if (mode === 'delete') { void removeSelected(); return; }
             const context = { mode, paths: [...selected], records, entries, comparisons };
             close();

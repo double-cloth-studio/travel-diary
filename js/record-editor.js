@@ -20,13 +20,83 @@ import { detectWriterCapability } from './writer-capability.js?v=2.1.157';
 import { enhanceCustomSelects } from './custom-select.js?v=2.1.157';
 import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=2.1.157';
 import { ByteSource, sourceOf } from './zip-stream.mjs';
-import { MAXIMUM_JSON_DRAFT_BYTES, MAXIMUM_RECORD_ARCHIVE_BYTES } from './file-limits.mjs?v=2.1.157';
+import { MAXIMUM_JSON_DRAFT_BYTES, MAXIMUM_RECORD_ARCHIVE_BYTES, MAXIMUM_RECORD_MEDIA_ITEMS } from './file-limits.mjs?v=2.1.157';
 import { createOperationProgress, saveBlobDownload, uploadWithProgress } from './operation-progress.js?v=2.1.157';
 
 const POINTER_MOVE_TOLERANCE = 8;
 const PHOTO_PREVIEW_WIDTH = 320;
 const PHOTO_PREVIEW_HEIGHT = 200;
 let recordEditorCount = 0;
+
+function checkMediaSelection({ photos, videos, uploads }, restoring = []) {
+    const usage = { image: photos, video: videos, bytes: 0 };
+    for (const upload of uploads) {
+        usage[upload.kind] += 1;
+        usage.bytes += upload.size;
+    }
+    for (const item of restoring) {
+        usage[item.type === 'photo' ? 'image' : 'video'] += 1;
+        usage.bytes += item.upload?.size || 0;
+    }
+    validateMediaUsage(usage);
+    return usage;
+}
+
+function validateMediaUsage({ image, video, bytes }, unclassified = 0) {
+    if (image > MAXIMUM_RECORD_MEDIA_ITEMS || video > MAXIMUM_RECORD_MEDIA_ITEMS) {
+        const label = image > MAXIMUM_RECORD_MEDIA_ITEMS ? '图片' : '视频';
+        throw new Error(`${label}已有引用与待上传文件合计不能超过 ${MAXIMUM_RECORD_MEDIA_ITEMS} 项。`);
+    }
+    if (image + video + unclassified > 2 * MAXIMUM_RECORD_MEDIA_ITEMS) {
+        throw new Error(`每篇日记的图片和视频各不能超过 ${MAXIMUM_RECORD_MEDIA_ITEMS} 项。`);
+    }
+    if (bytes > MAXIMUM_MEDIA_BATCH_BYTES) {
+        throw new Error(`待保存的图片和视频合计不能超过 ${MAXIMUM_MEDIA_BATCH_BYTES / 1024 / 1024} MiB。`);
+    }
+}
+
+async function readSelectedMedia(files, selection, operationProgress, status) {
+    const usage = checkMediaSelection(selection);
+    validateMediaUsage(usage, files.length);
+    if (files.some(file => !file.size)) throw new Error('不能选择空媒体文件。');
+    if (files.some(file => file.size > MAXIMUM_MEDIA_FILE_BYTES)) {
+        throw new Error(`单个视频不能超过 ${MAXIMUM_VIDEO_FILE_BYTES / 1024 / 1024} MiB。`);
+    }
+    if (files.some(file => file.type.startsWith('image/') && file.size > MAXIMUM_IMAGE_FILE_BYTES)) {
+        throw new Error(`单张图片不能超过 ${MAXIMUM_IMAGE_FILE_BYTES / 1024 / 1024} MiB。`);
+    }
+    usage.bytes += files.reduce((total, file) => total + file.size, 0);
+    validateMediaUsage(usage);
+    const pending = [];
+    const bySize = new Map();
+    function indexUpload(upload) {
+        if (!bySize.has(upload.size)) bySize.set(upload.size, []);
+        bySize.get(upload.size).push(upload);
+    }
+    selection.uploads.forEach(indexUpload);
+    for (const [fileIndex, file] of files.entries()) {
+        const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+        status(`正在读取 ${fileIndex + 1}/${files.length}：${file.name}`);
+        operationProgress.update(fileIndex, files.length, `正在处理：${file.name}`, 'files');
+        const data = sourceOf(file);
+        data.head = await data.read(0, Math.min(16386, data.size));
+        operationProgress.throwIfCancelled();
+        const photo = readUploads([{ id, name: file.name.slice(0, 200), data }])[0];
+        // 拖入文件的 MIME 可能为空，按实际文件头分类后再检查各自上限。
+        usage[photo.kind] += 1;
+        validateMediaUsage(usage);
+        for (const existing of bySize.get(photo.size) || []) {
+            if (existing.kind === photo.kind
+                && await sameMediaContent(existing.data, photo.data, () => operationProgress.throwIfCancelled())) {
+                throw Object.assign(new Error(`“${photo.name}”已选择过同样的文件，不能重复上传。`), { code: 'DUPLICATE_MEDIA' });
+            }
+        }
+        pending.push(photo);
+        indexUpload(photo);
+        operationProgress.update(fileIndex + 1, files.length, '正在校验媒体文件…', 'files');
+    }
+    return pending;
+}
 
 function pointerMoved(start, event) {
     return Math.abs(event.clientX - start.x) > POINTER_MOVE_TOLERANCE
@@ -430,6 +500,10 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
 
     function mediaNames(type) {
         return field(`${type}s`).value.split(/\r?\n/).map(name => name.trim()).filter(Boolean);
+    }
+
+    function mediaSelection(active = uploads) {
+        return { photos: mediaNames('photo').length, videos: mediaNames('video').length, uploads: active };
     }
 
     function canonicalMedia(type) {
@@ -846,6 +920,9 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
 
     function restoreMedia(keys) {
         const items = removedMedia.filter(item => keys.has(item.orderKey));
+        // 恢复前整批校验，失败时保留原来的选择和排序槽位。
+        try { checkMediaSelection(mediaSelection(), items); }
+        catch (error) { status(error.message); return; }
         for (const item of items) {
             // 逐项恢复，其他选中项的槽位在它们恢复之前仍由待移除列表保留。
             removedMedia = removedMedia.filter(removed => removed.orderKey !== item.orderKey);
@@ -1179,37 +1256,9 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         saveButton.disabled = true;
         status('正在读取图片和视频…');
         try {
-            if (files.some(file => !file.size)) throw new Error('不能选择空媒体文件。');
-            if (files.some(file => file.size > MAXIMUM_MEDIA_FILE_BYTES)) {
-                throw new Error(`单个视频不能超过 ${MAXIMUM_VIDEO_FILE_BYTES / 1024 / 1024} MiB。`);
-            }
-            if (files.some(file => file.type.startsWith('image/') && file.size > MAXIMUM_IMAGE_FILE_BYTES)) {
-                throw new Error(`单张图片不能超过 ${MAXIMUM_IMAGE_FILE_BYTES / 1024 / 1024} MiB。`);
-            }
-            const selectedBytes = files.reduce((total, file) => total + file.size, 0);
-            const pendingBytes = uploads.reduce((total, media) => total + media.size, 0);
-            if (selectedBytes + pendingBytes > MAXIMUM_MEDIA_BATCH_BYTES) {
-                throw new Error(`待保存的图片和视频合计不能超过 ${MAXIMUM_MEDIA_BATCH_BYTES / 1024 / 1024} MiB。`);
-            }
-            const pending = [];
-            for (const [fileIndex, file] of files.entries()) {
-                const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
-                status(`正在读取 ${fileIndex + 1}/${files.length}：${file.name}`);
-                operationProgress.update(fileIndex, files.length, `正在处理：${file.name}`, 'files');
-                const data = sourceOf(file);
-                data.head = await data.read(0, Math.min(16386, data.size));
-                operationProgress.throwIfCancelled();
-                const photo = readUploads([{ id, name: file.name.slice(0, 200), data }])[0];
-                operationProgress.throwIfCancelled();
-                for (const existing of [...uploads, ...pending]) {
-                    if (existing.kind === photo.kind && existing.size === photo.size
-                        && await sameMediaContent(existing.data, photo.data, () => operationProgress.throwIfCancelled())) {
-                        throw Object.assign(new Error(`“${photo.name}”已选择过同样的文件，不能重复上传。`), { code: 'DUPLICATE_MEDIA' });
-                    }
-                }
-                pending.push(photo);
-                operationProgress.update(fileIndex + 1, files.length, '正在校验媒体文件…', 'files');
-            }
+            const pending = await readSelectedMedia(files, mediaSelection(), operationProgress, status);
+            // 读取文件期间，用户可能在高级设置中修改了已有引用。
+            checkMediaSelection(mediaSelection([...uploads, ...pending]));
             uploads.push(...pending);
             dirty = true;
             renderPhotos();

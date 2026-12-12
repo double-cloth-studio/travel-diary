@@ -21,6 +21,19 @@ test('统计范围包含未来记录，活跃月份数不会超过容量', () =>
     assert.equal(result.activeMonthCapacity, 2);
 });
 
+test('按月校验边界与 UTC 日历一致，支持世纪和四位低年份', () => {
+    for (const year of ['0000', '0001', '0099', '0100', '1900', '2000', '2024', '9999']) {
+        for (let month = 0; month <= 13; month += 1) {
+            for (const day of [0, 1, 28, 29, 30, 31, 32]) {
+                const date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                const parsed = new Date(`${date}T00:00:00Z`);
+                const expected = Number.isFinite(+parsed) && parsed.toISOString().slice(0, 10) === date;
+                assert.equal(isValidDateString(date), expected, date);
+            }
+        }
+    }
+});
+
 const records = [
     {
         date: '2024-01-01',

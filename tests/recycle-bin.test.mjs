@@ -46,6 +46,22 @@ async function api(t, root) {
     return { base, headers };
 }
 
+test('恢复或清理前会话失效时回滚覆盖，保留全部回收内容', async t => {
+    const root = await fixture(t);
+    const id = await captureRecycle(root, { kind: 'version', title: '旧正文', files: [{ path: note.desc_md }] });
+    await write(root, note.desc_md, '# 更新后的正文');
+    const { revision } = await readRecycleBin(root);
+    for (const action of ['restore', 'purge', 'clear']) {
+        let checks = 0;
+        await assert.rejects(manageRecycleBin(root, { action, id, revision }, () => {
+            if (++checks === 2) throw Object.assign(new Error('会话过期'), { status: 401 });
+        }), { status: 401 });
+        assert.equal(await fs.readFile(path.join(root, note.desc_md), 'utf8'), '# 更新后的正文');
+        assert.equal((await readRecycleBin(root)).revision, revision);
+        await assert.rejects(fs.stat(path.join(root, '.travel-data.lock')), { code: 'ENOENT' });
+    }
+});
+
 test('展示关联独立留存，正文改名后仍可定位日记且恢复不会还原旧索引信息', async t => {
     const root = await fixture(t);
     const id = await captureRecycle(root, { kind: 'version', title: '编辑前正文', displayRecords: [note], files: [{ path: note.desc_md }] });
@@ -917,6 +933,34 @@ test('选择恢复一次合并多份同篇附件，保留后续日记内容且�
     assert.equal(restored.locality, '后续地点');
     for (const name of names) assert.ok((await fs.stat(path.join(root, name))).isFile());
     assert.deepEqual(result.items, []);
+});
+
+test('批量恢复共用锁内当前文件清单，提交后的回收站报告也在锁内读取', async t => {
+    const root = await fixture(t);
+    const ids = [];
+    for (const name of [note.desc_md, other.desc_md]) {
+        ids.push(await captureRecycle(root, { kind: 'version', title: name, files: [{ path: name }] }));
+        await write(root, name, '# 新正文');
+    }
+    const selections = await selectionsFor(root, ids);
+    const { readdir, readFile } = fs;
+    let scans = 0;
+    let checked = false;
+    t.mock.method(fs, 'readdir', async (directory, options) => {
+        if (directory === path.join(root, 'data')) scans++;
+        return readdir(directory, options);
+    });
+    t.mock.method(fs, 'readFile', async (file, options) => {
+        if (file === path.join(root, 'data/travel_data.json') && scans) {
+            assert.ok((await fs.stat(path.join(root, '.travel-data.lock'))).isFile());
+            checked = true;
+        }
+        return readFile(file, options);
+    });
+    assert.deepEqual((await selectedRestore(root, selections)).items, []);
+    assert.equal(scans, 1);
+    assert.ok(checked);
+    await assert.rejects(fs.stat(path.join(root, '.travel-data.lock')), { code: 'ENOENT' });
 });
 
 test('选择恢复先校验全部令牌，缺失、重复、过期或目标变更均不写入', async t => {

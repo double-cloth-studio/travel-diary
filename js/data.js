@@ -1,4 +1,4 @@
-import { buildFallbackTitle, escapeHtml } from './utils.js?v=2.1.157';
+import { buildFallbackTitle, escapeHtml, getMarkdownFileUrl } from './utils.js?v=2.1.157';
 import { isValidDateString } from './analytics.mjs?v=2.1.157';
 import { recordIdentity, validRecordIdentity } from './record-identity.mjs?v=2.1.157';
 import {
@@ -10,36 +10,40 @@ import {
 const LOAD_TIMEOUT_MS = 20000;
 const MARKDOWN_CONCURRENCY = 8;
 
-function fetchContent(url) {
-    return fetch(url, { signal: AbortSignal.timeout(LOAD_TIMEOUT_MS) });
+function fetchContent(url, signal) {
+    const timeout = AbortSignal.timeout(LOAD_TIMEOUT_MS);
+    return fetch(url, { mode: 'same-origin', signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
 }
 
-export async function loadTravelData(cacheKey = '') {
+export async function loadTravelData(cacheKey = '', signal) {
+    signal?.throwIfAborted();
     const dataUrl = new URL('data/travel_data.json', window.location.href);
     if (cacheKey) dataUrl.searchParams.set('refresh', cacheKey);
     const dataPath = dataUrl.href;
     const countryCatalogPath = new URL('assets/catalogs/countries.json', window.location.href).href;
     const [response, countryCatalogResponse] = await Promise.all([
-        fetchContent(dataPath),
-        fetchContent(countryCatalogPath)
+        fetchContent(dataPath, signal),
+        fetchContent(countryCatalogPath, signal)
     ]);
 
     if (!countryCatalogResponse.ok) {
-        throw new Error(`Failed to load country catalog (${countryCatalogResponse.status})`);
+        throw new Error(`无法读取国家和地区目录（HTTP ${countryCatalogResponse.status}）。`);
     }
     const countryCatalog = await countryCatalogResponse.json();
+    signal?.throwIfAborted();
     configureCountryCatalog(countryCatalog);
 
     // 首次使用或仅部署应用外壳时，缺少索引应当表现为空档案，而不是让整站失效。
     if (response.status === 404) return [];
     if (!response.ok) {
-        throw new Error(`Failed to load travel data (${response.status})`);
+        throw new Error(`无法读取旅行索引（HTTP ${response.status}）。`);
     }
 
     const data = await response.json();
+    signal?.throwIfAborted();
 
     if (!Array.isArray(data)) {
-        throw new Error('Travel data file must contain an array.');
+        throw new Error('旅行索引必须是数组。');
     }
 
     const recordIds = new Set();
@@ -75,16 +79,18 @@ export async function loadTravelData(cacheKey = '') {
     });
 }
 
-export async function loadTravelRecords(records, cacheKey = '') {
+export async function loadTravelRecords(records, cacheKey = '', signal) {
+    signal?.throwIfAborted();
     const results = new Array(records.length);
     const markdownRequests = new Map();
     let nextIndex = 0;
     const hydrate = async (record) => {
         try {
             if (!markdownRequests.has(record.desc_md)) {
-                markdownRequests.set(record.desc_md, fetchMarkdown(record.desc_md, cacheKey));
+                markdownRequests.set(record.desc_md, fetchMarkdown(record.desc_md, cacheKey, signal));
             }
             const markdown = await markdownRequests.get(record.desc_md);
+            signal?.throwIfAborted();
             const parsedMarkdown = parseMarkdown(markdown, record);
 
             return {
@@ -96,6 +102,7 @@ export async function loadTravelRecords(records, cacheKey = '') {
                 searchText: parsedMarkdown.searchText
             };
         } catch (error) {
+            signal?.throwIfAborted();
             const fallbackTitle = buildFallbackTitle(record);
             const fallbackSearchText = [...getLocationSearchValues(record), fallbackTitle].join(' ').toLowerCase();
 
@@ -111,6 +118,7 @@ export async function loadTravelRecords(records, cacheKey = '') {
     };
     await Promise.all(Array.from({ length: Math.min(MARKDOWN_CONCURRENCY, records.length) }, async () => {
         while (nextIndex < records.length) {
+            signal?.throwIfAborted();
             const index = nextIndex++;
             results[index] = await hydrate(records[index]);
         }
@@ -118,33 +126,27 @@ export async function loadTravelRecords(records, cacheKey = '') {
     return results;
 }
 
-async function fetchMarkdown(markdownPath, cacheKey = '') {
-    if (!markdownPath) {
-        return '';
-    }
-
-    const resolvedUrl = new URL(markdownPath, window.location.href);
+async function fetchMarkdown(markdownPath, cacheKey, signal) {
+    const path = getMarkdownFileUrl(markdownPath);
+    if (!path) throw new Error('正文路径必须指向 data/ 下的 Markdown 文件。');
+    const resolvedUrl = new URL(path, window.location.href);
     if (cacheKey) resolvedUrl.searchParams.set('refresh', cacheKey);
-    const resolvedPath = resolvedUrl.href;
-
-    try {
-        const response = await fetchContent(resolvedPath);
+    async function readMarkdown() {
+        const response = await fetchContent(resolvedUrl.href, signal);
         if (!response.ok) {
-            const error = new Error(`Failed to load ${markdownPath} (${response.status})`);
+            const error = new Error(`无法读取正文（HTTP ${response.status}）。`);
             error.status = response.status;
             throw error;
         }
-
-        return await response.text();
+        return response.text();
+    }
+    try {
+        return await readMarkdown();
     } catch (error) {
+        signal?.throwIfAborted();
         // 永久性响应与超时不会因立即重试而恢复，避免每篇缺失正文重复请求或等待 40 秒。
         if ((error.status && error.status < 500) || ['AbortError', 'TimeoutError'].includes(error.name)) throw error;
-        const retryResponse = await fetchContent(resolvedPath);
-        if (!retryResponse.ok) {
-            throw error;
-        }
-
-        return retryResponse.text();
+        return readMarkdown();
     }
 }
 

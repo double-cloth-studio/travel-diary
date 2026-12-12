@@ -1,3 +1,5 @@
+import { WRITER_SERVICE, WRITER_FEATURES } from './writer-protocol.mjs?v=2.1.157';
+
 function writerError(message, code = 'WRITER_UNAVAILABLE') {
     return Object.assign(new Error(message), { code });
 }
@@ -31,20 +33,7 @@ function capabilityFrom(endpoint, result) {
         token: result.token,
         methods: new Set(Array.isArray(result.methods) ? result.methods : []),
         writeMode: result.writeMode || '',
-        syncMediaFiles: result.syncMediaFiles === true,
-        mediaOrder: result.mediaOrder === true,
-        mixedMediaOrder: result.mixedMediaOrder === true,
-        partialRecords: result.partialRecords === true,
-        recordManagement: result.recordManagement === true,
-        mediaReferenceRemoval: result.mediaReferenceRemoval === true,
-        recycleBin: result.recycleBin === true,
-        recyclePreviews: result.recyclePreviews === true,
-        recycleClear: result.recycleClear === true,
-        recycleDiff: result.recycleDiff === true,
-        recycleSelection: result.recycleSelection === true,
-        batchDelete: result.batchDelete === true,
-        recycleParts: result.recycleParts === true,
-        recyclePurgeSelection: result.recyclePurgeSelection === true,
+        ...Object.fromEntries(WRITER_FEATURES.map(name => [name, result[name] === true])),
         authenticated: result.authenticated === true
     };
 }
@@ -54,7 +43,7 @@ export async function probeWriterService(timeout = 4000) {
     const { response, result } = await requestWriterJson(endpoint, {
         cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(timeout)
     }, '服务器写入服务暂时无法连接，请检查网络后重试。');
-    if (result?.service !== 'travel-diary-writer-v1') {
+    if (result?.service !== WRITER_SERVICE) {
         throw writerError(
             result?.error || '服务器写入服务返回了无法识别的结果，请稍后重试。',
             'WRITER_INVALID_RESPONSE'
@@ -77,62 +66,45 @@ export async function detectWriterCapability(timeout = 4000) {
     return capability;
 }
 
-export async function authenticateWriter(password, timeout = 15000) {
-    const endpoint = new URL('api/travel-auth', window.location.href);
-    const { response, result } = await requestWriterJson(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+async function submitPassword(password, timeout, { path, method, token, interrupted, invalid, code }) {
+    const { response, result } = await requestWriterJson(new URL(path, window.location.href), {
+        method,
+        headers: { 'Content-Type': 'application/json', ...(token ? { 'X-Travel-Token': token } : {}) },
         body: JSON.stringify({ password }),
         cache: 'no-store',
         credentials: 'same-origin',
         signal: AbortSignal.timeout(timeout)
-    }, '服务器认证连接中断，请检查服务及网络后重新验证。');
-    if (!response.ok || result?.service !== 'travel-diary-writer-v1'
-        || !result.authenticated || !result.token) {
-        throw writerError(result?.error || '未收到服务器确认的认证结果，请重新验证。',
-            result?.code || (response.ok ? 'WRITER_INVALID_RESPONSE' : 'AUTH_INVALID'));
+    }, interrupted);
+    if (!response.ok || result.service !== WRITER_SERVICE || result.authenticated !== true
+        || typeof result.token !== 'string' || !result.token || (method === 'PUT' && result.changed !== true)) {
+        throw writerError(result.error || invalid, result.code || (response.ok ? 'WRITER_INVALID_RESPONSE' : code));
     }
     return capabilityFrom(new URL('api/travel-records', window.location.href), result);
 }
 
+export async function authenticateWriter(password, timeout = 15000) {
+    return submitPassword(password, timeout, {
+        path: 'api/travel-auth', method: 'POST', code: 'AUTH_INVALID',
+        interrupted: '服务器认证连接中断，请检查服务及网络后重新验证。',
+        invalid: '未收到服务器确认的认证结果，请重新验证。'
+    });
+}
+
 export async function initializeWriterPassword(password, timeout = 15000) {
-    const endpoint = new URL('api/travel-auth/setup', window.location.href);
-    const { response, result } = await requestWriterJson(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password }),
-        cache: 'no-store',
-        credentials: 'same-origin',
-        signal: AbortSignal.timeout(timeout)
-    }, '访问密码创建结果尚未确认，请恢复连接后重新打开验证入口核对。');
-    if (!response.ok || result?.service !== 'travel-diary-writer-v1'
-        || !result.authenticated || !result.token) {
-        throw writerError(result?.error || '访问密码创建结果尚未确认，请重新打开验证入口核对。',
-            result?.code || (response.ok ? 'WRITER_INVALID_RESPONSE' : 'AUTH_SETUP_FAILED'));
-    }
-    return capabilityFrom(new URL('api/travel-records', window.location.href), result);
+    return submitPassword(password, timeout, {
+        path: 'api/travel-auth/setup', method: 'POST', code: 'AUTH_SETUP_FAILED',
+        interrupted: '访问密码创建结果尚未确认，请恢复连接后重新打开验证入口核对。',
+        invalid: '访问密码创建结果尚未确认，请重新打开验证入口核对。'
+    });
 }
 
 export async function changeWriterPassword(password, capability, timeout = 15000) {
     if (!capability?.authenticated || !capability.token) {
         throw writerError('登录会话已失效，请重新输入当前密码。', 'AUTH_REQUIRED');
     }
-    const endpoint = new URL('api/travel-auth', window.location.href);
-    const { response, result } = await requestWriterJson(endpoint, {
-        method: 'PUT',
-        headers: {
-            'Content-Type': 'application/json',
-            'X-Travel-Token': capability.token
-        },
-        body: JSON.stringify({ password }),
-        cache: 'no-store',
-        credentials: 'same-origin',
-        signal: AbortSignal.timeout(timeout)
-    }, '访问密码修改结果尚未确认，请恢复连接后使用新密码验证，必要时再尝试原密码。');
-    if (!response.ok || result?.service !== 'travel-diary-writer-v1'
-        || !result.changed || !result.authenticated || !result.token) {
-        throw writerError(result?.error || '访问密码修改结果尚未确认，请重新验证。',
-            result?.code || (response.ok ? 'WRITER_INVALID_RESPONSE' : 'AUTH_CHANGE_FAILED'));
-    }
-    return capabilityFrom(new URL('api/travel-records', window.location.href), result);
+    return submitPassword(password, timeout, {
+        path: 'api/travel-auth', method: 'PUT', token: capability.token, code: 'AUTH_CHANGE_FAILED',
+        interrupted: '访问密码修改结果尚未确认，请恢复连接后使用新密码验证，必要时再尝试原密码。',
+        invalid: '访问密码修改结果尚未确认，请重新验证。'
+    });
 }

@@ -1,0 +1,124 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { MAXIMUM_MEDIA_BATCH_BYTES, MAXIMUM_RECORD_MEDIA_ITEMS, MAXIMUM_RECORDS } from '../js/file-limits.mjs';
+import { WRITER_SERVICE } from '../js/writer-protocol.mjs';
+import { loadBrowserModule } from './helpers/browser-modules.mjs';
+
+const { checkMediaSelection, readSelectedMedia } = await loadBrowserModule(new URL('../js/record-editor.js', import.meta.url),
+    'export { checkMediaSelection, readSelectedMedia };');
+const { createRecordTransfer } = await loadBrowserModule(new URL('../js/record-transfer.js', import.meta.url));
+const readFiles = (files, selection) => readSelectedMedia(files, selection, { update() {}, throwIfCancelled() {} }, () => {});
+const image = new File(['GIF89a1'], 'first.gif');
+const video = new File(['OggS123'], 'second.ogg');
+
+test('文件头决定分类，图片与视频各自允许达到上限，分次添加与同批添加结果一致', async () => {
+    const selection = { photos: MAXIMUM_RECORD_MEDIA_ITEMS - 1, videos: MAXIMUM_RECORD_MEDIA_ITEMS - 1, uploads: [] };
+    const both = await readFiles([image, video], selection);
+    assert.deepEqual(both.map(file => file.kind), ['image', 'video']);
+    selection.uploads.push(...await readFiles([image], selection));
+    await assert.rejects(readFiles([new File(['GIF89a2'], 'third.ogg', { type: 'video/ogg' })], selection), /图片已有引用/);
+    assert.equal(selection.uploads.length, 1);
+    selection.uploads.push(...await readFiles([video], selection));
+    assert.deepEqual(checkMediaSelection(selection), checkMediaSelection({ ...selection, uploads: both }));
+    // 总量已满，无需读取后续文件。
+    await assert.rejects(readFiles([{ get size() { assert.fail('不应读取文件'); } }], selection), /图片和视频各不能超过/);
+});
+
+test('视频超限整批拒绝，保留原来选择，按大小筛选后仍需逐字节排重', async () => {
+    const selection = { photos: 0, videos: MAXIMUM_RECORD_MEDIA_ITEMS - 1, uploads: [] };
+    await assert.rejects(readFiles([image, video, new File(['OggS456'], 'other.ogg')], selection), /视频已有引用/);
+    assert.deepEqual(selection.uploads, []);
+    const other = new File(['GIF89a2'], 'other.gif');
+    await assert.rejects(readFiles([image, other, image], selection), { code: 'DUPLICATE_MEDIA' });
+    selection.uploads.push(...await readFiles([image, other], selection));
+    await assert.rejects(readFiles([other], selection), { code: 'DUPLICATE_MEDIA' });
+    assert.equal(selection.uploads.length, 2);
+});
+
+test('恢复已有引用和待上传附件时只计算将要恢复的项目，分别校验分类和总字节', () => {
+    const selection = { photos: MAXIMUM_RECORD_MEDIA_ITEMS - 1, videos: 0, uploads: [] };
+    const reference = { type: 'photo' };
+    const upload = { type: 'video', upload: { kind: 'video', size: 10 } };
+    assert.equal(checkMediaSelection(selection, [reference, upload]).image, MAXIMUM_RECORD_MEDIA_ITEMS);
+    assert.throws(() => checkMediaSelection(selection, [reference, reference]), /图片已有引用/);
+    selection.uploads = Array.from({ length: 4 }, () => ({ kind: 'video', size: MAXIMUM_MEDIA_BATCH_BYTES / 4 }));
+    assert.throws(() => checkMediaSelection(selection, [upload]), /合计不能超过/);
+    assert.equal(checkMediaSelection(selection, [reference]).bytes, MAXIMUM_MEDIA_BATCH_BYTES);
+});
+
+function transferFixture(t, records) {
+    const previous = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch };
+    t.after(() => Object.assign(globalThis, previous));
+    const dialogs = [];
+    const requests = [];
+    function element() {
+        const controls = new Map();
+        return {
+            events: {}, value: '', classList: { toggle() {} }, setAttribute() {}, focus() {},
+            showModal() { this.open = true; }, close() { this.open = false; },
+            addEventListener(type, callback) { this.events[type] = callback; },
+            click(selector) { this.events.click({ target: { closest: key => key === selector } }); },
+            querySelectorAll() { return []; },
+            querySelector(selector) {
+                if (!controls.has(selector)) controls.set(selector, element());
+                return controls.get(selector);
+            }
+        };
+    }
+    globalThis.window = { location: { href: 'http://localhost/' } };
+    globalThis.document = {
+        createElement: element, body: { append(node) { dialogs.push(node); } },
+        querySelector: () => null, getElementById: () => null
+    };
+    globalThis.fetch = async (url, options) => {
+        requests.push({ url, options });
+        if (options.method === 'DELETE') return Response.json({ deleted: true });
+        if (url.pathname === '/data/travel_data.json') return Response.json(records);
+        return Response.json({ service: WRITER_SERVICE, authenticated: true, token: 'fixture', batchDelete: true });
+    };
+    const transfer = createRecordTransfer(() => {}, () => records.map(record => ({ ...record, descTitle: '页面标题' })));
+    return { transfer, dialog: dialogs[0], dialogs, requests };
+}
+
+test('老站超限预选保留已选和筛选外的记录，减少至上限后恢复可提交状态', async t => {
+    const records = Array.from({ length: MAXIMUM_RECORDS + 1 }, (_, index) => ({ desc_md: `data/travel-diary/2026/${index}.md` }));
+    const { transfer, dialog, requests } = transferFixture(t, records);
+    await transfer.chooseExport([...records.map(item => item.desc_md), 'missing', records[0].desc_md]);
+    const count = dialog.querySelector('[data-record-transfer-count]');
+    const submit = dialog.querySelector('[data-record-transfer-submit]');
+    assert.equal(submit.disabled, true);
+    assert.equal(dialog.querySelector('[data-record-transfer-clear]').disabled, false);
+    assert.ok(count.textContent.includes(`已选 ${records.length} 篇`));
+    assert.match(count.textContent, /请分批操作/);
+    dialog.click('[data-record-transfer-submit]');
+    assert.equal(dialog.open, true);
+    assert.equal(requests.length, 1);
+    dialog.querySelector('input[type="search"]').value = '/0.md';
+    dialog.events.input({ target: { type: 'search' } });
+    assert.ok(count.textContent.includes(`含筛选外 ${MAXIMUM_RECORDS} 篇`));
+    dialog.events.change({ target: { type: 'checkbox', value: records[0].desc_md, checked: false } });
+    assert.equal(submit.disabled, false);
+    assert.doesNotMatch(count.textContent, /请分批操作/);
+    dialog.click('[data-record-transfer-all]');
+    assert.equal(submit.disabled, true);
+    dialog.click('[data-record-transfer-clear]');
+    assert.match(count.textContent, /已选 0 篇/);
+});
+
+test('批量删除按勾选顺序发送原始记录快照，排除页面标题等展示字段', async t => {
+    const records = ['a', 'b', 'c'].map(name => ({ desc_md: `data/travel-diary/2026/${name}.md` }));
+    const { transfer, dialog, dialogs, requests } = transferFixture(t, records);
+    await transfer.chooseDelete();
+    const expectedRecords = [records[2], records[0]];
+    const paths = expectedRecords.map(item => item.desc_md);
+    for (const value of paths) dialog.events.change({ target: { type: 'checkbox', value, checked: true } });
+    dialog.click('[data-record-transfer-submit]');
+    const confirmation = dialogs.at(-1);
+    assert.equal(confirmation.open, true);
+    confirmation.click('[data-feedback-confirm]');
+    await new Promise(resolve => setImmediate(resolve));
+    const deletions = requests.filter(request => request.options.method === 'DELETE');
+    assert.equal(deletions.length, 1);
+    assert.deepEqual(JSON.parse(deletions[0].options.body), { paths, expectedRecords });
+    assert.equal(dialog.open, false);
+});

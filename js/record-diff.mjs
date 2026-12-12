@@ -1,4 +1,4 @@
-import { recordIdentity, matchRecord } from './record-identity.mjs?v=2.1.157';
+import { recordIdentity, createRecordMatcher } from './record-identity.mjs?v=2.1.157';
 import { recordFilePaths } from './record-backup.mjs?v=2.1.157';
 import { sourceOf, updateCrc, readSourceText } from './zip-stream.mjs';
 
@@ -35,7 +35,10 @@ export async function describeRecords(records, entries, { signal, signatures: kn
         signatures[name] = files.has(name) ? knownSignatures[name] ?? await fileSignature(files.get(name), { signal }) : 'missing';
     }
     const fingerprints = {};
-    for (const record of records) fingerprints[recordIdentity(record)] = await recordFingerprint(record, signatures);
+    for (const record of records) {
+        signal?.throwIfAborted();
+        fingerprints[recordIdentity(record)] = await recordFingerprint(record, signatures);
+    }
     return { records, signatures, fingerprints };
 }
 
@@ -43,9 +46,11 @@ export async function compareBackup(records, entries, current, options = {}) {
     const incoming = await describeRecords(records, entries, options);
     const files = new Map(entries.map(entry => [entry.name, entry.data]));
     const comparisons = new Map();
+    const match = createRecordMatcher(current.records);
     for (const record of records) {
+        options.signal?.throwIfAborted();
         let previous;
-        try { previous = matchRecord(record, current.records); }
+        try { previous = match(record); }
         catch (error) { comparisons.set(record.desc_md, { status: 'conflict', message: error.message }); continue; }
         const fingerprint = incoming.fingerprints[recordIdentity(record)];
         const expected = previous ? current.fingerprints[recordIdentity(previous)] : null;

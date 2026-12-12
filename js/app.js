@@ -1,4 +1,4 @@
-import { orderMedia } from './media-order.mjs?v=2.1.157';
+import { buildMediaGallery, getRecordMedia } from './media-gallery.js?v=2.1.157';
 import { createRecycleManager } from './recycle-manager.js?v=2.1.157';
 import { loadTravelData, loadTravelRecords } from './data.js?v=2.1.157';
 import { createRecordEditor } from './record-editor.js?v=2.1.157';
@@ -12,8 +12,9 @@ import { prepareProfilePicture, uploadProfilePicture } from './profile-picture.j
 import { DEFAULT_OWNER_NAME, loadOwnerName, saveOwnerName } from './profile-owner.js?v=2.1.157';
 import { createOwnerNameDialog } from './profile-owner-dialog.js?v=2.1.157';
 import { createOperationProgress, downloadWithProgress, saveBlobDownload } from './operation-progress.js?v=2.1.157';
+import { buildLedgerIndex, compareLedgerRecords, legacyRecordIds, resolveLedgerLocations, resolvePlace } from './ledger-index.mjs?v=2.1.157';
 import { buildRecordSetSnapshot, deriveOverviewAnalytics } from './analytics.mjs?v=2.1.157';
-import { buildFallbackTitle, escapeHtml, getMediaFileUrl } from './utils.js?v=2.1.157';
+import { buildFallbackTitle, escapeHtml } from './utils.js?v=2.1.157';
 import { createMediaPreview, getMediaPreviewUrl, loadMediaPreview, releaseMediaPreview, saveMediaPreview, clearMediaPreviewCache, observeMediaVisibility, isMediaPreviewVisible, prefetchMediaPreview } from './media-preview.mjs?v=2.1.157';
 import { loadOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=2.1.157';
 import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=2.1.157';
@@ -22,7 +23,6 @@ import { buildItineraryGroups, countDistinctVisits, getVisitKey } from './visits
 import {
     formatLocationText,
     getAdminAreaFilterLabel,
-    getCountryLocationLabels,
     isDomesticLocation
 } from './location.mjs?v=2.1.157';
 import {
@@ -81,6 +81,7 @@ let dataTransfer;
 let openMediaManager;
 let openRecycleManager;
 let travelModel = null;
+let pendingRefresh = null;
 let activeRoute = null;
 let lastLedgerView = 'notes';
 let pageTurnTimer = null;
@@ -133,10 +134,37 @@ function clearMediaCaches() {
     clearOriginalImageCache();
 }
 
-async function refreshTravelModel(cacheKey = '') {
-    if (cacheKey) clearMediaCaches();
-    renderedPageHash = '';
-    travelModel = deriveTravelModel(await loadTravelRecords(await loadTravelData(cacheKey), cacheKey));
+async function loadJournal(cacheKey, signal) {
+    const records = await loadTravelData(cacheKey, signal);
+    return loadTravelRecords(records, cacheKey, signal);
+}
+
+async function refreshTravelModel(cacheKey, reloadOwner = false) {
+    pendingRefresh?.abort();
+    const controller = new AbortController();
+    pendingRefresh = controller;
+    try {
+        const [hydrated, ownerName] = await Promise.all([
+            loadJournal(cacheKey, controller.signal),
+            reloadOwner ? loadOwnerName(cacheKey) : null
+        ]);
+        if (controller.signal.aborted) return false;
+        travelModel = deriveTravelModel(hydrated);
+        if (reloadOwner) profileOwnerName = ownerName;
+        if (cacheKey) clearMediaCaches();
+        renderedPageHash = '';
+        return true;
+    } catch (error) {
+        // 连续写入后的刷新以最新请求为准，旧请求不能重绘页面或覆盖最新路由。
+        if (controller.signal.aborted) return false;
+        throw error;
+    } finally {
+        if (pendingRefresh === controller) pendingRefresh = null;
+    }
+}
+
+async function refreshTransferredData() {
+    if (await refreshTravelModel(getRefreshKey(), true)) syncRouteFromHash({ initial: true });
 }
 
 async function initApp() {
@@ -145,7 +173,7 @@ async function initApp() {
     syncProfilePictureImages(refs.spine);
     const recordDeleteDialog = createRecordDeleteDialog();
     const handleRecordSaved = async (savedRecord, context = {}) => {
-        await refreshTravelModel(getRefreshKey());
+        if (!await refreshTravelModel(getRefreshKey())) return;
         if (context.mode === 'edit') {
             const updatedRecord = travelModel.records.find(record => record.desc_md === savedRecord.desc_md);
             window.location.hash = updatedRecord
@@ -196,11 +224,7 @@ async function initApp() {
     refs.openEditRecord = record => openEditRecord(record);
     openDeleteRecord = requestDeleteAuthorization;
     refs.openDeleteRecord = openDeleteRecord;
-    dataTransfer = createDataTransfer(async () => {
-        profileOwnerName = await loadOwnerName(getRefreshKey());
-        await refreshTravelModel(getRefreshKey());
-        syncRouteFromHash({ initial: true });
-    }, getRecords, {
+    dataTransfer = createDataTransfer(refreshTransferredData, getRecords, {
         isDeleteActive: () => activeRoute?.name === 'preface' && activeRoute.params.panel === 'delete',
         onDeleteClose: () => {
             if (activeRoute?.name === 'preface' && activeRoute.params.panel === 'delete') {
@@ -214,8 +238,7 @@ async function initApp() {
         }
     });
     openMediaManager = createMediaManager(async () => {
-        await refreshTravelModel(getRefreshKey());
-        syncRouteFromHash({ initial: true });
+        if (await refreshTravelModel(getRefreshKey())) syncRouteFromHash({ initial: true });
     }, {
         isActive: () => activeRoute?.name === 'preface' && activeRoute.params.panel === 'media',
         onClose: () => {
@@ -226,9 +249,7 @@ async function initApp() {
     });
     openRecycleManager = createRecycleManager(async () => {
         resetProfilePicture();
-        profileOwnerName = await loadOwnerName(getRefreshKey());
-        await refreshTravelModel(getRefreshKey());
-        syncRouteFromHash({ initial: true });
+        await refreshTransferredData();
     }, {
         isActive: () => activeRoute?.name === 'preface' && activeRoute.params.panel === 'recycle',
         onClose: () => {
@@ -318,7 +339,7 @@ async function initApp() {
     try {
         const [ownerName, hydratedRecords] = await Promise.all([
             loadOwnerName(),
-            loadTravelData().then(records => loadTravelRecords(records))
+            loadJournal()
         ]);
         profileOwnerName = ownerName;
         travelModel = deriveTravelModel(hydratedRecords);
@@ -753,20 +774,12 @@ function renderRoute(route, options = {}) {
 }
 
 function deriveTravelModel(records) {
-    const usedIds = new Set();
-    const reservedIds = new Set(records.map(createRecordId));
-    const recordIds = new Map(records.map((record) => {
-        const baseId = createRecordId(record);
-        let id = baseId;
-        let suffix = 2;
-        while (usedIds.has(id) || (id !== baseId && reservedIds.has(id))) id = `${baseId}-${suffix++}`;
-        usedIds.add(id);
-        return [record, id];
-    }));
-    const sortedAsc = [...records].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+    const legacyIds = legacyRecordIds(records);
+    const chronological = records.map((record, index) => ({ record, index }))
+        .sort((a, b) => (a.record.date || '').localeCompare(b.record.date || ''));
     const firstVisitsByLocation = new Map();
-    const enhancedAsc = sortedAsc.map((record) => {
-        const id = recordIds.get(record);
+    const enhancedAsc = chronological.map(({ record, index }) => {
+        const id = record.record_id || legacyIds[index];
         const year = (record.date || '').slice(0, 4) || '未知';
         const month = (record.date || '').slice(5, 7) || '';
         const locationKey = record.locationKey || [record.countryKey || record.country, record.adminArea, record.locality].filter(Boolean).join('|');
@@ -790,37 +803,29 @@ function deriveTravelModel(records) {
     });
     const itineraryGroups = buildItineraryGroups(enhancedAsc);
     const recordsByTrip = new Map();
-    const recordsWithTripCounts = enhancedAsc.map((record) => {
+    const enhanced = new Array(records.length);
+    const recordsById = new Map();
+    enhancedAsc.forEach((record, index) => {
         const tripGroup = itineraryGroups.get(record.visitKey);
-        const enhanced = {
+        const entry = {
             ...record,
             tripRecordCount: tripGroup?.count || 0,
             tripGroupLabel: tripGroup?.label || ''
         };
         if (!recordsByTrip.has(record.visitKey)) recordsByTrip.set(record.visitKey, []);
-        recordsByTrip.get(record.visitKey).push(enhanced);
-        return enhanced;
+        recordsByTrip.get(record.visitKey).push(entry);
+        enhanced[chronological[index].index] = entry;
+        recordsById.set(entry.id, entry);
     });
-    const enhancedByRecord = new Map(sortedAsc.map((record, index) => [record, recordsWithTripCounts[index]]));
-    const enhanced = records.map(record => enhancedByRecord.get(record));
-    const recordsById = new Map(enhanced.map(record => [record.id, record]));
-    // 旧书签继续可用，新的链接使用不会随正文改名而变化的标识。
-    for (const record of enhanced) {
-        const legacyId = createRecordId({ ...record, record_id: '' });
-        if (!recordsById.has(legacyId)) recordsById.set(legacyId, record);
-    }
+    legacyIds.forEach((id, index) => {
+        if (!recordsById.has(id)) recordsById.set(id, enhanced[index]);
+    });
     const recordsDesc = [...enhanced].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-    const years = Array.from(new Set(recordsDesc.map(record => record.year))).filter(Boolean);
-    const firstDate = sortedAsc.find(record => record.date)?.date || '';
+    const firstDate = enhancedAsc.find(record => record.date)?.date || '';
     const todayDate = getTodayDate();
     const dateRangeLabel = formatDateRange(firstDate, todayDate, 'day');
-    const countries = buildLocationIndex(enhanced);
     const latestRecord = recordsDesc[0] || null;
-    const yearStats = buildYearStats(enhanced);
-    const monthStats = buildMonthStats(enhanced);
-    const topAdminAreas = buildTopAdminAreas(countries);
-    const repeatLocations = buildRepeatLocations(enhanced);
-    const filterOptions = buildLedgerFilterOptions(enhanced);
+    const ledger = buildLedgerIndex(enhanced);
     const snapshot = buildRecordSetSnapshot(enhanced);
 
     return {
@@ -828,262 +833,20 @@ function deriveTravelModel(records) {
         recordsDesc,
         recordsById,
         recordsByTrip,
-        years,
-        dateRangeLabel,
-        countries,
-        yearStats,
-        monthStats,
-        topAdminAreas,
-        repeatLocations,
-        filterOptions,
+        years: ledger.yearStats.map(item => item.year),
+        dateRangeLabel: latestRecord?.date > todayDate ? formatDateRange(firstDate, latestRecord.date, 'day') : dateRangeLabel,
+        ...ledger,
         overviewAnalytics: deriveOverviewAnalytics(enhanced, todayDate),
         stats: {
             total: enhanced.length,
             photos: snapshot.photoCount,
             videos: snapshot.videoCount,
-            countries: countries.length,
-            adminAreas: countries.reduce((sum, country) => sum + country.adminAreas.length, 0),
-            localities: new Set(enhanced.map(record => record.locationKey)).size
+            countries: ledger.countries.length,
+            adminAreas: ledger.countries.reduce((sum, country) => sum + country.adminAreas.length, 0),
+            localities: snapshot.localityCount
         },
         latestRecord
     };
-}
-
-function buildYearStats(records) {
-    const yearMap = new Map();
-
-    records.forEach((record) => {
-        const year = record.year || '未知';
-        const item = yearMap.get(year) || {
-            year,
-            count: 0,
-            localities: new Set(),
-            firstDate: '',
-            latestDate: ''
-        };
-
-        item.count += 1;
-        item.localities.add(record.locationKey || getLocationText(record));
-        item.firstDate = !item.firstDate || (record.date || '') < item.firstDate ? (record.date || '') : item.firstDate;
-        item.latestDate = maxDate(item.latestDate, record.date);
-        yearMap.set(year, item);
-    });
-
-    return Array.from(yearMap.values())
-        .map(item => ({
-            ...item,
-            localityCount: item.localities.size,
-            localities: undefined
-        }))
-        .sort((a, b) => b.year.localeCompare(a.year));
-}
-
-function buildTopAdminAreas(countries) {
-    return countries
-        .flatMap(country => country.adminAreas)
-        .sort((a, b) => b.count - a.count || b.localityCount - a.localityCount || a.label.localeCompare(b.label, 'zh-CN'));
-}
-
-function buildMonthStats(records) {
-    const monthMap = new Map();
-
-    records.forEach(record => {
-        const month = record.month;
-        if (!month) {
-            return;
-        }
-
-        const item = monthMap.get(month) || {
-            month,
-            label: `${Number(month)}月`,
-            count: 0,
-            localities: new Set(),
-            latestDate: ''
-        };
-
-        item.count += 1;
-        item.localities.add(record.locationKey || getLocationText(record));
-        item.latestDate = maxDate(item.latestDate, record.date);
-        monthMap.set(month, item);
-    });
-
-    return Array.from(monthMap.values())
-        .map(item => ({
-            ...item,
-            localityCount: item.localities.size,
-            localities: undefined
-        }))
-        .sort((a, b) => a.month.localeCompare(b.month));
-}
-
-function buildRepeatLocations(records) {
-    const locationMap = new Map();
-
-    records.forEach((record) => {
-        const key = record.locationKey || getLocationText(record);
-        if (!key) return;
-
-        const item = locationMap.get(key) || {
-            key,
-            record,
-            count: 0,
-            visits: new Set(),
-            firstDate: '',
-            latestDate: ''
-        };
-
-        item.visits.add(getVisitKey(record));
-        item.count = item.visits.size;
-        item.firstDate = !item.firstDate || (record.date || '') < item.firstDate ? (record.date || '') : item.firstDate;
-        item.latestDate = maxDate(item.latestDate, record.date);
-        if ((record.date || '') >= (item.record.date || '')) {
-            item.record = record;
-        }
-        locationMap.set(key, item);
-    });
-
-    return Array.from(locationMap.values())
-        .filter(item => item.count > 1)
-        .sort((a, b) => b.count - a.count || b.latestDate.localeCompare(a.latestDate));
-}
-
-function buildLedgerFilterOptions(records) {
-    const countryMap = new Map();
-    const adminAreaMap = new Map();
-    const localityMap = new Map();
-    const months = new Set();
-
-    records.forEach((record) => {
-        if (record.month) {
-            months.add(record.month);
-        }
-
-        const country = countryMap.get(record.countryKey) || {
-            value: record.countryKey,
-            label: record.country,
-            countryCode: record.countryCode,
-            count: 0,
-            latestDate: ''
-        };
-        country.count += 1;
-        country.latestDate = maxDate(country.latestDate, record.date);
-        countryMap.set(record.countryKey, country);
-
-        if (record.adminArea) {
-            const adminArea = adminAreaMap.get(record.adminAreaKey) || {
-                value: record.adminAreaKey,
-                label: record.adminArea,
-                country: record.country,
-                countryKey: record.countryKey,
-                count: 0,
-                latestDate: ''
-            };
-            adminArea.count += 1;
-            adminArea.latestDate = maxDate(adminArea.latestDate, record.date);
-            adminAreaMap.set(record.adminAreaKey, adminArea);
-        }
-
-        const locality = localityMap.get(record.locationKey) || {
-            value: record.locationKey,
-            label: record.locality,
-            country: record.country,
-            countryKey: record.countryKey,
-            adminArea: record.adminArea,
-            adminAreaKey: record.adminAreaKey,
-            count: 0,
-            latestDate: ''
-        };
-        locality.count += 1;
-        locality.latestDate = maxDate(locality.latestDate, record.date);
-        localityMap.set(record.locationKey, locality);
-    });
-
-    return {
-        months: Array.from(months).sort((a, b) => a.localeCompare(b)).map(month => ({
-            value: month,
-            label: `${Number(month)}月`
-        })),
-        countries: Array.from(countryMap.values())
-            .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'zh-CN')),
-        adminAreas: Array.from(adminAreaMap.values())
-            .sort((a, b) => b.count - a.count || b.latestDate.localeCompare(a.latestDate) || a.label.localeCompare(b.label, 'zh-CN')),
-        localities: Array.from(localityMap.values())
-            .sort((a, b) => (
-                a.country.localeCompare(b.country, 'zh-CN')
-                || a.adminArea.localeCompare(b.adminArea, 'zh-CN')
-                || a.label.localeCompare(b.label, 'zh-CN')
-            ))
-    };
-}
-
-function buildLocationIndex(records) {
-    const countryMap = new Map();
-
-    records.forEach((record) => {
-        const countryKey = record.countryKey || record.country || '未知国家/地区';
-        const areaGroupKey = record.adminAreaKey || `country:${countryKey}`;
-        const country = countryMap.get(countryKey) || {
-            countryKey,
-            country: countryKey,
-            countryCode: record.countryCode,
-            count: 0,
-            visits: new Set(),
-            localities: new Set(),
-            areas: new Map(),
-            latestDate: ''
-        };
-        country.country = record.country;
-        const area = country.areas.get(areaGroupKey) || {
-            key: areaGroupKey,
-            countryKey,
-            country: countryKey,
-            adminArea: record.adminArea,
-            label: record.adminArea || record.country,
-            isCountryLevel: !record.adminArea,
-            count: 0,
-            visits: new Set(),
-            localities: new Set(),
-            latestDate: '',
-            searchParts: []
-        };
-
-        country.visits.add(getVisitKey(record));
-        country.count = country.visits.size;
-        country.localities.add(record.locationKey);
-        country.latestDate = maxDate(country.latestDate, record.date);
-
-        area.visits.add(getVisitKey(record));
-        area.count = area.visits.size;
-        area.localities.add(record.locality);
-        area.latestDate = maxDate(area.latestDate, record.date);
-        area.searchParts.push(record.searchText || '');
-
-        country.areas.set(areaGroupKey, area);
-        countryMap.set(countryKey, country);
-    });
-
-    return Array.from(countryMap.values())
-        .map(country => ({
-            ...country,
-            visits: undefined,
-            labels: getCountryLocationLabels(country),
-            localityCount: country.localities.size,
-            areas: Array.from(country.areas.values())
-                .map(({ searchParts, ...area }) => ({
-                    ...area,
-                    searchText: searchParts.join(' ').toLowerCase(),
-                    visits: undefined,
-                    country: country.country,
-                    localityCount: area.localities.size,
-                    localities: Array.from(area.localities).filter(Boolean).sort((a, b) => a.localeCompare(b, 'zh-CN'))
-                }))
-                .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'zh-CN'))
-        }))
-        .map(country => ({
-            ...country,
-            adminAreas: country.areas.filter(area => !area.isCountryLevel)
-        }))
-        .sort((a, b) => b.count - a.count || a.country.localeCompare(b.country, 'zh-CN'));
 }
 
 function renderCover() {
@@ -1449,11 +1212,13 @@ function renderLedgerResetAction(params) {
 function renderLedgerSelect(label, key, options, activeValue, settings = {}) {
     const { multiple = false, visuallyHiddenLabel = false } = settings;
     const id = `ledgerFilter${key[0].toUpperCase()}${key.slice(1)}`;
+    const selected = new Set(normalizeFilterValues(activeValue));
+    if (!selected.size) selected.add('all');
     return `
         <label class="index-filter-field${visuallyHiddenLabel ? ' index-sort-field' : ''}" for="${id}Button">
             <span class="field-label${visuallyHiddenLabel ? ' sr-only' : ''}">${escapeHtml(label)}</span>
             <select id="${id}" aria-label="${escapeHtml(label)}" data-custom-select data-ledger-filter="${escapeHtml(key)}"${multiple ? ' multiple' : ''}>
-                ${options.map(option => `<option value="${escapeHtml(option.value)}"${isLedgerFilterValueSelected(activeValue, option.value) ? ' selected' : ''}>${escapeHtml(option.label)}</option>`).join('')}
+                ${options.map(option => `<option value="${escapeHtml(option.value)}"${selected.has(option.value) ? ' selected' : ''}>${escapeHtml(option.label)}</option>`).join('')}
             </select>
         </label>
     `;
@@ -1662,7 +1427,7 @@ function renderTopAdminAreaInsight(adminArea) {
     }
 
     return `
-        <a class="overview-insight overview-location-feature" href="${placeHash(adminArea.countryKey, adminArea.adminArea, '')}">
+        <a class="overview-insight overview-location-feature" href="${areaHash(adminArea)}">
             <span>高频行政区</span>
             <strong>${escapeHtml(adminArea.label)}</strong>
             <small>${adminArea.count} 次到访 · ${adminArea.localityCount} 个地点</small>
@@ -1676,7 +1441,7 @@ function renderBroadAdminAreaInsight(adminArea) {
     }
 
     return `
-        <a class="overview-insight overview-location-secondary" href="${placeHash(adminArea.countryKey, adminArea.adminArea, '')}">
+        <a class="overview-insight overview-location-secondary" href="${areaHash(adminArea)}">
             <span>覆盖最广</span>
             <strong>${escapeHtml(adminArea.label)}</strong>
             <small>${adminArea.localityCount} 个地点 · 最近 ${escapeHtml(adminArea.latestDate)}</small>
@@ -1696,9 +1461,9 @@ function renderRepeatLocationInsight(item) {
     const record = item.record;
 
     return `
-        <a class="overview-insight overview-repeat-location" href="${placeHash(record.countryKey, record.adminArea, record.locality)}">
+        <a class="overview-insight overview-repeat-location" href="${recordPlaceHash(record)}">
             <span>复访地点</span>
-            <strong>${escapeHtml(getLocationText(record))}</strong>
+            <strong>${escapeHtml(travelModel.locationText(record))}</strong>
             <small>${item.count} 次 · ${escapeHtml(item.firstDate)} 至 ${escapeHtml(item.latestDate)}</small>
         </a>
     `;
@@ -1730,7 +1495,8 @@ function renderPlace(params = {}) {
     const media = matching.flatMap(getRecordMedia);
     const label = getPlaceLabel(params, matching);
     const visitCount = countDistinctVisits(matching);
-    const localities = Array.from(new Set(matching.map(record => record.locality).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'zh-CN'));
+    const places = [...new Map(matching.map(record => [record.locationKey, record])).values()]
+        .sort((a, b) => a.locality.localeCompare(b.locality, 'zh-CN'));
     const adminAreaNavigation = getPlaceAdminAreaNavigation(params);
 
     setPages(`
@@ -1741,8 +1507,8 @@ function renderPlace(params = {}) {
                 <h1>${escapeHtml(label)}</h1>
                 <p class="place-count">${visitCount} 次到访</p>
                 <div class="city-tags">
-                    ${localities.map(locality => `
-                        <a class="location-chip" href="${placeHash(params.country, params.area, locality)}">${escapeHtml(locality)}</a>
+                    ${places.map(record => `
+                        <a class="location-chip" href="${recordPlaceHash(record)}" aria-label="${escapeHtml(travelModel.locationText(record))}">${escapeHtml(record.locality)}</a>
                     `).join('')}
                 </div>
             </div>
@@ -1917,7 +1683,7 @@ function renderTrip(params = {}) {
                     <p class="trip-id"><span>行程 ID：</span><span class="trip-id-value">${escapeHtml(tripId)}</span></p>
                 </div>
                 <p class="place-count"><span>${records.length} 篇日记</span> · <span>${snapshot.localityCount} 个目的地</span> · <span>${snapshot.photoCount} 张图片</span> · <span>${snapshot.videoCount} 个视频</span></p>
-                <div class="city-tags" aria-label="沿途目的地">${places.map(record => `<a class="location-chip" href="${placeHash(record.countryKey, record.adminArea, record.locality)}">${escapeHtml(record.locality || record.adminArea || record.country)}</a>`).join('')}</div>
+                <div class="city-tags" aria-label="沿途目的地">${places.map(record => `<a class="location-chip" href="${recordPlaceHash(record)}">${escapeHtml(record.locality || record.adminArea || record.country)}</a>`).join('')}</div>
             </div>
             ${media.length ? `<div class="place-media">${renderPhotoSleeve(first, {
                 media, previewRows: ENTRY_PHOTO_PREVIEW_ROWS, showViewAll: true,
@@ -1979,7 +1745,7 @@ function renderEntryRoute(params = {}) {
                     <time class="entry-book-date" datetime="${escapeHtml(record.date || '')}">${escapeHtml(record.date || '日期未记')}</time>
                     <h1 id="entryBookTitle">${escapeHtml(record.title)}</h1>
                     <div class="entry-book-location">
-                        <a class="location-chip" href="${placeHash(record.countryKey, record.adminArea, record.locality)}">${escapeHtml(getLocationText(record))}</a>
+                        <a class="location-chip" href="${recordPlaceHash(record)}">${escapeHtml(travelModel.locationText(record))}</a>
                         ${renderTripGroupHint(record)}
                     </div>
                 </div>
@@ -2035,16 +1801,17 @@ function renderEntryPhotosRoute(params = {}) {
         return;
     }
 
-    const media = getRecordMedia(record);
+    const gallery = buildMediaGallery([record]);
+    const { media, photoCount, videoCount } = gallery;
     setPages(`
         <div class="place-page">
             <div class="entry-photos-summary">
                 <a class="ribbon-back" href="${serializeRoute({ name: 'entry', params: { id: record.id } })}">返回笔记</a>
                 <p class="journal-label">媒体附件</p>
                 <h1>${escapeHtml(record.title)}</h1>
-                <p class="place-count">${escapeHtml(getLocationText(record))} · ${record.photos?.length || 0} 张图片 · ${record.videos?.length || 0} 个视频</p>
+                <p class="place-count">${escapeHtml(travelModel.locationText(record))} · ${photoCount} 张图片 · ${videoCount} 个视频</p>
                 ${renderMediaFilters(media.length)}
-                ${renderMediaOverview([record])}
+                ${renderMediaOverview([record], gallery)}
             </div>
         </div>
     `, `
@@ -2056,11 +1823,9 @@ function renderEntryPhotosRoute(params = {}) {
 
 function renderGroupedPhotosRoute(params = {}) {
     const matching = params.all ? travelModel.recordsDesc : (params.trip ? getTripRecords(params.trip) : getPlaceRecords(params));
-    const media = matching.flatMap(record => getRecordMedia(record).map(item => ({
-        ...item, recordId: record.id, recordDate: record.date, recordTitle: record.title
-    })));
+    const gallery = buildMediaGallery(matching, true);
+    const { media, photoCount, videoCount } = gallery;
     const label = params.all ? '全部媒体' : (params.trip ? (matching.length ? `行程 ${matching[0].tripGroupLabel}` : '没有找到这次行程') : getPlaceLabel(params, matching));
-    const photoCount = media.filter(item => item.kind === 'image').length;
     const emptyMessage = `${params.all ? '日记中' : (params.trip ? '这次行程' : '这个地点')}还没有图片或视频附件。`;
     const returnRoute = params.all ? { name: 'archive', params: {} }
         : (params.trip ? { name: 'trip', params: { id: params.trip } } : { name: 'place', params });
@@ -2072,9 +1837,9 @@ function renderGroupedPhotosRoute(params = {}) {
                 <a class="ribbon-back" href="${escapeHtml(serializeRoute(returnRoute))}">${returnLabel}</a>
                 <p class="journal-label">媒体附件</p>
                 <h1>${escapeHtml(label)}</h1>
-                <p class="place-count">${photoCount} 张图片 · ${media.length - photoCount} 个视频</p>
+                <p class="place-count">${photoCount} 张图片 · ${videoCount} 个视频</p>
                 ${renderMediaFilters(media.length)}
-                ${renderMediaOverview(matching)}
+                ${renderMediaOverview(matching, gallery)}
             </div>
         </div>
     `, `
@@ -2143,16 +1908,8 @@ function bindMediaFilters({ media, groupByRecord }) {
     select.addEventListener('change', update);
 }
 
-function renderMediaOverview(records) {
-    const entries = records.map(record => ({ record, media: getRecordMedia(record) }))
-        .filter(entry => entry.media.length);
-    const media = entries.flatMap(entry => entry.media);
-    const photoCount = media.filter(item => item.kind === 'image').length;
-    const videoCount = media.length - photoCount;
-    const dates = [...new Set(entries.map(entry => entry.record.date).filter(Boolean))].sort();
-    const locationCount = new Set(entries.map(entry => entry.record.locationKey).filter(Boolean)).size;
-    // 同样多时沿用当前日记顺序，不影响右页的附件分组和排列。
-    const leading = entries.reduce((best, entry) => !best || entry.media.length > best.media.length ? entry : best, null);
+function renderMediaOverview(records, gallery = buildMediaGallery(records)) {
+    const { media, photoCount, videoCount, dates, locationCount, leading, recordCount } = gallery;
     const photoShare = media.length ? Math.round(photoCount / media.length * 100) : 0;
     const dateLabel = dates.length > 1 ? `${dates[0]} — ${dates[dates.length - 1]}` : dates[0] || '暂无日期';
 
@@ -2165,7 +1922,7 @@ function renderMediaOverview(records) {
                         <div><dt>附件总数</dt><dd>${media.length} 项</dd></div>
                         <div><dt>图片</dt><dd>${photoCount} 张</dd></div>
                         <div><dt>视频</dt><dd>${videoCount} 个</dd></div>
-                        <div><dt>所属日记</dt><dd>${entries.length} 篇</dd></div>
+                        <div><dt>所属日记</dt><dd>${recordCount} 篇</dd></div>
                     </dl>
                     <section class="media-overview-section" aria-labelledby="mediaOverviewDates">
                         <h2 id="mediaOverviewDates">记录范围</h2>
@@ -2174,10 +1931,10 @@ function renderMediaOverview(records) {
                     </section>
                     <section class="media-overview-section" aria-labelledby="mediaOverviewComposition">
                         <h2 id="mediaOverviewComposition">媒体构成</h2>
-                        <p>${photoCount && videoCount ? `图片占 ${photoShare}%，视频占 ${100 - photoShare}%。` : photoCount ? '本批附件全部为图片。' : '本批附件全部为视频。'}${entries.length > 1 ? `每篇有媒体的日记平均 ${(media.length / entries.length).toFixed(1)} 项附件。` : ''}</p>
-                        ${entries.length > 1 ? `
+                        <p>${photoCount && videoCount ? `图片占 ${photoShare}%，视频占 ${100 - photoShare}%。` : photoCount ? '本批附件全部为图片。' : '本批附件全部为视频。'}${recordCount > 1 ? `每篇有媒体的日记平均 ${(media.length / recordCount).toFixed(1)} 项附件。` : ''}</p>
+                        ${recordCount > 1 ? `
                             <a class="media-overview-leading" href="${escapeHtml(serializeRoute({ name: 'entry', params: { id: leading.record.id } }))}">
-                                <span>媒体最多的一篇 · ${leading.media.length} 项</span>
+                                <span>媒体最多的一篇 · ${leading.count} 项</span>
                                 <strong>${escapeHtml(leading.record.title)}</strong>
                                 <small>${escapeHtml(leading.record.date || '')}</small>
                             </a>
@@ -2214,7 +1971,7 @@ function syncMediaOverviewDisclosure() {
 function renderLoading() {
     refs.shell.dataset.route = document.body.dataset.route = 'loading';
     setPages(`
-        <div class="loading-page">
+        <div class="loading-page" role="status">
             <p class="journal-label">正在打开档案盒</p>
             <h1>正在整理旅行档案...</h1>
         </div>
@@ -2227,7 +1984,7 @@ function renderFatalError(error) {
         <div class="loading-page">
             <p class="journal-label">加载失败</p>
             <h1>旅行数据加载失败。</h1>
-            <p class="page-copy">${escapeHtml(error.message)}</p>
+            <p class="page-copy" role="alert">${escapeHtml(error.message)}</p>
             <button class="paper-button" type="button" data-action="retry-load">重新加载</button>
         </div>
     `, '<div class="loading-page muted-page"></div>');
@@ -2295,7 +2052,9 @@ async function deleteTravelRecord(record, authenticatedCapability = null) {
     });
     const result = await response.json();
     if (!response.ok || !result.deleted) throw new Error(result.error || '未收到服务器的删除确认。');
-    try { await refreshTravelModel(getRefreshKey()); }
+    try {
+        if (!await refreshTravelModel(getRefreshKey())) return { refreshFailed: false };
+    }
     catch { return { refreshFailed: true }; }
     window.location.hash = lastReadingHash || '#ledger';
     syncRouteFromHash({ initial: true });
@@ -3049,8 +2808,7 @@ function showViewerMediaError(media) {
 function formatMediaReferenceError({ kind = 'image', name = '', src = '' } = {}) {
     const isVideo = kind === 'video';
     const label = isVideo ? '视频' : '图片';
-    const listField = isVideo ? 'videos' : 'photos';
-    const folderField = isVideo ? 'video_folder' : 'photo_folder';
+    const [folderField, listField] = isVideo ? ['video_folder', 'videos'] : ['photo_folder', 'photos'];
     const fileName = String(name || '').trim() || getMediaFileName(src) || '未命名文件';
     const path = getDisplayMediaPath(src);
     const reason = isVideo ? '不存在、无法读取或编码不受支持' : '不存在或无法读取';
@@ -4589,7 +4347,7 @@ function handleDocumentClick(event) {
         const locality = placeNav.getAttribute('data-locality') || '';
         if (countryKey) {
             navigateTo(
-                placeHash(countryKey, adminArea || '', locality),
+                { name: 'place', params: { country: countryKey, area: adminArea, locality } },
                 { replace: true, direction: placeNav.dataset.action === 'place-prev' ? 'back' : 'forward' }
             );
         }
@@ -5026,7 +4784,12 @@ function openMobileContextPanel() {
 
     isMobileContextPanelOpen = true;
     syncMobileContextPanelState();
-    requestAnimationFrame(() => refs.rightPage?.focus({ preventScroll: true }));
+    requestAnimationFrame(focusMobileContextPanel);
+}
+
+function focusMobileContextPanel() {
+    if (!isMobileContextPanelOpen || refs.rightPage?.contains(document.activeElement)) return;
+    refs.rightPage?.focus({ preventScroll: true });
 }
 
 function scrollToLedgerFilters() {
@@ -5172,12 +4935,7 @@ function setPages(leftHtml, rightHtml, rightPageMode = '', options = {}) {
     mountPhotoSleeves();
     if (options.mediaGallery) bindMediaFilters(options.mediaGallery);
 
-    if (isMobileContextPanelOpen) {
-        requestAnimationFrame(() => {
-            if (refs.rightPage?.contains(document.activeElement)) return;
-            refs.rightPage?.focus({ preventScroll: true });
-        });
-    }
+    if (isMobileContextPanelOpen) requestAnimationFrame(focusMobileContextPanel);
 }
 
 function disposeMountedPhotoSleeves(...containers) {
@@ -5215,49 +4973,30 @@ function getLedgerRecords(params) {
     const query = normalized.q.toLowerCase();
     const records = travelModel.records.filter((record) => {
         const yearMatch = matchesLedgerFilterValue(normalized.year, record.year);
-        const monthMatch = matchesLedgerFilterValue(normalized.month, record.month);
-        const countryMatch = matchesLedgerFilterValue(normalized.country, record.countryKey);
-        const adminAreaMatch = matchesLedgerFilterValue(normalized.area, record.adminAreaKey);
-        const localityMatch = matchesLedgerFilterValue(normalized.locality, record.locationKey);
-        const visitMatch = normalized.visit.length === 0
-            || normalized.visit.some(value => value === 'repeat' ? record.isRepeated : !record.isRepeated);
-        const mediaMatch = matchesMediaFilter(record, normalized.media);
-        const noteMatch = normalized.note.length === 0
-            || (normalized.note[0] === 'filled') === hasRecordNoteContent(record);
-        const searchMatch = !query || record.searchText.includes(query);
-        return yearMatch && monthMatch && countryMatch && adminAreaMatch && localityMatch && visitMatch && mediaMatch && noteMatch && searchMatch;
+        return yearMatch
+            && matchesLedgerFilterValue(normalized.month, record.month)
+            && matchesLedgerFilterValue(normalized.country, record.countryKey)
+            && matchesLedgerFilterValue(normalized.area, record.adminAreaKey)
+            && matchesLedgerFilterValue(normalized.locality, record.locationKey)
+            && (!normalized.visit.length || (normalized.visit[0] === 'repeat') === record.isRepeated)
+            && matchesMediaFilter(record, normalized.media[0])
+            && (!normalized.note.length || (normalized.note[0] === 'filled') === hasRecordNoteContent(record))
+            && (!query || record.searchText.includes(query));
     });
 
-    return records.sort((a, b) => compareLedgerRecords(a, b, normalized.sort));
+    return records.sort((a, b) => compareLedgerRecords(a, b, normalized.sort, travelModel.locationText));
 }
 
-function matchesMediaFilter(record, media = []) {
-    const filters = normalizeMedia(media);
-    const hasPhotos = Array.isArray(record?.photos) && record.photos.length > 0;
-    const hasVideos = Array.isArray(record?.videos) && record.videos.length > 0;
-    const hasMedia = hasPhotos || hasVideos;
-    if (filters.length === 0) return true;
-    return filters.some(value => (
-        (value === 'any' && hasMedia)
-        || (value === 'photos' && hasPhotos)
-        || (value === 'videos' && hasVideos)
-        || (value === 'none' && !hasMedia)
-    ));
-}
-
-function compareLedgerRecords(a, b, sort) {
-    switch (sort) {
-        case 'asc':
-            return (a.date || '').localeCompare(b.date || '') || getLocationText(a).localeCompare(getLocationText(b), 'zh-CN');
-        case 'location':
-            return getLocationText(a).localeCompare(getLocationText(b), 'zh-CN') || (b.date || '').localeCompare(a.date || '');
-        case 'area':
-            return (a.adminArea || a.country || '').localeCompare(b.adminArea || b.country || '', 'zh-CN') || (b.date || '').localeCompare(a.date || '');
-        case 'title':
-            return (a.title || '').localeCompare(b.title || '', 'zh-CN') || (b.date || '').localeCompare(a.date || '');
-        case 'desc':
-        default:
-            return (b.date || '').localeCompare(a.date || '') || getLocationText(a).localeCompare(getLocationText(b), 'zh-CN');
+function matchesMediaFilter(record, filter) {
+    if (!filter) return true;
+    const hasPhotos = Array.isArray(record.photos) && record.photos.length > 0;
+    const hasVideos = Array.isArray(record.videos) && record.videos.length > 0;
+    switch (filter) {
+        case 'any': return hasPhotos || hasVideos;
+        case 'photos': return hasPhotos;
+        case 'videos': return hasVideos;
+        case 'none': return !hasPhotos && !hasVideos;
+        default: return true;
     }
 }
 
@@ -5370,9 +5109,9 @@ function renderLedgerEntry(record) {
             </time>
             <div class="entry-note">
                 <h3>${escapeHtml(record.title)}</h3>
-                <span class="entry-location">${escapeHtml(getLocationText(record))}</span>
+                <span class="entry-location">${escapeHtml(travelModel.locationText(record))}</span>
                 <div class="entry-tags">
-                    <a class="location-chip" href="${placeHash(record.countryKey, record.adminArea, record.locality)}">${escapeHtml(record.adminArea || record.country)}</a>
+                    <a class="location-chip" href="${recordPlaceHash(record)}">${escapeHtml(record.adminArea || record.country)}</a>
                     ${record.isRepeated ? '<span class="repeat-stamp">再次到访</span>' : ''}
                     ${renderTripGroupHint(record)}
                 </div>
@@ -5443,7 +5182,7 @@ function renderCountryFolder(country) {
 
 function renderLuggageTag(area) {
     return `
-        <a class="luggage-tag" href="${placeHash(area.countryKey, area.adminArea, '')}">
+        <a class="luggage-tag" href="${areaHash(area)}">
             <strong>${escapeHtml(area.label)}</strong>
             <span>${area.count} 次到访 · ${area.localityCount} 个地点</span>
             <small>最近 ${escapeHtml(area.latestDate)}</small>
@@ -5504,17 +5243,6 @@ function renderPhotoSleeveItem(item, index) {
         <span class="photo-sleeve-index">${escapeHtml(String(index + 1).padStart(2, '0'))}</span>
     </button>
     `;
-}
-
-function getRecordMedia(record) {
-    const photos = record.photo_folder && Array.isArray(record.photos)
-        ? record.photos.map(name => ({ kind: 'image', name, src: getMediaFileUrl(`${record.photo_folder}/${name}`), alt: `${record.title} · ${name}` }))
-        : [];
-    const videos = record.video_folder && Array.isArray(record.videos)
-        ? record.videos.map(name => ({ kind: 'video', name, src: getMediaFileUrl(`${record.video_folder}/${name}`), alt: `${record.title} · ${name}` }))
-        : [];
-    return orderMedia([...photos.map(item => ({ ...item, type: 'photo' })),
-        ...videos.map(item => ({ ...item, type: 'video' }))], record.media_order);
 }
 
 function loadPhotoSleeveMedia(image, retry = true, beforeDisplay) {
@@ -5744,15 +5472,14 @@ function normalizeLedgerParams(params = {}) {
 }
 
 function normalizeMonth(month) {
-    return normalizeFilterValues(month, value => /^(0[1-9]|1[0-2])$/.test(value.padStart(2, '0')))
-        .map(value => value.padStart(2, '0'));
+    const months = normalizeFilterValues(month).map(value => value.padStart(2, '0'));
+    return [...new Set(months.filter(value => /^(0[1-9]|1[0-2])$/.test(value)))];
 }
 
 function normalizeFilterValues(value, validate = () => true) {
     const source = Array.isArray(value) ? value : [value];
     const normalized = source
-        .map(item => String(item || ''))
-        .map(item => item.trim())
+        .map(item => String(item || '').trim())
         .filter(item => item && item !== 'all' && item !== 'All' && validate(item));
     return [...new Set(normalized)];
 }
@@ -5783,79 +5510,15 @@ function canonicalizeLocationRoute(route) {
 
     if (route.name === 'ledger') {
         const params = normalizeLedgerParams(route.params);
-        const country = resolveCountryFilterValues(params.country);
-        const area = resolveAdminAreaFilterValues(params.area, country);
-        const locality = resolveLocalityFilterValues(params.locality, country, area);
-
-        return { ...route, params: { ...params, country, area, locality } };
+        const matching = resolveLedgerLocations(travelModel.filterOptions, params);
+        return { ...route, params: { ...params, ...matching } };
     }
 
     if (route.name === 'place') {
-        const country = resolveCountryFilterValue(route.params.country, '');
-        const area = resolveAdminAreaFilterValue(route.params.area, country, '');
-        const locality = resolveLocalityFilterValue(route.params.locality, country, area, '');
-
-        return { ...route, params: { country, area, locality } };
+        return { ...route, params: resolvePlace(travelModel.filterOptions, route.params) };
     }
 
     return route;
-}
-
-function resolveCountryFilterValues(values) {
-    return normalizeFilterValues(values)
-        .map(value => travelModel.filterOptions.countries.find(option => (
-            option.value === value || option.label === value
-        ))?.value)
-        .filter((value, index, all) => value && all.indexOf(value) === index);
-}
-
-function resolveAdminAreaFilterValues(values, countries = []) {
-    return normalizeFilterValues(values)
-        .map(value => travelModel.filterOptions.adminAreas.find(option => (
-            (option.value === value || option.label === value)
-            && (countries.length === 0 || countries.includes(option.countryKey))
-        ))?.value)
-        .filter((value, index, all) => value && all.indexOf(value) === index);
-}
-
-function resolveLocalityFilterValues(values, countries = [], areas = []) {
-    return normalizeFilterValues(values)
-        .map(value => travelModel.filterOptions.localities.find(option => (
-            (option.value === value || option.label === value)
-            && (countries.length === 0 || countries.includes(option.countryKey))
-            && (areas.length === 0 || areas.includes(option.adminAreaKey))
-        ))?.value)
-        .filter((value, index, all) => value && all.indexOf(value) === index);
-}
-
-function resolveCountryFilterValue(value, fallback = 'all') {
-    if (!value || value === 'all') return fallback;
-
-    const match = travelModel.filterOptions.countries.find(option => (
-        option.value === value || option.label === value
-    ));
-    return match?.value || fallback;
-}
-
-function resolveAdminAreaFilterValue(value, country = 'all', fallback = 'all') {
-    if (!value || value === 'all') return fallback;
-
-    const match = travelModel.filterOptions.adminAreas.find(option => (
-        (option.value === value || option.label === value)
-        && (!country || country === 'all' || option.countryKey === country)
-    ));
-    return match?.value || fallback;
-}
-
-function resolveLocalityFilterValue(value, country = 'all', area = 'all', fallback = 'all') {
-    if (!value || value === 'all') return fallback;
-
-    const match = travelModel.filterOptions.localities.find(option => (
-        (option.value === value || option.label === value)
-        && (!country || country === 'all' || option.countryKey === country)
-        && (!area || area === 'all' || option.adminAreaKey === area)
-    ));
-    return match?.value || fallback;
 }
 
 function hasLegacyLocationQuery(hash = '') {
@@ -5877,34 +5540,17 @@ function getPlaceLabel(params, matching = []) {
     });
 }
 
-function getLocationText(record) {
-    const includeCountry = (travelModel?.stats?.countries || 1) > 1 || !isDomesticLocation(record);
-    return formatLocationText(record, { includeCountry });
+function recordPlaceHash(record) {
+    // 记录已经包含规范标识，无需按每张卡片的可见名称再次查找选项。
+    return serializeRoute({ name: 'place', params: {
+        country: record.countryKey, area: record.adminAreaKey, locality: record.locationKey
+    } });
 }
 
-function placeHash(country, adminArea, locality) {
-    const countryValue = resolveCountryFilterValue(country, '');
-    const areaValue = resolveAdminAreaFilterValue(adminArea, countryValue, '');
-    const localityValue = resolveLocalityFilterValue(locality, countryValue, areaValue, '');
-
-    return serializeRoute({
-        name: 'place',
-        params: {
-            country: countryValue,
-            area: areaValue,
-            locality: localityValue
-        }
-    });
-}
-
-function createRecordId(record) {
-    if (record.record_id) return record.record_id;
-    const file = (record.desc_md || '').split('/').pop() || '';
-    return file.replace(/\.md$/i, '') || `${record.date || 'entry'}-${record.locality || record.adminArea || 'unknown'}`;
-}
-
-function maxDate(current, next) {
-    return !current || (next || '') > current ? (next || '') : current;
+function areaHash(area) {
+    return serializeRoute({ name: 'place', params: {
+        country: area.countryKey, area: area.isCountryLevel ? '' : area.key
+    } });
 }
 
 function hasRecordNoteContent(record) {
@@ -5974,9 +5620,14 @@ function restoreFocus(focusId, reopenSelectId = '', selectScrollTop = 0, searchI
         return;
     }
 
+    const target = document.getElementById(`${focusId}Button`) || document.getElementById(focusId);
+    if (!target) return;
+    const initialFocus = document.activeElement;
+    const initialValue = target.value;
     requestAnimationFrame(() => {
-        const target = document.getElementById(`${focusId}Button`) || document.getElementById(focusId);
-        if (!target) return;
+        // 输入框可能已被下一轮渲染替换，或用户已移到其他控件。
+        if (target.isConnected === false || target.value !== initialValue) return;
+        if (document.activeElement !== initialFocus && document.activeElement !== refs.rightPage) return;
         target.focus({ preventScroll: true });
         if (typeof target.setSelectionRange === 'function') {
             if (searchInputState) target.value = searchInputState.value;

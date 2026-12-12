@@ -1,11 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { access, mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { runInNewContext } from 'node:vm';
+import childProcess from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { collectMedia, findBrowser, buildMediaPreviews } from '../scripts/build-media-previews.js';
 import { createMediaPreviewGenerator } from '../js/media-preview-generator.js';
+import { listenWithRetries, stopServer } from '../js/server.js';
+
+async function temporarySite(t) {
+    const root = await mkdtemp(path.join(tmpdir(), 'travel-preview-command-'));
+    t.after(async () => {
+        if (path.dirname(root) === path.resolve(tmpdir()) && path.basename(root).startsWith('travel-preview-command-')) {
+            await rm(root, { recursive: true, force: true });
+        }
+    });
+    return root;
+}
 
 test('批量生成按索引收集并去重媒体，编码中文和特殊字符', () => {
     const record = { photo_folder: 'data/photos/旅行', photos: ['a #.png', 'a #.png'], video_folder: 'data/videos/旅行', videos: ['b.webm'] };
@@ -24,12 +37,7 @@ test('显式指定不存在的浏览器时明确报错，不自动下载工具',
 });
 
 test('没有媒体时无需浏览器即可完成，不创建缓存或启动服务', async t => {
-    const root = await mkdtemp(path.join(tmpdir(), 'travel-preview-command-'));
-    t.after(async () => {
-        if (path.dirname(root) === path.resolve(tmpdir()) && path.basename(root).startsWith('travel-preview-command-')) {
-            await rm(root, { recursive: true, force: true });
-        }
-    });
+    const root = await temporarySite(t);
     await mkdir(path.join(root, 'data'));
     await writeFile(path.join(root, 'data/travel_data.json'), '[]');
     assert.deepEqual(await buildMediaPreviews(root, { browser: 'missing' }), { generated: 0, cached: 0, failed: 0 });
@@ -159,6 +167,103 @@ test('后续批次失败只拒绝未完成项，重试继续可用', async () =>
     await rejected;
     await generate(nextPath);
     assert.equal(calls, 2);
+});
+
+test('回环服务只提供已领取的媒体，允许乱序完成与连续补领，完成后立即收回读取入口', async t => {
+    const root = await temporarySite(t);
+    const folder = path.join(root, 'data/photos');
+    await mkdir(folder, { recursive: true });
+    const names = ['a.png', 'b.png', 'c.png'];
+    for (const name of names) await writeFile(path.join(folder, name), name);
+    const previews = names.map(name => `/.cache/media-previews/photos/${name}.jpg`);
+    const progress = [];
+    let started;
+    const session = new Promise(resolve => { started = resolve; });
+    const browser = Object.assign(new EventEmitter(), {
+        pid: 1, exitCode: null, signalCode: null,
+        kill() { this.exitCode = 0; this.emit('exit', 0); }
+    });
+    t.mock.method(childProcess, 'spawn', (_path, args) => { started(args.at(-1)); return browser; });
+    const result = buildMediaPreviews(root, {
+        browser: process.execPath, previews: previews.slice(0, 2), log() {},
+        nextBatch: () => [previews[2]], onProgress: item => progress.push(item)
+    });
+    try {
+        const base = await Promise.race([session, result]);
+        const request = (url, options) => fetch(new URL(url, base), options);
+        const report = async index => {
+            const response = await request('progress', { method: 'POST', body: JSON.stringify({ index, status: 'cached' }) });
+            assert.equal(response.status, 204);
+        };
+        assert.equal((await request('/data/photos/a.png')).status, 404);
+        const [first, second] = await (await request('manifest?limit=2')).json();
+        assert.equal(await (await request(first.source)).text(), 'a.png');
+        assert.equal((await request(second.preview)).status, 204);
+        assert.equal((await request('/data/photos/c.png')).status, 404);
+        await report(second.index);
+        assert.equal((await request(second.source)).status, 404);
+        const [third] = await (await request('manifest?limit=1')).json();
+        assert.equal(await (await request(third.source)).text(), 'c.png');
+        await report(third.index);
+        await report(first.index);
+        assert.equal((await request('complete', { method: 'POST' })).status, 204);
+        assert.deepEqual(await result, { generated: 0, cached: 3, failed: 0 });
+        assert.deepEqual(progress, [previews[1], previews[2], previews[0]]);
+    } finally {
+        if (browser.exitCode === null) browser.kill();
+        await Promise.allSettled([result]);
+    }
+});
+
+test('浏览器已被信号终止时直接释放会话和临时目录，不重复终止或等待第二个退出事件', async t => {
+    const root = await temporarySite(t);
+    let profile, killed = false;
+    t.mock.method(childProcess, 'spawn', (_path, args) => {
+        profile = args.find(arg => arg.startsWith('--user-data-dir=')).split('=').slice(1).join('=');
+        const browser = Object.assign(new EventEmitter(), {
+            pid: 1, exitCode: null, signalCode: null,
+            kill() { killed = true; this.emit('exit', null, 'SIGTERM'); }
+        });
+        queueMicrotask(() => { browser.signalCode = 'SIGTERM'; browser.emit('exit', null, 'SIGTERM'); });
+        return browser;
+    });
+    await assert.rejects(buildMediaPreviews(root, {
+        browser: process.execPath, previews: ['/.cache/media-previews/photos/a.png.jpg']
+    }), /浏览器提前退出/);
+    assert.equal(killed, false);
+    await assert.rejects(access(profile), { code: 'ENOENT' });
+});
+
+test('最后一项已响应时停服仍会取消后台会话，等浏览器退出后才结束', async t => {
+    const root = await temporarySite(t);
+    const previousBrowser = process.env.TRAVEL_BROWSER_PATH;
+    process.env.TRAVEL_BROWSER_PATH = process.execPath;
+    t.after(() => {
+        if (previousBrowser === undefined) delete process.env.TRAVEL_BROWSER_PATH;
+        else process.env.TRAVEL_BROWSER_PATH = previousBrowser;
+    });
+    let started, stopping;
+    const session = new Promise(resolve => { started = resolve; });
+    const stoppingBrowser = new Promise(resolve => { stopping = resolve; });
+    const browser = Object.assign(new EventEmitter(), { pid: 1, exitCode: null, signalCode: null, kill: stopping });
+    t.mock.method(childProcess, 'spawn', (_path, args) => { started(args.at(-1)); return browser; });
+    const { server } = await listenWithRetries(root, 0, false, { generateMediaPreviews: true });
+    const exit = () => { browser.exitCode = 0; browser.emit('exit', 0); };
+    t.after(async () => {
+        if (browser.exitCode === null) exit();
+        await stopServer(server);
+    });
+    await writeFile(path.join(root, 'data/photos/a.png'), 'a');
+    const response = fetch(`http://127.0.0.1:${server.address().port}/.cache/media-previews/photos/a.png.jpg`);
+    const base = await Promise.race([session, response]);
+    const [item] = await (await fetch(base + 'manifest?limit=2')).json();
+    await fetch(base + 'progress', { method: 'POST', body: JSON.stringify({ index: item.index, status: 'failed' }) });
+    assert.equal((await response).status, 204);
+    const stopped = stopServer(server);
+    const phase = await Promise.race([stoppingBrowser.then(() => '等待浏览器'), stopped.then(() => '已停服')]);
+    assert.equal(phase, '等待浏览器');
+    exit();
+    await stopped;
 });
 
 test('浏览器最多并行两项，慢媒体不阻挡后续项目，失败后继续处理', async () => {

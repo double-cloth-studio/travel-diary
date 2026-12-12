@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadBrowserModule } from './helpers/browser-modules.mjs';
 
-const { markdownPreview, createContentPreviewScope } = await loadBrowserModule(new URL('../js/content-preview.js', import.meta.url));
+const { markdownPreview, createContentPreviewScope, mediaKind } = await loadBrowserModule(new URL('../js/content-preview.js', import.meta.url));
 const { renderRecordDifference } = await loadBrowserModule(new URL('../js/record-diff-view.js', import.meta.url));
 
 test('Markdown 预览明确标记空文件与空白内容，只有标题时保留标题', () => {
@@ -270,4 +270,8 @@ test('恢复结果复用直接内容预览，空正文和空索引同样保留�
         assert.equal(entry.children[0].children[0].textContent, name.split('/').pop());
         assert.equal(entry.children[0].children[0].innerHTML, undefined);
     }
+});
+
+test('回收和导入预览兼容两种 Ogg 视频扩展名', () => {
+    for (const name of ['a.ogv', 'a.ogg', 'b.OGG']) assert.equal(mediaKind(name), 'video');
 });

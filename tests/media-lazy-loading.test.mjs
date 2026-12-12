@@ -211,6 +211,49 @@ test('缓存失效期间完成的旧请求不会覆盖新一轮缩略图', async
     assert.equal(await preview.getMediaPreviewBlob(source, 'image'), updated);
 });
 
+test('旧 GET 晚于保存完成时复用新预览，旧 PUT 晚于清空完成时不回填缓存', async t => {
+    const source = 'data/photos/trip/out-of-order.jpg';
+    let finishRead, finishWrite;
+    const response = () => new Response(null, { status: 204, headers: { ETag: 'version' } });
+    const preview = await previewModule(t, { fetch: async (_url, options) => {
+        if (options.method) return response();
+        return new Promise(resolve => { finishRead = () => resolve(imageResponse()); });
+    } });
+    const reading = preview.getMediaPreviewBlob(source, 'image');
+    await tick();
+    const saved = new Blob(['new'], { type: 'image/jpeg' });
+    await preview.saveMediaPreview(source, saved);
+    finishRead();
+    assert.equal(await reading, saved);
+    assert.equal(await preview.getMediaPreviewBlob(source, 'image'), saved);
+
+    globalThis.fetch = async (_url, options) => options.method === 'PUT'
+        ? new Promise(resolve => { finishWrite = () => resolve(response()); }) : response();
+    const writing = preview.saveMediaPreview(source, saved);
+    await tick();
+    preview.clearMediaPreviewCache();
+    globalThis.fetch = async () => imageResponse();
+    const current = await preview.getMediaPreviewBlob(source, 'image');
+    finishWrite();
+    await writing;
+    assert.equal(await preview.getMediaPreviewBlob(source, 'image'), current);
+});
+
+test('清空缓存会跳过尚未出队的旧预读，避免重新读取已离开的列表', async t => {
+    const finish = [];
+    const preview = await previewModule(t, { fetch: async () => {
+        if (finish.length >= 2) { finish.push(null); return imageResponse(); }
+        return new Promise(resolve => finish.push(() => resolve(imageResponse())));
+    } });
+    const warming = Array.from({ length: 10 }, (_, index) => preview.prefetchMediaPreview(`data/photos/prefetch-${index}.jpg`, 'image', () => true));
+    await tick();
+    assert.equal(finish.length, 2);
+    preview.clearMediaPreviewCache();
+    finish.forEach(done => done());
+    await Promise.all(warming);
+    assert.equal(finish.length, 2);
+});
+
 test('缩略图缓存检查期间离开视口时，不继续下载原文件生成预览', async t => {
     let visible = true;
     const preview = await previewModule(t, {

@@ -1,0 +1,78 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { createAssetHandler } from '../js/asset-handler.js';
+import { listenOnFetchSafePort } from './helpers/http.mjs';
+
+async function fixture(t) {
+    const root = await mkdtemp(join(tmpdir(), 'travel-assets-'));
+    const server = createServer(createAssetHandler(root));
+    t.after(async () => {
+        server.closeAllConnections();
+        await new Promise(resolve => server.close(resolve));
+        await rm(root, { force: true, recursive: true });
+    });
+    for (const name of ['js', 'data', 'deploy/certs', 'backups']) await mkdir(join(root, name), { recursive: true });
+    return { base: await listenOnFetchSafePort(server), root };
+}
+
+test('仅公共文本按需压缩，GET、HEAD、缓存重验和替换文件保持一致', async t => {
+    const { root, base } = await fixture(t);
+    const original = '// 旅行日记\n'.repeat(512);
+    const file = join(root, 'js/app.js');
+    await writeFile(file, original);
+    const headers = { 'Accept-Encoding': 'br, gzip' };
+    const url = base + '/js/app.js?v=1';
+    const responses = await Promise.all(Array.from({ length: 8 }, () => fetch(url, { headers })));
+    for (const response of responses) {
+        assert.equal(response.headers.get('content-encoding'), 'gzip');
+        assert.equal(response.headers.get('vary'), 'Accept-Encoding');
+        assert.ok(Number(response.headers.get('content-length')) < Buffer.byteLength(original));
+        assert.equal(await response.text(), original);
+    }
+    const first = responses[0].headers;
+    const head = await fetch(url, { method: 'HEAD', headers });
+    assert.equal(head.headers.get('content-length'), first.get('content-length'));
+    assert.equal(await head.text(), '');
+    const conditional = { ...headers, 'If-None-Match': first.get('etag') };
+    const repeat = await fetch(url, { headers: conditional });
+    assert.equal(repeat.status, 304);
+    assert.equal(repeat.headers.get('vary'), 'Accept-Encoding');
+    const plain = await fetch(url, { headers: { 'Accept-Encoding': 'gzip;q=0, identity' } });
+    assert.equal(plain.headers.has('content-encoding'), false);
+    assert.equal(await plain.text(), original);
+    const partial = await fetch(url, { headers: { ...headers, Range: 'bytes=0-1' } });
+    assert.equal(partial.status, 206);
+    assert.equal(partial.headers.has('content-encoding'), false);
+    assert.equal(await partial.text(), '//');
+    await writeFile(file, original + 'export {};');
+    const changed = await fetch(url, { headers: conditional });
+    assert.notEqual(changed.headers.get('etag'), first.get('etag'));
+    assert.equal(await changed.text(), original + 'export {};');
+});
+
+test('个人文件及其别名不参与公共缓存和跨源读取，部署私钥、日志和备份清单拒绝访问', async t => {
+    const { root, base } = await fixture(t);
+    const source = '1234567890'.repeat(512);
+    await writeFile(join(root, 'data/test.json'), source);
+    await symlink(join(root, 'data'), join(root, 'js/link'), process.platform === 'win32' ? 'junction' : 'dir');
+    for (const path of ['/data/test.json', '/js/link/test.json']) {
+        const response = await fetch(base + path, { headers: {
+            Origin: 'https://example.com', 'Accept-Encoding': 'gzip', Range: 'bytes=0-1', 'If-Range': '"old"'
+        } });
+        assert.equal(response.status, 200);
+        assert.equal(await response.text(), source);
+        assert.match(response.headers.get('cache-control'), /no-store/);
+        for (const header of ['access-control-allow-origin', 'content-encoding', 'etag']) {
+            assert.equal(response.headers.has(header), false);
+        }
+    }
+    for (const path of ['deploy/certs/site.key', 'backups/manifest.json', 'report.log', 'test.PEM', 'deploy/entrypoint.sh']) {
+        await writeFile(join(root, path), '不可下载');
+        assert.equal((await fetch(base + '/' + path)).status, 403);
+    }
+    assert.equal((await fetch(base + '/api/travel-records')).status, 404);
+});

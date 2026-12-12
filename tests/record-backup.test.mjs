@@ -1,4 +1,6 @@
 import { identifyRecords } from '../js/record-identity.mjs';
+import { MAXIMUM_RECORDS } from '../js/file-limits.mjs';
+import { DRAFT_FORMAT } from '../js/record-input.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -59,6 +61,52 @@ async function selectedArchive(records, extra = []) {
     return new Uint8Array(await (await createZipBlob([...recordBackupEntries(entries, records), ...extra])).arrayBuffer());
 }
 
+test('日记达到备份上限时允许幂等重试，阻止新增或恢复超限，旧站仍能分批导出', async t => {
+    const { saveRecord } = require('../js/record-write.js');
+    const { captureRecycle } = require('../js/recycle-bin.js');
+    const { rememberBackup, readBackupState } = require('../js/record-inventory.js');
+    const root = await fixture(t, [first]);
+    const index = path.join(root, 'data/travel_data.json');
+    const records = Array.from({ length: MAXIMUM_RECORDS - 1 }, (_, i) => ({
+        date: first.date, desc_md: `data/travel-diary/2026/2026-11-03-${i}.md`
+    }));
+    await fs.writeFile(index, JSON.stringify(records));
+    await fs.mkdir(path.join(root, 'assets/catalogs'), { recursive: true });
+    await fs.writeFile(path.join(root, 'assets/catalogs/countries.json'), JSON.stringify({ countries: [{ code: 'CN', name_zh: '中国' }] }));
+    const draft = {
+        format: DRAFT_FORMAT, requestId: 'b'.repeat(32), uploads: [],
+        input: { date: '2026-11-04', locality: '苏州', country_code: 'CN', country: '', admin_area: '', admin_area_type: '',
+            locality_type: '', trip_id: '', desc_md: '', title: '最后一篇', body: '正文', photo_folder: '', photos: [] }
+    };
+    const result = await saveRecord(root, draft);
+    assert.equal(result.alreadySaved, false);
+    assert.equal((await saveRecord(root, draft)).alreadySaved, true);
+    const full = JSON.parse(await fs.readFile(index));
+    assert.equal(full.length, MAXIMUM_RECORDS);
+    assert.equal(selectBackupRecords(full, full.map(item => item.desc_md)).length, MAXIMUM_RECORDS);
+    await assert.rejects(saveRecord(root, { ...draft, input: { ...draft.input, date: '2026-11-05' } }), {
+        status: 409, code: 'RECORD_LIMIT_REACHED'
+    });
+    const id = await captureRecycle(root, { kind: 'record', title: '留存', records: [second], files: [] });
+    const report = await readRecycleBin(root);
+    await assert.rejects(manageRecycleBin(root, { id, action: 'restore', revision: report.revision }), /恢复后日记将超过/);
+    assert.deepEqual(JSON.parse(await fs.readFile(index)), full);
+
+    const oversized = [...full, first];
+    await fs.writeFile(index, JSON.stringify(oversized));
+    assert.throws(() => selectBackupRecords(oversized, oversized.map(item => item.desc_md)));
+    await assert.rejects(exportDataArchive(root), { status: 409, code: 'RECORD_LIMIT_REACHED' });
+    const archive = await exportDataArchive(root, [first.desc_md]);
+    try {
+        const chunks = [];
+        for await (const chunk of archive.stream) chunks.push(chunk);
+        assert.deepEqual(await readBackupRecords(await readZipSource(Buffer.concat(chunks))), identifyRecords([first]));
+        await rememberBackup(root, archive.snapshot, archive);
+        assert.deepEqual((await readBackupState(root)).records, archive.snapshot);
+    } finally { await archive.release(); }
+    await assert.rejects(fs.stat(path.join(root, '.travel-data.lock')), { code: 'ENOENT' });
+});
+
 test('部分导出包含勾选记录、去重媒体和密码配置，拒绝过期及空选择', async t => {
     const root = await fixture(t);
     const bytes = await exported(root, [first.desc_md]);
@@ -75,6 +123,36 @@ test('部分导出包含勾选记录、去重媒体和密码配置，拒绝过�
     const result = await importDataArchive(root, bytes, { mergeRecords: true, backupPassword: AUTH_PASSWORD });
     assert.equal(result.authPreserved, true);
     assert.deepEqual(await fs.readFile(path.join(root, '.secrets/auth.json')), originalAuth);
+});
+
+test('部分备份不进入无关目录，也不读取未勾选文件的属性', async t => {
+    const root = await fixture(t);
+    const ignored = [
+        path.join(root, second.desc_md), path.join(root, 'data/photos/orphan.png'),
+        path.join(root, 'data/profile')
+    ];
+    const calls = [];
+    for (const name of ['readdir', 'stat', 'lstat']) {
+        const original = fs[name];
+        t.mock.method(fs, name, (file, ...args) => {
+            if (ignored.includes(file)) calls.push([name, file]);
+            return original(file, ...args);
+        });
+    }
+    const entries = await readZipSource(await exported(root, [first.desc_md]));
+    assert.deepEqual(await readBackupRecords(entries), identifyRecords([first]));
+    assert.deepEqual(calls, []);
+    await exported(root, null);
+    assert.equal(calls.filter(([method]) => method === 'lstat').length, ignored.length);
+    assert.equal(calls.some(([method]) => method === 'stat'), false);
+});
+
+test('部分备份拒绝所选附件目录链接并释放锁', async t => {
+    const linked = { ...first, photo_folder: 'data/photos/alias' };
+    const root = await fixture(t, [linked]);
+    await fs.symlink(path.join(root, 'data/photos/trip'), path.join(root, linked.photo_folder), 'junction');
+    await assert.rejects(exported(root, [first.desc_md]), { status: 403 });
+    await assert.rejects(fs.stat(path.join(root, '.travel-data.lock')), { code: 'ENOENT' });
 });
 
 test('选择列表与导出索引按日期倒序排列，同日保持原顺序且不修改原始列表', async t => {
@@ -142,6 +220,19 @@ test('部分导入只留存被覆盖日记，恢复时保留之后修改的其�
     assert.equal(await fs.readFile(path.join(root, first.desc_md), 'utf8'), '# first\n正文');
     assert.equal(await fs.readFile(path.join(root, second.desc_md), 'utf8'), '# 后来修改的另一篇');
     assert.equal(await fs.readFile(path.join(root, 'data/profile/owner-name.txt'), 'utf8'), '后来修改的署名');
+});
+
+test('同批新旧身份不能同时覆盖同一篇现有日记，非法备份标识返回输入错误', async t => {
+    const current = { ...first, record_id: `r-${'b'.repeat(32)}` };
+    const root = await fixture(t, [current]);
+    const renamed = { ...record('renamed'), record_id: current.record_id };
+    const conflicting = await selectedArchive([first, renamed]);
+    await assert.rejects(importDataArchive(root, conflicting, { mergeRecords: true }), { status: 409 });
+    const invalid = await createZipBlob([{ name: RECORD_BACKUP_PATH, data: 'null' }]);
+    await assert.rejects(importDataArchive(root, invalid, { mergeRecords: true }), { status: 400 });
+    assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'))), [current]);
+    assert.equal((await readRecycleBin(root)).items.length, 0);
+    await assert.rejects(fs.stat(path.join(root, '.travel-data.lock')), { code: 'ENOENT' });
 });
 
 test('部分导入安装失败时撤回所选日记的回收留存，不遗留数据锁', async t => {

@@ -7,7 +7,7 @@ const { pipeline } = require('node:stream/promises');
 const { resolveBackupDirectory } = require('./build-data-backup.js');
 const { acquireDataLock, exportDataArchive, importDataArchive } = require('../js/data-archive.js');
 const { fileSource, writeSource } = require('../js/file-stream.js');
-const { ensureDataStructure } = require('../js/server.js');
+const { ensureDataStructure } = require('../js/data-init.js');
 
 const ARCHIVES = ['data.zip', 'recycle-bin.zip'];
 

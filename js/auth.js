@@ -111,8 +111,8 @@ async function readAuthConfig(root, options = {}) {
 
     try {
         if (options.requireProduction && process.platform !== 'win32') {
-            await fs.chmod(secretsDir, 0o700);
-            await fs.chmod(authFile, 0o600);
+            if ((directoryStat.mode & 0o7777) !== 0o700) await fs.chmod(secretsDir, 0o700);
+            if ((fileStat.mode & 0o7777) !== 0o600) await fs.chmod(authFile, 0o600);
         }
     } catch {
         throw authFailure('无法设置 .secrets/auth.json 的安全权限，请检查文件所有者和权限。', 'AUTH_CONFIG_UNREADABLE');
@@ -186,16 +186,12 @@ async function initializeAuthConfig(root, password) {
     return config;
 }
 
-async function writeAuthConfig(root, config) {
+async function writeAuthConfig(root, config, authorize) {
     validateAuthConfig(config);
     const secretsDir = path.join(root, '.secrets');
     const target = path.join(secretsDir, 'auth.json');
     const suffix = `${process.pid}-${randomBytes(8).toString('hex')}`;
     const temporary = path.join(secretsDir, `.auth-${suffix}.tmp`);
-    const backup = path.join(secretsDir, `.auth-${suffix}.bak`);
-    let movedExisting = false;
-    let installed = false;
-
     await fs.mkdir(secretsDir, { recursive: true, mode: 0o700 });
     const directoryStat = await fs.lstat(secretsDir);
     if (directoryStat.isSymbolicLink() || !directoryStat.isDirectory()) {
@@ -221,38 +217,17 @@ async function writeAuthConfig(root, config) {
             await handle.close();
         }
 
-        try {
-            await fs.rename(target, backup);
-            movedExisting = true;
-        } catch (error) {
-            if (error.code !== 'ENOENT') throw error;
-        }
+        // 临时文件与目标同目录。直接替换可避免读者在换密期间看到“尚未设密”。
+        await authorize?.();
         await fs.rename(temporary, target);
-        installed = true;
-        await fs.chmod(target, 0o600).catch(() => {});
-        if (movedExisting) {
-            await fs.unlink(backup).catch(() => {});
-            movedExisting = false;
-        }
-    } catch (error) {
-        if (movedExisting && !installed) {
-            try {
-                await fs.rename(backup, target);
-                movedExisting = false;
-            } catch (restoreError) {
-                throw new AggregateError([error, restoreError], '认证配置更新失败，且旧配置自动恢复失败。');
-            }
-        }
-        throw error;
     } finally {
-        await fs.unlink(temporary).catch(() => {});
-        if (!movedExisting) await fs.unlink(backup).catch(() => {});
+        await fs.unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error; });
     }
 }
 
-async function replaceAuthConfig(root, password) {
+async function replaceAuthConfig(root, password, authorize) {
     const config = await createAuthConfig(password);
-    await writeAuthConfig(root, config);
+    await writeAuthConfig(root, config, authorize);
     return config;
 }
 

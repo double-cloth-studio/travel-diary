@@ -1,34 +1,16 @@
+const { defaultProfilePicture } = require('./data-init.js');
 const { serializeRecords } = require('./record-order.js');
-const fs = require('fs/promises');
-const path = require('path');
-const { randomBytes } = require('crypto');
+const { failure, archiveFailure } = require('./data-error.js');
+const { acquireDataLock } = require('./data-lock.js');
+const { captureRecycle, discardRecycle, migrateLegacyTrash } = require('./recycle-bin.js');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { randomBytes } = require('node:crypto');
 const { fileSource, writeSource } = require('./file-stream.js');
 const { digestSource } = require('./media-index.js');
-const { AUTH_RELATIVE_PATH, validateAuthConfig, verifyBackupAccess } = require('./auth.js');
+const { AUTH_RELATIVE_PATH, readAuthConfig, validateAuthConfig, verifyBackupAccess } = require('./auth.js');
 
-const DEFAULT_PROFILE_PICTURE = Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5uoAAAAASUVORK5CYII=',
-    'base64'
-);
-
-function failure(status, message, code) {
-    return Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
-}
-
-async function acquireDataLock(root) {
-    const lockFile = path.join(root, '.travel-data.lock');
-    let handle;
-    try {
-        handle = await fs.open(lockFile, 'wx');
-    } catch (error) {
-        if (error.code === 'EEXIST') throw failure(409, '另一项数据操作正在进行，请稍后重试；若服务器曾异常退出，请按维护文档检查数据锁。');
-        throw error;
-    }
-    return async () => {
-        await handle.close();
-        await fs.unlink(lockFile).catch(() => {});
-    };
-}
+const MAXIMUM_RECORD_FIELD_LENGTH = 200;
 
 function safeArchivePath(name) {
     if (name === AUTH_RELATIVE_PATH) return true;
@@ -73,26 +55,49 @@ function parseJsonFile(data, fileName) {
 
 function validateTextField(record, recordNumber, field, { required = false } = {}) {
     const value = !required && record[field] == null ? '' : record[field];
-    if (typeof value !== 'string' || value.length > 200 || /[\u0000-\u001f\u007f]/.test(value)
+    if (typeof value !== 'string' || value.length > MAXIMUM_RECORD_FIELD_LENGTH || /[\u0000-\u001f\u007f]/.test(value)
         || (required && !value.trim())) {
         throw failure(400, `备份中的旅行记录第 ${recordNumber} 项 ${field} 字段无效。`);
     }
     return value;
 }
 
-async function collectFiles(directory, signal, prefix = 'data') {
+async function collectFiles(directory, signal, selected, prefix = 'data') {
     signal?.throwIfAborted();
     const entries = [];
     for (const item of await fs.readdir(directory, { withFileTypes: true })) {
         signal?.throwIfAborted();
-        const filePath = path.join(directory, item.name);
         const archivePath = `${prefix}/${item.name}`;
-        const stat = await fs.lstat(filePath);
+        if (selected && !selected.has(archivePath)) continue;
+        const filePath = path.join(directory, item.name);
+        const stat = await fs.lstat(filePath, { bigint: true });
         if (stat.isSymbolicLink()) throw failure(403, `数据目录包含链接，无法导出：${archivePath}`);
-        if (stat.isDirectory()) entries.push(...await collectFiles(filePath, signal, archivePath));
-        else if (stat.isFile()) entries.push({ name: archivePath, data: await fileSource(filePath) });
+        if (stat.isDirectory()) entries.push(...await collectFiles(filePath, signal, selected, archivePath));
+        else if (stat.isFile()) entries.push({ name: archivePath, data: await fileSource(filePath, stat) });
         else throw failure(400, `数据目录包含不支持的文件类型：${archivePath}`);
     }
+    return entries;
+}
+
+async function collectSelectedFiles(root, records, paths, signal) {
+    const { selectBackupRecords, recordFilePaths, recordBackupEntries } = await import('./record-backup.mjs');
+    if (new Set(records.map(record => record.desc_md)).size !== records.length) throw failure(400, '旅行索引中存在重复的正文路径。');
+    const selected = selectBackupRecords(records, paths);
+    const required = recordFilePaths(selected);
+    // 仅沿实际目录项查找选中记录，不能将索引里的用户路径直接交给文件系统。
+    const included = new Set(required);
+    for (const name of required) {
+        if (typeof name !== 'string' || name.lastIndexOf('/') > MAXIMUM_RECORD_FIELD_LENGTH
+            || !name.startsWith('data/') || !safeArchivePath(name)) {
+            throw failure(400, '所选记录包含无效的附件或正文路径。');
+        }
+        for (let end = name.lastIndexOf('/'); end > 0; end = name.lastIndexOf('/', end - 1)) {
+            included.add(name.slice(0, end));
+        }
+    }
+    const files = await collectFiles(path.join(root, 'data'), signal, included);
+    const entries = recordBackupEntries(files, selected);
+    await validateImportedRecords(entries, signal);
     return entries;
 }
 
@@ -104,10 +109,27 @@ async function exportDataArchive(root, selectedPaths = null, { signal } = {}) {
         const dataDir = path.join(root, 'data');
         const stat = await fs.lstat(dataDir);
         if (stat.isSymbolicLink() || !stat.isDirectory()) throw failure(403, 'data 必须是项目内的普通目录。');
-        await require('./recycle-bin.js').migrateLegacyTrash(root);
-        let entries = await collectFiles(dataDir, signal);
+        await migrateLegacyTrash(root);
+        let entries;
+        if (selectedPaths === null) {
+            entries = await collectFiles(dataDir, signal);
+            if (!entries.length) throw failure(400, 'data 目录为空，无法导出。');
+        }
+        const recordsWithIds = await require('./record-inventory.js').readRecords(root, { partialExport: selectedPaths !== null });
+        if (selectedPaths === null) {
+            const index = entries.find(entry => entry.name === 'data/travel_data.json');
+            if (!index) throw failure(400, '备份缺少 data/travel_data.json。');
+            index.data = Buffer.from(serializeRecords(recordsWithIds));
+        } else {
+            try {
+                entries = await collectSelectedFiles(root, recordsWithIds, selectedPaths, signal);
+            } catch (error) {
+                signal?.throwIfAborted();
+                if (error.code && !error.status) throw error;
+                throw archiveFailure(error);
+            }
+        }
         signal?.throwIfAborted();
-        if (!entries.length) throw failure(400, 'data 目录为空，无法导出。');
         const secretsDir = path.join(root, '.secrets');
         await fs.mkdir(secretsDir, { recursive: true });
         const secretsDirStat = await fs.lstat(secretsDir);
@@ -131,20 +153,6 @@ async function exportDataArchive(root, selectedPaths = null, { signal } = {}) {
             throw failure(503, '认证配置无效，请先运行 npm run auth:set 创建新的访问密码。', error.code);
         }
         entries.push({ name: AUTH_RELATIVE_PATH, data: authData });
-        const recordsWithIds = await require('./record-inventory.js').readRecords(root);
-        entries = entries.map(entry => entry.name === 'data/travel_data.json'
-            ? { ...entry, data: Buffer.from(serializeRecords(recordsWithIds)) } : entry);
-        if (selectedPaths !== null) {
-            const { readBackupRecords, selectBackupRecords, recordBackupEntries } = await import('./record-backup.mjs');
-            try {
-                const records = selectBackupRecords(await readBackupRecords(entries), selectedPaths);
-                entries = recordBackupEntries(entries, records, { includeAuth: true });
-                await validateImportedRecords(entries, signal);
-            } catch (error) {
-                signal?.throwIfAborted();
-                throw failure(error.status || 400, error.message);
-            }
-        }
         const { createZipStream, zipStreamSize } = await import('./zip-stream.mjs');
         const size = zipStreamSize(entries);
         const { MAXIMUM_ARCHIVE_BYTES } = await import('./file-limits.mjs');
@@ -175,7 +183,7 @@ async function exportDataArchive(root, selectedPaths = null, { signal } = {}) {
 }
 
 async function validateImportedRecords(entries, signal) {
-    const [{ isValidDateString }, { isSafeAsciiFileName }, { MAXIMUM_RECORD_MEDIA_ITEMS },
+    const [{ isValidDateString }, { isSafeAsciiFileName }, { MAXIMUM_RECORDS, MAXIMUM_RECORD_MEDIA_ITEMS },
         { validRecordIdentity, recordIdentity }, { readSourceText }] = await Promise.all([
         import('./analytics.mjs'), import('./slug.mjs'), import('./file-limits.mjs'),
         import('./record-identity.mjs'), import('./zip-stream.mjs')
@@ -185,7 +193,7 @@ async function validateImportedRecords(entries, signal) {
     if (!index) throw failure(400, '备份缺少 data/travel_data.json。');
     const records = parseJsonFile(index, 'data/travel_data.json');
     if (!Array.isArray(records)) throw failure(400, '备份中的旅行索引必须是数组。');
-    if (records.length > 10000) throw failure(400, '备份中的旅行记录不能超过 10000 条。');
+    if (records.length > MAXIMUM_RECORDS) throw failure(400, `备份中的旅行记录不能超过 ${MAXIMUM_RECORDS} 条。`);
     const markdownPaths = new Set();
     const recordIds = new Set();
     let missingMediaReferences = 0;
@@ -270,30 +278,23 @@ async function validateImportedRecords(entries, signal) {
     return { missingMediaReferences };
 }
 
-async function validateCurrentAuth(root, options = {}) {
-    const currentAuthFile = path.join(root, ...AUTH_RELATIVE_PATH.split('/'));
-    const stat = await fs.lstat(currentAuthFile);
-    if (stat.isSymbolicLink() || !stat.isFile()) throw failure(403, '当前认证配置必须是项目内的普通文件。');
-    const data = await fs.readFile(currentAuthFile);
-    validateAuthConfig(parseJsonFile(data, `当前 ${AUTH_RELATIVE_PATH}`), {
-        requireProduction: options.requireProductionAuth === true
-    });
-}
-
 async function mergeRecordEntries(root, incoming) {
     const { readBackupRecords, recordFilePaths } = await import('./record-backup.mjs');
     const { sourceOf } = await import('./zip-stream.mjs');
     const current = await collectFiles(path.join(root, 'data'));
     const records = await readBackupRecords(current);
-    const { matchRecord, recordIdentity } = await import('./record-identity.mjs');
+    const { createRecordMatcher, recordIdentity } = await import('./record-identity.mjs');
+    const matchRecord = createRecordMatcher(records);
     const selected = await readBackupRecords(incoming);
     if (!selected.length) throw failure(400, '备份中没有可导入的记录。');
     const matches = new Map();
+    const matched = new Set();
     for (const record of selected) {
         let previous;
-        try { previous = matchRecord(record, records); }
+        try { previous = matchRecord(record); }
         catch (error) { throw failure(409, error.message); }
-        if (previous && [...matches.values()].includes(previous)) throw failure(409, '多条备份记录指向同一篇日记，无法合并。');
+        if (previous && matched.has(previous)) throw failure(409, '多条备份记录指向同一篇日记，无法合并。');
+        if (previous) matched.add(previous);
         matches.set(record, previous);
     }
     const planEntry = incoming.find(entry => entry.name === 'data/record-merge.json');
@@ -313,10 +314,9 @@ async function mergeRecordEntries(root, incoming) {
             }
         }
     }
-    const selectedPaths = new Set([...matches.values()].filter(Boolean).map(record => record.desc_md));
-    const untouched = records.filter(record => !selectedPaths.has(record.desc_md));
+    const untouched = records.filter(record => !matched.has(record));
     const protectedFiles = recordFilePaths(untouched);
-    const replacedFiles = recordFilePaths(records.filter(record => selectedPaths.has(record.desc_md)));
+    const replacedFiles = recordFilePaths([...matched]);
     const allowed = recordFilePaths(selected);
     const entries = new Map(current.map(entry => [entry.name, entry]));
     for (const entry of incoming) {
@@ -343,10 +343,9 @@ async function mergeRecordEntries(root, incoming) {
     }
     entries.set('data/travel_data.json', { name: 'data/travel_data.json', data: Buffer.from(serializeRecords(merged)) });
     const { compareBackup, describeRecords } = await import('./record-diff.mjs');
-    const comparisons = await compareBackup(selected, incoming, await describeRecords([...matches.values()].filter(Boolean), current));
+    const comparisons = await compareBackup(selected, incoming, await describeRecords([...matched], current));
     const replacedRecords = selected.filter(record => matches.get(record) && comparisons.get(record.desc_md).status !== 'same').map(record => matches.get(record));
-    return { entries: [...entries.values()], addedRecords: selected.filter(record => !matches.get(record)).length,
-        updatedRecords: selected.filter(record => matches.get(record)).length, replacedRecords };
+    return { entries: [...entries.values()], addedRecords: selected.length - matched.size, updatedRecords: matched.size, replacedRecords };
 }
 
 async function importDataArchive(root, archive, options = {}) {
@@ -370,7 +369,7 @@ async function importDataArchive(root, archive, options = {}) {
                 if (entry.name === 'data/travel_data.json' || entry.name === AUTH_RELATIVE_PATH) entry.data = await readSourceText(entry.data);
             }
         }
-        catch (error) { throw failure(400, error.message); }
+        catch (error) { throw archiveFailure(error); }
         const authEntries = entries.filter(entry => entry.name.toLocaleLowerCase('en-US') === AUTH_RELATIVE_PATH);
         if (authEntries.length > 1 || (authEntries.length === 1 && authEntries[0].name !== AUTH_RELATIVE_PATH)) {
             throw failure(400, `备份中的认证配置路径无效，应为 ${AUTH_RELATIVE_PATH}。`);
@@ -380,7 +379,7 @@ async function importDataArchive(root, archive, options = {}) {
         const marker = entries.find(entry => entry.name === RECORD_BACKUP_PATH);
         if (marker) {
             const metadata = parseJsonFile(await readSourceText(marker.data), RECORD_BACKUP_PATH);
-            if (metadata.format !== RECORD_BACKUP_FORMAT) throw failure(400, '部分记录备份的格式无效。');
+            if (metadata?.format !== RECORD_BACKUP_FORMAT) throw failure(400, '部分记录备份的格式无效。');
             if (!options.mergeRecords) throw failure(400, '这是部分记录备份，请使用「导入部分记录」，避免覆盖全部数据。');
         }
         // 兼容旧备份中的明文密码文件，但不再静默丢弃当前版本导出的认证配置。
@@ -391,7 +390,7 @@ async function importDataArchive(root, archive, options = {}) {
         validatePortablePaths(entries, 400, '备份包含大小写冲突或文件与目录重名的路径，无法安全导入。');
         let validation;
         try { validation = await validateImportedRecords(entries); }
-        catch (error) { throw failure(error.status || 400, error.message); }
+        catch (error) { throw archiveFailure(error); }
         if (authEntry) {
             let backupConfig;
             try {
@@ -406,9 +405,9 @@ async function importDataArchive(root, archive, options = {}) {
                 throw failure(403, '密码不正确，请输入导出这份备份时使用的访问密码。', 'BACKUP_PASSWORD_INVALID');
             }
         } else {
-            await validateCurrentAuth(root, options);
+            await readAuthConfig(root, { requireProduction: options.requireProductionAuth === true });
         }
-        await require('./recycle-bin.js').migrateLegacyTrash(root);
+        await migrateLegacyTrash(root);
         let mergeResult;
         if (options.mergeRecords) {
             mergeResult = await mergeRecordEntries(root, entries);
@@ -432,7 +431,7 @@ async function importDataArchive(root, archive, options = {}) {
             const target = path.join(stageData, ...entry.name.slice('data/'.length).split('/'));
             await fs.mkdir(path.dirname(target), { recursive: true });
             try { await writeSource(target, entry.data); }
-            catch (error) { throw failure(error.status || (error.code ? 500 : 400), error.message); }
+            catch (error) { throw archiveFailure(error); }
         }
         if (authEntry) {
             await fs.mkdir(stageSecrets, { recursive: true });
@@ -459,9 +458,11 @@ async function importDataArchive(root, archive, options = {}) {
         let installedSecrets = false;
         if (mergeResult?.replacedRecords.length) {
             const { recordFilePaths } = await import('./record-backup.mjs');
-            recycleId = await require('./recycle-bin.js').captureRecycle(root, { kind: 'record', title: '导入部分记录前的日记', records: identifyRecords(mergeResult.replacedRecords),
+            recycleId = await captureRecycle(root, { kind: 'record', title: '导入部分记录前的日记', records: identifyRecords(mergeResult.replacedRecords),
                 files: [...recordFilePaths(mergeResult.replacedRecords)].map(name => ({ path: name, optional: true })) });
-        } else if (!mergeResult) recycleId = await require('./recycle-bin.js').captureRecycle(root, { kind: 'snapshot', title: '导入全部数据前的数据' });
+        } else if (!mergeResult) recycleId = await captureRecycle(root, { kind: 'snapshot', title: '导入全部数据前的数据' });
+        // 完整留存可能需要长时间复制媒体，在目录发生变化前再次核对会话。
+        await options.authorize?.();
         await fs.rename(currentData, backupData);
         movedData = true;
         try {
@@ -473,7 +474,7 @@ async function importDataArchive(root, archive, options = {}) {
                 await fs.rename(stageSecrets, currentSecrets);
                 installedSecrets = true;
             }
-            await require('./recycle-bin.js').migrateLegacyTrash(root);
+            await migrateLegacyTrash(root);
         } catch (error) {
             if (installedSecrets) await fs.rm(currentSecrets, { recursive: true, force: true });
             if (movedSecrets) await fs.rename(backupSecrets, currentSecrets).catch(() => {});
@@ -491,7 +492,7 @@ async function importDataArchive(root, archive, options = {}) {
             ...(mergeResult ? { merged: true, addedRecords: mergeResult.addedRecords, updatedRecords: mergeResult.updatedRecords } : {}) };
     } finally {
         try {
-            if (recycleId && !recycledCommitted) await require('./recycle-bin.js').discardRecycle(root, recycleId);
+            if (recycleId && !recycledCommitted) await discardRecycle(root, recycleId);
             if (movedData) await fs.rename(backupData, currentData).catch(() => {});
             await fs.rm(stageRoot, { recursive: true, force: true }).catch(() => {});
         } finally { await release(); }
@@ -558,7 +559,7 @@ async function pathExists(target) {
     }
 }
 
-async function clearTravelData(root) {
+async function clearTravelData(root, authorize) {
     const release = await acquireDataLock(root);
     const id = randomBytes(16).toString('hex');
     const stageRoot = path.join(root, `.travel-data-clear-${id}`);
@@ -569,6 +570,7 @@ async function clearTravelData(root) {
     let recycleId;
     let recycledCommitted = false;
     try {
+        await authorize?.();
         const currentStat = await fs.lstat(currentData);
         if (currentStat.isSymbolicLink() || !currentStat.isDirectory()) {
             throw failure(403, '当前 data 必须是项目内的普通目录。');
@@ -582,10 +584,11 @@ async function clearTravelData(root) {
         ]);
         await Promise.all([
             fs.writeFile(path.join(stageData, 'travel_data.json'), '[]\n', { flag: 'wx' }),
-            fs.writeFile(path.join(stageData, 'profile', 'profile-picture.png'), DEFAULT_PROFILE_PICTURE, { flag: 'wx' })
+            fs.writeFile(path.join(stageData, 'profile', 'profile-picture.png'), defaultProfilePicture(), { flag: 'wx' })
         ]);
 
-        recycleId = await require('./recycle-bin.js').captureRecycle(root, { kind: 'snapshot', title: '清空前的全部数据' });
+        recycleId = await captureRecycle(root, { kind: 'snapshot', title: '清空前的全部数据' });
+        await authorize?.();
         try {
             await fs.rename(currentData, backupData);
             movedData = true;
@@ -614,7 +617,7 @@ async function clearTravelData(root) {
         return { authPreserved: true };
     } finally {
         try {
-            if (recycleId && !recycledCommitted) await require('./recycle-bin.js').discardRecycle(root, recycleId);
+            if (recycleId && !recycledCommitted) await discardRecycle(root, recycleId);
             if (movedData) {
                 const currentExists = await pathExists(currentData);
                 if (currentExists) await moveDirectoryContents(backupData, currentData).catch(() => {});

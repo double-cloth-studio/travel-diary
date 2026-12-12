@@ -17,9 +17,13 @@ const feedbackDialogJs = await readFile(new URL('../js/feedback-dialog.js', impo
 const profilePictureJs = await readFile(new URL('../js/profile-picture.js', import.meta.url), 'utf8');
 const profileOwnerJs = await readFile(new URL('../js/profile-owner.js', import.meta.url), 'utf8');
 const profileOwnerDialogJs = await readFile(new URL('../js/profile-owner-dialog.js', import.meta.url), 'utf8');
+const dataApiJs = await readFile(new URL('../js/data-api.js', import.meta.url), 'utf8');
+const writerAuthJs = await readFile(new URL('../js/writer-auth.js', import.meta.url), 'utf8');
 const recordStoreJs = await readFile(new URL('../js/record-store.js', import.meta.url), 'utf8');
 const writerCapabilityJs = await readFile(new URL('../js/writer-capability.js', import.meta.url), 'utf8');
 const authJs = await readFile(new URL('../js/auth.js', import.meta.url), 'utf8');
+const httpResponseJs = await readFile(new URL('../js/http-response.js', import.meta.url), 'utf8');
+const recordWriteJs = await readFile(new URL('../js/record-write.js', import.meta.url), 'utf8');
 const serverJs = await readFile(new URL('../js/server.js', import.meta.url), 'utf8');
 const journalEntryCss = await readFile(new URL('../css/journal.css', import.meta.url), 'utf8');
 const cssPartFiles = [
@@ -191,7 +195,8 @@ test('索引夹层多选使用稳定勾选样式并在重绘后无闪动恢复�
 });
 
 test('移动端多选筛选重绘后不因面板聚焦关闭菜单', () => {
-    assert.match(appJs, /if \(isMobileContextPanelOpen\)\s*{\s*requestAnimationFrame\(\(\) => {\s*if \(refs\.rightPage\?\.contains\(document\.activeElement\)\) return;\s*refs\.rightPage\?\.focus\(\{ preventScroll: true \}\);\s*}\);\s*}/);
+    assert.match(appJs, /if \(isMobileContextPanelOpen\) requestAnimationFrame\(focusMobileContextPanel\);/);
+    assert.match(appJs, /function focusMobileContextPanel\(\) {\s*if \(!isMobileContextPanelOpen \|\| refs\.rightPage\?\.contains\(document\.activeElement\)\) return;\s*refs\.rightPage\?\.focus\(\{ preventScroll: true \}\);/);
 });
 
 test('移动端多选筛选勾选重绘后保持菜单滚动位置', () => {
@@ -263,7 +268,7 @@ test('旅行概览渲染新增的可靠统计', () => {
 });
 
 test('本地服务器以 JavaScript MIME 类型提供 mjs 模块', () => {
-    assert.match(serverJs, /case '\.mjs':\s*case '\.js':\s*return 'text\/javascript; charset=utf-8'/);
+    assert.match(httpResponseJs, /case '\.mjs':\s*case '\.js':\s*return 'text\/javascript; charset=utf-8'/);
 });
 
 test('切换纸页内容时重置左右页滚动位置', () => {
@@ -473,7 +478,7 @@ test('全部数据导入分别提交当前密码和备份密码，由服务端�
     assert.match(dataTransferJs, /输入备份时的密码/);
     assert.match(dataTransferJs, /X-Travel-Current-Password/);
     assert.match(dataTransferJs, /X-Travel-Backup-Password/);
-    assert.match(recordStoreJs, /receiveArchive\(root, req, MAXIMUM_ARCHIVE_BYTES\)/);
+    assert.match(dataApiJs, /receiveArchive\(root, req, MAXIMUM_ARCHIVE_BYTES\)/);
     assert.match(authJs, /algorithm: 'scrypt'/);
     assert.match(authJs, /PASSWORD_LENGTH = 6/);
 });
@@ -506,9 +511,9 @@ test('个人主页可验证当前密码并在新密码确认满六位后自动�
     assert.match(recordPasswordJs, /if \(enteredPassword\.length === PASSWORD_LENGTH\) void submit\(\);/);
     assert.match(writerCapabilityJs, /export async function changeWriterPassword/);
     assert.match(writerCapabilityJs, /method: 'PUT'/);
-    assert.match(recordStoreJs, /new密码不能与当前密码相同|新密码不能与当前密码相同/);
-    assert.match(recordStoreJs, /await replaceAuthConfig\(root, password\)/);
-    assert.match(recordStoreJs, /sessions\.clear\(\);/);
+    assert.match(writerAuthJs, /new密码不能与当前密码相同|新密码不能与当前密码相同/);
+    assert.match(writerAuthJs, /await replaceAuthConfig\(root, password, authorize\)/);
+    assert.match(writerAuthJs, /sessions\.clear\(\);/);
     assert.match(journalCss, /\.archive-access-security \.paper-button\s*{/);
 });
 
@@ -520,7 +525,7 @@ test('个人主页提供经二次确认和密码验证保护的全部数据清�
     assert.match(appJs, /访问密码会保留/);
     assert.match(dataTransferJs, /method: 'DELETE'/);
     assert.match(dataTransferJs, /result\.cleared/);
-    assert.match(recordStoreJs, /if \(req\.method === 'DELETE'\) \{\s*const result = await clearTravelData\(root\)/);
+    assert.match(dataApiJs, /if \(req\.method === 'DELETE'\) \{\s*const result = await clearTravelData\(root, authorize\)/);
     assert.match(journalCss, /\.archive-danger-zone \.archive-data-clear\s*{/);
 });
 
@@ -529,8 +534,8 @@ test('全部数据导入先建立服务端会话并提交双重写入凭据', ()
     assert.match(dataTransferJs, /此网站现在使用的 6 位数字访问密码，然后选择备份/);
     assert.match(dataTransferJs, /X-Travel-Token/);
     assert.match(dataTransferJs, /credentials: 'same-origin'/);
-    assert.match(recordStoreJs, /travel_session/);
-    assert.match(recordStoreJs, /HttpOnly; SameSite=Strict/);
+    assert.match(writerAuthJs, /travel_session/);
+    assert.match(writerAuthJs, /HttpOnly; SameSite=Strict/);
 });
 
 test('日记详情作为书内页渲染且返回时恢复路线档案滚动位置', () => {
@@ -630,10 +635,10 @@ test('日记目录年份方框支持多选并在年份过多时横向滚动', ()
 });
 
 test('右侧档案页滚动条没有底部原生箭头占位', () => {
-    assert.match(journalCss, /\.paper-page-right\.map-pocket::-webkit-scrollbar-track,\s*\.paper-page-right\.dossier-page::-webkit-scrollbar-track\s*{[\s\S]*margin: 0;/);
-    assert.match(journalCss, /\.paper-page-right\.map-pocket::-webkit-scrollbar-track-piece,\s*\.paper-page-right\.dossier-page::-webkit-scrollbar-track-piece\s*{[\s\S]*margin: 0;/);
-    assert.match(journalCss, /\.paper-page-right\.map-pocket::-webkit-scrollbar-button,\s*\.paper-page-right\.dossier-page::-webkit-scrollbar-button\s*{[\s\S]*width: 0;[\s\S]*height: 0;[\s\S]*min-width: 0;[\s\S]*min-height: 0;[\s\S]*-webkit-appearance: none;/);
-    assert.match(journalCss, /\.paper-page-right\.map-pocket::-webkit-scrollbar-button:vertical:start:decrement,[\s\S]*\.paper-page-right\.dossier-page::-webkit-scrollbar-button:vertical:increment\s*{[\s\S]*display: none;[\s\S]*height: 0;/);
+    assert.match(journalCss, /\.paper-page-right\.map-pocket::-webkit-scrollbar-track,\s*\.paper-page-right\.dossier-page::-webkit-scrollbar-track\s*{[^{}]*margin: 0;/);
+    assert.match(journalCss, /\.paper-page-right\.map-pocket::-webkit-scrollbar-track-piece,\s*\.paper-page-right\.dossier-page::-webkit-scrollbar-track-piece\s*{[^{}]*margin: 0;/);
+    assert.match(journalCss, /\.paper-page-right\.map-pocket::-webkit-scrollbar-button,\s*\.paper-page-right\.dossier-page::-webkit-scrollbar-button\s*{[^{}]*width: 0;[^{}]*height: 0;[^{}]*min-width: 0;[^{}]*min-height: 0;[^{}]*-webkit-appearance: none;/);
+    assert.match(journalCss, /\.paper-page-right\.map-pocket::-webkit-scrollbar-button:vertical:start:decrement,[^{}]*\.paper-page-right\.dossier-page::-webkit-scrollbar-button:vertical:increment\s*{[^{}]*display: none;[^{}]*height: 0;/);
 });
 
 test('地点详情右侧记录列表保留底部滚动缓冲', () => {
@@ -711,7 +716,7 @@ test('点击头像先验证密码，再选择常见图片并写入服务更新�
     assert.match(profilePictureJs, /api\/travel-profile/);
     assert.match(profilePictureJs, /'X-Travel-Token': capability\.token/);
     assert.match(serverJs, /'\/api\/travel-profile'/);
-    assert.match(recordStoreJs, /saveProfilePicture/);
+    assert.match(recordWriteJs, /saveProfilePicture/);
 });
 
 test('扉页署名像头像一样验证后修改并随完整备份导出', () => {
@@ -726,7 +731,8 @@ test('扉页署名像头像一样验证后修改并随完整备份导出', () =>
     assert.match(appJs, /const nextName = await ownerNameDialog\.open\(profileOwnerName\);/);
     assert.match(appJs, /profileOwnerName = await saveOwnerName\(nextName, capability\);/);
     assert.match(appJs, /function refreshProfileOwnerName\(\)/);
-    assert.match(appJs, /profileOwnerName = await loadOwnerName\(getRefreshKey\(\)\);/);
+    assert.match(appJs, /refreshTravelModel\(getRefreshKey\(\), true\)/);
+    assert.match(appJs, /reloadOwner \? loadOwnerName\(cacheKey\) : null[\s\S]*if \(reloadOwner\) profileOwnerName = ownerName;/);
     assert.match(profileOwnerJs, /const OWNER_NAME_PATH = 'data\/profile\/owner-name\.txt';/);
     assert.match(profileOwnerJs, /export const DEFAULT_OWNER_NAME = '山川过客';/);
     assert.match(profileOwnerJs, /export async function loadOwnerName\(cacheKey = ''\)/);
@@ -736,7 +742,7 @@ test('扉页署名像头像一样验证后修改并随完整备份导出', () =>
     assert.match(profileOwnerDialogJs, /export function createOwnerNameDialog\(\)/);
     assert.match(profileOwnerDialogJs, /data-owner-name-input/);
     assert.match(profileOwnerDialogJs, /normalizeOwnerName\(input\.value\)/);
-    assert.match(recordStoreJs, /owner-name\.txt/);
+    assert.match(recordWriteJs, /owner-name\.txt/);
     assert.match(journalCss, /\.preface-button:focus-visible/);
     assert.match(journalCss, /\.profile-owner-dialog-card\s*{/);
     assert.match(journalCss, /dialog\.profile-owner-dialog\.entry-sheet/);

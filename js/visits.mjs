@@ -29,24 +29,13 @@ export function countDistinctVisits(records = []) {
 
 export function buildItineraryGroups(records = []) {
     const chronologicalRecords = [...records].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
-    const counts = new Map();
     const groups = new Map();
 
     chronologicalRecords.forEach((record) => {
         const visitKey = getVisitKey(record);
-        counts.set(visitKey, (counts.get(visitKey) || 0) + 1);
-    });
-
-    chronologicalRecords.forEach((record) => {
-        const visitKey = getVisitKey(record);
-        if (groups.has(visitKey)) {
-            return;
-        }
-
-        groups.set(visitKey, {
-            count: counts.get(visitKey) || 1,
-            label: String(groups.size + 1)
-        });
+        const group = groups.get(visitKey);
+        if (group) group.count += 1;
+        else groups.set(visitKey, { count: 1, label: String(groups.size + 1) });
     });
 
     return groups;

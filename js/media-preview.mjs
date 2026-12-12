@@ -225,7 +225,7 @@ function readCachedPreview(source, kind, isNeeded) {
             const response = await fetch(`${url}${url.includes('?') ? '&' : '?'}cached=1`, { cache: 'no-cache', signal: AbortSignal.timeout(20000) });
             if (response.status === 200 && response.headers.get('content-type')?.startsWith('image/jpeg')) {
                 const blob = await response.blob();
-                return generation === cacheGeneration ? rememberPreview(key, blob) : blob;
+                return pendingReads.get(key) === request ? rememberPreview(key, blob) : blob;
             }
             await response.body?.cancel();
             if (response.status !== 204) throw new Error('无法读取预览缓存。');
@@ -239,7 +239,8 @@ function readCachedPreview(source, kind, isNeeded) {
 export async function prefetchMediaPreview(source, kind, isNeeded) {
     if (!getMediaPreviewUrl(source)) return;
     // 屏外预读最多占用两个读取名额，当前视口不必排在整批预读之后。
-    try { await prefetchPreview(() => readCachedPreview(source, kind, isNeeded)); }
+    const generation = cacheGeneration;
+    try { await prefetchPreview(() => generation === cacheGeneration && readCachedPreview(source, kind, isNeeded)); }
     catch { /* 可见时沿用正常加载与重试，不将预读失败显示为附件错误。 */ }
 }
 
@@ -316,8 +317,10 @@ async function browserPreview(source, kind, isNeeded) {
     const cacheKey = new URL(`.cache/media-previews/recycle/${encodeURIComponent(source)}.jpg`, document.baseURI);
     requirePreview(isNeeded);
     // 回收站 URL 含不可变的项目 ID 与归档路径，无需读取原文件验证版本。
-    const cached = await cache?.match(cacheKey.href);
-    if (cached) return cached.blob();
+    try {
+        const cached = await cache?.match(cacheKey.href);
+        if (cached) return await cached.blob();
+    } catch { /* 缓存被清理或读取失败时，从原件恢复预览。 */ }
     // 回收站尚未缓存时，才读取原文件生成缩略图。
     requirePreview(isNeeded);
     const blob = await createMediaPreview(source, kind);
@@ -374,7 +377,8 @@ export async function getMediaPreviewBlob(source, kind, isNeeded = () => true) {
             const isNeeded = () => generation === cacheGeneration && [...request.consumers].some(needed => needed());
             requirePreview(isNeeded);
             const blob = await getPreview(source, kind, isNeeded);
-            return generation === cacheGeneration ? rememberPreview(key, blob) : blob;
+            if (pending.get(key) === request) return rememberPreview(key, blob);
+            return previews.get(key) ?? blob;
         })().finally(() => { if (pending.get(key) === request) pending.delete(key); });
     } else request.consumers.add(isNeeded);
     return request.promise;
@@ -384,10 +388,17 @@ export async function getMediaPreviewBlob(source, kind, isNeeded = () => true) {
 export async function saveMediaPreview(source, blob) {
     const url = getMediaPreviewUrl(source);
     if (!url) throw new Error('无效的媒体路径。');
+    const generation = cacheGeneration;
     const response = await fetch(url, { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(20000) });
     if (![200, 204].includes(response.status)) throw new Error('无法保存缩略图。');
+    requirePreview(() => generation === cacheGeneration);
     await putPreview(url, blob, response.headers.get('etag'));
-    rememberPreview(`${source.startsWith('data/videos/') ? 'video' : 'image'}:${source}`, blob);
+    if (generation !== cacheGeneration) return;
+    const key = `${source.startsWith('data/videos/') ? 'video' : 'image'}:${source}`;
+    // 保存先于旧 GET 返回时，仅使这一路径的旧读任务失效，避免覆盖刚上传的预览。
+    pendingReads.delete(key);
+    pending.delete(key);
+    rememberPreview(key, blob);
 }
 
 export function loadMediaPreview(image, source, kind, isNeeded = () => image.isConnected, beforeDisplay) {
@@ -466,12 +477,16 @@ export function releaseMediaPreview(image) {
 
 export function observeMediaPreview(image, source, kind, target = image) {
     let stop;
+    let active = true;
     const observe = () => {
         stop = observeMediaVisibility(target, async () => {
-            try { await loadMediaPreview(image, source, kind, () => isMediaPreviewVisible(target)); }
-            catch (error) { if (error.name === 'AbortError' && target.isConnected) observe(); }
+            try { await loadMediaPreview(image, source, kind, () => active && isMediaPreviewVisible(target)); }
+            catch (error) { if (active && error.name === 'AbortError' && target.isConnected) observe(); }
         });
     };
     observe();
-    return () => stop?.();
+    return () => {
+        active = false;
+        stop?.();
+    };
 }

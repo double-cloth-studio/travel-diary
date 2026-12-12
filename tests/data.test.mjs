@@ -166,3 +166,36 @@ test('永久性正文错误不重试，服务端临时错误可恢复', async t 
     assert.equal((await loadTravelRecords([record]))[0].descTitle, '已恢复');
     assert.equal(calls, 2);
 });
+
+test('正文只读取本站数据目录并编码文件名，异常路径逐篇降级', async t => {
+    const requests = [];
+    mockRequests(t, async (url, options) => {
+        requests.push([url, options.mode]);
+        return new Response('# 已加载');
+    });
+    const invalid = ['https://other.test/diary.md', '//other.test/x.md', 'data/../script.md',
+        'data/..\\..\\script.md', 'data/diary.json', 'data/\uD800.md', '', null];
+    const loaded = await loadTravelRecords([...invalid, 'data/日记 #1.md'].map(desc_md => ({ ...record, desc_md })), 'a&b');
+    assert.equal(loaded.filter(item => item.descLoadFailed).length, invalid.length);
+    assert.equal(loaded.at(-1).descTitle, '已加载');
+    assert.deepEqual(requests, [[
+        'http://localhost/travel-diary/data/%E6%97%A5%E8%AE%B0%20%231.md?refresh=a%26b', 'same-origin'
+    ]]);
+});
+
+test('被后续刷新取消的正文批次停止派发请求，取消不会写成正文损坏', async t => {
+    const controller = new AbortController();
+    const signals = [];
+    mockRequests(t, (_, { signal }) => {
+        signals.push(signal);
+        return new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+    });
+    const records = Array.from({ length: 40 }, (_, index) => ({ ...record, desc_md: `data/${index}.md` }));
+    const pending = loadTravelRecords(records, '', controller.signal);
+    controller.abort();
+    await assert.rejects(pending, { name: 'AbortError' });
+    assert.equal(signals.length, 8);
+    assert.ok(signals.every(signal => signal.aborted));
+    await assert.rejects(loadTravelData('', controller.signal), { name: 'AbortError' });
+    assert.equal(signals.length, 8);
+});

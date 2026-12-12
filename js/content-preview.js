@@ -45,7 +45,7 @@ export function markdownPreview(source) {
 
 export function mediaKind(name) {
     if (/\.(png|jpe?g|webp|gif|avif|heic|heif|bmp)$/i.test(name)) return 'image';
-    if (/\.(mp4|webm|mov|m4v|ogv)$/i.test(name)) return 'video';
+    if (/\.(mp4|webm|mov|m4v|ogv|ogg)$/i.test(name)) return 'video';
     return '';
 }
 

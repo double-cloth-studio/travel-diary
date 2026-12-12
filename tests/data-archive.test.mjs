@@ -150,6 +150,24 @@ test('解包后再次核对导入授权，失效时保留原数据并清理暂�
     assert.equal((await fs.readdir(root)).some(name => name.startsWith('.travel-')), false);
 });
 
+test('整站留存期间授权失效会中止清空或导入，保留原站且撤销本次留存', async t => {
+    const root = await fixture(t);
+    const source = path.join(root, 'data/note.txt');
+    await fs.writeFile(source, '当前数据');
+    const archive = createZip([{ name: 'data/travel_data.json', data: '[]' }]);
+    const recycle = path.join(root, '.cache/recycle-bin');
+    const authorize = async () => {
+        const items = await fs.readdir(recycle).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
+        if (items.length) throw Object.assign(new Error('会话已失效'), { status: 401 });
+    };
+    for (const operation of [() => clearTravelData(root, authorize), () => importDataArchive(root, archive, { authorize })]) {
+        await assert.rejects(operation(), { status: 401 });
+        assert.equal(await fs.readFile(source, 'utf8'), '当前数据');
+        assert.deepEqual(await fs.readdir(recycle), []);
+        assert.equal((await fs.readdir(root)).some(name => name.startsWith('.travel-')), false);
+    }
+});
+
 test('清空全部数据会重建空目录与默认头像并保留认证配置', async t => {
     const root = await fixture(t, 'travel-diary-clear-all-');
     await fs.mkdir(path.join(root, 'data/travel-diary/2026'), { recursive: true });

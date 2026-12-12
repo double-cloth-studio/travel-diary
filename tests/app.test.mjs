@@ -165,6 +165,17 @@ export function setTestState(values) {
     if (values.observer) photoSleeveResizeObserver = values.observer;
     if (values.sleeve) observedPhotoSleeves.add(values.sleeve);
 }
+export { refreshTravelModel, focusMobileContextPanel };
+export function getTestJournal() { return { travelModel, profileOwnerName }; }
+export function stubContextPanel(panel) {
+    const previous = { panel: refs.rightPage, isMobileContextPanelOpen };
+    refs.rightPage = panel;
+    isMobileContextPanelOpen = true;
+    return () => {
+        refs.rightPage = previous.panel;
+        isMobileContextPanelOpen = previous.isMobileContextPanelOpen;
+    };
+}
 export function stubBookReadingRoutes() {
     const originals = { restoreReadingScrollPosition, closedBookReadingContext,
         lastReadingScrollPosition, leftPage: refs.leftPage, rightPage: refs.rightPage };
@@ -2140,4 +2151,97 @@ test('相册与查看器读取统一图片视频顺序，旧记录保留原有�
         media_order: ['photo:early.jpg', 'video:middle.mp4', 'photo:late.jpg'] };
     assert.deepEqual(app.getRecordMedia(record).map(item => item.name), ['early.jpg', 'middle.mp4', 'late.jpg']);
     assert.deepEqual(app.getRecordMedia({ ...record, media_order: undefined }).map(item => item.name), ['early.jpg', 'late.jpg', 'middle.mp4']);
+});
+
+test('单篇媒体页的概览、列表和查看器仅使用可展示附件，每个文件只构造一次', () => {
+    let reads = 0;
+    const photos = ['街景.jpg', '../invalid.jpg', '树.jpg'];
+    const record = normalizeTravelLocation({
+        date: '2026-11-02', desc_md: 'data/suzhou.md', locality: '苏州', photo_folder: 'data/photos/trip',
+        photos: new Proxy(photos, {
+            get(target, key) {
+                if (key === '0') reads++;
+                return target[key];
+            }
+        }),
+        video_folder: 'data/videos/trip', videos: ['garden.mp4'],
+        media_order: ['video:garden.mp4', 'photo:树.jpg']
+    });
+    const page = app.renderTestPlace([record], { id: 'suzhou' }, true);
+    assert.match(page.left, /2 张图片 · 1 个视频/);
+    assert.match(page.left, /附件总数<\/dt><dd>3 项/);
+    assert.deepEqual(page.mediaGallery.media.map(item => item.name), ['garden.mp4', '树.jpg', '街景.jpg']);
+    assert.doesNotMatch(page.right, /invalid\.jpg/);
+    assert.equal(reads, 1);
+});
+
+test('目录保留同名旧书签的数字后缀，固定标识和同日次序不受影响', () => {
+    const records = ['a/note.md', 'b/note.md', 'c/note-2.md'].map((desc_md, index) => normalizeTravelLocation({
+        record_id: `r-${String(index).repeat(32)}`, date: '2026-01-01', desc_md,
+        country_code: 'CN', admin_area: '江苏省', locality: '苏州市'
+    }));
+    const model = app.deriveTravelModel(records);
+    for (const [index, alias] of ['note', 'note-3', 'note-2'].entries()) {
+        const item = model.records[index];
+        assert.equal(model.recordsById.get(alias), item);
+        assert.equal(model.recordsById.get(records[index].record_id), item);
+        assert.equal(item.desc_md, records[index].desc_md);
+    }
+    assert.deepEqual(app.parseRoute('#ledger?month=1&month=01&month=13').params.month, ['01']);
+});
+
+test('刷新后的输入控件不被过时的选区回调重写，移动端夹层保留菜单焦点', t => {
+    const previous = { document: globalThis.document, frame: globalThis.requestAnimationFrame };
+    let nextFrame;
+    let focused = 0;
+    const input = { value: '初始', isConnected: true, focus() { focused++; }, setSelectionRange() {} };
+    const menu = {};
+    globalThis.document = { activeElement: menu, getElementById: () => input };
+    globalThis.requestAnimationFrame = callback => { nextFrame = callback; };
+    const restore = app.stubContextPanel({ contains: element => element === menu, focus() { focused++; } });
+    t.after(() => { globalThis.document = previous.document; globalThis.requestAnimationFrame = previous.frame; restore(); });
+    app.focusMobileContextPanel();
+    app.restoreFocus('ledgerSearch', '', 0, { value: '旧搜索词' });
+    input.value = '新的输入';
+    nextFrame();
+    assert.equal(input.value, '新的输入');
+    app.restoreFocus('ledgerSearch');
+    input.isConnected = false;
+    nextFrame();
+    assert.equal(focused, 0);
+    globalThis.document.activeElement = null;
+    app.focusMobileContextPanel();
+    assert.equal(focused, 1);
+});
+
+test('并发刷新按发起顺序保留最新正文与署名，加载失败仍能使用现有档案', async t => {
+    const previous = globalThis.window;
+    globalThis.window = { location: { href: 'https://example.test/diary/' } };
+    t.after(() => { globalThis.window = previous; });
+    const delayed = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    t.mock.method(globalThis, 'fetch', async address => {
+        const url = new URL(address);
+        if (url.pathname.endsWith('owner-name.txt')) return new Response(url.searchParams.get('v'));
+        if (url.pathname.endsWith('countries.json')) return Response.json({ countries: [] });
+        if (url.pathname.endsWith('travel_data.json')) {
+            if (url.searchParams.get('refresh') === 'bad') return new Response('', { status: 503 });
+            return Response.json([{ date: '2026-01-01', desc_md: 'data/test.md' }]);
+        }
+        if (url.searchParams.get('refresh') === 'old') {
+            started.resolve();
+            await delayed.promise;
+            return new Response('# 旧档案');
+        }
+        return new Response('# 最新档案');
+    });
+    const old = app.refreshTravelModel('old', true);
+    await started.promise;
+    assert.equal(await app.refreshTravelModel('new', true), true);
+    delayed.resolve();
+    assert.equal(await old, false);
+    await assert.rejects(app.refreshTravelModel('bad', true), /503/);
+    const { travelModel, profileOwnerName } = app.getTestJournal();
+    assert.equal(travelModel.records[0].title, '最新档案');
+    assert.equal(profileOwnerName, 'new');
 });

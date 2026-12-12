@@ -2,27 +2,19 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomBytes } = require('node:crypto');
 const { fileSource, fileVersion } = require('./file-stream.js');
+const { failure } = require('./data-error.js');
+const { ordinaryPath } = require('./data-path.js');
 
-async function ordinaryPath(root, name, directory = false) {
-    let target = root;
-    const parts = name.split('/');
-    for (const [index, part] of parts.entries()) {
-        if (!part || part === '.' || part === '..' || /[\\:\x00-\x1f]/.test(part)) throw new Error('数据路径无效。');
-        target = path.join(target, part);
-        const stat = await fs.lstat(target);
-        const last = index === parts.length - 1;
-        if (stat.isSymbolicLink() || (last && !directory ? !stat.isFile() : !stat.isDirectory())) {
-            throw Object.assign(new Error('数据路径必须是项目内的普通文件或目录。'), { status: 403 });
-        }
-    }
-    return target;
-}
-
-async function readRecords(root) {
+async function readRecords(root, { partialExport = false } = {}) {
     const { identifyRecords } = await import('./record-identity.mjs');
+    const { MAXIMUM_RECORDS } = await import('./file-limits.mjs');
     const file = await ordinaryPath(root, 'data/travel_data.json');
     const records = JSON.parse(await fs.readFile(file, 'utf8'));
-    if (!Array.isArray(records) || records.length > 10000) throw new Error('旅行索引无效。');
+    if (!Array.isArray(records)) throw new Error('旅行索引无效。');
+    // 老站可能已经超限，仍允许选择部分日记分批导出，打包时单独检查每批数量。
+    if (!partialExport && records.length > MAXIMUM_RECORDS) {
+        throw failure(409, `当前日记超过 ${MAXIMUM_RECORDS} 篇，请先分批导出部分记录并整理索引。`, 'RECORD_LIMIT_REACHED');
+    }
     return identifyRecords(records);
 }
 
@@ -37,7 +29,7 @@ async function readFileSignatures(root) {
     } catch (error) { if (error.code === 'ENOENT' || error instanceof SyntaxError) return new Map(); throw error; }
 }
 
-async function rememberFileSignatures(root, entries, signatures, previous = null) {
+async function rememberFileSignatures(root, entries, signatures, records, previous = null) {
     const files = previous || await readFileSignatures(root);
     for (const { name, data } of entries) {
         if (data.fileVersion && signatures[name]) {
@@ -45,7 +37,7 @@ async function rememberFileSignatures(root, entries, signatures, previous = null
         }
     }
     const { recordFilePaths } = await import('./record-backup.mjs');
-    const referenced = recordFilePaths(await readRecords(root));
+    const referenced = recordFilePaths(records);
     await fs.mkdir(path.join(root, '.cache'), { recursive: true });
     await ordinaryPath(root, '.cache', true);
     const temporary = path.join(root, '.cache', `record-signatures-${randomBytes(16).toString('hex')}.tmp`);
@@ -93,7 +85,7 @@ async function inventory(root, { backedUp, signal } = {}) {
     const result = await describeRecords(checked, entries, { signal, signatures });
     signal?.throwIfAborted();
     // 签名缓存可重建，缓存写入失败不影响本次检查结果。
-    await rememberFileSignatures(root, entries, result.signatures, previous).catch(() => {});
+    await rememberFileSignatures(root, entries, result.signatures, records, previous).catch(() => {});
     return { ...result, records };
 }
 
@@ -112,7 +104,7 @@ async function rememberBackup(root, snapshot, { entries = [], signatures = {} } 
     const state = await readBackupState(root);
     await fs.mkdir(path.join(root, '.cache'), { recursive: true });
     await ordinaryPath(root, '.cache', true);
-    const records = await readRecords(root);
+    const records = await readRecords(root, { partialExport: true });
     const next = { records: {}, confirmedAt: new Date().toISOString() };
     for (const record of records) {
         const fingerprint = snapshot[record.record_id] || state.records[record.record_id];
@@ -124,7 +116,7 @@ async function rememberBackup(root, snapshot, { entries = [], signatures = {} } 
         await fs.rename(temporary, path.join(root, '.cache/backup-state.json'));
     } finally { await fs.unlink(temporary).catch(() => {}); }
     // 复用导出流已经计算的 CRC，避免下一次检查再次读取全部媒体。
-    if (entries.length) await rememberFileSignatures(root, entries, signatures).catch(() => {});
+    if (entries.length) await rememberFileSignatures(root, entries, signatures, records).catch(() => {});
     return next;
 }
 

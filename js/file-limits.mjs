@@ -1,6 +1,8 @@
 export const MAXIMUM_IMAGE_FILE_BYTES = 1024 * 1024 * 1024;
 export const MAXIMUM_VIDEO_FILE_BYTES = 32 * 1024 * 1024 * 1024;
 export const MAXIMUM_MEDIA_FILE_BYTES = MAXIMUM_VIDEO_FILE_BYTES;
+// 索引增长、单次备份和批量选择共用上限，避免保存后无法导入或恢复。
+export const MAXIMUM_RECORDS = 10000;
 export const MAXIMUM_RECORD_MEDIA_ITEMS = 1000;
 export const MAXIMUM_MEDIA_BATCH_BYTES = 100 * 1024 * 1024 * 1024;
 // ZIP 中的媒体使用原始字节，另为表单、文件名和目录预留空间。

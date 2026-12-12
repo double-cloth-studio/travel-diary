@@ -8,6 +8,19 @@ import { ensureDataStructure } from '../js/server.js';
 import { sortTravelData } from '../js/sort-travel-data.js';
 import { acquireDataLock } from '../js/data-archive.js';
 
+test('重复释放旧锁不能中断下一次写入的互斥保护', async t => {
+    const root = await mkdtemp(path.join(tmpdir(), 'travel-data-lock-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const previous = await acquireDataLock(root);
+    await previous();
+    const release = await acquireDataLock(root);
+    try {
+        await previous();
+        await assert.rejects(acquireDataLock(root), { status: 409 });
+    } finally { await release(); }
+    assert.deepEqual(await readdir(root), []);
+});
+
 test('手工维护检查不改文件，自动排序保留同日、字段及附件顺序，重复执行不改格式', async t => {
     const root = await mkdtemp(path.join(tmpdir(), 'travel-sort-'));
     t.after(() => rm(root, { recursive: true, force: true }));

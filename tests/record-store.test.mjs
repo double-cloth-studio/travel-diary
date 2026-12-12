@@ -738,6 +738,28 @@ test('修改目的地会同步搬迁正文与媒体目录并清理旧目录', as
     await assert.rejects(fs.stat(path.join(root, oldFolder)), { code: 'ENOENT' });
 });
 
+test('搬迁媒体时同名不同内容返回冲突，同名相同内容可以复用', async () => {
+    const original = 'data/photos/move-source';
+    const target = 'data/photos/move-target';
+    const file = 'collision.png';
+    for (const folder of [original, target]) await fs.mkdir(path.join(root, folder), { recursive: true });
+    await fs.writeFile(path.join(root, original, file), 'old');
+    await fs.writeFile(path.join(root, target, file), 'new');
+    const value = draft('b', { date: '2030-05-06', photo_folder: original, photos: [file] });
+    const { record } = await (await post(value)).json();
+    const before = await readIndex();
+    value.input.photo_folder = target;
+    const conflict = await put(record.desc_md, value);
+    assert.equal(conflict.status, 409);
+    assert.deepEqual(await readIndex(), before);
+    assert.equal(await fs.readFile(path.join(root, original, file), 'utf8'), 'old');
+    assert.equal(await fs.readFile(path.join(root, target, file), 'utf8'), 'new');
+    await fs.writeFile(path.join(root, target, file), 'old');
+    assert.equal((await put(record.desc_md, value)).status, 200);
+    await assert.rejects(fs.stat(path.join(root, original, file)), { code: 'ENOENT' });
+    assert.equal(await fs.readFile(path.join(root, target, file), 'utf8'), 'old');
+});
+
 test('目的地变更时仍被其他记录引用的媒体不会被删除', async () => {
     const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5uoAAAAASUVORK5CYII=';
     const created = (await (await post({

@@ -335,6 +335,42 @@ test('体检准确列出空间、缺失与共享引用，仅未引用媒体可�
     assert.equal(await fs.readFile(path.join(root, 'data/photos/trip/shared.png'), 'utf8'), 'shared');
 });
 
+test('共用路径校验拒绝在链接目录下建子目录，媒体体检按平台判断大小写', async t => {
+    const root = await fixture(t);
+    const { checkedDirectory } = require('../js/data-path.js');
+    const target = path.join(root, 'data/photos/trip');
+    const alias = path.join(root, 'data/photos/alias');
+    await fs.symlink(target, alias, 'junction');
+    await assert.rejects(checkedDirectory(root, 'data/photos/alias/child', true), { status: 403 });
+    await assert.rejects(checkedDirectory(root, 'data/photos/../child', true), { status: 403 });
+    await assert.rejects(fs.stat(path.join(target, 'child')), { code: 'ENOENT' });
+    await fs.unlink(alias);
+    await fs.writeFile(path.join(root, 'data/travel_data.json'), JSON.stringify([{ ...first, photos: ['SHARED.png'] }]));
+    const report = await scanMedia(root);
+    const shared = report.files.find(file => file.path === 'data/photos/trip/shared.png');
+    assert.equal(shared.records.length, process.platform === 'win32' ? 1 : 0);
+    assert.equal(report.missing.length, process.platform === 'win32' ? 0 : 1);
+});
+
+test('媒体清理提交时会话失效会恢复原文件，旧媒体接口不能删除正文留存', async t => {
+    const root = await fixture(t);
+    const { captureRecycle, readRecycleBin } = require('../js/recycle-bin.js');
+    const id = await captureRecycle(root, { kind: 'version', title: '旧正文', files: [{ path: first.desc_md }] });
+    const report = await scanMedia(root);
+    let checks = 0;
+    const paths = ['data/photos/unused.png'];
+    await assert.rejects(manageMedia(root, { action: 'trash', revision: report.revision, paths }, () => {
+        if (++checks === 2) throw Object.assign(new Error('会话失效'), { status: 401 });
+    }), { status: 401 });
+    assert.equal(await fs.readFile(path.join(root, paths[0]), 'utf8'), 'unused');
+    const { revision } = await scanMedia(root);
+    for (const action of ['restore', 'purge']) {
+        await assert.rejects(manageMedia(root, { action, revision, id }), { status: 409 });
+    }
+    assert.deepEqual((await readRecycleBin(root)).items.map(item => item.id), [id]);
+    await assert.rejects(fs.stat(path.join(root, '.travel-data.lock')), { code: 'ENOENT' });
+});
+
 test('体检后新增引用或文件变化时拒绝清理，同名恢复不覆盖，链接不能逃逸目录', async t => {
     const root = await fixture(t);
     let report = await scanMedia(root);

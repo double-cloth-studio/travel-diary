@@ -3,7 +3,10 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomBytes, createHash } = require('node:crypto');
 const fileSystem = require('node:fs');
-const { ordinaryPath, readRecords } = require('./record-inventory.js');
+const { readRecords } = require('./record-inventory.js');
+const { ordinaryPath, checkedDirectory, fileKey } = require('./data-path.js');
+const { acquireDataLock } = require('./data-lock.js');
+const { fileVersion: statVersion } = require('./file-stream.js');
 
 const BASE = '.cache/recycle-bin';
 const failure = message => Object.assign(new Error(message), { status: 409 });
@@ -14,13 +17,8 @@ function safeDataPath(name) {
     return name;
 }
 
-async function ensureParent(root, name) {
-    const parts = name.split('/');
-    for (let index = 1; index < parts.length; index++) {
-        const directory = parts.slice(0, index).join('/');
-        await fs.mkdir(path.join(root, directory)).catch(error => { if (error.code !== 'EEXIST') throw error; });
-        await ordinaryPath(root, directory, true);
-    }
+function ensureParent(root, name) {
+    return checkedDirectory(root, path.posix.dirname(name), true);
 }
 
 async function dataFiles(root, directory = 'data') {
@@ -130,7 +128,7 @@ async function readRecycleBin(root) {
 
 async function fileVersion(file) {
     const stat = await fs.stat(file, { bigint: true });
-    return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs, stat.birthtimeNs].join(':');
+    return statVersion(stat);
 }
 
 async function fileDigest(file) {
@@ -154,6 +152,12 @@ async function recycleFile(root, id, name) {
     const manifest = JSON.parse(await fs.readFile(await ordinaryPath(root, `${BASE}/${id}/manifest.json`), 'utf8'));
     if (!Array.isArray(manifest.files) || !manifest.files.some(file => file.path === name)) throw failure('该文件不属于这个回收项目。');
     return ordinaryPath(root, `${BASE}/${id}/${name}`);
+}
+
+async function checkRestoreCapacity(records) {
+    const { MAXIMUM_RECORDS } = await import('./file-limits.mjs');
+    if (!Array.isArray(records)) throw failure('回收批次中的日记目录无效。');
+    if (records.length > MAXIMUM_RECORDS) throw failure(`恢复后日记将超过 ${MAXIMUM_RECORDS} 篇，请减少选择或先整理现有记录。`);
 }
 
 async function restoredRecords(root, item, targetDescMd, replace = false, records) {
@@ -209,10 +213,11 @@ async function restoredRecords(root, item, targetDescMd, replace = false, record
         if (previous) next[next.indexOf(previous)] = { ...record, record_id: previous.record_id };
         else next.push(record);
     }
+    await checkRestoreCapacity(next);
     return { current, next, files };
 }
 
-async function restoreFiles(root, item, targetDescMd) {
+async function restoreFiles(root, item, targetDescMd, authorize) {
     const { current, next, files } = await restoredRecords(root, item, targetDescMd);
     const copies = [];
     for (const file of files) {
@@ -231,6 +236,7 @@ async function restoreFiles(root, item, targetDescMd) {
             await fs.copyFile(await ordinaryPath(root, `${BASE}/${item.id}/${file.sourcePath}`), path.join(root, file.path), fs.constants.COPYFILE_EXCL);
             created.push(file.path);
         }
+        await authorize?.();
         if (item.records.length || JSON.stringify(next) !== JSON.stringify(current)) {
             temporary = path.join(root, `data/.recycle-restore-${randomBytes(16).toString('hex')}.tmp`);
             await fs.writeFile(temporary, serializeRecords(next), { flag: 'wx' });
@@ -241,7 +247,7 @@ async function restoreFiles(root, item, targetDescMd) {
     finally { if (temporary) await fs.unlink(temporary).catch(() => {}); }
 }
 
-async function restoreVersion(root, item, records, sources = new Map(), removedPaths = []) {
+async function restoreVersion(root, item, { records, sources = new Map(), removedPaths = [], authorize } = {}) {
     // 将附件与索引放在同一回滚范围，任何一步失败都还原当前文件。
     const incoming = [...item.files];
     for (let index = 0; index < incoming.length; index++) {
@@ -249,7 +255,9 @@ async function restoreVersion(root, item, records, sources = new Map(), removedP
         if (file.path !== 'data/travel_data.json') continue;
         const content = file.content ?? await fs.readFile(await ordinaryPath(root,
             sources.get(file.path) || `${BASE}/${item.id}/${file.path}`), 'utf8');
-        incoming[index] = { ...file, content: serializeRecords(JSON.parse(content)) };
+        const restored = JSON.parse(content);
+        await checkRestoreCapacity(restored);
+        incoming[index] = { ...file, content: serializeRecords(restored) };
     }
     if (records) {
         if (incoming.some(file => file.path === 'data/travel_data.json')) throw failure('附件恢复不能替换整份日记目录。');
@@ -275,6 +283,7 @@ async function restoreVersion(root, item, records, sources = new Map(), removedP
             else await fs.copyFile(await ordinaryPath(root, sources.get(file.path) || `${BASE}/${item.id}/${file.sourcePath || file.path}`), path.join(root, file.path), fs.constants.COPYFILE_EXCL);
             created.push(path.join(root, file.path));
         }
+        await authorize?.();
     } catch (error) {
         for (const file of created) await fs.unlink(file);
         for (const file of moved.reverse()) await fs.rename(file.temporary, file.original);
@@ -283,7 +292,7 @@ async function restoreVersion(root, item, records, sources = new Map(), removedP
     for (const file of moved) await fs.unlink(file.temporary);
 }
 
-async function restoreSnapshot(root, item) {
+async function restoreSnapshot(root, item, authorize) {
     if (!item.files.some(file => file.path === 'data/travel_data.json')) throw failure('这份整站数据缺少日记目录，无法恢复。');
     const id = randomBytes(16).toString('hex');
     const stage = `.travel-recycle-${id}`;
@@ -297,9 +306,12 @@ async function restoreSnapshot(root, item) {
             await fs.copyFile(await ordinaryPath(root, `${BASE}/${item.id}/${file.path}`), path.join(root, target), fs.constants.COPYFILE_EXCL);
         }
         const stagedIndex = path.join(root, stage, 'data/travel_data.json');
-        await fs.writeFile(stagedIndex, serializeRecords(JSON.parse(await fs.readFile(stagedIndex, 'utf8'))));
+        const restored = JSON.parse(await fs.readFile(stagedIndex, 'utf8'));
+        await checkRestoreCapacity(restored);
+        await fs.writeFile(stagedIndex, serializeRecords(restored));
         try {
             await ordinaryPath(root, 'data', true);
+            await authorize?.();
             await fs.rename(path.join(root, 'data'), path.join(root, stage, 'previous'));
             moved = true;
             await fs.rename(path.join(root, stage, 'data'), path.join(root, 'data'));
@@ -320,35 +332,47 @@ async function profileRemovalPaths(root, item, parts, files) {
     return (await dataFiles(root, 'data/profile')).map(file => file.path).filter(name => !saved.has(name.toLowerCase()));
 }
 
+async function collectVersions(root, files, prefix = '') {
+    const versions = new Map();
+    for (const file of [...files].sort((a, b) => a.path.localeCompare(b.path))) {
+        const source = await ordinaryPath(root, prefix + file.path);
+        versions.set(file.path, await fileVersion(source));
+    }
+    return versions;
+}
+
 // 纳秒时间戳、文件身份及大小绑定整站状态，首次预览无需读取无关的大媒体。
-async function restoreToken(root, item, targetDescMd, revision, versions = new Map(), parts) {
+function restoreToken(item, targetDescMd, revision, current, saved, parts) {
     const hash = createHash('sha256').update(JSON.stringify([revision, item.id, targetDescMd || '', parts === undefined ? null : [...parts].sort()]));
-    for (const [prefix, files] of [['', await dataFiles(root)], [`${BASE}/${item.id}/`, item.files]]) {
-        for (const file of [...files].sort((a, b) => a.path.localeCompare(b.path))) {
-            const source = await ordinaryPath(root, prefix + file.path);
-            const version = await fileVersion(source);
-            versions.set(prefix + file.path, version);
-            hash.update(JSON.stringify([prefix, file.path, version]));
-        }
+    for (const [prefix, versions] of [['', current], [`${BASE}/${item.id}/`, saved]]) {
+        for (const [name, version] of versions) hash.update(JSON.stringify([prefix, name, version]));
     }
     return hash.digest('hex');
+}
+
+async function checkedRestoreToken(root, item, selection, revision, currentVersions) {
+    const current = currentVersions ?? await collectVersions(root, await dataFiles(root));
+    const saved = await collectVersions(root, item.files, `${BASE}/${item.id}/`);
+    const token = restoreToken(item, selection.targetDescMd, revision, current, saved, selection.parts);
+    if (token !== selection.previewToken) throw failure('预览后内容已变化，请重新预览再恢复，未覆盖任何内容。');
 }
 
 async function previewRestore(root, item, targetDescMd, revision, parts) {
     const { fileSource } = require('./file-stream.js');
     const { compareBackup, describeRecords } = await import('./record-diff.mjs');
     const { recordFilePaths } = await import('./record-backup.mjs');
-    const { matchRecord, identifyRecords } = await import('./record-identity.mjs');
+    const { createRecordMatcher, identifyRecords } = await import('./record-identity.mjs');
     const { readSourceText, sourceOf } = await import('./zip-stream.mjs');
     const { selectRecycleParts } = await import('./recycle-tree.mjs');
     const current = await readRecords(root);
     const original = item;
     try { item = selectRecycleParts(item, parts, current); }
     catch (error) { throw failure(error.message); }
-    const versions = new Map();
-    const previewToken = await restoreToken(root, original, targetDescMd, revision, versions, parts);
+    const versions = await collectVersions(root, await dataFiles(root));
+    const savedVersions = await collectVersions(root, original.files, `${BASE}/${original.id}/`);
+    const previewToken = restoreToken(original, targetDescMd, revision, versions, savedVersions, parts);
     const before = new Map();
-    for (const file of await dataFiles(root)) before.set(file.path, await fileSource(await ordinaryPath(root, file.path)));
+    for (const name of versions.keys()) before.set(name, await fileSource(await ordinaryPath(root, name)));
     const after = item.kind === 'snapshot' ? new Map() : new Map(before);
     for (const name of await profileRemovalPaths(root, original, parts, item.files)) after.delete(name);
     let files = item.files.map(file => ({ ...file, sourcePath: file.sourcePath || file.path }));
@@ -359,22 +383,26 @@ async function previewRestore(root, item, targetDescMd, revision, parts) {
     if (item.kind === 'snapshot' || item.kind === 'version') {
         if (!after.has('data/travel_data.json')) throw failure('这份数据缺少日记目录，无法恢复。');
         next = identifyRecords(JSON.parse(await text(after.get('data/travel_data.json'))));
+        await checkRestoreCapacity(next);
     }
     const entries = files => [...files].map(([name, data]) => ({ name, data }));
     // 未覆盖的文件共用状态签名，仅同名覆盖需要比较实际字节。
-    const beforeSignatures = Object.fromEntries([...before.keys()].map(name => [name, versions.get(name)]));
+    const beforeSignatures = Object.fromEntries(versions);
     const afterSignatures = { ...beforeSignatures };
     for (const file of files) {
         const saved = `${BASE}/${item.id}/${file.sourcePath}`;
-        afterSignatures[file.path] = versions.get(saved);
+        afterSignatures[file.path] = savedVersions.get(file.sourcePath);
         if (!before.has(file.path)) continue;
         [beforeSignatures[file.path], afterSignatures[file.path]] = await Promise.all([
             fileDigest(await ordinaryPath(root, file.path)), fileDigest(await ordinaryPath(root, saved))
         ]);
     }
+    const matchCurrent = createRecordMatcher(current);
+    const retained = new Set();
     // 正文改名时，旧路径和新路径仍需按内容比较。
     for (const record of next) {
-        const previous = matchRecord(record, current);
+        const previous = matchCurrent(record);
+        if (previous) retained.add(previous);
         if (!previous || previous.desc_md === record.desc_md) continue;
         if (before.has(previous.desc_md)) {
             beforeSignatures[previous.desc_md] = await fileDigest(await ordinaryPath(root, previous.desc_md));
@@ -403,7 +431,7 @@ async function previewRestore(root, item, targetDescMd, revision, parts) {
         changes.push({ record, comparison });
     }
     for (const record of current) {
-        if (next.some(incoming => matchRecord(incoming, [record]))) continue;
+        if (retained.has(record)) continue;
         changes.push({ record: { desc_md: record.desc_md }, comparison: {
             status: 'removed', previous: record, fields: Object.keys(record).filter(key => key !== 'record_id'),
             currentMarkdown: indexSelection ? '' : await text(before.get(record.desc_md)), markdown: '', markdownChanged: !indexSelection,
@@ -446,18 +474,22 @@ async function previewRestore(root, item, targetDescMd, revision, parts) {
 }
 
 // 全部预览先通过校验，再将文件与合并后的目录放进同一个回滚范围。
-async function restoreSelected(root, report, selections) {
+async function restoreSelected(root, report, selections, authorize) {
     if (!Array.isArray(selections) || !selections.length || selections.length > report.items.length
         || new Set(selections.map(selection => selection?.id)).size !== selections.length) throw failure('请选择有效且不重复的回收项目。');
     const plans = [];
     const { selectRecycleParts, recycleRestoreConflicts } = await import('./recycle-tree.mjs');
+    // 同一批次还未开始写入，在数据锁内只枚举一次当前站点。
+    let currentVersions;
+    const items = new Map(report.items.map(item => [item.id, item]));
     for (const selection of selections) {
-        const item = report.items.find(item => item.id === selection?.id);
+        const item = items.get(selection?.id);
         if (!item || !selection.previewToken) throw failure('所选项目缺少恢复预览，请刷新后重新选择。');
         let projected;
         try { projected = selectRecycleParts(item, selection.parts, report.currentRecords); }
         catch (error) { throw failure(error.message); }
-        if (await restoreToken(root, item, selection.targetDescMd, report.revision, new Map(), selection.parts) !== selection.previewToken) throw failure('预览后内容已变化，请重新预览再恢复，未覆盖任何内容。');
+        currentVersions ??= await collectVersions(root, await dataFiles(root));
+        await checkedRestoreToken(root, item, selection, report.revision, currentVersions);
         plans.push({ item: projected, targetDescMd: selection.targetDescMd, partial: selection.parts !== undefined,
             removedPaths: await profileRemovalPaths(root, item, selection.parts, projected.files),
             profilePaths: item.kind === 'snapshot' && selection.parts?.includes('profile') ? new Set(projected.files.map(file => file.path.toLowerCase())) : null });
@@ -465,8 +497,8 @@ async function restoreSelected(root, report, selections) {
     if (recycleRestoreConflicts(report.items, report.currentRecords, selections).length) throw failure('同一篇日记每次只能恢复一个版本，请保留一个勾选项后重试。');
     if (plans.length === 1 && (plans[0].item.kind === 'snapshot' || plans[0].item.kind === 'version')) {
         const { item } = plans[0];
-        if (item.kind === 'snapshot') await restoreSnapshot(root, item);
-        else await restoreVersion(root, item, undefined, undefined, plans[0].removedPaths);
+        if (item.kind === 'snapshot') await restoreSnapshot(root, item, authorize);
+        else await restoreVersion(root, item, { removedPaths: plans[0].removedPaths, authorize });
     } else {
         if (plans.some(({ item }) => item.kind === 'snapshot' || item.files.some(file => file.path === 'data/travel_data.json'))) throw failure('整站数据或包含日记目录的旧版本需要单独恢复，请调整选择。');
         const { matchRecord } = await import('./record-identity.mjs');
@@ -498,58 +530,69 @@ async function restoreSelected(root, report, selections) {
         if (plans.some(plan => plan.profilePaths && [...files.values()].some(file => file.path.startsWith('data/profile/') && !plan.profilePaths.has(file.path.toLowerCase())))) {
             throw failure('所选项目同时恢复和移除同一份个人资料，请分别恢复。');
         }
-        await restoreVersion(root, { files: [...files.values()] }, JSON.stringify(current) === JSON.stringify(next) ? undefined : next,
-            new Map([...files.values()].map(file => [file.path, file.source])), [...removedPaths]);
+        await restoreVersion(root, { files: [...files.values()] }, {
+            records: JSON.stringify(current) === JSON.stringify(next) ? undefined : next,
+            sources: new Map([...files.values()].map(file => [file.path, file.source])),
+            removedPaths: [...removedPaths], authorize
+        });
     }
     // 部分恢复保留完整原批次，继续恢复其余内容时仍有原始信息和共用附件。
     for (const { item, partial } of plans) if (!partial) await discardRecycle(root, item.id);
     return readRecycleBin(root);
 }
 
-async function manageRecycleBin(root, payload) {
-    const release = await require('./data-archive.js').acquireDataLock(root);
+// 调用方必须持有数据锁，媒体体检与回收站使用同一份锁内报告校验及提交。
+async function applyRecycleAction(root, report, payload, authorize) {
+    if (payload.action === 'restore-selected') return restoreSelected(root, report, payload.selections, authorize);
+    if (['clear', 'purge', 'purge-selected'].includes(payload.action)) {
+        const ids = payload.action === 'purge' ? [payload.id] : payload.ids;
+        let items = report.items;
+        if (payload.action !== 'clear') {
+            if (!Array.isArray(ids) || !ids.length || ids.length > items.length) throw failure('请选择有效且不重复的回收项目，刷新后重试。');
+            const selected = new Set(ids);
+            items = items.filter(item => selected.has(item.id));
+            if (payload.action === 'purge' && !items.length) throw failure('这个回收项目已不存在，请刷新。');
+            if (items.length !== ids.length) throw failure('请选择有效且不重复的回收项目，刷新后重试。');
+        }
+        const { recordFilePaths } = await import('./record-backup.mjs');
+        const referenced = new Set([...recordFilePaths(report.currentRecords || [])].map(fileKey));
+        // 先检查全部所选项目，避免删除到一半才发现仍被日记依赖的文件。
+        for (const item of items) for (const file of item.files) {
+            if (!referenced.has(fileKey(file.path))) continue;
+            try { await ordinaryPath(root, file.path); }
+            catch (error) { if (error.code === 'ENOENT') throw failure('回收站文件现在被记录引用，请先恢复，未永久删除。'); throw error; }
+        }
+        await authorize?.();
+        for (const item of items) await discardRecycle(root, item.id);
+        return readRecycleBin(root);
+    }
+    const item = report.items.find(item => item.id === payload.id);
+    if (!item) throw failure('这个回收项目已不存在，请刷新。');
+    if (payload.action === 'preview') return previewRestore(root, item, payload.targetDescMd, report.revision, payload.parts);
+    if (payload.action !== 'restore') throw failure('不支持这项回收站操作。');
+    if (payload.parts !== undefined) return restoreSelected(root, report, [payload], authorize);
+    if (payload.previewToken) await checkedRestoreToken(root, item, payload, report.revision);
+    if (item.kind === 'snapshot') await restoreSnapshot(root, item, authorize);
+    else if (item.kind === 'version') await restoreVersion(root, item, { authorize });
+    else if (payload.previewToken) {
+        const { current, next, files } = await restoredRecords(root, item, payload.targetDescMd, true);
+        await restoreVersion(root, { files }, {
+            records: JSON.stringify(current) === JSON.stringify(next) ? undefined : next,
+            sources: new Map(files.map(file => [file.path, `${BASE}/${item.id}/${file.sourcePath}`])), authorize
+        });
+    } else await restoreFiles(root, item, payload.targetDescMd, authorize);
+    await discardRecycle(root, item.id);
+    return readRecycleBin(root);
+}
+
+async function manageRecycleBin(root, payload, authorize) {
+    const release = await acquireDataLock(root);
     try {
+        await authorize?.();
         const report = await readRecycleBin(root);
         if (payload?.revision !== report.revision) throw failure('回收站已变化，请刷新后重试。');
-        if (payload.action === 'restore-selected') return await restoreSelected(root, report, payload.selections);
-        if (payload.action === 'clear' || payload.action === 'purge' || payload.action === 'purge-selected') {
-            if (payload.action === 'purge-selected' && (!Array.isArray(payload.ids) || !payload.ids.length
-                || payload.ids.length > report.items.length || new Set(payload.ids).size !== payload.ids.length
-                || payload.ids.some(id => !report.items.some(item => item.id === id)))) throw failure('请选择有效且不重复的回收项目，刷新后重试。');
-            const items = payload.action === 'clear' ? report.items : report.items.filter(item => payload.action === 'purge-selected' ? payload.ids.includes(item.id) : item.id === payload.id);
-            const { recordFilePaths } = await import('./record-backup.mjs');
-            const referenced = recordFilePaths(await readRecords(root));
-            // 先检查全部所选项目，避免删除到一半才发现仍被日记依赖的文件。
-            for (const item of items) for (const file of item.files) {
-                if (!referenced.has(file.path)) continue;
-                try { await ordinaryPath(root, file.path); }
-                catch (error) { if (error.code === 'ENOENT') throw failure('回收站文件现在被记录引用，请先恢复，未永久删除。'); throw error; }
-            }
-            if (payload.action !== 'purge') {
-                for (const item of items) await discardRecycle(root, item.id);
-                return readRecycleBin(root);
-            }
-        }
-        const item = report.items.find(item => item.id === payload.id);
-        if (!item) throw failure('这个回收项目已不存在，请刷新。');
-        if (payload.action === 'preview') return await previewRestore(root, item, payload.targetDescMd, report.revision, payload.parts);
-        if (payload.action === 'restore') {
-            if (payload.parts !== undefined) return await restoreSelected(root, report, [payload]);
-            if (payload.previewToken) {
-                const token = await restoreToken(root, item, payload.targetDescMd, report.revision);
-                if (token !== payload.previewToken) throw failure('预览后内容已变化，请重新预览再恢复，未覆盖任何内容。');
-            }
-            if (item.kind === 'snapshot') await restoreSnapshot(root, item);
-            else if (item.kind === 'version') await restoreVersion(root, item);
-            else if (payload.previewToken) {
-                const { current, next, files } = await restoredRecords(root, item, payload.targetDescMd, true);
-                await restoreVersion(root, { files }, JSON.stringify(current) === JSON.stringify(next) ? undefined : next,
-                    new Map(files.map(file => [file.path, `${BASE}/${item.id}/${file.sourcePath}`])));
-            } else await restoreFiles(root, item, payload.targetDescMd);
-        } else if (payload.action !== 'purge') throw failure('不支持这项回收站操作。');
-        await discardRecycle(root, item.id);
-        return readRecycleBin(root);
+        return await applyRecycleAction(root, report, payload, authorize);
     } finally { await release(); }
 }
 
-module.exports = { captureRecycle, discardRecycle, readRecycleBin, manageRecycleBin, migrateLegacyTrash, recycleFile };
+module.exports = { captureRecycle, discardRecycle, readRecycleBin, manageRecycleBin, applyRecycleAction, migrateLegacyTrash, recycleFile };

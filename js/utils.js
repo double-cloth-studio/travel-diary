@@ -7,14 +7,22 @@ export function escapeHtml(text) {
         .replace(/'/g, '&#39;');
 }
 
-export function getMediaFileUrl(path) {
-    if (typeof path !== 'string' || !/^data\/(photos|videos)\//.test(path)
-        || /[\\\u0000-\u001f\u007f]/.test(path) || !path.split('/').every(part => part && part !== '.' && part !== '..')) return '';
+function encodeDataPath(path) {
+    const parts = path.split('/');
+    if (/[\\\u0000-\u001f\u007f]/.test(path) || !parts.every(part => part && part !== '.' && part !== '..')) return '';
     try {
-        return path.split('/').map(encodeURIComponent).join('/');
+        return parts.map(encodeURIComponent).join('/');
     } catch {
         return '';
     }
+}
+
+export function getMediaFileUrl(path) {
+    return typeof path === 'string' && /^data\/(photos|videos)\//.test(path) ? encodeDataPath(path) : '';
+}
+
+export function getMarkdownFileUrl(path) {
+    return typeof path === 'string' && path.startsWith('data/') && /\.md$/i.test(path) ? encodeDataPath(path) : '';
 }
 
 export function formatFileSize(bytes) {
