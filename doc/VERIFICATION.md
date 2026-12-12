@@ -21,6 +21,8 @@ git diff --check
 | 缓存及请求语义 | `node --test tests/assets-http.test.mjs tests/media-preview.test.mjs tests/build-media-previews.test.mjs` |
 | 文档相对链接、标题锚点及 CI | `node --test tests/documentation.test.mjs tests/workflow.test.mjs` |
 
+静态资源测试通过目录别名启动站点，验证主页仍可读取。Windows 上也可将 `TEMP` 指向带 `\\?\` 前缀的临时目录，单独运行 `assets-http`、`deployment` 和 `runtime-config` 测试，复核不同路径写法下的行为。
+
 ## 浏览器与部署
 
 在独立站点准备一趟包含两个不同地点的行程和一篇无关日记。桌面搜索其中一个地点应只显示匹配项，进入行程仍应看到两篇日记。缩窄到 390 像素，打开详情检查正文、横向溢出、工具箱键盘退出和焦点恢复。另需覆盖空站点、正文缺失、断线重试和有草稿时取消操作。自动化中的 DOM 模拟不能替代设备和浏览器验证。

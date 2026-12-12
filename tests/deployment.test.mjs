@@ -11,7 +11,7 @@ import { ensureDataStructure, listenWithRetries, stopServer, parseArgs } from '.
 import { installAuth, AUTH_CONFIG } from './helpers/auth.mjs';
 
 async function fixture(t) {
-    const base = await fs.mkdtemp(path.join(os.tmpdir(), 'travel-deployment-'));
+    const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'travel-deployment-')));
     t.after(() => fs.rm(base, { recursive: true, force: true }));
     const root = path.join(base, 'runtime');
     await fs.mkdir(root);

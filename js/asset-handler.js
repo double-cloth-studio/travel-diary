@@ -47,6 +47,8 @@ function sendCachedFile(req, res, type, data, etag) {
 
 // 主站和回环缩略图服务复用资源读取。只有主站注入后端生成器，避免递归启动浏览器。
 function createAssetHandler(rootDir, { basePath = '/', generateMediaPreview = null } = {}) {
+  // 使用与目标文件 realpath 相同的原生解析，统一 Windows 短路径和目录别名。
+  rootDir = fs.realpathSync.native(rootDir);
   const mediaPreviews = createMediaPreviewStore(rootDir);
   const compressedAsset = createCompressionCache();
   let fontCache;

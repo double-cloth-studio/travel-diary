@@ -205,13 +205,16 @@ test('浏览器路径支持可执行文件及安装目录，配置、环境变�
         else process.env.TRAVEL_BROWSER_PATH = previousBrowser;
     });
     const previews = ['/.cache/media-previews/photos/trip/image.png.jpg'];
-    const rejectsWithPath = selected => error => error.message.includes(path.join(root, selected));
-    await assert.rejects(previewBuilder.buildMediaPreviews(root, { previews }), rejectsWithPath('configured-browser'));
-    process.env.TRAVEL_BROWSER_PATH = path.join(root, 'environment-browser');
-    await assert.rejects(previewBuilder.buildMediaPreviews(root, { previews }), rejectsWithPath('environment-browser'));
-    await assert.rejects(previewBuilder.buildMediaPreviews(root, { previews, browser: path.join(root, 'explicit-browser') }), rejectsWithPath('explicit-browser'));
-    const relativeBrowser = path.relative(process.cwd(), path.join(root, 'relative-browser'));
-    await assert.rejects(previewBuilder.buildMediaPreviews(root, { previews, browser: relativeBrowser }), error => error.message.includes(`（指定路径：${relativeBrowser}）`));
+    const rejectsWithPath = selected => error => error.message.includes(`（指定路径：${selected}）`);
+    const configuredBrowser = path.join(await fs.realpath(root), 'configured-browser');
+    await assert.rejects(previewBuilder.buildMediaPreviews(root, { previews }), rejectsWithPath(configuredBrowser));
+    const environmentBrowser = path.join(root, 'environment-browser');
+    process.env.TRAVEL_BROWSER_PATH = environmentBrowser;
+    await assert.rejects(previewBuilder.buildMediaPreviews(root, { previews }), rejectsWithPath(environmentBrowser));
+    const explicitBrowser = path.join(root, 'explicit-browser');
+    await assert.rejects(previewBuilder.buildMediaPreviews(root, { previews, browser: explicitBrowser }), rejectsWithPath(explicitBrowser));
+    const relativeBrowser = path.join(path.basename(root), 'relative-browser');
+    await assert.rejects(previewBuilder.buildMediaPreviews(root, { previews, browser: relativeBrowser }), rejectsWithPath(relativeBrowser));
 });
 
 test('HTTP 按需生成传递浏览器及超时配置，关闭生成后仍返回前端回传入口并保护配置文件', async t => {

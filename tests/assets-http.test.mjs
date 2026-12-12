@@ -19,6 +19,24 @@ async function fixture(t) {
     return { base: await listenOnFetchSafePort(server), root };
 }
 
+test('通过目录别名提供静态资源时使用同一个真实根目录', async t => {
+    const directory = await mkdtemp(join(tmpdir(), 'travel-assets-alias-'));
+    const root = join(directory, 'site');
+    const alias = join(directory, 'alias');
+    await mkdir(root);
+    await writeFile(join(root, 'index.html'), '首页');
+    await symlink(root, alias, process.platform === 'win32' ? 'junction' : 'dir');
+    const server = createServer(createAssetHandler(alias));
+    t.after(async () => {
+        server.closeAllConnections();
+        await new Promise(resolve => server.close(resolve));
+        await rm(directory, { force: true, recursive: true });
+    });
+    const response = await fetch((await listenOnFetchSafePort(server)) + '/');
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), '首页');
+});
+
 test('仅公共文本按需压缩，GET、HEAD、缓存重验和替换文件保持一致', async t => {
     const { root, base } = await fixture(t);
     const original = '// 旅行日记\n'.repeat(512);

@@ -292,7 +292,7 @@ test('ZIP 请求在读取媒体前按新上限拒绝超量声明', async () => {
     assert.equal(await declaredRequest('/api/travel-data', MAXIMUM_ARCHIVE_BYTES + 1), 413);
 });
 
-test('ZIP64 媒体 CRC 损坏会回滚文件；上传期间注销会话则拒绝写入并清理临时文件', async () => {
+test('ZIP64 媒体 CRC 损坏会回滚文件；上传期间注销会话则拒绝写入并清理临时文件', { timeout: 15_000 }, async t => {
     const previous = await readIndex();
     const value = draft('8', { locality: '流式回滚', desc_md: 'data/travel-diary/2026/2026-09-10-stream-rollback.md' });
     value.uploads = [{ id: '3'.repeat(32), name: 'river.png', data: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5uoAAAAASUVORK5CYII=', 'base64') }];
@@ -308,18 +308,42 @@ test('ZIP64 媒体 CRC 损坏会回滚文件；上传期间注销会话则拒绝
     assert.equal(rejected.status, 400);
     assert.match((await rejected.json()).error, /校验失败/);
     const authorization = await login(base);
+    const staging = Promise.withResolvers();
+    const cleanup = Promise.withResolvers();
+    let temporaryFile;
+    const { open, unlink } = fs;
+    t.mock.method(fs, 'open', async (file, flags, ...args) => {
+        const handle = await open(file, flags, ...args);
+        if (flags === 'wx' && path.basename(file).startsWith('.travel-upload-')) {
+            temporaryFile = file;
+            staging.resolve();
+        }
+        return handle;
+    });
+    t.mock.method(fs, 'unlink', async file => {
+        await unlink(file);
+        if (file === temporaryFile) cleanup.resolve();
+    });
     const request = http.request(`${base}/api/travel-records`, {
         method: 'POST', agent: false,
         headers: { 'Content-Type': 'application/zip', 'Content-Length': archive.length, Cookie: authorization.cookie, 'X-Travel-Token': authorization.token, Origin: base }
     });
+    t.after(() => { request.destroy(); });
     const response = new Promise((resolve, reject) => {
-        request.on('response', result => { result.resume(); result.on('end', () => resolve(result.statusCode)); });
+        request.on('response', result => {
+            result.resume();
+            result.on('end', () => resolve(result.statusCode));
+            result.on('error', reject);
+        });
         request.on('error', reject);
     });
     request.write(archive.subarray(0, 8));
+    // 暂存文件打开后才注销，确保测试覆盖通过初次认证的未完成上传。
+    await Promise.race([staging.promise, response.then(() => assert.fail('上传开始前就已收到响应。'))]);
     assert.equal((await fetch(`${base}/api/travel-auth`, { method: 'DELETE', headers: { Cookie: authorization.cookie, Origin: base } })).status, 200);
     request.end(archive.subarray(8));
     assert.equal(await response, 401);
+    await cleanup.promise;
     assert.deepEqual(await readIndex(), previous);
     assert.equal((await fs.readdir(root)).some(name => name.startsWith('.travel-upload-')), false);
     await assert.rejects(fs.stat(path.join(root, value.input.desc_md)), { code: 'ENOENT' });
