@@ -25,7 +25,7 @@ tar -xzf "travel-diary-deploy-$version.tar.gz"
 bash scripts/deploy.sh init diary.example.com
 ```
 
-选择已有 Release Tag 并将示例域名替换为自己的域名，部署账户需有目录写入权限及 Docker 使用权限。部署包仅含 `compose.yaml`、`.env.example`、管理脚本、Caddyfile、部署说明和镜像摘要 `IMAGE.txt`。`init` 仅在 `.env` 不存在时创建它，拉取对应版本镜像和 Caddy、初始化空站点，并在交互终端中输入两次六位数字密码。输入过程只显示星号。已有数据和认证配置会保留。再次运行 `init` 会复用配置和密码。
+选择已有 Release Tag 并将示例域名替换为自己的域名，部署账户需有目录写入权限及 Docker 使用权限。在线部署包包含三个 Compose 文件、`.env.example`、`install.sh`、管理与镜像脚本、代理模板、证书目录、三份部署说明、`IMAGE.txt` 和 `SHA256SUMS`。`IMAGE.txt` 记录打包时指定的镜像来源，正式发布使用摘要，本地验证也可使用标签。`init` 仅在 `.env` 不存在时创建它，拉取对应版本镜像和 Caddy、初始化空站点，并在交互终端中输入两次六位数字密码。输入过程只显示星号。已有数据和认证配置会保留。再次运行 `init` 会复用配置和密码。
 
 初始 `.env` 使用 `TRAVEL_WRITE_MODE=local`，远程浏览可用。需要远程编辑时，先完成设密，再将该值改为 `remote`。
 

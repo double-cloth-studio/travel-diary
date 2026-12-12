@@ -10,7 +10,21 @@ Travel Diary 是一本数字旅行日志。它把每一次出发整理成行程�
 - **本地优先**：通过 Node.js 服务浏览和管理手账，无需安装前端依赖或连接 CDN；字体和缩略图按需生成并缓存。
 - **为个人内容保留边界**：访问密码保护写入操作，阅读权限由部署层控制；完整备份、部分导入和回收站为个人数据提供恢复路径。
 
+## 快速开始
+
+在仓库根目录用已安装安全补丁的 Node.js 24 运行以下命令，无需 `npm install`。首次接触项目可先用 `npm test` 校验环境。
+
+```bash
+npm run config:check
+npm start
+```
+
+打开终端显示的地址，默认仅监听本机。首次使用编辑功能时按页面提示设密。**可访问站点的人默认可以阅读日记、资料和媒体**，私密部署请在反向代理或网络层限制整站访问。已有个人数据时，先阅读[备份与恢复](#备份与恢复)。
+
 ## 目录
+
+- [快速开始](#快速开始)
+- [系统架构](#系统架构)
 
 - [项目依赖](#项目依赖)
 - [Linux 服务器部署](#linux-服务器部署)
@@ -26,6 +40,12 @@ Travel Diary 是一本数字旅行日志。它把每一次出发整理成行程�
 - [发布与部署工具](#发布与部署工具)
 - [项目目录结构](#项目目录结构)
 - [文档](#文档)
+
+## 系统架构
+
+![Travel Diary 系统架构。浏览器直连或经网关接入 Node.js，资源服务与受认证的管理 API 分别访问站点文件。](doc/architecture.svg)
+
+服务直接读写站点文件，无外部数据库。浏览与编辑无需连接外部数据源。字体与缩略图可以重建，须单独保留 `.cache/recycle-bin/` 下的回收站。可继续查阅[模块职责和数据流](doc/ARCHITECTURE.md)、[接口和错误处理](doc/API.md)、[测试和性能对照](doc/VERIFICATION.md)。
 
 ## 项目依赖
 
@@ -260,6 +280,7 @@ npm start
 | `npm run china-locations` | `node scripts/update-china-locations.mjs` | 联网更新中国省市区目录。 |
 | `npm run assets:version` | `node scripts/sync-asset-versions.js` | 同步浏览器资源引用的版本参数。 |
 | `npm test` | `node --test tests/*.test.mjs` | 执行全部 Node.js 测试。 |
+| `npm run benchmark` | `tests/benchmarks/` | 用合成数据测量目录、资源传输、备份和预览，不写入实际日记。 |
 | `npm run test:offline` | `node scripts/test-offline-deployment.mjs` | 使用已生成的完整离线包执行断网安装与升级演练。 |
 | `npm run test:portal` | `node scripts/test-portal-deployment.mjs` | 使用完整离线包验证共享网关与门户部署生命周期。 |
 | `npm run test:deployment` | `node scripts/test-deployment.mjs` | 使用虚拟数据执行 Docker 部署演练，需先准备验证镜像。 |
@@ -302,8 +323,10 @@ npm run fonts:core -- --dir "项目目录"
 | `server.port` | `9000` | 起始监听端口，范围为 1～65535。 |
 | `server.local` | `true` | `true` 绑定 `127.0.0.1`，`false` 绑定 `0.0.0.0` 以允许局域网访问。 |
 | `server.maxPortRetries` | `1000` | 最多尝试的端口数量，范围为 1～65535，包含起始端口。设为 `1` 时端口占用或被系统拒绝监听即报错。 |
-| `server.writeMode` | `"local"` | `local` 仅允许本机认证与写入。`remote` 允许白名单 HTTPS 来源认证与写入，需配置 `allowedOrigins` 并预先在本机设置密码。 |
-| `server.allowedOrigins` | `[]` | `remote` 模式必填的完整 HTTPS Origin 数组，例如 `["https://diary.example.com"]`。`local` 模式保持空数组。 |
+| `server.writeMode` | `"local"` | `local` 仅允许本机认证与写入。`remote` 允许白名单 HTTPS 来源认证与写入，需提供允许的来源并预先在本机设置密码。 |
+| `server.allowedOrigins` | `[]` | `remote` 模式的完整 HTTPS Origin 数组，例如 `["https://diary.example.com"]`。也可由公开来源或启动参数提供。 |
+| `server.publicOrigin` | `""` | 对外的完整来源，包含非默认端口，不含子路径。也可通过 `TRAVEL_PUBLIC_ORIGIN` 指定，部署时可从 `SITE_DOMAIN` 推导。 |
+| `server.basePath` | `"/"` | 门户前缀，用于 Cookie 等公开路径。网关须先剥离此前缀再转发请求，详见[门户部署](doc/PORTAL_DEPLOYMENT.md)。 |
 | `mediaPreviews.enabled` | `true` | 缓存缺失时是否启动后端浏览器按需生成。关闭后由前端生成并回传，批量预览命令仍可手动运行。 |
 | `mediaPreviews.browserPath` | `""` | Edge / Chrome 可执行文件或所在目录。空字符串启用自动查找。 |
 | `mediaPreviews.progressTimeoutMs` | `70000` | 浏览器连续未报告生成进度的最长等待时间，单位为毫秒，范围为 1000～2147483647。默认 70 秒。 |
@@ -511,6 +534,7 @@ node scripts/deployment-backup.js restore "/path/to/travel-diary" "/secure/trave
 
 ```text
 travel-diary/
+├── AGENTS.md                  # 项目协作与验证规范
 ├── index.html                 # 页面入口
 ├── js/                        # 前端、Node.js 服务与共用模块
 ├── css/                       # 页面样式
@@ -525,7 +549,7 @@ travel-diary/
 ├── .secrets/                  # 本机访问密码配置
 ├── dist/                      # 部署包输出
 ├── Dockerfile                 # 应用镜像，包含 Node.js 与 Chromium
-├── compose*.yaml              # 在线、源码构建与离线部署配置
+├── compose*.yaml              # 独立、门户、源码构建与离线部署配置
 ├── install.sh                 # 完整离线包安装入口
 ├── package.json               # npm 命令入口
 └── travel-diary.config*.json   # 共享配置、配置结构与本机覆盖配置

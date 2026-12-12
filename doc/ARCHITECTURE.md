@@ -30,7 +30,7 @@ server.js / scripts/check-runtime-config.js
 HTTP 服务           → 认证、记录、归档、回收站、字体与媒体模块
 ```
 
-配置检查不导入 HTTP 服务或媒体批处理脚本。HTTP 入口在启动时解析一次配置，将同一结果传给初始化后的监听与请求处理，端口重试不会重新读取配置。程序内部直接使用 `createHandler`、`listenWithRetries` 时仍可省略配置，由该入口读取；显式传入 `runtimeConfig` 时复用调用方的解析结果。`SITE_DOMAIN`、`SITE_SCHEME` 与公开 Origin 的来源推导同样由共用模块处理，容器入口和后续 exec 检查不依赖彼此的临时环境变量。`record-store.js` 保留来源校验的既有导出，但实现集中在无存储依赖的 `deployment-config.js`。
+配置检查不导入 HTTP 服务或媒体批处理脚本。HTTP 入口在启动时解析一次配置，将同一结果传给初始化后的监听与请求处理，端口重试不会重新读取配置。程序内部直接使用 `createHandler`、`listenWithRetries` 时仍可省略配置，由该入口读取；显式传入 `runtimeConfig` 时复用调用方的解析结果。`SITE_DOMAIN`、`SITE_SCHEME` 与公开 Origin 的来源推导同样由共用模块处理，容器入口和后续 exec 检查不依赖彼此的临时环境变量。`record-store.js` 保留来源校验的既有导出。`deployment-config.js` 负责来源规范化，`writer-auth.js` 按请求核对 Host、Origin 和监听地址。
 
 ## 运行目录与管理约定
 
@@ -78,7 +78,8 @@ HTTP 服务           → 认证、记录、归档、回收站、字体与媒体
 
 | 模块 | 职责 |
 | --- | --- |
-| `app.js` | 路由、页面渲染、筛选、动画、手机夹层和媒体查看器。 |
+| `app.js` | 页面路由与状态、渲染调度、动画、手机夹层和查看器。 |
+| `ledger-index.mjs`、`media-gallery.js` | 按当前数据建立地点与到访索引，复用中文排序规则。按附件顺序构造列表和分组，目录关键字只影响命中项，进入行程仍能查看完整记录。 |
 | `data.js`、`utils.js` | 索引与正文加载、缓存、受限 Markdown 渲染、转义和格式化。 |
 | `location.mjs`、`analytics.mjs`、`visits.mjs` | 地点归一化、统计和行程去重的纯逻辑。 |
 | `record-editor.js`、`markdown-editor.js`、`record-suggestions.mjs` | 表单、正文双视图、地点补全和提交状态。 |
@@ -94,7 +95,14 @@ HTTP 服务           → 认证、记录、归档、回收站、字体与媒体
 | `record-identity.mjs`、`record-diff.mjs`、`record-diff-view.js`、`record-inventory.js` | 固定身份、字段与文件内容比较、当前记录清单和导出传输完成后自动更新的备份基准。 |
 | `media-health.js`、`media-manager.js` | 媒体引用检查、空间统计、未引用文件移入统一回收站。 |
 | `recycle-bin.js`、`recycle-manager.js` | 数据锁内留存与恢复日记、文件和整站数据；独立回收站入口、版本校验和永久删除。 |
-| `server.js`、`record-store.js`、`auth.js`、`data-archive.js` | 静态服务、API、写入策略、认证、数据锁与恢复。 |
+| `server.js`、`data-init.js` | 主站路由、探针、监听与停服。站点初始化和默认资料由独立模块提供，备份工具不加载 HTTP 入口。 |
+| `asset-handler.js`、`asset-compression.js` | 读取静态资源、缓存与条件请求，按服务实例限制压缩并发和内存。 |
+| `media-preview-store.js`、`media-preview-generator.js` | 预览校验、相同版本并发读取合并及后台浏览器生命周期。批处理复用资源处理器，回环服务仅允许本批所需资源，不加载主站写入 API。 |
+| `writer-protocol.mjs`、`writer-auth.js`、`auth.js` | 共用服务标识和能力名称，分离每个站点的会话、两类限速与持久密码校验。 |
+| `record-store.js`、`record-write.js` | HTTP 请求解析与响应、授权复核和记录与资料的磁盘事务。 |
+| `data-api.js`、`data-archive.js` | 按方法和模式分派管理操作，流式导出、预检、导入与恢复。 |
+| `http-body.js`、`http-response.js` | 请求体大小、空闲超时、UTF-8 与 JSON 解析，响应类型、缓存与单段 Range。 |
+| `data-lock.js`、`data-path.js`、`data-error.js` | 文件锁、站内普通路径与错误转换，供写入、备份、盘点、媒体检查和回收站复用。 |
 | `runtime-config.js` | 按顺序读取项目根目录的 `travel-diary.config.json` 和 Git 忽略的 `travel-diary.config.local.json`，按字段合并默认值并校验字段、类型与范围，供服务、配置检查和批量预览命令共用。 |
 | `command-options.js`、`server-options.js` | 共用运行目录解析及服务 CLI 覆盖，服务入口与配置检查复用同一最终配置。 |
 | `deployment-config.js`、`browser-path.js` | 无业务写入的公开路径、HTTPS 来源校验与已有浏览器查找，避免配置层反向依赖 HTTP 和记录存储。 |
@@ -108,7 +116,7 @@ HTTP 服务           → 认证、记录、归档、回收站、字体与媒体
 
 ## 读取与浏览器交互
 
-署名与档案独立并行加载；索引先校验，重复的固定标识或旧版正文身份在生成路由前报错，防止日记链接指向错误记录。正文最多 8 个请求并发，单次请求超时为 20 秒。同轮加载共享相同路径的正文请求，每条记录独立解析，刷新时重新请求。正文允许浏览器缓存，结果保持索引顺序；404 等永久性响应及超时不立即重试，临时服务端错误和响应中断允许重试一次。单篇失败显示提示并保留其他记录及地点搜索，不让一篇文件拖垮全站。署名读取失败回退默认值，头像从 `data-src` 加载。封面图片由可见封面的 CSS 背景触发加载，不做全路由预加载，避免直接打开日记或扉页时出现未使用预加载资源的警告。
+署名与档案独立并行加载；索引先校验，重复的固定标识或旧版正文身份在生成路由前报错，防止日记链接指向错误记录。正文最多 8 个请求并发，单次请求超时为 20 秒。同轮加载共享相同路径的正文请求，每条记录独立解析，刷新时重新请求。正文按同源路径读取，服务返回 `no-store`，结果保持索引顺序。新一轮加载会取消上一轮尚未结束的请求。404 等永久性响应及超时不立即重试，临时服务端错误和响应中断允许重试一次。单篇失败显示提示并保留其他记录及地点搜索，不让一篇文件拖垮全站。署名读取失败回退默认值，头像从 `data-src` 加载。封面图片由可见封面的 CSS 背景触发加载，不做全路由预加载，避免直接打开日记或扉页时出现未使用预加载资源的警告。
 
 Markdown 使用应用支持的有限语法，输出经过 HTML 转义与链接过滤；预览复用相同解析器，编辑后通过受限 DOM 序列化生成 Markdown。新增格式必须同步考虑展示、编辑与安全过滤。
 
@@ -173,12 +181,7 @@ Node 服务通过 `media-preview-store.js` 读写 `.cache/media-previews/`，检
 
 单篇删除、清空数据、导入全部数据及切换记录丢弃未保存内容时，点击入口先确认危险操作，之后才探测服务、验证密码或选择文件。取消确认不会清除草稿或执行后续操作。
 
-| API | 用途 |
-| --- | --- |
-| `/api/travel-auth`、`/api/travel-auth/setup` | 登录、换密、首次本机设密。 |
-| `/api/travel-records` | 能力探测、创建、更新与删除。 |
-| `/api/travel-profile` | 头像与署名写入。 |
-| `/api/travel-data` | 完整备份导入导出与清空；`POST ?mode=select` 准备会话内部分导出选择，`GET ?selection=...` 下载，`POST ?mode=merge` 合并记录；`POST ?mode=verify-backup` 用不超过 4 KiB 的认证配置预校验当前和备份密码。 |
+接口方法、认证参数、数据管理模式与失败响应统一维护在 [HTTP 接口](API.md)。
 
 前端通过同源相对 URL 探测能力。仅接受 Node.js 服务的 `travel-diary-writer-v1` 能力响应，404、超时、403 和异常响应均中止操作。动态能力 GET 在未登录或会话失效时返回 `200`、`authenticated: false`、空 `methods` 和 `AUTH_REQUIRED`，不泄露 token；正常打开密码窗口不会产生 `401` 控制台报错，实际未授权写入仍返回 `401`。前端仍接受旧服务的 `401` 探测响应。
 

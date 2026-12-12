@@ -1,0 +1,144 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 814" width="1120" height="814" role="img" aria-labelledby="title desc" lang="zh-CN">
+  <title id="title">Travel Diary 系统架构与数据流</title>
+  <desc id="desc">浏览器直接连接本机或经 HTTPS 网关访问 Node.js。资源服务读取站点文件、生成字体和缩略图。管理接口校验来源和会话，在数据锁内处理日记、备份与回收站。地点目录由维护脚本从外部数据源更新。</desc>
+  <defs>
+    <style>
+      text { font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; font-size: 19px; fill: #3b342a }
+      .brand { font: italic bold 35px Georgia, "Times New Roman", serif; fill: #324534 }
+      .num { font: italic 27px Georgia, serif; fill: #986938 }
+      .layer { font-size: 23px; font-weight: 700; fill: #544634 }
+      .head { font-weight: 700; font-size: 23px }
+      .note { font-size: 17px; fill: #675943 }
+      .code { font: 600 20px Consolas, "Liberation Mono", monospace }
+      .read { fill: #295d50 }
+      .write { fill: #953e2c }
+      .white { fill: #fffaf0 }
+      .icon { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round }
+      .rule { stroke: #d3c3a6; fill: none }
+      .arrow { stroke-width: 2.5; fill: none; stroke-linejoin: round }
+      .optional { stroke: #956a36; stroke-dasharray: 6 5; marker-end: url(#gold) }
+    </style>
+    <marker id="gold" markerWidth="5" markerHeight="6" refX="4.5" refY="3" orient="auto"><path d="M0 0 5 3 0 6Z" fill="#956a36"/></marker>
+    <marker id="green" markerWidth="5" markerHeight="6" refX="4.5" refY="3" orient="auto"><path d="M0 0 5 3 0 6Z" fill="#326c5b"/></marker>
+    <marker id="red" markerWidth="5" markerHeight="6" refX="4.5" refY="3" orient="auto"><path d="M0 0 5 3 0 6Z" fill="#a34e38"/></marker>
+    <g id="folder" class="icon" color="#866032">
+      <path d="M1 6V3h10l4 4h12v16H1Z" fill="#f4e7ca"/>
+      <path d="M1 11h26"/>
+    </g>
+  </defs>
+
+  <!-- 纸页与路线图例 -->
+  <rect x="1" y="1" width="1118" height="812" rx="19" fill="#fcf8ed" stroke="#cdb68f" stroke-width="2"/>
+  <path class="rule" d="M34 81H1086M158 104V719"/>
+  <g transform="translate(59 43)">
+    <circle r="21" class="rule" stroke-width="2"/>
+    <path d="M0-26V-17M26 0H17M0 26V17M-26 0H-17" stroke="#997237" stroke-width="2"/>
+    <g transform="rotate(32)"><path d="M0-19 7 0 0 4 -7 0Z" fill="#9b4131"/><path d="M0 19 7 0 0-4 -7 0Z" fill="#355346"/></g>
+    <circle r="3" fill="#fffaf0"/>
+  </g>
+  <text x="98" y="55" class="brand">Travel Diary</text>
+  <path d="M357 28V59" class="rule"/>
+  <text x="380" y="51" class="note" letter-spacing="3">系统架构</text>
+  <g class="arrow">
+    <path d="M638 43h35" stroke="#326c5b" marker-end="url(#green)"/>
+    <path d="M764 43h35" stroke="#a34e38" marker-end="url(#red)"/>
+    <path d="M932 43h35" class="optional"/>
+  </g>
+  <text x="686" y="50" class="note">读取</text>
+  <text x="812" y="50" class="note">写入与管理</text>
+  <text x="980" y="50" class="note">可选路径</text>
+
+  <!-- 浏览器可直连本机，也可由网关转发 -->
+  <g text-anchor="middle">
+    <text x="82" y="139" class="num">01</text>
+    <text x="82" y="170" class="layer">浏览器</text>
+    <text x="82" y="392" class="num">02</text>
+    <text x="82" y="423" class="layer">服务端</text>
+    <text x="82" y="652" class="num">03</text>
+    <text x="82" y="683" class="layer">文件存储</text>
+  </g>
+  <rect x="187" y="105" width="899" height="94" rx="12" fill="#fffdf7" stroke="#c7b493" stroke-width="1.5"/>
+  <path d="M475 125V179M781 125V179" class="rule"/>
+  <g class="icon" color="#8a6030">
+    <g transform="translate(219 135)">
+      <path d="M1 3Q10 0 18 6Q26 0 35 3V30Q26 27 18 33Q10 27 1 30ZM18 6V33"/>
+      <path d="M6 10L12 11M6 16L12 17M24 11L30 10M24 17L30 16"/>
+    </g>
+    <g transform="translate(506 136)">
+      <rect width="35" height="30" rx="4"/><circle cx="25" cy="8" r="3"/>
+      <path d="M1 24 11 13 20 23 26 17 34 25"/>
+    </g>
+    <g transform="translate(813 133)">
+      <path d="M20 6H4Q1 6 1 9V32Q1 35 4 35H27Q30 35 30 32V19"/>
+      <path d="M12 19 30 1 36 7 18 25 10 27ZM25 6 31 12"/>
+    </g>
+  </g>
+  <text x="274" y="145" class="head">目录与行程</text>
+  <text x="274" y="174" class="note">搜索 · 地点筛选</text>
+  <text x="560" y="145" class="head">日记与相册</text>
+  <text x="560" y="174" class="note">Markdown · 媒体预览</text>
+  <text x="867" y="145" class="head">编辑与管理</text>
+  <text x="867" y="174" class="note">草稿 · 资料 · 备份</text>
+  <path d="M401 199V282" stroke="#65563e" stroke-width="2.5"/>
+  <path d="M394 272H408L401 285Z" fill="#65563e"/>
+  <text x="420" y="249" class="note">本机直连</text>
+  <path d="M871 199V284" class="arrow optional"/>
+  <rect x="682" y="217" width="378" height="43" rx="21.5" stroke="#ab824c" stroke-dasharray="5 4" fill="#faf0d9"/>
+  <text x="871" y="245" text-anchor="middle">HTTPS · Caddy 或共享门户网关</text>
+
+  <!-- 站点服务按请求类型分流，层间只保留实际数据路径 -->
+  <rect x="187" y="285" width="899" height="74" rx="11" fill="#334b3b"/>
+  <g class="icon" color="#efce90" transform="translate(218 306)">
+    <rect width="36" height="13" rx="3"/><rect y="19" width="36" height="13" rx="3"/>
+    <path d="M6 6.5H9M6 25.5H9M26 6.5H30M26 25.5H30"/>
+  </g>
+  <text x="275" y="330" class="head white">Node.js 站点服务</text>
+  <text x="494" y="329" class="code" style="fill:#efd398">server.js</text>
+  <text x="1054" y="329" text-anchor="end" class="white">HTTP 路由　·　健康检查　·　启动与停服</text>
+  <g class="arrow" stroke="#326c5b" marker-end="url(#green)">
+    <path d="M401 359V410"/><path d="M401 557V609"/>
+  </g>
+  <g class="arrow" stroke="#a34e38" marker-end="url(#red)">
+    <path d="M871 359V410"/><path d="M871 557V609"/>
+  </g>
+  <text x="419" y="391" class="note read">GET / HEAD</text>
+  <text x="889" y="391" class="note write">管理 API</text>
+  <rect x="187" y="412" width="430" height="145" rx="12" fill="#eaf2e9" stroke="#93b2a0" stroke-width="1.5"/>
+  <rect x="656" y="412" width="430" height="145" rx="12" fill="#faede3" stroke="#d3a68e" stroke-width="1.5"/>
+  <g class="icon" color="#295d50" transform="translate(214 434)">
+    <path d="M0 14Q16-9 32 14Q16 37 0 14Z"/><circle cx="16" cy="14" r="6"/>
+  </g>
+  <g class="icon" color="#953e2c" transform="translate(683 432)">
+    <path d="M15 0Q24 5 29 5V15Q28 25 15 32Q2 25 1 15V5Q6 5 15 0Z"/>
+    <path d="M9 15 14 20 22 11"/>
+  </g>
+  <text x="261" y="456" class="head read">资源读取与预览</text>
+  <text x="215" y="496">静态资源 · gzip 压缩 · 分段读取</text>
+  <text x="215" y="531">Chromium 缩略图 · 字体 Worker</text>
+  <text x="730" y="456" class="head write">认证与数据管理</text>
+  <text x="684" y="496">来源校验 · 密码与会话 · 写入令牌</text>
+  <text x="684" y="531">日记与资料 · 备份恢复 · 回收站</text>
+  <text x="419" y="590" class="note read">读取与缓存</text>
+  <text x="889" y="590" class="note write">数据锁与回滚</text>
+
+  <!-- 回收站与缓存共享父目录，运维时必须区分二者 -->
+  <rect x="187" y="611" width="899" height="108" rx="12" fill="#fffdf7" stroke="#c7b493" stroke-width="1.5"/>
+  <path d="M397 631V699M638 631V699M858 631V699" class="rule"/>
+  <use href="#folder" x="220" y="634"/><use href="#folder" x="445" y="634"/>
+  <use href="#folder" x="681" y="634"/><use href="#folder" x="892" y="634"/>
+  <text x="261" y="655" class="code">assets/</text>
+  <text x="486" y="655" class="code">.cache/</text>
+  <text x="722" y="655" class="code">data/</text>
+  <text x="933" y="655" class="code">.secrets/</text>
+  <g text-anchor="middle">
+    <text x="292" y="691" class="note">地点目录与公共资源</text>
+    <text x="518" y="691" class="note">字体、预览与回收站</text>
+    <text x="748" y="691" class="note">日记、媒体与资料</text>
+    <text x="972" y="691" class="note">密码盐与哈希</text>
+  </g>
+  <path d="M292 753V721" class="arrow optional"/>
+  <text x="36" y="779" class="note">外部数据源</text>
+  <text x="187" y="779" class="code">CLDR · cn-division</text>
+  <path d="M425 773H481" class="arrow optional"/>
+  <text x="503" y="779" class="note">维护脚本按需联网更新地点目录，日常浏览无需外部数据源</text>
+</svg>

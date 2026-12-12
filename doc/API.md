@@ -1,0 +1,60 @@
+# HTTP 接口
+
+以下路径以 Node.js 站点根目录为准。浏览器使用同源相对 URL，门户模式从外部访问时加上公开前缀，网关转发时剥离前缀。请求正文按表格指定为 UTF-8 的 `application/json` 或二进制 `application/zip`。成功响应通常为 JSON，健康检查、文件与 ZIP 下载除外。
+
+## 访问边界
+
+- `GET` 或 `HEAD /healthz` 检查服务响应，`/readyz` 另查索引可读、站点根目录可写和运行子目录权限。正常为 200，停止中或未就绪为 503。就绪探针不校验每一份日记内容。
+- 入口、`data/` 和预览可直接读取。限制阅读需保护整个站点。管理 API 先校验 Host 和来源，local 仅限本机，remote 仅限已配置的 HTTPS 来源。首次设密和登录需要 Origin。
+- 登录建立与 Host 关联的 `travel_session` 会话，Cookie 为 HttpOnly、SameSite=Strict，remote 加 Secure。路径为公开前缀下的 `/api`，服务端有效期最长 8 小时。退出、重启或换密后重新探测。不要持久化或记录密码、令牌和 Cookie。
+- 登录后管理请求携带会话，写入还需把能力响应的 `token` 放入 `X-Travel-Token`。设密、登录和退出走认证专用流程。服务会在关键提交点再次核验权限。
+- `/.cache/media-previews/` 下的预览支持 GET、HEAD，`?cached=1` 仅查询现有缓存。同源页面可用 PUT 回传至多 2 MiB 的 `image/jpeg`，使用读到的 ETag 作为 `If-Match`，只更新派生预览。
+
+## 会话、记录与个人资料
+
+| 方法与路径 | 请求与结果 |
+| --- | --- |
+| GET `/api/travel-records` | 探测 `travel-diary-writer-v1`。local 未设密返回 409 和 `AUTH_SETUP_REQUIRED`。未登录通常返回 200、`authenticated: false`、空 `methods` 和 `AUTH_REQUIRED`。登录后读取令牌与功能标志，逐项检查服务能力。 |
+| POST `/api/travel-auth/setup` | 本机首次设密，JSON 含字符串 `password`，6 位数字，成功 201。 |
+| POST / PUT / DELETE `/api/travel-auth` | POST 用 `password` 登录。PUT 用新 `password` 换密，需要有效会话与令牌。DELETE 退出并清除 Cookie。认证 JSON 上限 4 KiB。 |
+| POST `/api/travel-records` | 创建日记，推荐草稿 ZIP，兼容直接提交 JSON 草稿。成功 201，同一份已保存内容重试可返回 200 和 `alreadySaved`。 |
+| PUT `/api/travel-records` | 修改 ZIP 或 JSON 含 `originalDescMd` 和 `draft`。传入 `expected: { record, markdown }` 防止覆盖外部修改。`syncMediaFiles` 默认为 true。 |
+| DELETE `/api/travel-records` | JSON 单篇用 `desc_md`，批量用不重复的 `paths`，建议同时传选择时的 `expectedRecords`。成功返回 `deleted: true`。 |
+| PUT `/api/travel-profile` | 单次 JSON 只传 `name` 或 `data`。头像使用不带 URL 前缀的 PNG Base64，图片上限 6 MiB，整个请求上限 8 MiB。返回 `saved` 和相对 `path`。 |
+
+草稿与附件封装见 [draft-archive.mjs](../js/draft-archive.mjs)，字段、文件与回收规则见[内容维护指南](CONTENT_GUIDE.md)。跨记录重复媒体可能返回 409、`MEDIA_DUPLICATE_WARNING`、`duplicates` 和 `confirmation`。经用户确认后才可用同一请求携带 `X-Travel-Media-Confirmation` 重试。其他冲突不能用该字段解除。
+
+## 数据管理
+
+下表均相对 `/api/travel-data`。仅 GET 盘点允许在已配置认证且来源合法时不带会话。所有 ZIP 操作使用未压缩存储格式，完整导出包含认证配置，文件须保密。
+
+| 方法与查询 | 用途 |
+| --- | --- |
+| GET `?mode=inventory` | 返回记录盘点与备份状态，追加 `&scope=changes` 对比上次备份。 |
+| POST `?mode=select` | JSON 的 `paths` 指定日记正文路径，获得当前会话内的 `selection`，最多保留最近 8 份选择。 |
+| HEAD / GET 无参数或 `?selection=…` | 预检或下载完整、部分 ZIP。HEAD 不更新备份状态。GET 在服务端传输完成后按锁内快照更新基准，无法判断浏览器最终是否写盘。同一会话紧接着访问数据时会等待提交和解锁，再次核验会话。 |
+| POST `?mode=backup-complete` | 兼容旧客户端的 JSON `receipt` 确认，仅消费本会话已完成传输的回执一次。若基准还在写入则等待同一次提交完成，不会重写基准。以 GET 的 `X-Travel-Backup-Receipt` 为准。 |
+| POST `?mode=verify-backup` | JSON 含备份的 `auth`，上限 4 KiB。返回 `verified`，正式导入仍会验证 ZIP 内配置。 |
+| POST `?mode=merge` | 提交记录 ZIP，合并所选记录，保留当前站点认证配置。 |
+| POST 无参数 | **整站导入**，提交完整 ZIP。含认证配置时恢复备份密码，旧包没有时保留当前密码。成功后原会话失效。 |
+| DELETE 无参数 | **清空站点内容**。操作前先备份并确认范围。 |
+| GET / POST `?mode=recycle-bin` | 读取报告，提交 JSON 的 `revision`、`action` 及目标。支持 `preview`、`restore`、`restore-selected`、`purge`、`purge-selected` 和 `clear`。 |
+| GET `?mode=recycle-file&id=…&path=…` | 按回收项目和文件相对路径预览，参数分别编码。支持单段字节 Range。 |
+| GET / POST `?mode=media-health` | 读取媒体报告，提交 `revision` 与 `action`。用 `paths` 执行 `trash` 或 `remove-missing`，用 `id` 执行 `restore` 或 `purge`。 |
+
+导入密码使用请求头 `X-Travel-Current-Password` 和 `X-Travel-Backup-Password`。会话已验证且备份凭据相同时可复用当前认证，若显式提供密码则必须正确。格式与恢复步骤见[备份与恢复](MAINTENANCE.md#备份与恢复)。
+
+## 失败与兼容
+
+JSON 失败响应含可显示的 `error`，部分错误另有稳定的 `code`。根据 HTTP 状态处理未识别的错误，避免匹配中文文案。
+
+| 状态 | 调用方处理 |
+| --- | --- |
+| 400 / 405 | 检查请求和方法。未知或重复的 `mode` 不会退回整站操作。全量 POST、DELETE 不接受任何查询参数。下载仅接受单个 `selection` 和兼容参数 `backupReceipt`，建议省略后者。 |
+| 401 / 403 | 重新探测会话、检查来源与令牌。导入时区分 `CURRENT_PASSWORD_INVALID` 和 `BACKUP_PASSWORD_INVALID`。 |
+| 409 | 先检查具体代码。快照、文件或回收版本冲突时保留草稿，重新获取最新内容并由用户核对。达到记录上限时返回 `RECORD_LIMIT_REACHED`。 |
+| 413 / 415 / 416 | 减小请求、核对媒体类型或纠正 Range。 |
+| 429 | 按 `Retry-After` 等待，登录和导入密码分别限速。 |
+| 5xx、超时或断线 | 检查权限、剩余空间和站点状态。先重读记录或核对备份，再决定是否重试。不要自动重放覆盖、删除与导入。 |
+
+文件服务的错误可能为纯文本。传输中断后可能直接断开连接，下载方需验证长度和归档完整性。

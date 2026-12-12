@@ -10,6 +10,10 @@ Travel Diary 是个人旅行手账：以行程、地点和 Markdown 日记组织
 | --- | --- | --- |
 | [项目文档](README.md)（本页） | `doc/README.md` | 文档总索引与阅读导航 |
 | [根目录说明](../README.md) | `README.md` | 项目概览、目录结构、Linux 部署流程、部署脚本、Docker 与本机 npm 命令及发布工具 |
+| [系统架构图](architecture.svg) | `doc/architecture.svg` | README 引用的矢量图，直接编辑 SVG 中的分层、路径和文字 |
+| [项目协作规范](../AGENTS.md) | `AGENTS.md` | 开发约束、数据保护和验证要求 |
+| [HTTP 接口](API.md) | `doc/API.md` | 鉴权、请求、响应、错误和兼容范围 |
+| [验证指南](VERIFICATION.md) | `doc/VERIFICATION.md` | 回归流程、性能基准、测量边界和依赖检查 |
 | [内容维护指南](CONTENT_GUIDE.md) | `doc/CONTENT_GUIDE.md` | 日记、行程、媒体、草稿与数据管理 |
 | [架构说明](ARCHITECTURE.md) | `doc/ARCHITECTURE.md` | 启动矩阵、模块分层、配置与目录约定、页面路由、数据流和扩展边界 |
 | [资产管理规范](ASSET_MANAGEMENT.md) | `doc/ASSET_MANAGEMENT.md` | 图片、字体、纹理、地点目录与资源维护 |

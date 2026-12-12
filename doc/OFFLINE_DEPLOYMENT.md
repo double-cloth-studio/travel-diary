@@ -129,4 +129,6 @@ node scripts/package-deployment.mjs --offline --local --tag verification --image
 node scripts/test-offline-deployment.mjs dist/实际生成的离线包文件名.tar.gz
 ```
 
+同一个离线包也能用于[门户部署演练](PORTAL_DEPLOYMENT.md#验证命令)，两项测试分别创建隔离环境。内部 CA 验证不覆盖公网证书签发。
+
 测试 Engine 需要 Docker 的 privileged 容器支持，结束后仅删除本次创建的隔离 Engine 及测试数据卷。

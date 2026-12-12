@@ -263,6 +263,7 @@ npm test
 revision="$(git rev-parse HEAD)"
 docker build --build-arg "VCS_REF=$revision" -t travel-diary:portal-verification .
 TRAVEL_TEST_IMAGE=travel-diary:portal-verification TRAVEL_TEST_REVISION="$revision" npm run test:deployment
+docker pull caddy:2-alpine
 docker build -f tests/fixtures/Dockerfile.offline -t travel-diary:offline-test-tools .
 node scripts/package-deployment.mjs --offline --local --tag portal-current --image travel-diary:portal-verification
 node scripts/test-offline-deployment.mjs dist/travel-diary-offline-linux-amd64-portal-current.tar.gz
@@ -271,8 +272,4 @@ npm run test:portal -- dist/travel-diary-offline-linux-amd64-portal-current.tar.
 
 ARM64 将包名中的 `amd64` 换为 `arm64`。Portal 演练在 `--network none` 的独立 Docker Engine 中运行共享网关、静态主页、其他应用与日记四个容器，使用临时项目、虚拟密码和独立卷。公网 HTTPS 终止后的请求通过 HTTP 转发，明确保留带端口 Host 和 HTTPS Origin。`doctor` 的公开 URL 在此隔离环境预期失败，并检查诊断中包含正确子路径。Standalone 离线演练使用内部 CA 与已有证书校验真实 HTTPS。
 
-2026-11-16 的本机 Node 基线为 700 项通过，Portal 改造后为 708 项；本次 PageHub 版本元数据回归测试加入后为 709 项通过。已执行的 AMD64 Standalone 容器及断网 HTTPS 演练通过。新增媒体用例曾使用无法被 Chromium 解码的 PNG，已换为可解码夹具。HTTP 测试工具曾在 DELETE 中缺少 `Content-Length`，已补齐请求长度。这两项属于测试工具问题，修正后图片预览、删除、回收站恢复与 ZIP 导入导出均通过。
-
-AMD64 Portal 完整演练已通过，覆盖旧卷迁移、认证、媒体、资料、回收站、备份恢复、在线与离线升级回滚、失败自动回退、停止重启和配置错误拒绝。全过程确认共享网关与其他应用容器标识保持一致且入口可用。在线管理分支采用本地 FROM 镜像构建，Portal 的公网镜像仓库拉取及真实 Release 发布尚未执行。
-
-本机尚未验证实际 SakuraFrp 公网隧道、真实域名证书、移动浏览器及 ARM64。CI 已配置 AMD64 和 ARM64 的 Node、容器与 Portal 演练，运行结果以对应 Actions 记录为准。同源其他应用的可信程度及隧道上传时限需结合实际部署确认。
+演练还会检查旧卷迁移、认证、媒体、资料、回收站、备份恢复、升级回退、停止重启与错误配置拒绝。共享网关和其他应用应保持可用，容器标识应保持不变。在线升级分支用已有本地镜像构建，实际镜像仓库、隧道、域名证书和上传时限需在目标环境另行核对。
