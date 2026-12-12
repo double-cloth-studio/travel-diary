@@ -2,6 +2,7 @@ name: Test
 
 on:
   push:
+  pull_request:
   workflow_dispatch:
   workflow_call:
 
@@ -10,19 +11,29 @@ permissions:
 
 jobs:
   test:
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, windows-2025]
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
+          check-latest: true
+
+      - name: 校验配置、索引和资源引用
+        run: |
+          node scripts/check-runtime-config.js
+          node scripts/sort-travel-data.js --check
+          node scripts/sync-asset-versions.js --check
 
       - name: Prepare font cache
         run: npm run fonts
@@ -31,6 +42,9 @@ jobs:
         run: npm test
 
   container:
+    # 需要特权容器的断网演练只在推送、手动验证和发布流程中运行。
+    if: github.event_name != 'pull_request'
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -39,10 +53,13 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - name: Setup Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
+          check-latest: true
       - name: Check deployment shell syntax
         run: |
           for file in scripts/deploy.sh scripts/offline-images.sh install.sh; do bash -n "$file"; done

@@ -1,0 +1,60 @@
+// 只测导出预检和释放数据锁，排除网络、文件内容传输与创建测试数据的开销。
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { exportDataArchive } from '../../js/data-archive.js';
+import { installAuth } from '../helpers/auth.mjs';
+
+const root = await fs.mkdtemp(path.join(os.tmpdir(), 'travel-export-bench-'));
+const record = {
+    date: '2026-09-11', country: '中国', country_code: 'CN', locality: '苏州',
+    desc_md: 'data/travel-diary/2026/2026-09-11-suzhou.md',
+    photo_folder: 'data/photos/suzhou', photos: ['lake.png']
+};
+const { lstat, stat } = fs;
+let calls = 0;
+
+async function measure(paths) {
+    const times = [];
+    let size;
+    for (let run = 0; run < 6; run++) {
+        calls = 0;
+        const start = performance.now();
+        const archive = await exportDataArchive(root, paths);
+        await archive.release();
+        if (run) times.push(performance.now() - start);
+        assert.equal(archive.entries.length, paths ? 5 : 1004);
+        size = archive.size;
+    }
+    return {
+        范围: paths ? '部分' : '全部',
+        'stat/lstat 次数': calls,
+        'ZIP 字节': size,
+        '五次中位数（毫秒）': times.sort((a, b) => a - b)[2].toFixed(2)
+    };
+}
+
+try {
+    await installAuth(root);
+    for (const folder of [record.photo_folder, 'data/photos/other', 'data/travel-diary/2026']) {
+        await fs.mkdir(path.join(root, folder), { recursive: true });
+    }
+    await fs.writeFile(path.join(root, 'data/travel_data.json'), JSON.stringify([record]));
+    await fs.writeFile(path.join(root, record.desc_md), '# 苏州\n');
+    await fs.writeFile(path.join(root, record.photo_folder, record.photos[0]), 'lake');
+    for (let i = 0; i < 1000; i += 20) {
+        await Promise.all(Array.from({ length: 20 }, (_, j) =>
+            fs.writeFile(path.join(root, 'data/photos/other', `${i + j}.png`), 'other')));
+    }
+    for (const [name, method] of Object.entries({ lstat, stat })) {
+        fs[name] = (...args) => {
+            calls++;
+            return method(...args);
+        };
+    }
+    console.table([await measure([record.desc_md]), await measure(null)]);
+} finally {
+    Object.assign(fs, { lstat, stat });
+    await fs.rm(root, { recursive: true, force: true });
+}
