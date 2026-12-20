@@ -454,7 +454,8 @@ body[data-route="cover"] .page-spread { visibility: hidden; }
     content: "";
     position: absolute;
     z-index: 1;
-    inset: 0;
+    inset: 0 auto 0 var(--curl-inset);
+    width: var(--curl-page-width);
     pointer-events: none;
     box-shadow: inset 1px 1px #fff5d686, inset -1px -1px #75411d45;
 }

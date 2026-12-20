@@ -1616,6 +1616,19 @@ test('桌面连续翻页加速落稳后衔接最新目标，取消会清理副�
     assert.equal(rightPage.inert, true);
     const firstLeaf = [...copies].find(node => node.className === 'book-turn-leaf');
     assert.equal(firstLeaf.inert, true);
+    const strips = firstLeaf.children;
+    assert.ok(strips.length >= 12);
+    for (const strip of strips) {
+        assert.equal(strip.children.length, 2);
+        for (const face of strip.children) {
+            const [surface] = face.children;
+            const [page, shade] = surface.children;
+            assert.ok(parseFloat(surface.style.width) < 600);
+            assert.equal(page.style.width, '600px', '局部绘制不改变纸页原始排版宽度');
+            assert.equal(page.scrollTop, 45);
+            assert.equal(shade.className, 'book-curl-shade');
+        }
+    }
     assert.equal(animations[0].keyframes.find(frame => frame.offset === .72).opacity, 1);
     assert.equal(animations[0].keyframes.at(-1).opacity, 0, '对页副本在落页前完成交接');
     t.mock.timers.tick(100);

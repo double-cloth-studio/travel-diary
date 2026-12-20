@@ -47,6 +47,34 @@ test('曲面沿实际投影分带，正反面共享光带，接触阴影与环�
     assert.doesNotMatch(entrySheetCss, /\.book-curl-(ambient|contact|shade)\s*\{[^}]*filter:/);
 });
 
+test('纸带只绘制可能露出的横向区间，两面各角度的上下边界与搭接均在窗口内', () => {
+    for (const [width, height, count] of [[272.5, 760, 12], [399, 391.25, 18], [572, 708, 24], [591, 112, 24]]) {
+        const { extent, tilt, sampleBounds } = getCurlDimensions(width, height);
+        const step = extent / count;
+        for (const flipped of [false, true]) {
+            let area = 0;
+            for (let i = 0; i < count; i += 1) {
+                const start = step * i;
+                const end = start + step + 1;
+                const sample = sampleBounds(start, end, flipped);
+                assert.ok(sample.left >= 0 && sample.width > 0 && sample.left + sample.width <= width);
+                area += sample.width * height;
+                for (let j = 0; j <= 96; j += 1) {
+                    const angle = tilt * j / 96;
+                    for (const u of [start, end]) {
+                        for (const y of [0, height]) {
+                            const x = Math.max(0, Math.min(width, (u - y * Math.sin(angle)) / Math.cos(angle)));
+                            const offset = (flipped ? width - x : x) - sample.left;
+                            assert.ok(offset >= 0 && offset <= sample.width);
+                        }
+                    }
+                }
+            }
+            assert.ok(area < width * height * count * .6, '避免每面为各条纸带分配整页的绘制区域');
+        }
+    }
+});
+
 test('手机光带两端连续，纸影随自由边移动，起点终点完全消隐', () => {
     const frames = createMobilePageCurlFrames(390, 18);
     assert.equal(frames[0].length, 49);

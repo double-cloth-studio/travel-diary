@@ -1284,12 +1284,12 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     position: absolute;
     overflow: hidden;
     top: 0;
-    left: 0;
-    transform-origin: 0 0;
+    transform-origin: var(--curl-inset) 0;
 }
 
 .book-curl-surface > .paper-page.book-page-copy {
     top: 0;
+    left: var(--curl-inset);
     border-radius: 0;
     box-shadow: none;
 }
@@ -1298,7 +1298,7 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 .book-curl-shade {
     position: absolute;
     z-index: 20;
-    inset: 0 auto auto 0;
+    inset: 0 auto auto var(--curl-inset);
     transform-origin: 0 0;
     pointer-events: none;
     background: linear-gradient(90deg, transparent, #fff4c911 10%, #fffcdb52 21%, #eab87010 31%,

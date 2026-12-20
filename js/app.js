@@ -4210,7 +4210,7 @@ function renderWithPageTurn(renderFn, options = {}) {
         const back = cloneTurningPage(reversePage);
         const reverseScroll = reversePage.scrollTop;
         const frames = createPageCurlFrames(width, height, backwards, getPageCurlStripCount(width));
-        const { extent, stripHeight, lightWidth, lightHeight } = getCurlDimensions(width, height);
+        const { extent, stripHeight, lightWidth, lightHeight, sampleBounds } = getCurlDimensions(width, height);
         const stripWidth = extent / frames.length;
         const surfaces = [];
         const timing = { duration: PAGE_TURN_MS, fill: 'both', easing: 'linear' };
@@ -4219,7 +4219,8 @@ function renderWithPageTurn(renderFn, options = {}) {
             { opacity: 1, offset: 0 }, { opacity: 1, offset: .72 }, { opacity: 1, offset: .9 },
             { opacity: 0, offset: .96 }, { opacity: 0, offset: 1 }
         ], timing));
-        frames.forEach((keyframes) => {
+        leaf.style.setProperty('--curl-page-width', `${width}px`);
+        frames.forEach((keyframes, index) => {
             const strip = document.createElement('div');
             strip.className = 'book-curl-strip';
             strip.style.width = `${stripWidth + overlap}px`;
@@ -4230,13 +4231,16 @@ function renderWithPageTurn(renderFn, options = {}) {
                 face.className = `book-curl-face${side ? ' book-curl-back' : ' book-curl-front'}`;
                 const surface = document.createElement('div');
                 surface.className = 'book-curl-surface';
-                surface.style.width = `${width}px`;
+                // 移动取样窗口，正文、纸边和光带仍按整页宽度排版，共用原来的旋转中心。
+                const sample = sampleBounds(index * stripWidth, (index + 1) * stripWidth + overlap, side ? !backwards : backwards);
+                surface.style.setProperty('--curl-inset', `${-sample.left}px`);
+                surface.style.left = `${sample.left}px`;
+                surface.style.width = `${sample.width}px`;
                 surface.style.height = `${height}px`;
                 const copy = isolateTransitionIds(source.cloneNode(true));
                 copy.classList.remove('book-turn-starting');
                 copy.style.width = `${width}px`;
                 copy.style.height = `${height}px`;
-                copy.style.left = '0';
                 const shade = document.createElement('div');
                 shade.className = 'book-curl-shade';
                 shade.style.width = `${lightWidth}px`;

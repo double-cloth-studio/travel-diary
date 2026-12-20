@@ -5,9 +5,20 @@ const smooth = value => value * value * (3 - 2 * value);
 export function getCurlDimensions(width, height) {
     const tilt = Math.min(.24, Math.atan2(height, width));
     const padding = Math.sin(tilt) * width + 1;
+    const c = Math.cos(tilt);
+    const s = Math.sin(tilt);
+    // 纸带坐标 u = x cosθ + y sinθ。倾角只会从 tilt 减到 0，端点包含整个翻动过程。
+    // 只给可能露出的横向范围分配绘制层，两端向外取整并为抗锯齿留边。
+    function sampleBounds(start, end, flipped) {
+        const lower = start - s * height;
+        const upper = end / c;
+        const left = Math.max(0, Math.floor(flipped ? width - upper : lower) - 2);
+        const right = Math.min(width, Math.ceil(flipped ? width - lower : upper) + 2);
+        return { left, width: right - left };
+    }
     // 只分割纸页实际扫过的投影范围。瘦长窗口也能把有限的纸带留给可见曲面。
     // 光沿折线方向恒定，四行像素足够覆盖插值边缘，避免每一面都创建整页大小的光层。
-    return { tilt, padding, lightWidth: 96, lightHeight: 4, extent: Math.cos(tilt) * width + Math.sin(tilt) * height,
+    return { tilt, padding, lightWidth: 96, lightHeight: 4, extent: c * width + s * height, sampleBounds,
         stripHeight: height + padding + 1 };
 }
 
