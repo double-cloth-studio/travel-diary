@@ -17,7 +17,7 @@ import { buildRecordSetSnapshot, deriveOverviewAnalytics } from './analytics.mjs
 import { buildFallbackTitle, escapeHtml } from './utils.js?v=2.1.157';
 import { createMediaPreview, getMediaPreviewUrl, loadMediaPreview, releaseMediaPreview, saveMediaPreview, clearMediaPreviewCache, observeMediaVisibility, isMediaPreviewVisible, prefetchMediaPreview } from './media-preview.mjs?v=2.1.157';
 import { loadOriginalImage, releaseOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=2.1.157';
-import { createMobilePageCurlFrames, createPageCurlFrames, getCurlDimensions } from './page-curl.mjs?v=2.1.157';
+import { createMobilePageCurlFrames, createPageCurlFrames, getCurlDimensions, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.1.157';
 import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=2.1.157';
 import { enhanceCustomSelects } from './custom-select.js?v=2.1.157';
 import { buildItineraryGroups, countDistinctVisits, getVisitKey } from './visits.mjs?v=2.1.157';
@@ -4131,7 +4131,8 @@ function renderWithPageTurn(renderFn, options = {}) {
 
     // 合成层的裁绘宽度会取整，至少保留一个布局像素。手机的纵向纸带侧转时还要补偿透视收窄。
     const mobile = isMobileLayout();
-    const overlap = Math.max(1, (mobile ? 2 : 1) / (window.devicePixelRatio || 1));
+    const pixelRatio = window.devicePixelRatio || 1;
+    const overlap = Math.max(1, (mobile ? 2 : 1) / pixelRatio);
     const previousYearScroll = getYearBookmarksScrollLeft();
     if (mobile) {
         const bounds = refs.spread.getBoundingClientRect();
@@ -4159,6 +4160,10 @@ function renderWithPageTurn(renderFn, options = {}) {
             Object.assign(snapshot.style, { width: `${bounds.width}px`, height: `${rect.height}px`, top: `${rect.top - top}px` });
             return snapshot;
         };
+        // 固定页角独立于滚动纸面，各保留一份装饰副本，避免起落时突然露出下面的正文。
+        const captureControls = () => refs.pageTurns && !refs.pageTurns.hidden
+            ? prepareTransitionClone(refs.pageTurns, 'mobile-page-controls') : null;
+        const oldControls = captureControls();
         const oldPage = capture();
         const wasInert = refs.spread.inert;
         renderFn();
@@ -4170,7 +4175,8 @@ function renderWithPageTurn(renderFn, options = {}) {
         viewport.setAttribute('aria-hidden', 'true');
         viewport.inert = true;
         viewport.classList.add(backwards ? 'mobile-page-backwards' : 'mobile-page-forwards');
-        Object.assign(viewport.style, { left: `${bounds.left}px`, width: `${bounds.width}px`, top: `${top}px` });
+        Object.assign(viewport.style, { left: `${bounds.left}px`, width: `${bounds.width}px`, top: `${top}px`,
+            perspective: `${MOBILE_PAGE_PERSPECTIVE}px` });
         const leaf = document.createElement('div');
         leaf.className = 'mobile-page-leaf';
         leaf.style.transformOrigin = 'left center';
@@ -4181,6 +4187,7 @@ function renderWithPageTurn(renderFn, options = {}) {
         const startingPage = isolateTransitionIds(oldPage.cloneNode(true));
         startingPage.classList.add('mobile-page-starting');
         viewport.append(startingPage);
+        if (oldControls) viewport.append(oldControls);
         // 过渡层在导航下方，只对可见纸面分段变形，不变换长正文或固定夹层。
         refs.shell.append(viewport);
         restoreYearBookmarks(viewport, previousYearScroll);
@@ -4202,16 +4209,17 @@ function renderWithPageTurn(renderFn, options = {}) {
             if (!ready) { clearPageTurn(); return; }
             const snapshot = backwards ? capture() : oldPage;
             const yearScroll = backwards ? getYearBookmarksScrollLeft() : previousYearScroll;
-            const frames = createMobilePageCurlFrames(bounds.width, getPageCurlStripCount(bounds.width));
-            const stripWidth = bounds.width / frames.length;
-            frames.forEach((keyframes, index) => {
+            const frames = createMobilePageCurlFrames(bounds.width, getPageCurlStripCount(bounds.width), pixelRatio);
+            frames.forEach(keyframes => {
+                const { first, last } = keyframes[0];
+                const stripWidth = last.x - first.x;
                 const strip = document.createElement('div');
                 strip.className = 'mobile-page-strip';
                 strip.style.width = `${stripWidth + overlap}px`;
                 const front = document.createElement('div');
                 front.className = 'mobile-page-front';
                 const copy = isolateTransitionIds(snapshot.cloneNode(true));
-                copy.style.left = `${-index * stripWidth}px`;
+                copy.style.transform = `translateX(${-first.x}px)`;
                 const shade = document.createElement('div');
                 shade.className = 'mobile-page-shade';
                 const back = document.createElement('div');
@@ -4224,6 +4232,13 @@ function renderWithPageTurn(renderFn, options = {}) {
             });
             restoreYearBookmarks(leaf, yearScroll);
             animations.push(shadow.animate(frames[0].map(frame => frame.shadow), timing));
+            const newControls = captureControls();
+            const fade = [{ opacity: 1 }, { opacity: 0, offset: .16 }, { opacity: 0 }];
+            if (oldControls) animations.push(oldControls.animate(fade, { ...timing, direction: 'normal' }));
+            if (newControls) {
+                viewport.append(newControls);
+                animations.push(newControls.animate(fade, { ...timing, direction: 'reverse' }));
+            }
             if (backwards) animations.push(oldPage.animate([
                 { opacity: 1, offset: 0 }, { opacity: 1, offset: .88 }, { opacity: 0, offset: 1 }
             ], { ...timing, direction: 'normal' }));

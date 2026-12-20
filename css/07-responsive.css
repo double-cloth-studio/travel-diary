@@ -126,6 +126,8 @@
     .page-spread::after { display: none; }
 
     .page-spread {
+        /* 手机透视仅作用于翻页层，静止文字与副本在同一像素网格排版。 */
+        perspective: none;
         grid-template-columns: 1fr;
         align-items: start;
         gap: 10px;

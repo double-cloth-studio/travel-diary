@@ -166,6 +166,7 @@ export function setTestState(values) {
     if (values.closedBookCover) refs.closedBookCover = values.closedBookCover;
     if (values.spread) refs.spread = values.spread;
     if (values.leftPage) refs.leftPage = values.leftPage;
+    if ('pageTurns' in values) refs.pageTurns = values.pageTurns;
     if (values.rightPage) refs.rightPage = values.rightPage;
     if (values.route) activeRoute = values.route;
     if (values.stage) refs.stage = values.stage;
@@ -2665,7 +2666,7 @@ test('手机翻页保留当前曲面加速落稳，过期回调不清理新动�
         }
     });
     globalThis.document = { createElement: createNode, body: createNode() };
-    globalThis.window = { matchMedia: query => ({ matches: !query.includes('reduced-motion') }) };
+    globalThis.window = { devicePixelRatio: 2.625, matchMedia: query => ({ matches: !query.includes('reduced-motion') }) };
     globalThis.getComputedStyle = () => ({
         background: '#fff', border: '', borderWidth: '0px 5px', borderStyle: 'none solid', borderColor: 'black tan'
     });
@@ -2678,9 +2679,30 @@ test('手机翻页保留当前曲面加速落稳，过期回调不清理新动�
         snapshots.push(copy);
         return copy;
     };
-    app.setTestState({ shell: createNode(), spread, leftPage: createNode(), rightPage: createNode() });
+    const controls = [];
+    const pageTurns = { ...createNode(), hidden: false, cloneNode() {
+        const copy = createNode();
+        controls.push(copy);
+        return copy;
+    } };
+    app.setTestState({ shell: createNode(), spread, leftPage: createNode(), rightPage: createNode(), pageTurns });
+    t.after(() => app.setTestState({ pageTurns: null }));
     let rendered;
-    app.renderWithPageTurn(() => { rendered = '第一页'; });
+    app.renderWithPageTurn(() => { rendered = '第一页'; pageTurns.hidden = true; });
+    const viewport = [...nodes].find(node => node.className === 'mobile-page-transition');
+    assert.equal(viewport.style.perspective, '1400px');
+    const offsets = [...nodes].filter(node => node.style.transform?.startsWith('translateX('));
+    assert.equal(offsets.length, 18);
+    for (const [i, node] of offsets.entries()) {
+        const left = Number(node.style.transform.slice(11, -3));
+        assert.ok(Math.abs(left * 2.625 + Math.round(i * 390 * 2.625 / 18)) < 1e-8);
+    }
+    assert.equal(controls.length, 1, '固定页角只需一份，不随各段纸面复制');
+    assert.equal(controls[0].inert, true);
+    assert.ok(nodes.has(controls[0]));
+    const fadeOut = animations.at(-1);
+    assert.equal(fadeOut.timing.direction, 'normal');
+    assert.deepEqual(fadeOut.keyframes.map(frame => frame.opacity), [1, 0, 0]);
     const first = animations[0];
     assert.equal(first.timing.direction, 'normal');
     assert.equal(first.timing.duration, 760);
@@ -2695,11 +2717,17 @@ test('手机翻页保留当前曲面加速落稳，过期回调不清理新动�
     assert.equal(rendered, '第一页');
     assert.equal(animations.length, secondStart, '落稳前不创建另一组纸带');
     assert.equal(animations.every(animation => animation.playbackRate === 380 / 160), true);
-    app.renderWithPageTurn(() => { rendered = '最新页'; }, { direction: 'back' });
+    app.renderWithPageTurn(() => { rendered = '最新页'; pageTurns.hidden = false; }, { direction: 'back' });
     assert.equal(first.playbackRate, 380 / 160, '重复打断不重置落页时间');
     first.finish();
     await Promise.resolve();
     const second = animations[secondStart];
+    assert.equal(fadeOut.cancelled, true);
+    assert.equal(controls.length, 2);
+    assert.equal(controls[1].inert, true);
+    const fadeIn = animations.find((animation, i) => i >= secondStart && animation.keyframes[1]?.offset === .16);
+    assert.equal(fadeIn.timing.direction, 'reverse', '新页角在落稳前淡入，方向独立于纸面');
+    assert.deepEqual(fadeIn.keyframes, fadeOut.keyframes);
     assert.equal(second.timing.direction, 'reverse');
     assert.deepEqual(second.keyframes, first.keyframes, '返回反放相同左侧曲面');
     assert.equal([...nodes].findLast(node => node.className === 'mobile-page-leaf').style.transformOrigin, 'left center');
@@ -2713,6 +2741,7 @@ test('手机翻页保留当前曲面加速落稳，过期回调不清理新动�
     second.finish();
     await Promise.resolve();
     assert.equal(second.cancelled, true);
+    assert.equal(fadeIn.cancelled, true);
     assert.equal([...nodes].filter(node => node.className === 'mobile-page-transition').length, 0);
     assert.equal(spread.inert, false);
     const pendingFrames = [];

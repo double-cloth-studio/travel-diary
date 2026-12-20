@@ -1079,6 +1079,7 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
     .detail-page-turn-next { right: calc(8px + env(safe-area-inset-right)); }
     /* 纸色盖住的链接不能隔着翻页区点开。由导航接住点按，滑动仍交给浏览器滚动。 */
     .detail-page-turns:has(:enabled) { pointer-events: auto; }
+    .detail-page-turns.mobile-page-controls { position: absolute; pointer-events: none; }
     .detail-page-turns:has(:enabled)::before {
         content: "";
         position: absolute;
@@ -1667,7 +1668,6 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
     z-index: 70;
     overflow: clip;
     pointer-events: none;
-    perspective: 1400px;
     perspective-origin: 50% 45%;
 }
 .mobile-page-leaf {
@@ -1712,9 +1712,12 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
     transform-origin: 75% center;
     background: linear-gradient(90deg, transparent, #3a1e0b 75%);
 }
+/* 中线贴住透视后的纸边。左半是略向内收的纸芯，填住侧转时纸带抗锯齿的细缝，右半投影。 */
 .mobile-page-shadow {
-    transform-origin: left center;
-    background: linear-gradient(90deg, transparent, #351807bf 12%, #4a240b68 29%, transparent 64%);
+    left: -100%;
+    transform-origin: center;
+    background: linear-gradient(90deg, #d4bc97 calc(49.8% + 1px), #35180750 calc(49.82% + 1px),
+        #4a240b2b 58.5%, transparent 76%);
 }
 .mobile-page-snapshot.page-spread {
     position: absolute;
@@ -1729,6 +1732,8 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
     z-index: -1;
     pointer-events: none;
 }
+/* 副本只还原年份的 scrollLeft，不需要独立滚动层，否则整篇目录会在每条纸带里参与合成。 */
+.mobile-page-snapshot .year-bookmarks { overflow: hidden; }
 .mobile-page-snapshot .context-panel { display: none !important; }
 .mobile-page-starting { z-index: 1; }
 

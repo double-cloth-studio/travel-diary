@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { createPageCurlFrames, getCurlDimensions, createMobilePageCurlFrames } from '../js/page-curl.mjs';
+import { createPageCurlFrames, getCurlDimensions, createMobilePageCurlFrames, MOBILE_PAGE_PERSPECTIVE } from '../js/page-curl.mjs';
 
 const dataJs = await readFile(new URL('../js/data.js', import.meta.url), 'utf8');
 const foundationCss = await readFile(new URL('../css/01-foundation.css', import.meta.url), 'utf8');
@@ -71,6 +71,48 @@ test('纸带只绘制可能露出的横向区间，两面各角度的上下边�
                 }
             }
             assert.ok(area < width * height * count * .6, '避免每面为各条纸带分配整页的绘制区域');
+        }
+    }
+});
+
+test('手机各档纸带按设备像素分界，整段卷曲宽度不变，最后一条保留纸边小数', () => {
+    for (const [width, count, ratio] of [[390, 18, 1], [390, 18, 2], [375, 18, 1.25], [320, 12, 1.5],
+        [390, 18, 2.625], [667.25, 24, 3], [760, 24, 1]]) {
+        const frames = createMobilePageCurlFrames(width, count, ratio);
+        assert.equal(frames.length, count);
+        for (const [index, strip] of frames.entries()) {
+            const start = strip[0].first.x * ratio;
+            const length = strip[0].last.x - strip[0].first.x;
+            assert.ok(Math.abs(start - Math.round(start)) < 1e-8);
+            assert.ok(Math.abs(start - index * width * ratio / count) <= .500001);
+            assert.ok(length > 0);
+            for (const [time, { first, last }] of strip.entries()) {
+                if (index) assert.equal(first, frames[index - 1][time].last);
+                assert.ok(Math.abs(Math.hypot(last.x - first.x, last.z - first.z) - length) < 1e-8);
+            }
+        }
+        assert.ok(Math.abs(frames.at(-1)[0].last.x - width) < 1e-8);
+        assert.ok(Math.abs(frames.at(-1).at(-1).last.x + width) < 1e-8);
+    }
+});
+
+test('手机纸芯和纸影以可见轮廓为界，完全翻过装订边后不在目标页留影', () => {
+    for (const [width, count, ratio] of [[375, 18, 1.25], [667, 24, 1.5], [760, 12, 1]]) {
+        const frames = createMobilePageCurlFrames(width, count, ratio);
+        for (const [time, { shadow }] of frames[0].entries()) {
+            const projected = frames.map(strip => {
+                const { x, z } = strip[time].last;
+                return width / 2 + (x - width / 2) * MOBILE_PAGE_PERSPECTIVE / (MOBILE_PAGE_PERSPECTIVE - z);
+            });
+            const edge = Math.max(0, ...projected);
+            const position = Number(shadow.transform.match(/translateX\(([^)]+)px\)/)[1]);
+            assert.ok(Math.abs(position - edge) < 1e-8);
+            assert.ok(shadow.opacity >= 0 && shadow.opacity <= 1);
+            if (!edge) assert.equal(shadow.opacity, 0);
+            if (time === 24) {
+                assert.ok(edge > projected.at(-1));
+                assert.equal(shadow.opacity, 1);
+            }
         }
     }
 });

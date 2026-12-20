@@ -875,6 +875,9 @@ test('移动端日记、行程与地点详情依次显示顶部摘要、主要�
     assert.match(journalCss, /body\[data-route\]:not\(\[data-route="cover"\]\)::after\s*\{[^}]*position: fixed;[^}]*inset: 0;[^}]*var\(--page-art, url\("[^"]*left-page-ledger-travel-diary\.webp"\)\) center \/ cover,[^}]*var\(--paper-grain\)/);
     assert.match(journalCss, /body:is\(\[data-route="archive"\], \[data-route="preface"\]\)::after\s*\{[^}]*--page-art:[^}]*left-page-profile-travel-diary\.webp/);
     assert.match(journalCss, /\.mobile-page-paper\s*\{[^}]*position: absolute;[^}]*inset-inline: 0;[^}]*z-index: -1;[^}]*pointer-events: none;/);
+    assert.match(journalCss, /@media \(max-width: 760px\)[\s\S]*?\n    \.page-spread\s*\{[^}]*perspective: none;[^}]*grid-template-columns: 1fr;/);
+    assert.match(journalCss, /\.mobile-page-snapshot \.year-bookmarks\s*\{\s*overflow: hidden;/, '冻结副本滚动层，还能用 scrollLeft 还原横向位置');
+    assert.match(journalCss, /\.detail-page-turns\.mobile-page-controls\s*\{\s*position: absolute;[^}]*pointer-events: none;/);
     assert.doesNotMatch(journalCss, /\.(?:paper-page|page-spread|mobile-page-paper)\s*\{[^}]*background-attachment:\s*fixed/);
     assert.match(journalCss, /body\[data-route="entry"\] \.paper-page,\s*body\[data-route="place"\] \.paper-page,[\s\S]*\{[\s\S]*border-inline: 0;[\s\S]*background: transparent;[\s\S]*box-shadow: none;/);
     assert.match(journalCss, /body\[data-route="entry"\] \.paper-page-left,[\s\S]*body\[data-route="place"\] \.place-page,[\s\S]*\{[\s\S]*display: contents;/);

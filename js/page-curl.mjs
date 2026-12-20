@@ -1,5 +1,6 @@
 // 沿折线法向量取样。左右翻动共用一套局部坐标，反向只镜像映射到纸面的位置。
 const SAMPLES = 48;
+export const MOBILE_PAGE_PERSPECTIVE = 1400;
 const smooth = value => value * value * (3 - 2 * value);
 
 export function getCurlDimensions(width, height) {
@@ -88,9 +89,13 @@ export function createPageCurlFrames(width, height, backwards, count = 18) {
     return frames;
 }
 
-// 左侧装订边固定在原点，沿纸宽积分连续曲面。返回反放相同几何，投影跟随自由边。
-export function createMobilePageCurlFrames(width, count = 18) {
-    const step = width / count;
+// 左侧装订边固定在原点，沿纸宽积分连续曲面。返回反放相同几何，投影跟随纸面轮廓。
+export function createMobilePageCurlFrames(width, count = 18, pixelRatio = 1) {
+    // 分界点落在设备像素上，避免每条纸带从不同的半像素位置采样文字。外缘保留实际纸宽。
+    const cuts = Array.from({ length: count + 1 }, (_, i) =>
+        i === count ? width : Math.round(i * width * pixelRatio / count) / pixelRatio);
+    const span = width || 1;
+    const center = width / 2;
     const frames = Array.from({ length: count }, () => []);
     for (let frame = 0; frame <= SAMPLES; frame += 1) {
         const offset = frame / SAMPLES;
@@ -108,15 +113,20 @@ export function createMobilePageCurlFrames(width, count = 18) {
         let outer = 0;
         let first = { x, z };
         for (let index = 0; index < count; index += 1) {
-            const angle = angleAt((index + .5) / count);
+            const start = cuts[index];
+            const end = cuts[index + 1];
+            const step = end - start;
+            const angle = angleAt((start + end) / (2 * span));
             const c = Math.cos(angle);
             const s = Math.sin(angle);
             x += step * c;
             z += step * s;
-            outer = Math.max(outer, x);
+            // 纸张侧转后，屏幕上最靠右的是弯曲处。按翻页层的透视和水平中心投影每个端点。
+            const projected = center + (x - center) / (1 - z / MOBILE_PAGE_PERSPECTIVE);
+            outer = Math.max(outer, projected);
             const last = { x, z };
             // 右端固定为该点的明暗值，向左拉伸线性渐变，使交界处与前一段连续。
-            const rightShade = shadeAt((index + 1) / count);
+            const rightShade = shadeAt(end / span);
             const scale = Math.min(48, Math.max(1, rightShade / Math.max(.0001, rightShade - leftShade)));
             frames[index].push({ offset,
                 transform: `matrix3d(${c},0,${s},0,0,1,0,0,${-s},0,${c},0,${first.x},0,${first.z},1)`,
@@ -124,8 +134,9 @@ export function createMobilePageCurlFrames(width, count = 18) {
             first = last;
             leftShade = rightShade;
         }
-        frames[0].at(-1).shadow = { offset, opacity: .42 * lift,
-            transform: `translateX(${outer - width * .12}px) scaleX(${.5 + z / width})` };
+        // 卷起时纸芯不透底，轮廓收回装订边的最后 16px 内随纸影淡出。
+        frames[0].at(-1).shadow = { offset, opacity: Math.min(1, 1.6 * lift, outer / 16),
+            transform: `translateX(${outer}px) scaleX(${.5 + z / span})` };
     }
     return frames;
 }
