@@ -239,7 +239,11 @@ syncBuiltinESMExports();
         assert.ok(css.indexOf(`./${name}.woff2`) < css.indexOf(`./${name}-core.woff2?v=${hash}`));
         assert.match(css, new RegExp(`font-weight: ${weight}`));
     }
-    assert.equal((css.match(/font-display: block/g) || []).length, 7);
+    const faces = [...css.matchAll(/@font-face\s*\{([^}]+)\}/g)];
+    assert.equal(faces.length, 7);
+    for (const [, face] of faces) {
+        assert.deepEqual(face.match(/font-display: [^;]+;/g), ['font-display: swap;'], '完整和轻量字库下载期间都要显示回退字体');
+    }
     await writeFile(join(directory, 'data/entry.md'), '旅行龘');
     const refreshedCore = run('--core');
     assert.equal(refreshedCore.status, 0, refreshedCore.stderr);

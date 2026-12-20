@@ -84,6 +84,7 @@ let openMediaManager;
 let openRecycleManager;
 let travelModel = null;
 let pendingRefresh = null;
+let pendingFontStyles = null;
 let activeRoute = null;
 let lastLedgerView = 'notes';
 let pageTurnTimer = null;
@@ -170,7 +171,23 @@ async function refreshTransferredData() {
     if (await refreshTravelModel(getRefreshKey(), true)) syncRouteFromHash({ initial: true });
 }
 
+// 冷启动可能还在生成字集。先用系统字体显示纸面，字库到达后交给浏览器切换。
+function loadJournalFonts(href) {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = href;
+    pendingFontStyles = new Promise(resolve => {
+        link.onload = link.onerror = () => {
+            link.onload = link.onerror = null;
+            pendingFontStyles = null;
+            resolve();
+        };
+    });
+    document.head.append(link);
+}
+
 async function initApp() {
+    loadJournalFonts(new URL('../.cache/fonts/diary-kai-core.css?v=2.1.157', import.meta.url));
     cacheRefs();
     bindGlobalEvents();
     syncProfilePictureImages(refs.spine);
@@ -4025,8 +4042,9 @@ function waitForPageTurnAssets(pages, onReady) {
         image.src = src;
         pending.push(image.decode());
     });
-    // 上面的布局读取先触发目标页需要的字形，再取得对应的字体就绪状态。
-    if (document.fonts) pending.push(document.fonts.ready);
+    // 样式表到达前的 fonts.ready 只代表系统字体。与图片共用这一次等待和超时。
+    if (pendingFontStyles) pending.push(pendingFontStyles.then(() => document.fonts?.ready));
+    else if (document.fonts) pending.push(document.fonts.ready);
     if (!pending.length) {
         onReady(true);
         return () => {};

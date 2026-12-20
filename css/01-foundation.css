@@ -1,5 +1,3 @@
-@import url('../.cache/fonts/diary-kai-core.css?v=2.1.157');
-
 :root {
     --font-serif: "Diary Kai", "KaiTi", "STKaiti", serif;
     /* 保留代码风格的拉丁字符，同时为中文提供明确的本地字体回退。 */

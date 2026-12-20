@@ -95,7 +95,9 @@ test('旅行日记正文允许浏览器缓存', () => {
 });
 
 test('页面按需加载本地字体缓存并提供系统回退', () => {
-    assert.match(foundationCss, /@import url\('\.\.\/\.cache\/fonts\/diary-kai-core\.css/);
+    assert.doesNotMatch(foundationCss, /@import.*diary-kai-core/);
+    assert.match(appJs, /loadJournalFonts\(new URL\('\.\.\/\.cache\/fonts\/diary-kai-core\.css\?v=[^']+', import\.meta\.url\)\);/);
+    assert.match(appJs, /async function initApp\(\) \{\s*loadJournalFonts\(/, '字集与索引并行加载，不阻塞应用启动');
     assert.match(foundationCss, /--font-serif: "Diary Kai", "KaiTi", "STKaiti", serif;/);
     assert.match(foundationCss, /--font-code: "Archive Code", "Diary Kai", monospace;/);
     assert.match(foundationCss, /html,\s*body\s*{[\s\S]*font-family:\s*var\(--font-serif\);/);

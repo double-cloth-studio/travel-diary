@@ -119,7 +119,7 @@ function fontStyles(cores = []) {
     src: url("./${job.name}.woff2") format("woff2"), url("../../assets/fonts/${job.name}.ttf") format("truetype");
     font-weight: ${job.weight};
     font-style: normal;
-    font-display: block;
+    font-display: swap;
 }`);
     for (const { job, data, ranges } of cores) {
         styles.push(`@font-face {
@@ -127,7 +127,7 @@ function fontStyles(cores = []) {
     src: url("./${job.name}-core.woff2?v=${hash(data).slice(0, 12)}") format("woff2"), url("./${job.name}.woff2") format("woff2"), url("../../assets/fonts/${job.name}.ttf") format("truetype");
     font-weight: ${job.weight};
     font-style: normal;
-    font-display: block;
+    font-display: swap;
     unicode-range: ${ranges};
 }`);
     }

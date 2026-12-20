@@ -6,7 +6,7 @@ import { normalizeTravelLocation } from '../js/location.mjs';
 globalThis.document = { addEventListener() {} };
 const app = await loadBrowserModule(new URL('../js/app.js', import.meta.url), `
 export { getRecordMedia, parseRoute, deriveTravelModel, normalizePhotoIndex, hasRecordNoteContent, renderMediaOverview,
-    bindGlobalEvents, renderWithPageTurn, renderWithBookCover, clearPageTurn, waitForPageTurnAssets, freezeMobilePaperBackground, cloneTurningPage, cloneTransitionContent, createTransitionMediaImage, observePhotoSleeveMedia, createPageCurlFrames, createMobilePageCurlFrames, getTurnDirection, scheduleSearchRouteUpdate, syncRouteFromHash,
+    bindGlobalEvents, loadJournalFonts, renderWithPageTurn, renderWithBookCover, clearPageTurn, waitForPageTurnAssets, freezeMobilePaperBackground, cloneTurningPage, cloneTransitionContent, createTransitionMediaImage, observePhotoSleeveMedia, createPageCurlFrames, createMobilePageCurlFrames, getTurnDirection, scheduleSearchRouteUpdate, syncRouteFromHash,
     applySearchRouteUpdate, syncPhotoSleevePreviewRows, syncProfilePictureImages, isMobileContextPanelDismissTarget, isolateTransitionIds, createCoverMotion, settleBookRibbon, getEntryTitleSize,
     deleteTravelRecord, renderEmptyArchiveState, matchesMediaFilter, formatMediaReferenceError, trapPanelFocus, handleDocumentClick,
     restoreFocus, handleDocumentKeydown, updateLedgerRoute, serializeRoute, getRememberedLedgerView, rememberLedgerView, getTripRoutePlaces,
@@ -1363,6 +1363,55 @@ test('多项媒体继续循环切换，归一化后仍是当前项时不重新�
         assert.equal(state.index, 0);
         assert.deepEqual(viewer.calls, ['reset', 'render', 'reset', 'render']);
     } finally { viewer.restore(); }
+});
+
+test('字体样式异步到达后再等目标字形，样式失败用回退字体，迟到不补播翻页', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const previous = { document: globalThis.document, getComputedStyle: globalThis.getComputedStyle };
+    t.after(() => Object.assign(globalThis, previous));
+    let link;
+    let finish;
+    const pending = new Promise(resolve => { finish = resolve; });
+    const fonts = { ready: Promise.resolve() };
+    globalThis.document = {
+        fonts, createElement: tag => ({ tag }),
+        head: { append(node) { link = node; } }
+    };
+    globalThis.getComputedStyle = () => ({ backgroundImage: 'none', getPropertyValue: () => '' });
+    const calls = [];
+    const wait = () => app.waitForPageTurnAssets([], ready => calls.push(ready));
+    const flush = () => new Promise(resolve => setImmediate(resolve));
+
+    app.loadJournalFonts('fonts.css');
+    assert.equal(link.tag, 'link');
+    assert.equal(link.rel, 'stylesheet');
+    assert.equal(link.href, 'fonts.css');
+    wait();
+    await flush();
+    assert.deepEqual(calls, [], '不能把加载字集前的就绪状态当作已经排版完成');
+    link.onload();
+    fonts.ready = pending;
+    await flush();
+    assert.equal(link.onload, null);
+    assert.equal(link.onerror, null);
+    assert.deepEqual(calls, []);
+    finish();
+    await flush();
+    assert.deepEqual(calls, [true]);
+
+    app.loadJournalFonts('missing.css');
+    wait();
+    link.onerror();
+    await flush();
+    assert.deepEqual(calls, [true, true], '字体样式失败仍可用系统字体翻阅');
+
+    app.loadJournalFonts('slow.css');
+    wait();
+    t.mock.timers.tick(2000);
+    assert.deepEqual(calls, [true, true, false], '样式和解码共用两秒上限');
+    link.onload();
+    await flush();
+    assert.deepEqual(calls, [true, true, false]);
 });
 
 test('翻页等待纸面、可见图片和字体解码，忽略屏外图片并能取消、失败和超时回退', async t => {
