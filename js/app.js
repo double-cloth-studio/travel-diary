@@ -3672,13 +3672,17 @@ function createTransitionBook() {
     return { source, clone };
 }
 
-function freezeMobilePaperBackground(snapshot) {
+function freezeMobilePaperBackground(snapshot, top) {
     if (!snapshot || !getComputedStyle(document.body).getPropertyValue?.('--mobile-paper-backdrop')) return;
-    // 正文复用视口衬底；翻页副本仍需携带自己的纸面材质，随曲面一起移动。
+    // 变换后的纸带会把固定背景放大到整篇正文。按原视口尺寸和滚动位置把衬底贴进副本。
     const paper = getComputedStyle(document.body, '::after');
-    snapshot.style.background = paper.background;
-    snapshot.style.backgroundBlendMode = paper.backgroundBlendMode;
-    snapshot.style.backgroundAttachment = 'fixed, fixed, fixed, scroll';
+    const layer = document.createElement('div');
+    layer.className = 'mobile-page-paper';
+    Object.assign(layer.style, {
+        top: `${-(top ?? refs.spread.getBoundingClientRect().top)}px`, height: paper.height,
+        background: paper.background, backgroundBlendMode: paper.backgroundBlendMode
+    });
+    snapshot.append(layer);
 }
 
 function measureBookCover(mobile, closing) {
@@ -3990,19 +3994,20 @@ function getTurnDirection(previous, next) {
 function waitForPageTurnAssets(pages, onReady) {
     const pending = [];
     const backgrounds = new Set();
+    const collectBackground = style => {
+        for (const match of (style.backgroundImage || '').matchAll(/url\(["']?([^"')]+)["']?\)/g)) {
+            backgrounds.add(match[1]);
+        }
+    };
+    if (getComputedStyle(document.body).getPropertyValue?.('--mobile-paper-backdrop')) {
+        collectBackground(getComputedStyle(document.body, '::after'));
+    }
     pages.forEach(page => {
         const bounds = page.getBoundingClientRect();
         // 手机详情页使用 display: contents，纸页自身没有矩形，改用视口判断子元素。
         const top = bounds.bottom > bounds.top ? Math.max(0, bounds.top) : 0;
         const bottom = bounds.bottom > bounds.top ? Math.min(window.innerHeight, bounds.bottom) : window.innerHeight;
-        const background = getComputedStyle(page).backgroundImage || '';
-        for (const match of background.matchAll(/url\(["']?([^"')]+)["']?\)/g)) {
-            backgrounds.add(match[1]);
-        }
-        if (getComputedStyle(document.body).getPropertyValue?.('--mobile-paper-backdrop')) {
-            const backdrop = getComputedStyle(document.body, '::after').backgroundImage;
-            for (const match of backdrop.matchAll(/url\(["']?([^"')]+)["']?\)/g)) backgrounds.add(match[1]);
-        }
+        collectBackground(getComputedStyle(page));
         page.querySelectorAll('img[src], .photo-sleeve img, [data-profile-picture-image]').forEach(image => {
             // 头像加载前保持 hidden，用相框判断可见性，避免漏掉尚无 src 的头像。
             const rect = image.hasAttribute?.('data-profile-picture-image')
@@ -4075,9 +4080,9 @@ function renderWithPageTurn(renderFn, options = {}) {
                     node.style[property] = style[property];
                 }
             });
-            freezeMobilePaperBackground(snapshot);
-            snapshot.querySelectorAll('.context-panel').forEach(panel => panel.remove());
             const rect = refs.spread.getBoundingClientRect();
+            freezeMobilePaperBackground(snapshot, rect.top);
+            snapshot.querySelectorAll('.context-panel').forEach(panel => panel.remove());
             Object.assign(snapshot.style, { width: `${bounds.width}px`, height: `${rect.height}px`, top: `${rect.top - top}px` });
             return snapshot;
         };

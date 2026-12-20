@@ -309,8 +309,7 @@
 
 @media (max-width: 760px) {
     body {
-        background: #f5eddd url("../assets/textures/paper-grain.png");
-        background-attachment: fixed;
+        background: var(--paper-grain), #f5eddd;
     }
     .journal-shell {
         display: block;
@@ -332,7 +331,6 @@
         color: var(--ink);
         background: rgba(248, 242, 228, 0.96);
         border-bottom: 1px solid var(--line);
-        backdrop-filter: blur(12px);
     }
 
     .brand-lockup {

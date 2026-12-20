@@ -141,28 +141,28 @@
         scrollbar-gutter: auto;
     }
 
-    /* 详情页在窄屏按阅读顺序排列：顶部摘要、正文或相关记录、相邻项导航。 */
-    body:is([data-route="trip"], [data-route="entry"], [data-route="place"], [data-route="photos"]) {
+    /* 主纸面只绘制一个视口，长目录、正文和媒体网格共享衬底。 */
+    body[data-route]:not([data-route="cover"]) {
         --mobile-paper-backdrop: 1;
-        background-attachment: scroll;
     }
-
-    /* 固定材质只绘制一个视口，避免 fixed 背景让超长纸面在每次滚动时重新栅格化。 */
-    body:is([data-route="trip"], [data-route="entry"], [data-route="place"], [data-route="photos"])::after {
+    body:is([data-route="archive"], [data-route="preface"])::after {
+        --page-art: url("../assets/images/pages/left-page-profile-travel-diary.webp");
+    }
+    body[data-route]:not([data-route="cover"])::after {
         content: "";
         position: fixed;
         inset: 0;
         z-index: 0;
         pointer-events: none;
-        display: block;
         background:
             linear-gradient(rgba(249, 239, 223, 0.58), rgba(244, 232, 215, 0.6)),
-            url("../assets/images/pages/left-page-ledger-travel-diary.webp") center / cover,
-            url("../assets/textures/paper-grain.png"),
+            var(--page-art, url("../assets/images/pages/left-page-ledger-travel-diary.webp")) center / cover,
+            var(--paper-grain),
             #f3e8cf;
         background-blend-mode: normal, normal, multiply, normal;
     }
 
+    /* 窄屏详情页按摘要、正文或相关记录、相邻项导航排列。 */
     body[data-route="trip"] .page-spread,
     body[data-route="entry"] .page-spread,
     body[data-route="place"] .page-spread,

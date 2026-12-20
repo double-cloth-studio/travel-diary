@@ -1433,25 +1433,41 @@ test('手机独立衬底参与翻页资源等待，副本保留已冻结的纸�
     let finish;
     const decoded = new Promise(resolve => { finish = resolve; });
     const body = {};
-    globalThis.document = { body, fonts: { ready: Promise.resolve() } };
+    globalThis.document = { body, fonts: { ready: Promise.resolve() }, createElement: () => ({ style: {} }) };
     globalThis.window = { innerHeight: 844 };
     let enabled = true;
-    const paper = { background: 'url("https://example.test/paper.webp") center / cover #f3e8cf', backgroundImage: 'url("https://example.test/paper.webp")', backgroundBlendMode: 'normal, multiply' };
-    globalThis.getComputedStyle = (node, pseudo) => pseudo === '::after' ? paper : ({ backgroundImage: 'none', getPropertyValue: () => node === body && enabled ? '1' : '' });
+    let backdropReads = 0;
+    const paper = {
+        height: '844px', background: 'url("https://example.test/paper.webp") center / cover #f3e8cf',
+        backgroundImage: 'url("https://example.test/paper.webp")', backgroundBlendMode: 'normal, multiply'
+    };
+    globalThis.getComputedStyle = (node, pseudo) => {
+        if (node === body && pseudo === '::after') {
+            backdropReads += 1;
+            return paper;
+        }
+        return { backgroundImage: 'none', getPropertyValue: () => node === body && enabled ? '1' : '' };
+    };
     const sources = [];
     globalThis.Image = class { set src(value) { sources.push(value); } decode() { return decoded; } };
     const page = { getBoundingClientRect: () => ({ top: 0, bottom: 844 }), querySelectorAll: () => [] };
     const ready = [];
     app.waitForPageTurnAssets([page, page], value => ready.push(value));
     assert.deepEqual(sources, ['https://example.test/paper.webp']);
-    const snapshot = { style: {} };
-    app.freezeMobilePaperBackground(snapshot);
-    assert.equal(snapshot.style.background, paper.background);
-    assert.equal(snapshot.style.backgroundBlendMode, paper.backgroundBlendMode);
-    assert.equal(snapshot.style.backgroundAttachment, 'fixed, fixed, fixed, scroll');
+    assert.equal(backdropReads, 1, '一组页面共享一次衬底读取');
+    const layers = [];
+    const snapshot = { append: layer => layers.push(layer) };
+    app.freezeMobilePaperBackground(snapshot, -228800);
+    assert.equal(layers[0].className, 'mobile-page-paper');
+    assert.deepEqual(layers[0].style, {
+        top: '228800px', height: '844px', background: paper.background, backgroundBlendMode: paper.backgroundBlendMode
+    }, '深滚动纸面仅在原视口高度上按原混合方式绘制背景');
+    app.freezeMobilePaperBackground(snapshot, 112);
+    assert.equal(layers[1].style.top, '-112px', '顶部排除导航占位后仍对齐视口');
     enabled = false;
     app.freezeMobilePaperBackground(snapshot);
-    assert.equal(snapshot.style.background, paper.background, '切换到没有衬底的路由后，旧副本仍保留原材质');
+    assert.equal(layers.length, 2);
+    assert.equal(layers[0].style.background, paper.background, '切换到没有衬底的路由后，旧副本仍保留原材质');
     assert.deepEqual(ready, []);
     finish();
     await new Promise(resolve => setImmediate(resolve));

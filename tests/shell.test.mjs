@@ -852,7 +852,12 @@ test('移动端日记、行程与地点详情依次显示顶部摘要、主要�
     assert.match(appJs, /class="place-summary"[\s\S]*class="place-neighbors entry-neighbors"/);
     assert.match(appJs, /class="entry-book-summary"[\s\S]*class="entry-neighbors"/);
     assert.match(journalCss, /@media \(max-width: 760px\)[\s\S]*body\[data-route="entry"\] \.page-spread,\s*body\[data-route="place"\] \.page-spread,[\s\S]*\{[\s\S]*display: flex;[\s\S]*flex-direction: column;[\s\S]*align-items: stretch;/);
-    assert.match(journalCss, /body\[data-route="entry"\] \.page-spread,\s*body\[data-route="place"\] \.page-spread,[\s\S]*\{[\s\S]*gap: 0;[\s\S]*overflow: hidden;[\s\S]*border-inline: 5px solid #bfa780;[\s\S]*left-page-ledger-travel-diary\.webp/);
+    assert.match(journalCss, /body\[data-route="entry"\] \.page-spread,\s*body\[data-route="place"\] \.page-spread,[^{]*\{[^}]*gap: 0;[^}]*overflow: hidden;[^}]*border-inline: 0;[^}]*padding-inline: 5px;[^}]*background: transparent;/);
+    assert.match(journalCss, /\.paper-page\s*\{[^}]*border-inline: 5px solid #bfa780;[^}]*background: transparent;/);
+    assert.match(journalCss, /body\[data-route\]:not\(\[data-route="cover"\]\)::after\s*\{[^}]*position: fixed;[^}]*inset: 0;[^}]*var\(--page-art, url\("[^"]*left-page-ledger-travel-diary\.webp"\)\) center \/ cover,[^}]*var\(--paper-grain\)/);
+    assert.match(journalCss, /body:is\(\[data-route="archive"\], \[data-route="preface"\]\)::after\s*\{[^}]*--page-art:[^}]*left-page-profile-travel-diary\.webp/);
+    assert.match(journalCss, /\.mobile-page-paper\s*\{[^}]*position: absolute;[^}]*inset-inline: 0;[^}]*z-index: -1;[^}]*pointer-events: none;/);
+    assert.doesNotMatch(journalCss, /\.(?:paper-page|page-spread|mobile-page-paper)\s*\{[^}]*background-attachment:\s*fixed/);
     assert.match(journalCss, /body\[data-route="entry"\] \.paper-page,\s*body\[data-route="place"\] \.paper-page,[\s\S]*\{[\s\S]*border-inline: 0;[\s\S]*background: transparent;[\s\S]*box-shadow: none;/);
     assert.match(journalCss, /body\[data-route="entry"\] \.paper-page-left,[\s\S]*body\[data-route="place"\] \.place-page,[\s\S]*\{[\s\S]*display: contents;/);
     assert.match(journalCss, /body\[data-route="entry"\] \.entry-book-summary,\s*body\[data-route="trip"\] \.place-summary,\s*body\[data-route="place"\] \.place-summary\s*{[\s\S]*order: 0;/);

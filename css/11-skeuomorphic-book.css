@@ -1276,10 +1276,6 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
 .spine-avatar { display: none; }
 
 @media (max-width: 760px) {
-    body[data-route='archive'] .paper-page,
-    body[data-route='preface'] .paper-page {
-        --page-art: url('../assets/images/pages/left-page-profile-travel-diary.webp');
-    }
     .ledger-controls {
         grid-template-columns: minmax(0, 1fr) auto;
         gap: 10px;
@@ -1362,7 +1358,6 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
         background: var(--leather-grain), linear-gradient(#7c533b, #493023);
         border-bottom: 3px double #b99867;
         box-shadow: 0 3px 8px #36201255;
-        backdrop-filter: none;
     }
     .brand-lockup small { display: none; }
     /* 千禧年黄铜铭牌：与头像等高，并用亮面金属、内框和铆钉建立实体层次。 */
@@ -1552,14 +1547,7 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
     .paper-page {
         border-inline: 5px solid #bfa780;
         box-shadow: inset 3px 0 7px #85643e22;
-        background:
-            linear-gradient(rgba(249, 239, 223, 0.58), rgba(244, 232, 215, 0.6)),
-            var(--page-art, url('../assets/images/pages/left-page-ledger-travel-diary.webp')) center / cover,
-            url('../assets/textures/paper-grain.png'),
-            #f3e8cf;
-        /* 单列页随正文无限增高，cover 会把图放大到只有中间素纸区域；固定到视口才能像桌面端一样保留页边装饰。 */
-        background-attachment: fixed, fixed, fixed, scroll;
-        background-blend-mode: normal, normal, multiply, normal;
+        background: transparent;
     }
     .year-bookmark { padding-inline: 13px; }
     .paper-page .paper-button { min-height: 42px; }
@@ -1692,6 +1680,12 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
     transform: none;
     animation: none;
     perspective: none;
+}
+.mobile-page-paper {
+    position: absolute;
+    inset-inline: 0;
+    z-index: -1;
+    pointer-events: none;
 }
 .mobile-page-snapshot .context-panel { display: none !important; }
 .mobile-page-starting { z-index: 1; }
