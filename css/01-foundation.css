@@ -195,9 +195,10 @@ button {
     border: 0;
 }
 
+/* 实体按键有自己的投影，焦点描边应独立于投影。 */
 :focus-visible {
-    outline: none;
-    box-shadow: var(--ring);
+    outline: 2px solid var(--stamp);
+    outline-offset: 2px;
 }
 
 .skip-link {

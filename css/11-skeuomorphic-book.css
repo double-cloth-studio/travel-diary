@@ -797,17 +797,16 @@
     box-shadow: 1px 0 #fff9e099;
     pointer-events: none;
 }
-.year-bookmark:hover,
-.year-bookmark:focus-visible {
-    color: #533623;
-    border-color: #886744;
-    background: linear-gradient(#fffbed, #ecd8b1 65%, #d8be8e);
-    box-shadow: inset 0 1px #fff, 0 2px 4px #6b4b2a33;
+@media (hover: hover) and (pointer: fine) {
+    .year-bookmark:not(.year-bookmark-active):hover {
+        color: #533623;
+        border-color: #886744;
+        background: linear-gradient(#fffbed, #ecd8b1 65%, #d8be8e);
+        box-shadow: inset 0 1px #fff, 0 2px 4px #6b4b2a33;
+    }
 }
 
-.year-bookmark-active,
-.year-bookmark-active:hover,
-.year-bookmark-active:focus-visible {
+.year-bookmark-active {
     color: #fff0d2;
     border-color: #542b20;
     background: linear-gradient(#3d211a50, transparent 45%, #c07c5926), var(--leather-grain), #794232;
@@ -868,6 +867,9 @@
 .paper-page-right.context-panel {
     scroll-padding-block: 76px max(28px, env(safe-area-inset-bottom));
 }
+@media (max-width: 760px) and (min-height: 541px) {
+    .paper-page-right.context-panel { scroll-padding-block-start: 104px; }
+}
 .paper-page-right.context-panel .ledger-feature-filters {
     padding-bottom: max(28px, env(safe-area-inset-bottom));
 }
@@ -911,6 +913,14 @@ body[data-route="ledger"] .paper-page-left::-webkit-scrollbar-track-piece {
 .entry-tags { gap: 8px; align-items: center; }
 .trip-stamp { font-size: 10px; }
 .journal-stage:focus { outline: none; }
+.journal-spine :is(.brand-lockup, .spine-avatar):focus-visible { outline: 2px solid #fff2bf; outline-offset: 2px; }
+/* 书签本体带裁切，焦点框放在缝线以内，保持文字可辨。 */
+.chapter-tab:focus-visible { outline: none; }
+.chapter-tab:focus-visible > span:last-child {
+    outline: 2px solid #fff6ce;
+    outline-offset: 1px;
+}
+.paper-page .search-field:has(input:focus-visible) { outline: 2px solid #815535; outline-offset: 2px; }
 .paper-page :is(button, a, input, select):focus-visible { outline: 2px solid #815535; outline-offset: 3px; }
 .paper-page .search-field > input:focus-visible { outline: none; box-shadow: none; }
 .archive-page .page-copy { padding-left: 16px; border-left: 2px solid #ac6c4866; line-height: 1.8; }
@@ -983,8 +993,13 @@ body[data-route="ledger"] .paper-page-left::-webkit-scrollbar-track-piece {
 .entry-neighbor span { font-size: 13px; color: var(--ink-soft); }
 .entry-neighbor strong { font-size: 19px; font-weight: 500; overflow-wrap: anywhere; }
 .entry-neighbor svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; transition: transform 180ms; }
-button.entry-neighbor:hover, button.entry-neighbor:focus-visible { background: #fff9e455; }
-button.entry-neighbor:hover svg, button.entry-neighbor:focus-visible svg { transform: translateX(3px); }
+button.entry-neighbor:focus-visible { background: #fff9e455; }
+@media (hover: hover) and (pointer: fine) {
+    button.entry-neighbor:hover { background: #fff9e455; }
+    @media (prefers-reduced-motion: no-preference) {
+        button.entry-neighbor:hover svg { transform: translateX(3px); }
+    }
+}
 .entry-neighbor-empty { cursor: default; opacity: .6; }
 /* 快捷箭头独立于纸页滚动区，长篇阅读时仍留在书页下角。 */
 .detail-page-turns { position: absolute; z-index: 12; inset: auto 24px 28px; height: 48px; pointer-events: none; }
@@ -1201,10 +1216,6 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
             scale: 1.024 1;
             rotate: -.55deg;
         }
-    }
-    .chapter-tab:focus-visible > span:last-child {
-        outline: 2px solid #fff6ce;
-        outline-offset: 1px;
     }
     @media (hover: hover) and (pointer: fine) {
         .chapter-tab-unturned:hover,
@@ -1465,6 +1476,7 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
         text-shadow: none;
         transform: translateY(-3px);
     }
+    .chapter-tab-active:focus-visible > span:last-child { outline-color: #3f260f; }
     .chapter-tab-active::before {
         display: none;
     }
@@ -1507,15 +1519,12 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
         box-shadow: inset 0 1px 2px #2b180f6b, inset 0 -1px 1px #fff6d63d;
         pointer-events: none;
     }
-    .spine-avatar:hover,
-    .spine-avatar:focus-visible {
-        filter: brightness(1.06);
-        transform: translateY(-1px);
-        box-shadow:
-            inset 0 0 0 1px #fff4cf,
-            inset 0 1px #fff8dcb0,
-            inset 0 -1px 1px #5a3f2440,
-            0 3px 7px #180c07a8;
+    @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+        .spine-avatar:hover {
+            filter: brightness(1.06);
+            transform: translateY(-1px);
+            box-shadow: inset 0 0 0 1px #fff4cf, inset 0 1px #fff8dcb0, inset 0 -1px 1px #5a3f2440, 0 3px 7px #180c07a8;
+        }
     }
     .spine-avatar-fallback {
         display: grid;
@@ -1618,10 +1627,6 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
     .preface-signature { font-size: clamp(14px, 7.6cqw, 17px); padding-left: 14px; }
     .preface-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 12px; }
     .preface-facts div:nth-child(odd) { border-left: 0; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .journal-shell *, .journal-shell *::before, .journal-shell *::after { animation: none !important; transition: none !important; }
 }
 
 /* 移动端只翻可见纸面，在导航下方裁绘，避免长页撑大三维图层。 */
@@ -1733,6 +1738,7 @@ body.media-viewer-open { overflow: hidden; }
     .custom-select-menu > [role="option"],
     .record-editor-autocomplete-menu > [role="option"],
     .year-bookmark,
+    .index-segment,
     .paper-page .entry-book-index .entry-book-back,
     .paper-page .paper-button,
     .photo-viewer-control {
@@ -1756,4 +1762,16 @@ body.media-viewer-open { overflow: hidden; }
     .photo-viewer-close { top: 3px; }
     .photo-viewer-controls { padding-block: 4px; row-gap: 5px; }
     .photo-viewer-caption { display: none; }
+}
+
+@media (forced-colors: active) {
+    /* 系统配色会替换金箔和压痕，用字符下划线保留当前选择。 */
+    .chapter-tab[aria-current="page"] > span:last-child,
+    .paper-page button[aria-pressed="true"],
+    .custom-select-menu [aria-selected="true"] {
+        text-decoration: underline 2px;
+        text-underline-offset: 3px;
+    }
+    .chapter-tab:focus-visible > span:last-child { outline-color: Highlight; }
+    .journal-spine, .paper-page, .context-panel-heading, body::after { background-image: none !important; }
 }

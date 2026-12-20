@@ -62,6 +62,7 @@ const MOBILE_BOOK_COVER_PAINT_WAIT_MS = 240;
 const SEARCH_UPDATE_DELAY_MS = 180;
 const ENTRY_PHOTO_PREVIEW_ROWS = 3;
 const MOBILE_CONTEXT_PANEL_QUERY = '(max-width: 760px)';
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 const DEFAULT_VIDEO_VOLUME = 0.85;
 const VIDEO_PLAY_ICON_PATH = 'M8 5.5v13l10-6.5z';
 const VIDEO_PAUSE_ICON_PATH = 'M7 5h4v14H7zm6 0h4v14h-4z';
@@ -498,7 +499,30 @@ function bindGlobalEvents() {
     document.addEventListener('fullscreenchange', handlePhotoViewerFullscreenChange);
     window.addEventListener('hashchange', () => syncRouteFromHash());
     window.addEventListener('resize', handleViewportResize);
-    window.addEventListener('blur', resetPhotoGestures);
+    window.matchMedia(REDUCED_MOTION_QUERY).addEventListener('change', event => {
+        if (event.matches) finishReadingMotion();
+    });
+    window.addEventListener('blur', handleReadingInterruption);
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) handleReadingInterruption();
+    });
+}
+
+function handleReadingInterruption() {
+    resetPhotoGestures();
+    finishReadingMotion();
+}
+
+function finishReadingMotion() {
+    // 保留已选中的路由与旋转角度。只清理阅读动效，不打断编辑、播放或进度反馈。
+    if (pageTurnCleanup || pendingPageTurn) clearPageTurn();
+    const ribbon = refs.spread?.parentElement?.querySelector?.('.book-ribbon');
+    const thumb = refs.leftPage?.querySelector?.('.ledger-view-thumb');
+    for (const element of [ribbon, thumb]) {
+        element?.getAnimations?.().forEach(animation => animation.cancel());
+    }
+    stopPhotoRotation();
+    cancelPhotoHandoff(photoViewerState?.view);
 }
 
 function parseRoute(hash = window.location.hash) {
@@ -2371,6 +2395,13 @@ function getPhotoViewerBackgroundColor(pixels, width, height) {
     return palette[scores.indexOf(Math.min(...scores))][0];
 }
 
+function cancelPhotoHandoff(view) {
+    if (!view?.handoff) return;
+    view.handoff.animation.cancel();
+    view.handoff.layer.remove();
+    view.handoff = null;
+}
+
 function releasePhotoViewerMedia() {
     clearPhotoViewerLoading();
     stopObservingPhotoViewerStage();
@@ -2378,10 +2409,7 @@ function releasePhotoViewerMedia() {
     const view = photoViewerState?.view;
     if (!view) return;
     view.controller.abort();
-    if (view.handoff) {
-        view.handoff.animation.cancel();
-        view.handoff.layer.remove();
-    }
+    cancelPhotoHandoff(view);
     const media = view.media;
     if (media.matches('video')) {
         if (view.videoFrame !== undefined) media.cancelVideoFrameCallback?.(view.videoFrame);
@@ -3711,12 +3739,17 @@ function createCoverMotion(cover, target, mobile) {
 
 function renderWithBookCover(renderFn, mode) {
     clearPageTurn({ renderPending: false });
+    const closing = mode === 'closing';
+    const focusTarget = () => {
+        const target = closing ? refs.closedBookCover : refs.spread?.closest?.('main');
+        target?.focus?.({ preventScroll: true });
+    };
     if (!refs.shell || prefersReducedMotion()) {
         renderFn();
+        focusTarget();
         return;
     }
 
-    const closing = mode === 'closing';
     const mobile = isMobileLayout();
     const coverBounds = measureBookCover(mobile, closing);
 
@@ -3783,8 +3816,7 @@ function renderWithBookCover(renderFn, mode) {
         overlay.remove();
         refs.shell.inert = shellWasInert;
         refs.closedBookCover?.removeAttribute('aria-hidden');
-        const focusTarget = closing ? refs.closedBookCover : refs.spread.closest('main');
-        focusTarget?.focus({ preventScroll: true });
+        focusTarget();
     };
 
     if (!closing) renderFn();
@@ -4432,12 +4464,8 @@ function handleDocumentClick(event) {
     const showLedgerFilters = event.target.closest('[data-action="show-ledger-filters"]');
     if (showLedgerFilters) {
         event.preventDefault();
-        if (isMobileLayout()) {
-            openMobileContextPanel();
-            requestAnimationFrame(scrollToLedgerFilters);
-        } else {
-            scrollToLedgerFilters();
-        }
+        if (isMobileLayout()) openMobileContextPanel();
+        else scrollToLedgerFilters();
         return;
     }
 
@@ -4709,7 +4737,8 @@ function trapPanelFocus(event, panel) {
     const focused = document.activeElement;
     if (!controls.includes(focused) || (event.shiftKey ? focused === first : focused === last)) {
         event.preventDefault();
-        (event.shiftKey ? last : first).focus({ preventScroll: true });
+        // 跨过首尾时目标可能在屏幕外，交由浏览器滚动面板并避开吸顶标题。
+        (event.shiftKey ? last : first).focus();
         return true;
     }
     return false;
@@ -4960,6 +4989,8 @@ function openMobileContextPanel() {
 
     isMobileContextPanelOpen = true;
     syncMobileContextPanelState();
+    // 夹层在隐藏时没有滚动框，等它真正显示再复位，避免继承上一章节的滚动位置。
+    refs.rightPage.scrollTop = 0;
     requestAnimationFrame(focusMobileContextPanel);
 }
 
@@ -5074,9 +5105,15 @@ function syncMobileContextPanelState() {
     if (refs.leftPage) refs.leftPage.inert = isOpen;
     if (refs.spine) refs.spine.inert = isOpen;
 
-    document.querySelectorAll('[data-action="open-context-panel"]').forEach((button) => {
-        button.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
-    });
+    const toggle = refs.leftPage?.querySelector('[data-action="open-context-panel"], [data-action="show-ledger-filters"]');
+    if (toggle) {
+        if (supportsMobilePanel) toggle.setAttribute('aria-expanded', String(isOpen));
+        else toggle.removeAttribute('aria-expanded');
+        // 同一个筛选入口在桌面只负责定位，手机上会打开整张夹层。
+        if (toggle.id === 'ledgerFilterButton') {
+            toggle.setAttribute('aria-controls', supportsMobilePanel ? 'rightPage' : 'ledgerFilters');
+        }
+    }
 }
 
 function isMobileLayout() {
@@ -5821,5 +5858,6 @@ function restoreFocus({ focusId, reopenSelectId, selectScrollTop = 0, selectActi
 }
 
 function prefersReducedMotion() {
-    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // 后台不启动新的动效，防止暂停的渲染帧一直持有交互锁。
+    return globalThis.document?.hidden || window.matchMedia(REDUCED_MOTION_QUERY).matches;
 }

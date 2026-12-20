@@ -357,8 +357,8 @@
     .paper-page-right.context-panel .context-panel-close {
         display: inline-grid;
         place-items: center;
-        width: 38px;
-        min-height: 38px;
+        width: 44px;
+        min-height: 44px;
         padding: 0;
         font-size: 24px;
         line-height: 1;
@@ -652,6 +652,13 @@
     }
 }
 
+@media (max-width: 760px) and (max-height: 540px) {
+    .paper-page-right.context-panel .context-panel-heading { padding-block: 6px 8px; }
+    .context-panel-heading .context-panel-title { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+    .context-panel-heading .journal-label { margin-bottom: 0; }
+    .paper-page-right.context-panel .context-panel-heading h2 { font-size: 21px; }
+}
+
 /* 窄双页与横屏仍保留全部桌面控件，给“退出全屏”和长时长留足空间。 */
 @media (min-width: 761px) and (max-width: 920px) {
     .video-viewer-controls { gap: 6px; padding-inline: 4px; }
@@ -773,8 +780,7 @@
     *::before,
     *::after {
         scroll-behavior: auto !important;
-        animation-duration: 0.001ms !important;
-        animation-iteration-count: 1 !important;
-        transition-duration: 0.001ms !important;
+        animation: none !important;
+        transition: none !important;
     }
 }

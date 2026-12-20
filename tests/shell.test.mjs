@@ -628,6 +628,9 @@ test('关闭移动端夹层前先把焦点移出即将隐藏的右页', () => {
     assert.match(appJs, /function restoreFocusBeforeHidingContextPanel\(\)/);
     assert.match(appJs, /refs\.rightPage\.contains\(document\.activeElement\)/);
     assert.match(appJs, /refs\.rightPage\.toggleAttribute\('inert', !isOpen\);/);
+    assert.match(appJs, /if \(supportsMobilePanel\) toggle\.setAttribute\('aria-expanded', String\(isOpen\)\);[\s\S]*toggle\.removeAttribute\('aria-expanded'\)/);
+    assert.match(appJs, /toggle\.setAttribute\('aria-controls', supportsMobilePanel \? 'rightPage' : 'ledgerFilters'\)/);
+    assert.match(appJs, /function openMobileContextPanel\(\)[\s\S]*syncMobileContextPanelState\(\);[\s\S]*refs\.rightPage\.scrollTop = 0;/);
 });
 
 test('移动端夹层忽略导入导出弹窗内冒泡的点击', () => {
@@ -816,6 +819,8 @@ test('扉页头像不显示操作提示小字，章节入口使用实体书签�
     assert.match(journalCss, /--bookmark-weave:\s*repeating-linear-gradient\(0deg,[^;]*repeating-linear-gradient\(90deg,/);
     assert.match(journalCss, /\.chapter-tab-unturned \.chapter-icon\s*\{\s*opacity: 0;/);
     assert.match(journalCss, /\.chapter-tab:focus-visible > span:last-child\s*\{[^}]*outline: 2px solid/);
+    assert.match(journalCss, /\.chapter-tab-active:focus-visible > span:last-child \{ outline-color: #3f260f; \}/);
+    assert.match(journalCss, /@media \(forced-colors: active\)[^{]*\{[^}]*\.chapter-tab\[aria-current="page"\][^{]*\{[^}]*text-decoration: underline/);
     assert.match(journalCss, /transform-origin: var\(--fold-x\) center;\s*transition: scale [^;]*clip-path [^;]*filter [^;]*color/);
     assert.doesNotMatch(journalCss, /\.chapter-tab:hover\s*\{[^}]*translateX\(/);
     assert.doesNotMatch(journalCss, /\.preface-(?:portrait|owner-plaque):hover/);

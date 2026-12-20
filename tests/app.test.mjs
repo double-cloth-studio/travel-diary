@@ -6,7 +6,7 @@ import { normalizeTravelLocation } from '../js/location.mjs';
 globalThis.document = { addEventListener() {} };
 const app = await loadBrowserModule(new URL('../js/app.js', import.meta.url), `
 export { getRecordMedia, parseRoute, deriveTravelModel, normalizePhotoIndex, hasRecordNoteContent, renderMediaOverview,
-    renderWithPageTurn, renderWithBookCover, clearPageTurn, waitForPageTurnAssets, freezeMobilePaperBackground, cloneTurningPage, cloneTransitionContent, createTransitionMediaImage, observePhotoSleeveMedia, createPageCurlFrames, createMobilePageCurlFrames, getTurnDirection, scheduleSearchRouteUpdate, syncRouteFromHash,
+    bindGlobalEvents, renderWithPageTurn, renderWithBookCover, clearPageTurn, waitForPageTurnAssets, freezeMobilePaperBackground, cloneTurningPage, cloneTransitionContent, createTransitionMediaImage, observePhotoSleeveMedia, createPageCurlFrames, createMobilePageCurlFrames, getTurnDirection, scheduleSearchRouteUpdate, syncRouteFromHash,
     applySearchRouteUpdate, syncPhotoSleevePreviewRows, syncProfilePictureImages, isMobileContextPanelDismissTarget, isolateTransitionIds, createCoverMotion, settleBookRibbon, getEntryTitleSize,
     deleteTravelRecord, renderEmptyArchiveState, matchesMediaFilter, formatMediaReferenceError, trapPanelFocus, handleDocumentClick,
     restoreFocus, handleDocumentKeydown, updateLedgerRoute, serializeRoute, getRememberedLedgerView, rememberLedgerView, getTripRoutePlaces,
@@ -751,7 +751,10 @@ test('夹层与媒体面板的 Tab 焦点循环跳过禁用和隐藏控件', t =
     t.after(() => { globalThis.document = previous; });
     const control = (settings = {}) => ({
         disabled: false, tabIndex: 0, closest: () => null, getClientRects: () => [{}],
-        focus() { globalThis.document.activeElement = this; }, ...settings
+        focus(options) {
+            assert.ok(!options?.preventScroll, '焦点跨过首尾时必须允许夹层滚到目标控件');
+            globalThis.document.activeElement = this;
+        }, ...settings
     });
     const first = control();
     const last = control();
@@ -1653,6 +1656,37 @@ test('桌面连续翻页加速落稳后衔接最新目标，取消会清理副�
     app.renderWithPageTurn(() => { rendered = '窗口调整后的目标'; });
     app.clearPageTurn();
     assert.equal(rendered, '窗口调整后的目标', '尺寸变化清理动画时仍呈现最新路由');
+    const listeners = {};
+    const listen = (type, callback) => { listeners[type] = callback; };
+    globalThis.document.addEventListener = listen;
+    globalThis.window.addEventListener = listen;
+    globalThis.window.matchMedia = query => query.includes('reduced-motion')
+        ? { matches: false, addEventListener(type, callback) { listeners.preference = callback; } }
+        : { matches: false };
+    app.bindGlobalEvents();
+    for (const action of ['preference', 'visibilitychange', 'blur']) {
+        app.renderWithPageTurn(() => { rendered = '翻动中'; });
+        let landed = 0;
+        app.renderWithPageTurn(() => { rendered = action; landed++; });
+        listeners.preference({ matches: false });
+        listeners.visibilitychange();
+        assert.equal(rendered, '翻动中');
+        if (action === 'visibilitychange') globalThis.document.hidden = true;
+        listeners[action]({ matches: true });
+        assert.equal(rendered, action, '中断时应立即显示队列末尾目标');
+        assert.equal(leftPage.inert || rightPage.inert, false);
+        assert.equal(spread.classList.values.size, 0);
+        assert.ok(animations.every(animation => animation.cancelled));
+        if (globalThis.document.hidden) {
+            const before = animations.length;
+            app.renderWithPageTurn(() => { rendered = '后台新路由'; });
+            assert.equal(rendered, '后台新路由');
+            assert.equal(animations.length, before);
+            globalThis.document.hidden = false;
+        }
+        t.mock.timers.tick(2000);
+        assert.equal(landed, 1, '不重复渲染已中断的导航');
+    }
     t.mock.timers.tick(2000);
     assert.equal(spread.classList.values.size, 0);
     assert.equal(leftPage.inert, false);
@@ -2109,6 +2143,11 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     reduced = true;
     app.renderWithBookCover(() => { renders += 1; }, 'opening');
     assert.equal(renders, 3);
+    assert.equal(shell.focused, true, '无动画开书也聚焦阅读区');
+    shell.focused = false;
+    closedBookCover.focused = false;
+    app.renderWithBookCover(() => {}, 'closing');
+    assert.equal(closedBookCover.focused, true, '无动画合书后键盘可以直接再打开');
     reduced = false;
     mobile = true;
     globalThis.window.innerWidth = 390;

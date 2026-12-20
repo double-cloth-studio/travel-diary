@@ -334,17 +334,7 @@
     transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
 }
 
-.year-bookmark:hover,
-.year-bookmark:focus-visible {
-    color: var(--ink);
-    border-color: rgba(83, 56, 30, 0.34);
-    background: rgba(255, 248, 229, 0.68);
-    box-shadow: 0 5px 10px rgba(52, 31, 14, 0.1);
-    transform: translateY(-1px);
-}
-
 .year-bookmark:active {
-    transform: translateY(0);
     box-shadow: 0 2px 6px rgba(52, 31, 14, 0.1);
 }
 
@@ -352,14 +342,6 @@
     color: var(--paper-50);
     border-color: rgba(78, 51, 27, 0.38);
     background: #583820;
-}
-
-.year-bookmark-active:hover,
-.year-bookmark-active:focus-visible {
-    color: var(--paper-50);
-    border-color: rgba(78, 51, 27, 0.46);
-    background: #583820;
-    box-shadow: 0 6px 12px rgba(52, 31, 14, 0.16);
 }
 
 .year-bookmark-active:active {
@@ -851,16 +833,6 @@
         linear-gradient(180deg, rgba(255, 250, 229, 0.38), transparent),
         rgba(255, 246, 222, 0.42);
     transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
-}
-
-.overview-insight:hover,
-.overview-insight:focus-visible {
-    border-color: rgba(96, 62, 30, 0.38);
-    background:
-        linear-gradient(180deg, rgba(255, 252, 233, 0.5), transparent),
-        rgba(255, 248, 226, 0.64);
-    box-shadow: 0 8px 14px rgba(48, 28, 12, 0.14);
-    transform: translateY(-1px);
 }
 
 .overview-insight span,

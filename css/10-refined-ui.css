@@ -138,11 +138,7 @@
     white-space: nowrap;
 }
 
-.archive-latest-entry:hover,
-.archive-latest-entry:focus-visible {
-    color: var(--stamp);
-    transform: translateX(2px);
-}
+.archive-latest-entry:focus-visible { color: var(--stamp); }
 
 .archive-overview-scope .overview-metric-grid,
 .archive-rhythm-metrics {
@@ -185,12 +181,19 @@
 }
 
 .overview-metric strong { font-weight: 500; }
-.overview-insight:hover,
 .overview-insight:focus-visible {
     border-color: rgba(155, 61, 46, 0.24);
     background: rgba(155, 61, 46, 0.03);
-    box-shadow: none;
-    transform: translateX(2px);
+}
+@media (hover: hover) and (pointer: fine) {
+    .archive-latest-entry:hover { color: var(--stamp); }
+    .overview-insight:hover {
+        border-color: rgba(155, 61, 46, 0.24);
+        background: rgba(155, 61, 46, 0.03);
+    }
+    @media (prefers-reduced-motion: no-preference) {
+        .archive-latest-entry:hover, .overview-insight:hover { transform: translateX(2px); }
+    }
 }
 
 .overview-location-feature small {
@@ -296,11 +299,7 @@
         border-radius: 0;
         background: transparent;
     }
-    .year-bookmark:hover,
-    .year-bookmark:focus-visible { color: var(--stamp); background: transparent; box-shadow: none; transform: none; }
-    .year-bookmark-active,
-    .year-bookmark-active:hover,
-    .year-bookmark-active:focus-visible { color: var(--stamp); border-color: var(--stamp); background: transparent; box-shadow: none; }
+    .year-bookmark-active { color: var(--stamp); border-color: var(--stamp); background: transparent; box-shadow: none; }
 
     .location-chip { min-height: 0; padding: 0; border: 0; background: transparent; font-size: 11px; }
     .repeat-stamp { min-height: 0; padding: 0 6px; border-radius: 2px; background: transparent; font-size: 10px; }
@@ -442,15 +441,14 @@
         overflow-x: auto;
     }
     .year-bookmark { flex: 0 0 auto; min-height: 36px; padding: 7px 13px; border: 0; border-radius: 18px; background: transparent; }
-    .year-bookmark-active,
-    .year-bookmark-active:hover,
-    .year-bookmark-active:focus-visible { color: #fff8e9; background: var(--green); box-shadow: none; }
+    .year-bookmark-active { color: #fff8e9; background: var(--green); box-shadow: none; }
 
     .location-chip { min-height: 0; padding: 0; border: 0; background: transparent; font-size: 11px; }
     .repeat-stamp { min-height: 0; padding: 0 5px; border-radius: 2px; background: transparent; font-size: 9px; }
     .trip-stamp { min-width: 44px; height: 19px; padding: 0 5px; border: 0; border-radius: 2px; font-size: 9px; }
 
-    .paper-page-right.context-panel .ledger-feature-filters { margin: 0; padding: 0; border: 0; }
+    /* 高度随筛选项撑开，吸顶标题的包含块才能覆盖到最后一项。 */
+    .paper-page-right.context-panel .ledger-feature-filters { min-height: max-content; margin: 0; padding: 0; border: 0; }
     .ledger-feature-filters .context-panel-heading { display: grid; }
 
     .paper-page-right.context-panel {
@@ -463,7 +461,7 @@
 
     .paper-page-right.context-panel .context-panel-heading {
         border-bottom-color: var(--line);
-        background: rgba(246, 238, 220, 0.96);
+        background: var(--paper-grain), #f6eedc;
         box-shadow: 0 6px 14px rgba(52, 31, 14, 0.06);
     }
 
