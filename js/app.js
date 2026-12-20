@@ -1062,10 +1062,11 @@ function renderLedger(params = {}, options = {}) {
     });
 
     if (previousView && previousView !== ledgerParams.view && !prefersReducedMotion()) {
-        refs.leftPage.querySelector('.ledger-view-thumb')?.animate([
+        refs.leftPage.querySelector('.ledger-view-thumb')?.animate?.([
             { transform: `translateX(${previousView === 'trips' ? '100%' : '0'})` },
+            { transform: 'translateX(50%) scaleX(.97)', offset: .5 },
             { transform: `translateX(${ledgerParams.view === 'trips' ? '100%' : '0'})` }
-        ], { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+        ], { duration: 230, easing: 'cubic-bezier(.3,.68,.22,1)' });
     }
 
     if (yearBookmarksScrollLeft) {
@@ -5179,7 +5180,6 @@ function getLedgerGroupAriaLabel(label, sort) {
 function renderLedgerEntry(record) {
     return `
         <article class="ledger-entry" id="entry-card-${escapeHtml(record.id)}" data-open-entry="${escapeHtml(record.id)}" tabindex="0" role="button" aria-label="打开 ${escapeHtml(record.title)} 日记">
-            ${renderRecordPaperclip()}
             <time datetime="${escapeHtml(record.date || '')}" class="entry-date-chip">
                 <strong>${escapeHtml((record.date || '').slice(8, 10) || '--')}</strong>
                 <span>${escapeHtml((record.date || '').slice(0, 7) || '')}</span>
@@ -5207,16 +5207,17 @@ function getLedgerTrips(filtered) {
     });
 }
 
-function renderLedgerTripEntry(record) {
+function renderLedgerTripEntry(record, index) {
     const records = record.tripRecords;
     const first = records[0];
     const last = records.at(-1);
     const places = getTripRoutePlaces(records).join(' → ');
     const snapshot = buildRecordSetSnapshot(records);
+    const dates = [...new Set([first.date, last.date])].map(date => `<time>${escapeHtml(date)}</time>`).join(' 至 ');
     return `<a class="ledger-entry ledger-trip-entry" href="${serializeRoute({ name: 'trip', params: { id: record.tripKey } })}" aria-label="打开行程 ${escapeHtml(record.tripGroupLabel)}：${escapeHtml(places)}">
-        ${renderRecordPaperclip()}
+        ${index === 0 ? renderRecordPaperclip() : ''}
         <time datetime="${escapeHtml(record.date)}" class="entry-date-chip"><strong>${escapeHtml(record.date.slice(8, 10))}</strong><span>${escapeHtml(record.date.slice(0, 7))}</span></time>
-        <div class="entry-note"><h3>${escapeHtml(places)}</h3><span class="entry-location">${escapeHtml(first.date)}${first.date !== last.date ? ` 至 ${escapeHtml(last.date)}` : ''}</span>
+        <div class="entry-note"><h3>${escapeHtml(places)}</h3><span class="entry-location">${dates}</span>
             <div class="entry-tags"><span class="ledger-trip-summary">${records.length} 篇笔记 · ${snapshot.photoCount} 张图片 · ${snapshot.videoCount} 段视频</span>${renderTripGroupHint(record, { linked: false })}</div>
         </div></a>`;
 }
