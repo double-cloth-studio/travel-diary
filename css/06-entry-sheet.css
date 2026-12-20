@@ -6,18 +6,67 @@
     overflow: auto;
     overscroll-behavior: contain;
     padding: clamp(28px, 4vw, 52px);
-    border: 1px solid rgba(84, 54, 28, 0.3);
-    border-radius: 10px;
+    border: 1px solid #ad8859;
+    border-radius: 4px 8px 7px 4px;
     color: var(--ink);
-    background:
-        linear-gradient(180deg, rgba(255, 253, 239, 0.92), rgba(236, 214, 174, 0.72)),
-        url("../assets/textures/paper-grain.png"),
-        repeating-linear-gradient(0deg, transparent 0 32px, rgba(101, 72, 40, 0.08) 32px 33px),
-        #f2dfb8;
-    box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.58),
-        inset 0 0 0 10px rgba(122, 82, 38, 0.05),
-        var(--deep-shadow);
+    background: var(--paper-grain),
+        linear-gradient(105deg, #c79b5e12, transparent 6% 94%, #af7b4314),
+        linear-gradient(165deg, #fffbed, #f6ecd5 65%, #efe0be);
+    box-shadow: inset 1px 1px #fffdf5, inset 0 0 0 4px #a4824924,
+        0 2px #d9bc88, 0 3px #886540, var(--deep-shadow);
+}
+
+html:has(dialog.entry-sheet[open]) { overflow: hidden; }
+
+/* 暖色遮罩压暗桌面，不模糊整幅书本。关闭立即归还焦点与点击。 */
+dialog.entry-sheet::backdrop {
+    background: #1e1009a8;
+    backdrop-filter: none;
+}
+dialog.entry-sheet:not([open]),
+dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
+
+@supports (transition-behavior: allow-discrete) {
+    dialog.entry-sheet,
+    dialog.entry-sheet::backdrop {
+        opacity: 0;
+        transition: opacity 150ms ease-out, display 150ms allow-discrete, overlay 150ms allow-discrete;
+    }
+    /* 入场只落下 8px，退出仅淡出，避免再为整张表单创建位移图层。 */
+    dialog.entry-sheet[open] {
+        transition-property: opacity, translate, display, overlay;
+        transition-behavior: normal, normal, allow-discrete, allow-discrete;
+    }
+    dialog.entry-sheet[open],
+    dialog.entry-sheet[open]::backdrop {
+        opacity: 1;
+        transition-duration: var(--switch-duration);
+        transition-timing-function: var(--ease-settle);
+    }
+    @starting-style {
+        dialog.entry-sheet[open] { opacity: 0; translate: 0 8px; }
+        dialog.entry-sheet[open]::backdrop { opacity: 0; }
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    dialog.entry-sheet, dialog.entry-sheet::backdrop { transition: none !important; translate: none !important; }
+}
+
+.entry-sheet :is(input, button, a, summary, textarea, [contenteditable]):focus-visible {
+    outline: 2px solid var(--stamp);
+    outline-offset: 2px;
+}
+
+.entry-sheet .journal-label {
+    position: relative;
+    padding: 5px 14px;
+    border-color: var(--plaque-edge);
+    border-radius: 3px;
+    color: #5d381e;
+    background: var(--plaque-face);
+    box-shadow: inset 0 0 0 2px #fff1c58a, inset 0 1px #fffbe5, 0 1px 0 var(--plaque-edge);
+    text-shadow: 0 1px #fff0ce;
 }
 
 .entry-sheet h1 {
@@ -1302,15 +1351,15 @@ dialog.record-editor {
 }
 
 dialog.record-editor[open] { display: flex; flex-direction: column; }
-.record-editor::backdrop { background: rgba(17, 9, 4, 0.68); backdrop-filter: blur(5px); }
 .record-editor-heading {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 16px;
     flex-shrink: 0;
-    padding: 24px 28px 18px;
-    border-bottom: 1px solid var(--hairline);
+    padding: 21px 28px 16px;
+    border-bottom: 3px double var(--hairline);
+    background: linear-gradient(100deg, #f4dca75c, transparent);
 }
 .record-editor-heading > div { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .record-editor-heading h2 { margin: 0; font-size: 25px; }
@@ -1575,11 +1624,25 @@ a.media-file-link:hover .media-file-name { text-decoration: underline; text-unde
 .management-dialog .record-transfer-card > * { flex-shrink: 0; }
 .management-heading { display: flex; align-items: start; justify-content: space-between; gap: 20px; margin-bottom: 18px; }
 .management-heading > div { min-width: 0; overflow-wrap: anywhere; }
-.management-dialog .management-heading h2 { margin-bottom: 6px; }
+.management-dialog .management-heading h2 {
+    margin-bottom: 6px;
+    padding-left: 12px;
+    border-left: 3px solid var(--stamp);
+    line-height: 1.25;
+    letter-spacing: .045em;
+}
 .management-dialog .management-heading p { margin: 0; }
 .management-heading > button { flex-shrink: 0; }
 .management-dialog .paper-button { width: auto; min-width: 44px; min-height: 44px; padding: 8px 14px; font: inherit; font-size: 14px; }
-.management-dialog .management-secondary { background: transparent; box-shadow: none; }
+.management-dialog .management-secondary:enabled {
+    background: #fffdf04f;
+    border-color: #a88b6580;
+    box-shadow: inset 0 1px #fffdf0cc, 0 1px #b0905d;
+}
+.management-dialog .management-secondary:active:enabled {
+    box-shadow: inset 0 2px 3px #4d341b2b;
+    background: #e1cda661;
+}
 .management-search { display: flex; align-items: center; gap: 12px; }
 .management-search > input { min-width: 0; flex: 1; }
 .management-search > button { flex-shrink: 0; }
@@ -1594,7 +1657,18 @@ a.media-file-link:hover .media-file-name { text-decoration: underline; text-unde
 .management-dialog .media-text-button:disabled { cursor: not-allowed; opacity: 0.48; }
 .record-transfer-card h2 { margin: 0 0 12px; font-size: 26px; }
 .record-transfer-card p { color: var(--ink-soft); font-size: 14px; line-height: 1.8; }
-.record-transfer-card input[type="search"] { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--hairline); border-radius: 4px; color: var(--ink); background: var(--paper-50); font: inherit; font-size: 16px; }
+.record-transfer-card input[type="search"] {
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid #ad9168;
+    border-radius: 4px;
+    color: var(--ink);
+    background: linear-gradient(#ddc4983d, transparent 40%), #fff9e9;
+    box-shadow: inset 1px 2px 4px #69452124, 0 1px #fffaf0;
+    font: inherit;
+    font-size: 16px;
+}
 .record-transfer-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .record-transfer-toolbar .paper-button { width: auto; min-width: 0; }
 .record-transfer-toolbar span { color: var(--ink-soft); font-size: 13px; }
@@ -1616,7 +1690,7 @@ a.media-file-link:hover .media-file-name { text-decoration: underline; text-unde
 .record-transfer-import.entry-sheet { width: min(1040px, calc(100vw - 24px)); }
 .record-diff { margin: 0 0 16px 32px; color: var(--ink); font-size: 14px; overflow-wrap: anywhere; }
 .record-diff > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-height: 44px; cursor: pointer; color: var(--stamp); list-style: none; -webkit-tap-highlight-color: rgba(145, 66, 44, 0.12); }
-.record-diff > summary::before { content: ''; width: 7px; height: 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform 160ms ease-out; }
+.record-diff > summary::before { content: ''; width: 7px; height: 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); }
 .record-diff[open] > summary::before { transform: rotate(45deg); }
 .record-diff > summary small { color: var(--ink-soft); font-size: 12px; }
 .record-diff-body { padding: 4px 0 12px; border-top: 1px dashed var(--hairline); }
@@ -1904,8 +1978,18 @@ a.media-file-link:hover .media-file-name { text-decoration: underline; text-unde
     .record-diff > summary { gap: 8px; }
     .record-diff > summary small { margin-left: auto; }
 }
-@media (prefers-reduced-motion: reduce) { .record-diff > summary::before { transition: none; } }
-html:has(.media-manager[open]) { overflow: hidden; }
+/* 大型列表直接切换内容，只有折叠箭头旋转。 */
+.record-diff > summary::before,
+.recycle-diary-history > summary::before,
+.recycle-list summary::before {
+    transform-origin: center;
+    transition: transform 180ms var(--ease-settle);
+}
+@media (prefers-reduced-motion: reduce) {
+    .record-diff > summary::before,
+    .recycle-diary-history > summary::before,
+    .recycle-list summary::before { transition: none; }
+}
 .media-manager.entry-sheet { width: min(760px, calc(100vw - 24px)); overflow: hidden; }
 .media-manager.management-dialog .record-transfer-card { max-height: calc(100dvh - 34px); }
 .media-manager .media-manager-scroll { position: relative; flex-shrink: 1; min-height: 0; padding-inline-end: 12px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
@@ -1967,13 +2051,85 @@ html:has(.media-manager[open]) { overflow: hidden; }
     .media-selection > [data-media-trash] { width: 100%; }
     .management-dialog .management-footer > button { width: 100%; }
 }
-@media (max-height: 650px) {
-    .management-dialog .record-transfer-card { max-height: none; }
-    .management-dialog:where(:not(.media-manager)) .record-transfer-list { max-height: 42dvh; }
-    .management-dialog:where(:not(.media-manager)) .management-footer { position: sticky; bottom: calc(-1 * clamp(20px, 5vw, 36px)); margin-bottom: calc(-1 * clamp(20px, 5vw, 36px)); padding-bottom: clamp(20px, 5vw, 36px); background: var(--paper-50); }
-    .recycle-manager .recycle-selection { position: static; margin-bottom: 0; padding-bottom: 0; }
-    .recycle-manager [data-recycle-list] { flex-shrink: 0; overflow-y: visible; }
+/* 短视口给列表留出可阅读的高度。提示换行时外层可继续向下滚，不用底栏盖住列表。 */
+@media (max-height: 650px), (max-width: 380px) {
+    .management-dialog .record-transfer-card { padding: 14px 16px; }
+    .management-dialog .management-heading { gap: 8px; margin-bottom: 10px; }
+    .management-dialog .management-heading h2 { margin-bottom: 4px; padding-left: 8px; font-size: 21px; }
+    .management-dialog .management-heading p,
+    .management-dialog .management-footer > p { font-size: 13px; line-height: 1.5; }
+    .management-dialog .paper-button { padding: 7px 10px; font-size: 13px; }
+    .management-dialog .record-transfer-toolbar { margin: 8px 0; gap: 6px; }
+    .management-dialog .management-footer { padding-top: 8px; gap: 6px 10px; }
+    .management-dialog:where(:not(.media-manager)) .record-transfer-list,
+    .recycle-manager [data-recycle-list] { min-height: 128px; max-height: 48dvh; }
+    .management-dialog.media-manager { overflow-y: auto; }
+    .media-manager .media-manager-scroll { min-height: 148px; padding-inline-end: 5px; }
+    .media-manager .media-space-summary { padding-block: 8px; margin-bottom: 8px; }
+    .media-manager .media-manager-status { margin-bottom: 6px; line-height: 1.5; }
+    .recycle-manager .recycle-toolbar { padding-bottom: 8px; }
+    .recycle-manager .recycle-filter-bar { padding-block: 8px; gap: 8px; }
+    .recycle-search-field > .field-label { margin-bottom: 4px; }
+    .recycle-manager [data-recycle-list] { min-height: 96px; }
 }
+
+@media (max-height: 520px) and (min-width: 541px) {
+    .management-dialog.entry-sheet { max-height: calc(100dvh - 16px); }
+    .management-dialog .record-transfer-card { padding-block: 10px; max-height: calc(100dvh - 18px); }
+    .management-dialog .management-heading { align-items: center; margin-bottom: 6px; }
+    .management-dialog .management-heading > div {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+    }
+    .management-dialog .management-heading h2 { margin: 0; flex: none; font-size: 19px; }
+    .management-dialog .management-heading p { line-height: 1.35; }
+    .management-dialog .record-transfer-toolbar { margin: 6px 0; }
+    .management-dialog .management-footer > button { width: auto; }
+    .management-dialog .record-transfer-card > .field-label { margin: 0 0 4px; }
+    .management-dialog:where(:not(.media-manager)) .record-transfer-list,
+    .recycle-manager [data-recycle-list] { min-height: 66px; }
+    .recycle-manager .media-empty { padding-block: 16px; }
+    .recycle-manager .recycle-filter-bar { padding-block: 5px; }
+    .recycle-manager .recycle-toolbar { padding-bottom: 4px; }
+    .recycle-manager .recycle-selection { padding-top: 5px; row-gap: 3px; }
+    .recycle-manager .recycle-search-field { display: flex; align-items: center; gap: 8px; }
+    .recycle-manager .recycle-search-field > label { margin: 0; flex: none; }
+    .recycle-manager .management-search { flex: 1; min-width: 0; }
+    .media-manager .media-manager-scroll { min-height: 132px; }
+    .media-manager .media-space-summary > div { display: flex; align-items: center; gap: 12px; }
+    .media-manager .media-space-summary dd { margin: 0; }
+}
+
+@media (max-height: 430px) and (min-width: 541px) {
+    /* 短横屏把筛选和文件树放在独立的整高滚动区，避免菜单夹在页头和底栏之间。 */
+    .media-manager.management-dialog .record-transfer-card {
+        display: grid;
+        grid-template-columns: minmax(202px, 35%) minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr) auto;
+        column-gap: 14px;
+        height: calc(100dvh - 18px);
+        max-height: none;
+    }
+    .media-manager .management-heading { align-items: start; }
+    .media-manager .management-heading > div { display: block; }
+    .media-manager .management-heading h2 { margin-bottom: 6px; }
+    .media-manager .media-manager-scroll {
+        grid-area: 1 / 2 / 3;
+        min-height: 0;
+        padding-inline: 12px 6px;
+        border-left: 1px dashed var(--hairline);
+    }
+    .media-manager .media-selection { align-self: end; }
+    .media-manager .media-selection > [data-media-trash] { width: 100%; }
+    .media-manager .media-space-summary > div { display: block; }
+    .media-manager .media-manager-filters {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 8px;
+        margin-top: 8px;
+    }
+}
+
 .media-file-actions .media-file-remove { margin-right: 8px; color: var(--stamp); }
 .media-file-actions button:hover:not(:disabled),
 .record-editor .media-file-drag:hover:not(:disabled),
@@ -2002,13 +2158,6 @@ dialog.feedback-dialog.entry-sheet {
     padding: 0;
     overflow: auto;
 }
-.record-password::backdrop,
-.data-import-confirm::backdrop,
-.data-import-success::backdrop,
-.record-transfer::backdrop,
-.record-delete-dialog::backdrop,
-.profile-owner-dialog::backdrop,
-.feedback-dialog::backdrop { background: rgba(17, 9, 4, 0.72); backdrop-filter: blur(5px); }
 .record-password-card { position: relative; padding: 32px 38px 36px; text-align: center; }
 .record-password-close { position: absolute; top: 18px; right: 18px; width: auto; padding: 7px 11px; font-size: 12px; }
 .record-password-seal {
@@ -2032,8 +2181,11 @@ dialog.feedback-dialog.entry-sheet {
 .record-password-digits span {
     position: relative;
     height: 42px;
-    border-bottom: 2px solid rgba(92, 60, 32, 0.38);
-    background: rgba(255, 251, 235, 0.24);
+    border: 1px solid #aa85534f;
+    border-bottom: 2px solid #7957348f;
+    border-radius: 3px;
+    background: #fff9e8a8;
+    box-shadow: inset 1px 2px 4px #68421d1e, 0 1px #fffaf1;
     transition: border-color 0.16s ease, background 0.16s ease;
 }
 .record-password-digits span::after {
@@ -2059,21 +2211,37 @@ dialog.feedback-dialog.entry-sheet {
     min-width: 0;
     height: 54px;
     padding: 0;
-    border: 1px solid rgba(102, 68, 36, 0.28);
-    border-radius: 7px;
+    border: 1px solid #a68a60;
+    border-radius: 5px;
     color: var(--ink);
-    background: linear-gradient(180deg, rgba(255, 252, 236, 0.88), rgba(224, 196, 142, 0.68));
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78), 0 3px 0 rgba(111, 74, 37, 0.22);
+    background: var(--paper-grain), var(--control-face);
+    box-shadow: var(--control-shadow);
     cursor: pointer;
     font: 22px var(--font-code);
-    transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+    transition: transform var(--release-duration) var(--ease-settle),
+        box-shadow var(--release-duration), border-color var(--release-duration);
 }
-.record-password-keypad button:hover { border-color: rgba(143, 53, 39, 0.48); background: linear-gradient(180deg, #fff9e4, #dec08a); }
-.record-password-keypad button:active { transform: translateY(2px); box-shadow: inset 0 1px 3px rgba(67, 39, 17, 0.18), 0 1px 0 rgba(111, 74, 37, 0.2); }
-.record-password-keypad button:disabled { cursor: wait; opacity: 0.48; }
+@media (hover: hover) and (pointer: fine) {
+    .record-password-keypad button:hover:enabled { border-color: var(--brass-300); }
+}
+.record-password-keypad button:active:enabled {
+    transition-duration: var(--press-duration);
+    box-shadow: inset 0 2px 3px #43271138, 0 1px #82613761;
+}
+.record-password-keypad button:disabled {
+    cursor: wait;
+    color: #695441;
+    background: #e8dcc5;
+    box-shadow: none;
+    transition: none;
+}
 .record-password-keypad .record-password-command { color: var(--ink-soft); font: 13px var(--font-serif); }
 .record-password-delete svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.record-password-error .record-password-digits { animation: passwordShake 0.26s ease both; }
+.record-password-error .record-password-digits span { border-color: var(--stamp); }
+@media (prefers-reduced-motion: no-preference) {
+    .record-password-keypad button:active:enabled { transform: translateY(var(--press-depth)); }
+    .record-password-error .record-password-digits { animation: passwordShake 210ms ease-out both; }
+}
 
 .data-import-confirm-card { padding: 32px 38px 36px; text-align: center; }
 .data-import-confirm-seal {
@@ -2129,7 +2297,6 @@ dialog.feedback-dialog.entry-sheet {
 .data-import-success-actions { display: grid; }
 .data-import-success-actions .data-import-success-close,
 .record-delete-dialog-success .record-delete-dialog-close { color: var(--paper-50); border-color: rgba(45, 56, 34, 0.56); background: linear-gradient(180deg, #596747, #35422b); }
-.data-import-success-actions .data-import-success-close:hover,
 
 .record-delete-dialog-card { padding: 32px 38px 36px; text-align: center; }
 .record-delete-dialog-seal {
@@ -2258,23 +2425,36 @@ dialog.feedback-dialog-with-guide.entry-sheet { width: min(560px, calc(100% - 32
 .profile-owner-dialog-actions .profile-owner-dialog-submit { color: var(--paper-50); border-color: rgba(45, 56, 34, 0.56); background: linear-gradient(180deg, #596747, #35422b); }
 
 .operation-progress {
+    position: relative;
     min-width: 0;
-    padding: 12px 16px;
-    border: 1px solid var(--hairline);
+    padding: 10px 16px 14px 20px;
+    border: 1px solid #a8875b;
+    border-radius: 3px 6px 6px 3px;
     color: var(--ink);
-    background: var(--paper-50);
+    background: linear-gradient(90deg, transparent 8px, #a248343d 8px 9px, transparent 9px),
+        var(--paper-grain), linear-gradient(153deg, #fffbed, #f5e8c9);
     font: 14px/1.5 var(--font-serif);
     overflow-wrap: anywhere;
 }
 .operation-progress-floating {
     position: fixed;
-    inset: auto 16px max(16px, env(safe-area-inset-bottom)) auto;
+    inset: auto max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) auto;
     z-index: 2000;
-    width: min(380px, calc(100vw - 32px));
+    width: min(380px, calc(100vw - max(16px, env(safe-area-inset-left)) - max(16px, env(safe-area-inset-right))));
     max-height: calc(100dvh - 32px);
     margin: 0;
     overflow-y: auto;
-    box-shadow: var(--soft-shadow);
+    overscroll-behavior: contain;
+    box-shadow: inset 1px 1px #fffef8, 0 2px #caae80, var(--shadow-lift);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .operation-progress-floating {
+        transition: opacity 160ms ease-out, translate 160ms var(--ease-settle);
+    }
+    @starting-style {
+        .operation-progress-floating { opacity: 0; translate: 0 6px; }
+    }
 }
 .operation-progress-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .operation-progress-actions { display: flex; flex: none; gap: 8px; }
@@ -2282,25 +2462,44 @@ dialog.feedback-dialog-with-guide.entry-sheet { width: min(560px, calc(100% - 32
 .operation-progress [hidden] { display: none; }
 .operation-progress p { margin: 6px 0; color: var(--ink-soft); }
 .operation-progress .operation-progress-detail { margin-bottom: 0; font-variant-numeric: tabular-nums; }
-.operation-progress progress { display: block; width: 100%; height: 10px; border: 0; border-radius: 2px; overflow: hidden; background: var(--paper-200); accent-color: var(--green); }
+.operation-progress-track { position: relative; overflow: hidden; border-radius: 2px; }
+.operation-progress progress {
+    display: block;
+    width: 100%;
+    height: 8px;
+    appearance: none;
+    border: 0;
+    background: var(--paper-200);
+    accent-color: var(--green);
+}
 .operation-progress progress::-webkit-progress-bar { background: var(--paper-200); }
 .operation-progress progress::-webkit-progress-value { background: var(--green); }
 .operation-progress progress::-moz-progress-bar { background: var(--green); }
-.operation-progress progress:indeterminate {
-    background: repeating-linear-gradient(110deg, var(--paper-200) 0 14px, var(--brass-300) 14px 28px);
-    background-size: 200% 100%;
-    animation: operationProgressPending 2s linear infinite;
-}
+.operation-progress progress:indeterminate { background: repeating-linear-gradient(110deg, #dfcdab 0 8px, #c3a377 8px 16px); }
 .operation-progress progress:indeterminate::-webkit-progress-bar { background: transparent; }
+.operation-progress progress:indeterminate::-moz-progress-bar { background: transparent; }
+
+/* 未知长度只移动一小段反光。交给浏览器后，静态斜纹配合明确说明。 */
+@media (prefers-reduced-motion: no-preference) {
+    .operation-progress:not([data-state]) .operation-progress-track:has(progress:indeterminate:not([hidden]))::after {
+        content: "";
+        position: absolute;
+        inset: 0 68% 0 0;
+        background: linear-gradient(95deg, transparent, #80562b8c, transparent);
+        animation: operationProgressPending 1800ms ease-in-out infinite;
+    }
+}
+@keyframes operationProgressPending {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(320%); }
+}
 .operation-progress[data-state="error"] { border-color: var(--stamp); }
 .operation-progress[data-state="error"] [data-progress-message] { color: var(--stamp); }
-@keyframes operationProgressPending { to { background-position: -100% 0; } }
-@media (prefers-reduced-motion: reduce) { .operation-progress progress:indeterminate { animation: none; } }
 
 @keyframes passwordShake {
     0%, 100% { transform: translateX(0); }
-    30% { transform: translateX(-6px); }
-    70% { transform: translateX(6px); }
+    28% { transform: translateX(-3px); }
+    68% { transform: translateX(2px); }
 }
 
 @media (max-width: 800px) {
@@ -2308,16 +2507,8 @@ dialog.feedback-dialog-with-guide.entry-sheet { width: min(560px, calc(100% - 32
     .record-editor-section + .record-editor-section { padding: 20px 0 0; border-left: 0; border-top: 1px dashed var(--hairline); }
 }
 
-@media (hover: none) and (pointer: coarse) {
-    .record-editor::backdrop {
-        -webkit-backdrop-filter: none;
-        backdrop-filter: none;
-    }
-}
-
 @media (max-width: 540px) {
     dialog.record-editor.is-body-fullscreen { --editor-page-inset: 16px; }
-    .record-editor::backdrop { backdrop-filter: none; }
     dialog.record-password.entry-sheet,
     dialog.data-import-confirm.entry-sheet,
     dialog.data-import-success.entry-sheet,
@@ -2409,6 +2600,26 @@ dialog.feedback-dialog-with-guide.entry-sheet { width: min(560px, calc(100% - 32
 @media (max-width: 360px) {
     .record-editor-grid { grid-template-columns: minmax(0, 1fr); }
     .record-editor-format { display: none; }
+}
+
+@media (max-height: 540px) and (min-width: 500px) {
+    dialog.record-password.entry-sheet { width: min(640px, calc(100% - 24px)); }
+    .record-password .record-password-card {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        align-content: center;
+        column-gap: 24px;
+        padding: 16px 20px;
+    }
+    .record-password .record-password-close { top: 12px; right: calc(50% + 12px); }
+    .record-password .record-password-seal { width: 44px; height: 44px; margin: 0 auto 6px; }
+    .record-password h2 { font-size: 21px; }
+    .record-password .record-password-note { margin: 6px 0 10px; line-height: 1.5; }
+    .record-password-digits { gap: 5px; }
+    .record-password-digits span { height: 36px; }
+    .record-password-status { margin: 7px 0 0; }
+    .record-password-keypad { grid-area: 1 / 2 / 6; align-self: center; gap: 8px; }
+    .record-password-keypad button { height: clamp(44px, 13dvh, 54px); }
 }
 
 @media (max-height: 520px) {

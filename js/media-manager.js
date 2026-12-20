@@ -249,7 +249,11 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
         } finally {
             busy = false;
             syncControls();
-            if (payload) dialog.querySelector('[data-media-refresh]').focus();
+            // 加载时全部控件暂时禁用，浏览器会把焦点退回页面。保留用户主动移到的焦点。
+            const lostFocus = document.activeElement === document.body || document.activeElement === dialog;
+            if (dialog.open && (payload || stale || lostFocus)) {
+                dialog.querySelector(payload || stale ? '[data-media-refresh]' : '[data-media-close]').focus({ preventScroll: true });
+            }
         }
     }
 

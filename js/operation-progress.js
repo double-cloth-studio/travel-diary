@@ -57,23 +57,32 @@ export function createOperationProgress(title) {
     root.className = 'operation-progress operation-progress-floating';
     root.setAttribute('aria-label', title);
     root.innerHTML = `<div class="operation-progress-heading"><strong data-progress-title></strong><div class="operation-progress-actions"><button type="button" class="paper-button" data-progress-cancel>取消</button><button type="button" class="paper-button" data-progress-dismiss aria-label="关闭进度提示" hidden>关闭</button></div></div>
-        <p data-progress-message role="status" aria-live="polite" aria-atomic="true"></p>
-        <progress max="100" aria-label="${title}" data-progress-bar></progress>
+        <p data-progress-message aria-hidden="true"></p>
+        <span class="sr-only" data-progress-status role="status" aria-live="polite" aria-atomic="true"></span>
+        <div class="operation-progress-track"><progress max="100" data-progress-bar></progress></div>
         <p class="operation-progress-detail" data-progress-detail></p>`;
     root.querySelector('[data-progress-title]').textContent = title;
     const message = root.querySelector('[data-progress-message]');
+    const status = root.querySelector('[data-progress-status]');
     const bar = root.querySelector('[data-progress-bar]');
+    bar.setAttribute('aria-label', title);
     const detail = root.querySelector('[data-progress-detail]');
     const dismiss = root.querySelector('[data-progress-dismiss]');
     const cancelButton = root.querySelector('[data-progress-cancel]');
     const controller = new AbortController();
     let timer;
     let finished = false;
-    let lastAnnouncement = '';
     let lastRender = 0;
     let shown = false;
     let removed = false;
     let modalHost;
+    // 画面只展示一份精确数值。读屏按阶段和里程碑播报，避免每个分块都打断用户。
+    function announce(text, percent = null) {
+        if (message.textContent !== text) message.textContent = text;
+        const reading = percent === null ? text : `${text} ${Math.floor(percent / 10) * 10}%`;
+        if (status.textContent !== reading) status.textContent = reading;
+    }
+
     function releaseModal() {
         modalHost?.removeEventListener?.('close', moveToPage);
         modalHost = undefined;
@@ -81,25 +90,24 @@ export function createOperationProgress(title) {
     function moveToPage() {
         releaseModal();
         if (removed) return;
-        // 密码窗口关闭后，完成或错误提示仍需留在可见页面上。
-        document.body.append(root);
-        if (typeof root.showPopover === 'function') root.showPopover();
-    }
-    function show() {
-        if (shown || removed) return;
-        shown = true;
-        const activeModal = document.querySelector('dialog[open]');
+        // 多层对话框逐层返回时，取消与关闭操作仍须留在当前可交互的窗口。
+        // Tab 到浏览器工具栏时 activeElement 会退回 body，通过页角的原生遮罩定位顶层窗口。
+        const activeModal = document.activeElement?.closest?.('dialog[open]')
+            || document.elementFromPoint?.(0, 0)?.closest('dialog[open]')
+            || document.querySelector('dialog[open]');
         const host = activeModal?.open ? activeModal : document.body;
         host.append(root);
         if (host === activeModal) {
             modalHost = activeModal;
             modalHost.addEventListener?.('close', moveToPage);
         }
-        // 实际处理开始后才显示；挂在此时的 dialog 下以保留模态期间的交互能力。
-        if (typeof root.showPopover === 'function') {
-            root.setAttribute('popover', 'manual');
-            root.showPopover();
-        }
+        if (typeof root.showPopover === 'function') root.showPopover();
+    }
+    function show() {
+        if (shown || removed) return;
+        shown = true;
+        if (typeof root.showPopover === 'function') root.setAttribute('popover', 'manual');
+        moveToPage();
     }
     function remove() { removed = true; clearTimeout(timer); releaseModal(); root.remove?.(); }
     dismiss.addEventListener('click', remove);
@@ -111,7 +119,7 @@ export function createOperationProgress(title) {
         if (finished || cancelButton.disabled) return;
         controller.abort(new DOMException('操作已取消。', 'AbortError'));
         cancelButton.disabled = true;
-        message.textContent = '正在取消…';
+        announce('正在取消…');
         detail.textContent = '正在停止传输或处理…';
         bar.removeAttribute('value');
     }
@@ -119,10 +127,9 @@ export function createOperationProgress(title) {
     function phase(text) {
         if (finished || controller.signal.aborted) return;
         show();
-        message.textContent = text;
+        announce(text);
         bar.removeAttribute?.('value');
         detail.textContent = '正在处理…';
-        lastAnnouncement = '';
         lastRender = 0;
     }
     function update(loaded, total, text = '正在处理…', unit = 'bytes') {
@@ -136,19 +143,17 @@ export function createOperationProgress(title) {
         if (known) bar.value = percent;
         else bar.removeAttribute?.('value');
         const amounts = unit === 'files'
-            ? `${loaded} / ${total} 项`
+            ? (known ? `${loaded} / ${total} 项` : `${loaded} 项`)
             : `${formatProgressBytes(loaded)}${known ? ` / ${formatProgressBytes(total)}` : ''}`;
         detail.textContent = `${percent === null ? '' : `${percent}% · `}${amounts}`;
-        // 视觉数值持续更新，读屏仅播报阶段与每 10% 的里程碑。
-        const announcement = `${text}${percent === null ? '' : ` ${Math.floor(percent / 10) * 10}%`}`;
-        if (announcement !== lastAnnouncement) { message.textContent = announcement; lastAnnouncement = announcement; }
+        announce(text, percent);
     }
     function finish(text, failed = false) {
         if (finished) return;
         finished = true;
         const cancelled = controller.signal.aborted;
         root.setAttribute('data-state', cancelled ? 'cancelled' : failed ? 'error' : 'complete');
-        message.textContent = cancelled ? '操作已取消。' : text;
+        announce(cancelled ? '操作已取消。' : text);
         if (failed || cancelled) bar.removeAttribute?.('value');
         else bar.value = 100;
         bar.hidden = failed || cancelled;

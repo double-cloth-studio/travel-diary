@@ -96,8 +96,18 @@ test('多图预览不把 Base64 写入 DOM，并降低移动端重绘开销', ()
     assert.doesNotMatch(recordEditorJs, /<img src="data:image\/\$\{/);
     assert.doesNotMatch(recordEditorJs, /const previewUrl = URL\.createObjectURL\(file\);\s*pendingPreviews/);
     assert.match(recordEditorJs, /existing = new Map/);
-    assert.match(entrySheetCss, /@media \(max-width: 540px\)[\s\S]*\.record-editor::backdrop \{ backdrop-filter: none; \}/);
-    assert.match(entrySheetCss, /@media \(hover: none\) and \(pointer: coarse\)[\s\S]*\.record-editor::backdrop\s*\{[\s\S]*backdrop-filter: none;/);
+    // 所有视口、所有纸质弹窗都不再模糊整屏，包括触屏和窄屏编辑器。
+    assert.match(entrySheetCss, /dialog\.entry-sheet::backdrop\s*{[^}]*backdrop-filter: none;/);
+    assert.doesNotMatch(entrySheetCss, /::backdrop\s*{[^}]*backdrop-filter:\s*blur/);
+});
+
+test('弹窗和进度只移动小面积表面，关闭后遮罩不拦截输入', () => {
+    assert.match(entrySheetCss, /dialog\.entry-sheet:not\(\[open\]\)::backdrop { pointer-events: none; }/);
+    assert.match(entrySheetCss, /display 150ms allow-discrete, overlay 150ms allow-discrete/);
+    assert.match(entrySheetCss, /@starting-style\s*{\s*dialog\.entry-sheet\[open\] { opacity: 0; translate: 0 8px; }/);
+    assert.match(entrySheetCss, /@media \(prefers-reduced-motion: reduce\) {\s*dialog\.entry-sheet, dialog\.entry-sheet::backdrop { transition: none !important;/);
+    assert.match(entrySheetCss, /@media \(prefers-reduced-motion: no-preference\) {\s*\.operation-progress:not\(\[data-state\]\)[^{]*::after\s*{[^}]*animation: operationProgressPending/);
+    assert.match(entrySheetCss, /@keyframes operationProgressPending {\s*from { transform: translateX\(-100%\); }\s*to { transform: translateX\(320%\); }/);
 });
 
 test('日记媒体列表显示压缩预览并懒加载，查看器保留原文件', () => {

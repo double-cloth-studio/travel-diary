@@ -516,7 +516,11 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
         } finally {
             busy = false;
             syncControls();
-            if (payload) dialog.querySelector('[data-recycle-refresh]').focus();
+            // 加载时全部控件暂时禁用，浏览器会把焦点退回页面。保留用户主动移到的焦点。
+            const lostFocus = document.activeElement === document.body || document.activeElement === dialog;
+            if (dialog.open && (payload || stale || lostFocus)) {
+                dialog.querySelector(payload || stale ? '[data-recycle-refresh]' : '[data-recycle-close]').focus({ preventScroll: true });
+            }
         }
     }
     function close() {

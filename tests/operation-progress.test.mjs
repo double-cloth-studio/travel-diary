@@ -81,6 +81,55 @@ test('数值进度、未知长度和服务器等待阶段切换正确，失败�
     assert.equal(root.removed, true);
 });
 
+test('精确进度只显示一次，读屏使用独立的十分位播报，未知文件总数不显示比例', t => {
+    const nodes = installEnvironment(t);
+    const progress = createOperationProgress('整理 "旅途"');
+    progress.update(37, 100, '正在整理…', 'files');
+    const root = nodes[0];
+    const message = root.querySelector('[data-progress-message]');
+    const status = root.querySelector('[data-progress-status]');
+    const bar = root.querySelector('[data-progress-bar]');
+    const detail = root.querySelector('[data-progress-detail]');
+    assert.equal(bar.attributes['aria-label'], '整理 "旅途"');
+    assert.equal(bar.value, 37);
+    assert.equal(message.textContent, '正在整理…');
+    assert.equal(status.textContent, '正在整理… 30%');
+    assert.match(root.innerHTML, /data-progress-status role="status" aria-live="polite" aria-atomic="true"/);
+    assert.equal(detail.textContent, '37% · 37 / 100 项');
+    progress.phase('正在核对…');
+    progress.update(42, undefined, '正在核对…', 'files');
+    assert.equal(bar.value, undefined);
+    assert.equal(detail.textContent, '42 项');
+    assert.equal(status.textContent, '正在核对…');
+    progress.handOff();
+    assert.equal(status.textContent, '已交给浏览器下载');
+    assert.equal(bar.value, undefined);
+    progress.remove();
+});
+
+test('多层对话框的进度跟随当前焦点，返回上层后仍可以取消', t => {
+    const nodes = installEnvironment(t);
+    const early = document.createElement('dialog');
+    const current = document.createElement('dialog');
+    early.open = current.open = true;
+    document.querySelector = () => early;
+    // 焦点暂时位于浏览器工具栏，较早挂载的窗口仍为打开状态。
+    document.activeElement = document.body;
+    document.elementFromPoint = () => ({ closest: () => current });
+    const progress = createOperationProgress('核对照片');
+    progress.phase('正在读取…');
+    const root = nodes.at(-1);
+    assert.equal(root.parentNode, current);
+    current.open = false;
+    document.activeElement = { closest: () => early };
+    current.events.close();
+    assert.equal(root.parentNode, early);
+    root.querySelector('[data-progress-cancel]').events.click();
+    assert.equal(progress.signal.aborted, true);
+    assert.equal(root.querySelector('[data-progress-status]').textContent, '正在取消…');
+    progress.remove();
+});
+
 test('模态窗口内的进度也进入悬浮顶层，完成提示仍可关闭', t => {
     const nodes = installEnvironment(t);
     const modal = { open: true, append(child) { child.parentNode = this; } };
