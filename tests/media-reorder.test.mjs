@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadBrowserModule } from './helpers/browser-modules.mjs';
 
-const { moveMediaGroup, selectedMediaGroups, mediaDragKeys } = await loadBrowserModule(new URL('../js/record-editor.js', import.meta.url), '\nexport { moveMediaGroup, selectedMediaGroups, mediaDragKeys };');
+const { moveMediaGroup, selectedMediaGroups, mediaDragKeys, mediaDropTarget, mediaScrollStep } = await loadBrowserModule(
+    new URL('../js/record-editor.js', import.meta.url),
+    '\nexport { moveMediaGroup, selectedMediaGroups, mediaDragKeys, mediaDropTarget, mediaScrollStep };'
+);
 
 test('拖动手柄只合并连续选中的附件，保留未选附件之间的间隔', () => {
     const order = ['photo:1', 'video:1', 'upload:1', 'photo:2', 'video:2', 'photo:3'];
@@ -46,4 +49,45 @@ test('全选、空选择及无效落点保持顺序', () => {
     assert.deepEqual(moveMediaGroup(order, new Set(order)), order);
     assert.deepEqual(moveMediaGroup(order, new Set(), 'a'), order);
     assert.deepEqual(moveMediaGroup(order, new Set(['a']), 'missing'), order);
+});
+
+test('插入线以真实行中点为界，保留拖动组占位并支持提前滚动和末尾落点', () => {
+    const rows = [[-64, 88], [24, 146], [388, 88]].map(([top, height]) => ({
+        getBoundingClientRect: () => ({ top, height })
+    }));
+    assert.equal(mediaDropTarget([], 0), null);
+    assert.equal(mediaDropTarget(rows, -21), rows[0]);
+    assert.equal(mediaDropTarget(rows, -20), rows[1]);
+    assert.equal(mediaDropTarget(rows, 96.8), rows[1]);
+    assert.equal(mediaDropTarget(rows, 96.8 + 4), rows[2]);
+    assert.equal(mediaDropTarget(rows, 268), rows[2]);
+    assert.equal(mediaDropTarget(rows, 432), null);
+});
+
+test('长附件列表每次定位至多读取对数级行位置，顺序与逐行查找相同', () => {
+    let reads = 0;
+    let top = -9000;
+    const rows = Array.from({ length: 290 }, (_, index) => {
+        const rect = { top, height: 60 + (index % 7) * 12.5 };
+        top += rect.height;
+        return { mid: rect.top + rect.height / 2, getBoundingClientRect() { reads++; return rect; } };
+    });
+    for (const y of [-1e5, ...rows.map(row => row.mid), 1e5]) {
+        reads = 0;
+        assert.equal(mediaDropTarget(rows, y), rows.find(row => row.mid > y) ?? null);
+        assert.ok(reads <= 9);
+    }
+});
+
+test('边缘自动滚动双向对称，兼顾小视口、高刷新率和超长帧', () => {
+    const bounds = { top: 100, bottom: 420, height: 320 };
+    const frame = 1000 / 60;
+    assert.equal(mediaScrollStep(156, bounds, frame), 0);
+    assert.equal(mediaScrollStep(364, bounds, frame), 0);
+    assert.equal(mediaScrollStep(405, bounds, frame / 4), 3);
+    assert.equal(mediaScrollStep(365, bounds, frame / 4), 1);
+    assert.equal(mediaScrollStep(100, bounds, frame), -14);
+    assert.equal(mediaScrollStep(460, bounds, frame), 16);
+    assert.equal(mediaScrollStep(60, bounds, 300), -31);
+    assert.equal(mediaScrollStep(146, { top: 100, bottom: 176, height: 76 }, frame), 0);
 });

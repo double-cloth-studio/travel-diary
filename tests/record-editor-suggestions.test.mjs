@@ -13,7 +13,7 @@ function installEditor(t) {
         addEventListener(type, handler) { if (type === 'keydown') handlers.push(handler); },
         querySelectorAll() { return []; }
     };
-    globalThis.document = { createElement: () => dialog, body: { append() {} } };
+    globalThis.document = Object.assign(new EventTarget(), { createElement: () => dialog, body: { append() {} } });
     globalThis.window = { addEventListener() {} };
     globalThis.ResizeObserver = class { constructor() {} };
     createRecordEditor(() => {});

@@ -126,6 +126,27 @@ function mediaDragKeys(order, selected, key) {
     return new Set(selectedMediaGroups(order, selected).find(group => group.includes(key)) ?? [key]);
 }
 
+// 列表按视觉顺序竖排，按各行真实中点二分。可变高度、组合手柄及滚动位置不依赖估算行高。
+function mediaDropTarget(rows, y) {
+    let start = 0;
+    let end = rows.length;
+    while (start < end) {
+        const middle = Math.floor((start + end) / 2);
+        const rect = rows[middle].getBoundingClientRect();
+        if (y < rect.top + rect.height / 2) end = middle;
+        else start = middle + 1;
+    }
+    return rows[start] ?? null;
+}
+
+function mediaScrollStep(y, bounds, elapsed) {
+    const edge = Math.min(56, bounds.height / 3);
+    const distance = y < bounds.top + edge ? y - bounds.top - edge : Math.max(0, y - bounds.bottom + edge);
+    // 按实际时间换算速度，避免高刷新率下跳过多行，切回标签页时限制单帧步长。
+    const step = Math.min(16, Math.abs(distance) / 4) * Math.min(32, elapsed) / (1000 / 60);
+    return Math.sign(distance) * Math.max(1, Math.round(step));
+}
+
 function mediaDragIcon() {
     return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg>';
 }
@@ -570,6 +591,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
     }
 
     function renderExistingMedia() {
+        if (mediaDrag) finishMediaDrag();
         let mediaIndex = 0;
         const list = dialog.querySelector('[data-editor-existing-media]');
         const items = orderedMedia();
@@ -687,12 +709,19 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
     }
 
     function updateMediaHandleSizes() {
-        const rows = new Map([...dialog.querySelectorAll('[data-media-key]')].map(row => [row.dataset.mediaKey, row]));
-        dialog.querySelectorAll('[data-media-drag-end]').forEach(handle => {
-            const first = handle.closest('li').getBoundingClientRect();
-            const last = rows.get(handle.dataset.mediaDragEnd)?.getBoundingClientRect();
-            if (last) handle.style.height = `${last.bottom - first.top}px`;
-        });
+        const handles = [...dialog.querySelectorAll('[data-media-drag-end]')];
+        if (handles.length) {
+            const rows = new Map([...dialog.querySelectorAll('[data-media-key]')].map(row => [row.dataset.mediaKey, row]));
+            const sizes = handles.map(handle => {
+                const first = handle.closest('li').getBoundingClientRect();
+                const last = rows.get(handle.dataset.mediaDragEnd)?.getBoundingClientRect();
+                return last ? `${last.bottom - first.top}px` : '';
+            });
+            handles.forEach((handle, index) => {
+                if (handle.style.height !== sizes[index]) handle.style.height = sizes[index];
+            });
+        }
+        scheduleMediaDrag();
     }
 
     function mediaHandleFor(key) {
@@ -700,62 +729,97 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         return row && dialog.querySelector(`[data-media-key="${CSS.escape(row.dataset.mediaDragStart)}"] [data-media-drag]`);
     }
 
-    function updateMediaDragTarget() {
-        if (!mediaDrag?.active) return;
-        const drag = mediaDrag;
-        const scroll = dialog.querySelector('.record-editor-scroll');
-        const bounds = scroll.getBoundingClientRect();
-        drag.valid = drag.x >= bounds.left && drag.x <= bounds.right
-            && drag.y >= bounds.top - 44 && drag.y <= bounds.bottom + 44;
-        drag.targets.clear();
-        dialog.querySelectorAll('.is-drop-before, .is-drop-after').forEach(row => row.classList.remove('is-drop-before', 'is-drop-after'));
-        if (!drag.valid) return;
-        const list = dialog.querySelector('[data-editor-existing-media]');
-        const rows = [...list.children];
-        if (!rows.some(row => drag.keys.has(row.dataset.mediaKey))) return;
-        const remaining = rows.filter(row => !drag.keys.has(row.dataset.mediaKey));
-        const before = remaining.find(row => {
-            const rect = row.getBoundingClientRect();
-            return drag.y < rect.top + rect.height / 2;
-        });
-        drag.targets.set('all', before?.dataset.mediaKey ?? null);
-        (before || remaining.at(-1))?.classList.add(before ? 'is-drop-before' : 'is-drop-after');
-        drag.badge.style.top = `${Math.max(bounds.top, Math.min(drag.y + 16, bounds.bottom - 36))}px`;
+    function startMediaDrag(drag) {
+        drag.active = true;
+        drag.scroll = dialog.querySelector('.record-editor-scroll');
+        drag.sources = [];
+        drag.rows = [];
+        for (const row of dialog.querySelector('[data-editor-existing-media]').children) {
+            if (drag.keys.has(row.dataset.mediaKey)) {
+                drag.sources.push(row);
+                row.classList.add('is-media-drag-source');
+            } else drag.rows.push(row);
+        }
+        const badge = document.createElement('div');
+        badge.className = 'media-drag-badge';
+        badge.setAttribute('aria-hidden', 'true');
+        badge.hidden = true;
+        const name = drag.sources[0]?.querySelector('.media-file-name')?.textContent || '';
+        badge.textContent = `移动 ${drag.keys.size} 项 · ${name}`;
+        dialog.append(badge);
+        drag.badge = badge;
     }
 
-    function scrollMediaDrag() {
-        if (!mediaDrag?.active) return;
-        const scroll = dialog.querySelector('.record-editor-scroll');
-        const bounds = scroll.getBoundingClientRect();
-        if (mediaDrag.valid) {
-            const edge = 56;
-            const speed = mediaDrag.y < bounds.top + edge ? -Math.min(16, (bounds.top + edge - mediaDrag.y) / 4)
-                : mediaDrag.y > bounds.bottom - edge ? Math.min(16, (mediaDrag.y - bounds.bottom + edge) / 4) : 0;
-            if (speed) {
-                scroll.scrollTop += speed;
-                updateMediaDragTarget();
-            }
-        }
+    function scheduleMediaDrag() {
+        if (!mediaDrag?.active || mediaDrag.frame !== undefined) return;
         mediaDrag.frame = requestAnimationFrame(scrollMediaDrag);
+    }
+
+    function updateMediaDragTarget(drag, bounds, delta) {
+        drag.valid = drag.x >= bounds.left && drag.x <= bounds.right
+            && drag.y >= bounds.top - 44 && drag.y <= bounds.bottom + 44
+            && drag.sources.length === drag.keys.size && drag.rows.length > 0;
+        // 根据即将发生的滚动求落点，避免滚动写入后同步回读布局。
+        const before = drag.valid ? mediaDropTarget(drag.rows, drag.y + delta) : null;
+        drag.beforeKey = before?.dataset.mediaKey ?? null;
+        return before || (drag.valid ? drag.rows.at(-1) : null);
+    }
+
+    function scrollMediaDrag(time) {
+        const drag = mediaDrag;
+        if (!drag?.active) return;
+        drag.frame = undefined;
+        const { scroll, badge } = drag;
+        const bounds = scroll.getBoundingClientRect();
+        const top = scroll.scrollTop;
+        // 缩放后的 scrollTop 可以是小数，碰到实际边界时停止排帧。
+        const step = top === drag.lastTop ? 0 : mediaScrollStep(drag.y, bounds, time - (drag.lastTime ?? time - 1000 / 60));
+        const delta = step ? Math.max(0, Math.min(scroll.scrollHeight - scroll.clientHeight, top + step)) - top : 0;
+        const target = updateMediaDragTarget(drag, bounds, delta);
+        const marker = drag.beforeKey === null ? 'is-drop-after' : 'is-drop-before';
+
+        if (target !== drag.target || marker !== drag.marker) {
+            drag.target?.classList.remove(drag.marker);
+            target?.classList.add(marker);
+            drag.target = target;
+            drag.marker = marker;
+        }
+        badge.hidden = !drag.valid;
+        if (drag.valid) {
+            const width = Math.min(212, bounds.width - 24);
+            const x = Math.max(bounds.left + 12, drag.x - width - 18);
+            const y = Math.max(bounds.top + 6, Math.min(drag.y + 16, bounds.bottom - 48));
+            badge.style.width = `${width}px`;
+            badge.style.transform = `translate(${x}px, ${y}px)`;
+        }
+        if (drag.valid && delta) {
+            drag.lastTop = top;
+            drag.lastTime = time;
+            scroll.scrollTop = top + delta;
+            scheduleMediaDrag();
+        } else {
+            drag.lastTop = undefined;
+            drag.lastTime = undefined;
+        }
     }
 
     function finishMediaDrag(commit = false) {
         const drag = mediaDrag;
         if (!drag) return;
         mediaDrag = null;
-        cancelAnimationFrame(drag.frame);
+        if (drag.frame !== undefined) cancelAnimationFrame(drag.frame);
+        // 松手可能早于排队的帧。以 pointerup 的坐标重新命中，不补绘已经结束的拖动。
+        if (commit && drag.active) updateMediaDragTarget(drag, drag.scroll.getBoundingClientRect(), 0);
         drag.badge?.remove();
         dialog.classList.remove('is-media-dragging');
-        dialog.querySelectorAll('.is-media-drag-source, .is-drop-before, .is-drop-after').forEach(row => {
-            row.classList.remove('is-media-drag-source', 'is-drop-before', 'is-drop-after');
-        });
+        drag.sources?.forEach(row => row.classList.remove('is-media-drag-source'));
+        drag.target?.classList.remove(drag.marker);
         if (dialog.hasPointerCapture(drag.id)) dialog.releasePointerCapture(drag.id);
         let changed = false;
-        if (commit && drag.active && drag.valid && !saved && !busy && !readingPhotos) {
-            for (const beforeKey of drag.targets.values()) {
-                const order = orderedMedia().map(item => item.key);
-                const next = moveMediaGroup(order, drag.keys, beforeKey);
-                if (next.every((key, index) => key === order[index])) continue;
+        if (commit && drag.valid && !saved && !busy && !readingPhotos) {
+            const order = orderedMedia().map(item => item.key);
+            const next = moveMediaGroup(order, drag.keys, drag.beforeKey);
+            if (next.some((key, index) => key !== order[index])) {
                 const active = new Set(order);
                 let index = 0;
                 // 待恢复文件保留原来的槽位，拖动只重排当前可见文件。
@@ -1389,7 +1453,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         if (['photo_folder', 'photos', 'video_folder', 'videos', 'date', 'locality', 'syncMediaFiles'].includes(event.target.name)) renderExistingMedia();
     });
     dialog.addEventListener('scroll', event => {
-        if (mediaDrag?.active && event.target.matches('.record-editor-scroll')) updateMediaDragTarget();
+        if (event.target === mediaDrag?.scroll) scheduleMediaDrag();
         if (!event.target.matches('[data-editor-source]')) return;
         const highlight = dialog.querySelector('[data-editor-highlight]');
         highlight.scrollTop = event.target.scrollTop;
@@ -1404,7 +1468,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             const key = handle.closest('[data-media-key]').dataset.mediaKey;
             const keys = mediaDragKeys(orderedMedia().map(item => item.key), selectedMedia, key);
             mediaDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, startY: event.clientY,
-                key, keys, active: false, targets: new Map() };
+                key, keys, active: false };
             handle.focus({ preventScroll: true });
             dialog.setPointerCapture(event.pointerId);
             return;
@@ -1432,21 +1496,9 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             mediaDrag.x = event.clientX;
             mediaDrag.y = event.clientY;
             if (!mediaDrag.active && Math.abs(event.clientY - mediaDrag.startY) > POINTER_MOVE_TOLERANCE) {
-                mediaDrag.active = true;
-                dialog.classList.add('is-media-dragging');
-                dialog.querySelectorAll('[data-media-key]').forEach(row => {
-                    row.classList.toggle('is-media-drag-source', mediaDrag.keys.has(row.dataset.mediaKey));
-                });
-                const badge = document.createElement('div');
-                badge.className = 'media-drag-badge';
-                badge.setAttribute('aria-hidden', 'true');
-                badge.textContent = `正在移动 ${mediaDrag.keys.size} 项`;
-                badge.style.left = `${dialog.getBoundingClientRect().left + 16}px`;
-                dialog.append(badge);
-                mediaDrag.badge = badge;
-                mediaDrag.frame = requestAnimationFrame(scrollMediaDrag);
+                startMediaDrag(mediaDrag);
             }
-            updateMediaDragTarget();
+            scheduleMediaDrag();
             return;
         }
         if (!autocompletePointer || event.pointerId !== autocompletePointer.id) return;
@@ -1456,7 +1508,6 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         if (mediaDrag && event.pointerId === mediaDrag.id) {
             mediaDrag.x = event.clientX;
             mediaDrag.y = event.clientY;
-            updateMediaDragTarget();
             finishMediaDrag(true);
             return;
         }
@@ -1474,6 +1525,9 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         if (mediaDrag && event.pointerId === mediaDrag.id) finishMediaDrag();
     });
     window.addEventListener('blur', () => finishMediaDrag());
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) finishMediaDrag();
+    });
     dialog.addEventListener('close', () => finishMediaDrag());
     dialog.addEventListener('paste', event => {
         if (!event.target.closest('[data-editor-rich]') || saved || busy) return;

@@ -1609,15 +1609,44 @@ a.media-file-link:hover .media-file-name { text-decoration: underline; text-unde
 .record-editor.is-media-dragging * { cursor: grabbing; }
 .record-editor.is-media-dragging,
 .record-editor.is-media-dragging * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-.record-editor .media-file-list > li.is-media-drag-source { background: var(--paper-100); }
-.record-editor .media-file-list > li.is-media-drag-source > * { opacity: 0.5; }
-.record-editor-existing-media > li.is-drop-before,
-.record-editor-existing-media > li.is-drop-after { position: relative; }
+.record-editor .media-file-list > li.is-media-drag-source {
+    background: repeating-linear-gradient(135deg, #76532409 0 2px, transparent 2px 7px), #b9996121;
+    box-shadow: inset 0 2px 4px #53361718;
+}
+.record-editor .media-file-list > li.is-media-drag-source > * { opacity: .46; }
 .record-editor-existing-media > li.is-drop-before::before,
-.record-editor-existing-media > li.is-drop-after::after { content: ''; position: absolute; z-index: 1; inset-inline: 0; height: 2px; background: var(--stamp); pointer-events: none; }
-.record-editor-existing-media > li.is-drop-before::before { top: 0; }
-.record-editor-existing-media > li.is-drop-after::after { bottom: 0; }
-.media-drag-badge { position: fixed; z-index: 2; padding: 7px 12px; border: 1px solid var(--hairline); border-radius: 4px; color: var(--paper-50); background: var(--stamp); font-size: 13px; pointer-events: none; }
+.record-editor-existing-media > li.is-drop-after::after {
+    content: '';
+    position: absolute;
+    z-index: 2;
+    inset-inline: 0;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--stamp);
+    box-shadow: 0 -1px #fff4c2, 0 1px 2px #6a381456;
+    pointer-events: none;
+}
+.record-editor-existing-media > li.is-drop-before::before { top: -2px; }
+.record-editor-existing-media > li.is-drop-after::after { bottom: -1px; }
+.media-drag-badge {
+    position: fixed;
+    z-index: 4;
+    inset: 0 auto auto 0;
+    padding: 9px 12px;
+    overflow: hidden;
+    border: 1px solid var(--paper-edge);
+    border-left: 4px solid var(--stamp);
+    border-radius: 2px;
+    color: var(--ink);
+    background: var(--paper-grain), linear-gradient(120deg, #fff9e8, #efdfbd);
+    box-shadow: inset 0 1px #fffdf1, 0 2px #bea27a, 1px 4px 5px #4a280f36, 4px 10px 16px #4a280f36;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 20px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    pointer-events: none;
+}
 .record-transfer.entry-sheet { width: min(680px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); margin: auto; padding: 0; overflow-y: auto; }
 .record-transfer-card { padding: clamp(20px, 5vw, 36px); }
 .management-dialog .record-transfer-card { display: flex; flex-direction: column; max-height: calc(100dvh - 34px); }
