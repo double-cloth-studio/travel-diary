@@ -60,7 +60,6 @@
 
 .ledger-view-option::after { content: ''; position: absolute; inset: -7px 0; }
 .ledger-view-option[aria-pressed="true"] { color: #632f21; font-weight: 600; }
-.ledger-view-option:hover { color: var(--ink); }
 .ledger-view-option:focus-visible { outline: 2px solid var(--stamp); outline-offset: 1px; }
 .ledger-view-hint { margin: 0 0 20px; color: var(--ink-soft); font-size: 13px; line-height: 1.8; }
 .ledger-trip-entry { color: var(--ink); text-decoration: none; }
@@ -466,10 +465,11 @@
     clip-path: inset(0 0 48% 0);
 }
 
-.ledger-entry:hover .record-paperclip,
 .ledger-entry:focus-visible .record-paperclip { opacity: 1; }
 
 @media (hover: hover) and (pointer: fine) {
+    .ledger-view-option:hover { color: var(--ink); }
+    .ledger-entry:hover .record-paperclip { opacity: 1; }
     .ledger-entry:hover { background-color: #fff9e777; }
 
     @media (prefers-reduced-motion: no-preference) {

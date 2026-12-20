@@ -312,8 +312,11 @@
     /* 斜向纸带的透明区域也会参与溢出计算；只在书本外层裁绘，留出右侧书签空间。 */
     .journal-shell {
         --book-height: min(820px, calc(100dvh - clamp(44px, 11.76dvh, 100px)));
+        /* 铭牌和外伸书签也要避开横屏的传感器区域。 */
+        --book-left-space: max(78px, env(safe-area-inset-left) + 34px);
+        --book-right-space: max(100px, env(safe-area-inset-right) + 90px);
         overflow: clip;
-        padding: 28px 100px 28px 78px;
+        padding: 28px var(--book-right-space) 28px var(--book-left-space);
     }
     .journal-stage {
         display: grid;

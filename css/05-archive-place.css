@@ -347,7 +347,10 @@
     border-radius: 50%;
 }
 
-.city-tags .location-chip:is(:hover, :focus-visible)::before { background: currentColor; }
+.city-tags .location-chip:is(:active, :focus-visible)::before { background: currentColor; }
+@media (hover: hover) and (pointer: fine) {
+    .city-tags .location-chip:hover::before { background: currentColor; }
+}
 
 .place-summary {
     display: contents;

@@ -242,9 +242,9 @@
     .journal-spine {
         position: absolute;
         top: 50%;
-        left: calc(50% - 11px);
+        left: calc((100% + var(--book-left-space) - var(--book-right-space)) / 2);
         right: auto;
-        width: min(1220px, calc(100% - 178px));
+        width: min(1220px, 100% - var(--book-left-space) - var(--book-right-space));
         height: var(--book-height);
         bottom: auto;
         padding: 0;
@@ -324,10 +324,10 @@
         z-index: 80;
         display: grid;
         grid-template-columns: minmax(0, 1fr) auto;
-        grid-template-rows: 64px 48px;
+        grid-template-rows: 1fr 48px;
         gap: 0;
-        height: 112px;
-        padding: env(safe-area-inset-top) 18px 0;
+        height: var(--mobile-spine-height);
+        padding: env(safe-area-inset-top) max(18px, env(safe-area-inset-right) + 8px) 0 max(18px, env(safe-area-inset-left) + 8px);
         color: var(--ink);
         background: rgba(248, 242, 228, 0.96);
         border-bottom: 1px solid var(--line);
@@ -349,10 +349,11 @@
         gap: 0;
         align-self: stretch;
         min-width: 0;
+        min-height: 0;
         padding: 0;
     }
     .journal-stage,
-    .notebook { min-height: calc(100dvh - 112px); height: auto; }
+    .notebook { min-height: calc(100dvh - var(--mobile-spine-height)); height: auto; }
     .notebook {
         padding: 0;
         border: 0;
@@ -366,12 +367,12 @@
     .book-page-stack,
     .book-ribbon { display: none; }
 
-    .page-spread { display: block; height: auto; min-height: calc(100dvh - 112px); }
+    .page-spread { display: block; height: auto; min-height: calc(100dvh - var(--mobile-spine-height)); }
     .paper-page {
-        min-height: calc(100dvh - 112px);
+        min-height: calc(100dvh - var(--mobile-spine-height));
         height: auto;
         overflow: visible;
-        padding: 30px 22px 56px;
+        padding: 30px max(22px, var(--mobile-gutter)) 56px;
         border-radius: 0;
         box-shadow: none;
     }
@@ -509,9 +510,9 @@
 }
 
 @media (max-width: 380px) {
-    .journal-spine { padding-inline: 14px; }
+    .journal-spine { padding-inline: max(14px, env(safe-area-inset-left) + 8px) max(14px, env(safe-area-inset-right) + 8px); }
     .brand-lockup strong::after { font-size: 21px; }
-    .paper-page { padding-inline: 18px; }
+    .paper-page { padding-inline: max(18px, var(--mobile-gutter)); }
     .year-bookmarks { margin-inline: -18px; padding-inline: 18px; }
     .chapter-tab,
     .chapter-tab:nth-child(2),

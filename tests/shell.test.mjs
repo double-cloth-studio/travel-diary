@@ -114,8 +114,9 @@ test('纸面破边限于平面装饰与翻动外框，手机仅沿整张纸绘�
 });
 
 test('桌面端实体书签为标题和铆钉保留独立空间且不会伸出视口', () => {
-    assert.match(journalCss, /@media \(min-width: 761px\)[\s\S]*\.journal-shell\s*\{[^}]*padding: 28px 100px 28px 78px;/);
-    assert.match(journalCss, /\.journal-spine\s*\{[\s\S]*left: calc\(50% - 11px\);[\s\S]*width: min\(1220px, calc\(100% - 178px\)\);/);
+    assert.match(journalCss, /@media \(min-width: 761px\)[\s\S]*\.journal-shell\s*\{[^}]*--book-left-space: max\(78px, env\(safe-area-inset-left\) \+ 34px\);[^}]*--book-right-space: max\(100px, env\(safe-area-inset-right\) \+ 90px\);[^}]*padding: 28px var\(--book-right-space\) 28px var\(--book-left-space\);/);
+    assert.match(journalCss, /\.journal-spine\s*\{[^}]*left: calc\(\(100% \+ var\(--book-left-space\) - var\(--book-right-space\)\) \/ 2\);[^}]*width: min\(1220px, 100% - var\(--book-left-space\) - var\(--book-right-space\)\);/);
+    assert.match(journalCss, /\.chapter-tabs\s*\{[^}]*top: clamp\(8px, 100% - 254px, 132px\);/);
     assert.match(journalCss, /\.chapter-tabs\s*\{[\s\S]*right: -82px;[\s\S]*grid-template-columns: 126px;/);
     assert.match(journalCss, /\.chapter-tab\s*\{[\s\S]*grid-template-columns: 25px minmax\(0, 1fr\) 10px;[\s\S]*column-gap: 6px;[\s\S]*width: 126px;/);
     assert.match(journalCss, /\.chapter-tab::after\s*\{[\s\S]*right: 15px;/);
@@ -273,7 +274,8 @@ test('记录卡片回形针具备前后遮挡关系', () => {
     assert.match(journalCss, /\.record-paperclip-front\s*{[\s\S]*z-index: 4;[\s\S]*clip-path: inset\(0 0 48% 0\);/);
     assert.match(journalCss, /\.entry-date-chip\s*{[\s\S]*z-index: 2;/);
     assert.doesNotMatch(journalCss, /linear-gradient\(var\(--clip-metal\), var\(--clip-metal\)\)/);
-    assert.match(journalCss, /\.ledger-entry:hover \.record-paperclip,[\s\S]*\.ledger-entry:focus-visible \.record-paperclip/);
+    assert.match(journalCss, /\.ledger-entry:focus-visible \.record-paperclip\s*\{ opacity: 1; \}/);
+    assert.match(journalCss, /@media \(hover: hover\) and \(pointer: fine\)\s*\{\s*\.ledger-view-option:hover\s*\{[^}]*\}\s*\.ledger-entry:hover \.record-paperclip\s*\{ opacity: 1; \}/);
     assert.doesNotMatch(journalCss, /\.place-records \.ledger-entry::before\s*{[\s\S]*top:/);
     assert.match(journalCss, /@media \(max-width: 760px\)[\s\S]*\.record-paperclip\s*{[\s\S]*width: 21px;[\s\S]*height: 38px;/);
 });
@@ -718,6 +720,17 @@ test('章节书签保留语义导航并贴合书页上沿', () => {
     assert.match(journalCss, /\.journal-spine\s*{[^}]*align-items: center;/);
     assert.match(journalCss, /\.chapter-tabs\s*{[^}]*align-self: end;/);
     assert.match(journalCss, /\.page-spread\s*{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);[^}]*gap: 0;/);
+});
+
+test('手机导航、页高与聚焦偏移共享安全区，短横屏的章节与铭牌并排', () => {
+    assert.match(journalCss, /@media \(max-width: 760px\)\s*\{\s*:root\s*\{[^}]*--mobile-spine-height: calc\(112px \+ env\(safe-area-inset-top\)\);[^}]*--mobile-gutter:[^}]*safe-area-inset-left[^}]*safe-area-inset-right[^}]*scroll-padding-block: calc\(var\(--mobile-spine-height\) \+ 6px\)/);
+    assert.match(journalCss, /\.journal-spine\s*\{[^}]*height: var\(--mobile-spine-height\);[^}]*padding: env\(safe-area-inset-top\)[^}]*safe-area-inset-right[^}]*safe-area-inset-left/);
+    assert.match(journalCss, /\.page-spread\s*\{[^}]*min-height: calc\(100dvh - var\(--mobile-spine-height\)\);/);
+    assert.match(journalCss, /@media \(min-width: 520px\) and \(max-width: 760px\) and \(max-height: 540px\)\s*\{\s*:root \{ --mobile-spine-height: calc\(59px \+ env\(safe-area-inset-top\)\); \}\s*\.journal-spine\s*\{[^}]*grid-template-columns: auto minmax\(0, 1fr\) auto;[^}]*grid-template-rows: 1fr;/);
+    assert.match(journalCss, /\.chapter-tabs\s*\{[^}]*grid-area: 1 \/ 2;/);
+    assert.match(journalCss, /@container entry-toolbar \(max-width: 306px\)[\s\S]*\.entry-toolbar-toggle\[aria-expanded="false"\] \+ \.sheet-record-actions \{ display: none; \}/);
+    assert.match(journalCss, /\.paper-page \.ribbon-back,\s*\.place-page \.city-tags \.location-chip,\s*\.ink-field input,[^}]*min-height: 44px;/);
+    assert.match(journalCss, /a:is\(\.location-chip, \.trip-stamp\)::after\s*\{[^}]*position: absolute;[^}]*inset: min\(0px, 50% - 22px\) 0;/);
 });
 
 test('桌面章节书签按已翻开和未翻开状态分处书页前后', () => {
