@@ -1,11 +1,7 @@
 /* 千禧年实体材质：皮革、压印黄铜、织物书签与有厚度的纸芯。 */
 :root {
-    --metal-edge: #89673e;
     --control-face: linear-gradient(#fff8df 0%, #eddbb7 48%, #ddc59a 51%, #f0dfbd 100%);
     --control-shadow: inset 0 1px #fffbed, inset 0 -1px #b69765, 0 2px 0 #967a54, 0 4px 6px #51351c26;
-    --leather-grain: url('../assets/textures/paper-grain.png');
-    --plaque-face: linear-gradient(115deg, #fff3cf 0%, #d0ab69 13%, #f9e8ba 29%, #ddbd80 69%, #a77e46 100%);
-    --plaque-edge: #79552e;
 }
 
 /* 破边绘在平面装饰层或副本外框，禁止裁切三维纸带、纸面或其祖先。 */
@@ -47,10 +43,6 @@
     }
 }
 
-body {
-    background-image: linear-gradient(#28160a0d, #1a0d072e), url('../assets/images/backgrounds/body-background-travel-diary.webp');
-}
-
 .book-transition-overlay {
     position: fixed;
     z-index: 200;
@@ -64,7 +56,7 @@ body {
 .book-transition-backdrop {
     position: absolute;
     inset: 0;
-    background: linear-gradient(#28160a0d, #1a0d072e), url('../assets/images/backgrounds/body-background-travel-diary.webp');
+    background: var(--desk);
     transform: translateZ(0);
     will-change: opacity;
 }
@@ -148,11 +140,6 @@ body {
     background: linear-gradient(90deg, transparent 1%, #160a0752 22%, #160a078f 66%, transparent);
     filter: blur(15px);
     will-change: transform, opacity;
-}
-
-body[data-route='archive'] .paper-page,
-body[data-route='preface'] .paper-page {
-    --page-art: url('../assets/images/pages/left-page-profile-travel-diary.webp');
 }
 
 /* 扉页像千禧年旅行相册的身份页：冲印照片、黄铜铭牌、手写题记与归档印章。 */
@@ -991,7 +978,6 @@ body[data-route="ledger"] .paper-page-left::-webkit-scrollbar-track-piece {
 .entry-location { font-size: 11px; line-height: 1.6; color: var(--ink-soft); }
 .entry-tags { gap: 8px; align-items: center; }
 .trip-stamp { font-size: 10px; }
-.paper-page { scrollbar-gutter: stable; }
 .journal-stage:focus { outline: none; }
 .paper-page :is(button, a, input, select):focus-visible { outline: 2px solid #815535; outline-offset: 3px; }
 .paper-page .search-field > input:focus-visible { outline: none; box-shadow: none; }
@@ -1113,31 +1099,6 @@ body:is([data-route='entry'], [data-route='place']) .notebook .paper-page { padd
 .ledger-trip-entry .trip-stamp { justify-self: end; margin-left: 0; }
 
 @media (min-width: 761px) {
-    /* 右侧为实体书签保留更宽书桌空间，避免中等桌面宽度下被视口裁切。 */
-    .journal-shell { --book-height: min(820px, calc(100dvh - 100px)); padding: 28px 100px 28px 78px; }
-    .journal-stage { perspective: 2400px; }
-    .notebook,
-    body[data-route='cover'] .notebook {
-        width: min(1220px, 100%);
-        height: var(--book-height);
-        min-height: 420px;
-        padding: 14px 18px 26px;
-        border: 1px solid #69442e;
-    }
-    .notebook {
-        perspective: 2400px;
-        background: var(--leather-grain), linear-gradient(90deg, #714c33, #2b1a12 49.5%, #68462e 51%, #493023);
-        box-shadow: inset 0 0 0 2px #302015, inset 0 0 0 4px #ad87554a, 0 4px 0 #291b12, 0 24px 45px #0d0708a6;
-    }
-    .notebook::before { border-style: dashed; border-color: #d8b77a77; }
-    .notebook::after { width: 84px; left: calc(50% - 42px); opacity: .95; }
-    .book-corner-hardware { display: block; width: 29px; height: 29px; }
-    .book-page-stack { bottom: 14px; }
-    .journal-spine {
-        left: calc(50% - 11px);
-        width: min(1220px, calc(100% - 178px));
-        height: max(420px, var(--book-height));
-    }
     .brand-lockup {
         left: -27px;
         border: 1px solid #281810;
@@ -1310,21 +1271,6 @@ body:is([data-route='entry'], [data-route='place']) .notebook .paper-page { padd
         background: radial-gradient(circle at 35% 30%, #fff8ca, #d3a85b 43%, #654321 78%);
         box-shadow: inset 0 1px #fff7c8, 0 0 0 2px #2a190f42, 0 2px 3px #160b077d;
     }
-    .paper-page,
-    .paper-page-right.map-pocket,
-    .paper-page-right.dossier-page {
-        padding: 66px clamp(26px, 3vw, 46px) 36px;
-        background: linear-gradient(90deg, #fff8e4c9, #f5e9d2cc 72%, #e9d5b9d6), var(--page-art, url('../assets/images/pages/left-page-ledger-travel-diary.webp')) center / cover, url('../assets/textures/paper-grain.png'), #f3e8cf;
-        background-blend-mode: normal, normal, multiply, normal;
-    }
-    .paper-page-right,
-    .paper-page-right.map-pocket,
-    .paper-page-right.dossier-page {
-        padding-top: 66px;
-        background: linear-gradient(90deg, #e9d5b9db, #fff8e4d9 17%, #f5e9d2d9 82%, #e9d5b9dc), var(--page-art, url('../assets/images/pages/left-page-ledger-travel-diary.webp')) center / cover, url('../assets/textures/paper-grain.png'), #f3e8cf;
-        background-blend-mode: normal, normal, multiply, normal;
-    }
-    .page-spread::before, .page-spread::after { opacity: .85; }
     .page-head h1 { font-size: clamp(28px, 2.35vw, 36px); line-height: 1.4; }
     .ledger-entry { padding: 16px 6px; }
     .ledger-entry:hover { transform: translateX(2px); background: #fff7df66; }
@@ -1354,7 +1300,6 @@ body:is([data-route='entry'], [data-route='place']) .notebook .paper-page { padd
         .closed-book-cover:hover .closed-book-clasp { transform: translateX(5px) translateZ(18px) rotate(-4deg); box-shadow: inset 0 1px #ffdc9d33, -2px 8px 13px #08030199; }
     }
     .closed-book-title { font-size: clamp(36px, 4vw, 58px); }
-    body[data-route='cover'] .notebook { background: transparent; border-color: transparent; box-shadow: none; }
     body[data-route='preface'] .paper-page-left { padding-top: 42px; }
 }
 
@@ -1362,11 +1307,6 @@ body:is([data-route='entry'], [data-route='place']) .notebook .paper-page { padd
 .spine-avatar { display: none; }
 
 @media (max-width: 760px) {
-    .book-transition-backdrop {
-        background:
-            radial-gradient(ellipse at center, rgba(255, 225, 180, 0.07), transparent 58%),
-            url('../assets/images/backgrounds/body-background-travel-diary.webp') center / cover;
-    }
     .closed-book-title { top: 22%; left: 53%; font-size: clamp(30px, 10vw, 44px); }
     .closed-book-subtitle { top: 35%; left: 53%; font-size: 10px; }
     .closed-book-invitation { top: auto; bottom: 10%; font-size: 11px; letter-spacing: .08em; }
@@ -1393,7 +1333,10 @@ body:is([data-route='entry'], [data-route='place']) .notebook .paper-page { padd
         }
         body[data-route='cover'] .closed-book-cover:active::after { opacity: .82; }
     }
-    .paper-page { scrollbar-gutter: auto; }
+    body[data-route='archive'] .paper-page,
+    body[data-route='preface'] .paper-page {
+        --page-art: url('../assets/images/pages/left-page-profile-travel-diary.webp');
+    }
     .ledger-controls {
         grid-template-columns: minmax(0, 1fr) auto;
         gap: 10px;

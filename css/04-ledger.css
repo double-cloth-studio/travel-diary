@@ -699,14 +699,7 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
-    padding: clamp(24px, 2.6vw, 40px);
-    border: 0;
     border-radius: var(--book-right-radius, 1px 5px 8px 0);
-    background:
-        linear-gradient(90deg, #a4824330, transparent 9%, #ffffff0d 85%, #a4824312),
-        url("../assets/textures/paper-grain.png"),
-        #f1e4c5;
-    box-shadow: inset 20px 0 28px -22px #61451f99;
 }
 
 .paper-page-right.map-pocket::-webkit-scrollbar-track,

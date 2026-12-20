@@ -1,13 +1,9 @@
 .journal-shell {
     position: relative;
     z-index: 1;
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
-    gap: 0;
-    width: min(100%, 1520px);
+    width: min(100%, 1440px);
     min-height: 100dvh;
     margin: 0 auto;
-    padding: 18px 44px 32px;
 }
 
 .journal-spine {
@@ -121,112 +117,158 @@
 }
 
 .notebook {
-    --notebook-top-offset: 138px;
     position: relative;
-    min-height: 360px;
-    height: calc(100dvh - var(--notebook-top-offset));
-    padding: 16px 20px 35px;
-    border: 1px solid #9d7547;
-    border-radius: 14px 14px 20px 20px;
+    width: min(1220px, 100%);
+    height: var(--book-height);
+    padding: 14px 18px 26px;
+    border: 1px solid #69442e;
+    border-radius: 12px 12px 16px 16px;
     background:
-        repeating-linear-gradient(35deg, #edca8505 0 1px, transparent 1px 3px),
-        repeating-linear-gradient(125deg, #140b0733 0 1px, transparent 1px 4px),
-        linear-gradient(90deg, #64432e, #38271d 49.5%, #6d4b32 50.5%, #523723);
-    box-shadow: inset 0 0 0 3px #352219, inset 0 0 0 4px #c1955a55,
-        0 3px 0 #2b1b12, 0 18px 24px #10090480, 0 35px 65px #10090466;
+        var(--leather-grain),
+        radial-gradient(ellipse at 15% 0, #d39a5457, transparent 48%),
+        linear-gradient(90deg, #693f2a, var(--leather-dark) 48%, #2e1b13 50%, #714831 52%, #52301e);
+    box-shadow:
+        inset 1px 1px #eab56b96, inset -1px -2px #29170f, inset 0 0 0 3px #372115,
+        1px 4px #321e14, 2px 7px 7px #1007039c, 9px 22px 36px #10070373, 14px 32px 65px #11070340;
 }
 
-/* 左右书芯分别下垂，层叠书口与皮封之间留出真实厚度。 */
 .notebook::before {
     content: "";
     position: absolute;
     inset: 5px;
-    border: 1px solid #d5ab6555;
-    border-radius: 9px 9px 15px 15px;
-    box-shadow: inset 0 0 0 2px #26190d55;
+    border: 1px dashed var(--stitch);
+    border-radius: 7px 7px 11px 11px;
+    box-shadow: 0 1px #30180796, inset 0 1px 2px #28160973;
     pointer-events: none;
 }
 
-/* 黄铜包角、铆钉与皮革压线保留早期桌面软件的实体材质层次。 */
+/* 四个包角只改变裁片轮廓和铆钉位置，金属反光与皮面共享左上方的光源。 */
 .book-corner-hardware {
     position: absolute;
     z-index: 7;
-    width: 37px;
-    height: 37px;
-    border: 1px solid #4c331c;
-    border-radius: 10px 2px 8px 2px;
-    background: linear-gradient(135deg, #f2dea6, #ac8348 20%, #dbc18a 34%, #71512c 53%, #c19d5d 77%, #6b4928);
-    box-shadow: inset 1px 1px 0 #fff0bd99, inset -1px -1px 0 #35241380, 1px 2px 3px #21150d88;
-    clip-path: polygon(0 0, 100% 0, 100% 24%, 30% 30%, 24% 100%, 0 100%);
+    width: 33px;
+    height: 33px;
+    border: 1px solid var(--brass-300);
+    background:
+        linear-gradient(138deg, #94713e, #f7dfa8 10%, #c99e5c 24%, #997344 39%,
+            #ebcb8e 56%, #bb9052 72%, #7b5e38 88%, #c8a362);
+    box-shadow: inset 1px 1px 0 #fff6c6c7, inset -1px -1px #513823cc, inset 0 0 0 3px #6544214d;
     pointer-events: none;
 }
 
 .book-corner-hardware::after {
     content: "";
     position: absolute;
-    top: 4px;
-    left: 4px;
-    width: 5px;
-    height: 5px;
+    width: 6px;
+    height: 6px;
     border-radius: 50%;
-    background: linear-gradient(135deg, #ffedb8, #80582e);
-    box-shadow: 0 1px 1px #2e1b0c;
+    background: var(--brass-rivet);
+    box-shadow: 0 0 0 1px #63452291, 0 1px 1px #402710, 0 2px #f2dca96b;
 }
 
-.book-corner-top-left { top: 3px; left: 3px; }
-.book-corner-top-right { top: 3px; right: 3px; transform: rotate(90deg); }
-.book-corner-bottom-left { bottom: 3px; left: 3px; transform: rotate(-90deg); }
-.book-corner-bottom-right { bottom: 3px; right: 3px; transform: rotate(180deg); }
+.book-corner-top-left {
+    top: 2px;
+    left: 2px;
+    border-top-left-radius: 11px;
+    clip-path: polygon(0 0, 100% 0, 97% 21%, 86% 27%, 48% 28%, 30% 45%, 26% 86%, 19% 100%, 0 100%);
+}
+.book-corner-top-right {
+    top: 2px;
+    right: 2px;
+    border-top-right-radius: 11px;
+    clip-path: polygon(100% 0, 0 0, 3% 21%, 14% 27%, 52% 28%, 70% 45%, 74% 86%, 81% 100%, 100% 100%);
+}
+.book-corner-bottom-left {
+    bottom: 2px;
+    left: 2px;
+    border-bottom-left-radius: 14px;
+    clip-path: polygon(0 100%, 100% 100%, 97% 79%, 86% 73%, 48% 72%, 30% 55%, 26% 14%, 19% 0, 0 0);
+}
+.book-corner-bottom-right {
+    bottom: 2px;
+    right: 2px;
+    border-bottom-right-radius: 14px;
+    clip-path: polygon(100% 100%, 0 100%, 3% 79%, 14% 73%, 52% 72%, 70% 55%, 74% 14%, 81% 0, 100% 0);
+}
 
+.book-corner-top-left::after, .book-corner-top-right::after { top: 4px; }
+.book-corner-bottom-left::after, .book-corner-bottom-right::after { bottom: 4px; }
+.book-corner-top-left::after, .book-corner-bottom-left::after { left: 4px; }
+.book-corner-top-right::after, .book-corner-bottom-right::after { right: 4px; }
+
+/* 纸芯只用两个平面。底部成叠的纸层间距不一，侧面细线朝装订处收拢。 */
 .book-page-stack {
     position: absolute;
-    top: 22px;
-    bottom: 17px;
-    width: calc(50% - 17px);
-    background: repeating-linear-gradient(0deg, #bba47a 0 1px, #eee0bd 1px 3px, #d9c59b 3px 4px);
-    border: 1px solid #b59b70;
-    box-shadow: 0 3px 0 #c2ab81, 0 5px 0 #eee0bd, 0 7px 0 #a78b61, 0 10px 9px #1c110d80;
+    top: 17px;
+    bottom: 13px;
+    width: calc(50% - 13px);
+    background:
+        linear-gradient(var(--edge-inward), #82573055, transparent 10px, transparent 86%, #66412330 97%, #47281185),
+        linear-gradient(0deg, #b3986e, #e0cda8 1px, #d9c298 3px, #bc9d72 3.5px, #f1deb7 4.5px,
+            #e7d4ae 6.5px, #cfb68f 7px, #ead6af 8px, #dfc69d 11px, #b5986c 11.5px, #d4bc95 13px, #b5966e 17px);
+    border: 1px solid #b39a73;
+    box-shadow: 0 1px #debf94, 0 2px #a6865d, 0 4px #d0b88e, 1px 5px #a5865e, 2px 7px 5px #170c077a;
+    transform-origin: var(--stack-hinge) center;
     pointer-events: none;
 }
 
+.book-page-stack::before {
+    content: "";
+    position: absolute;
+    inset: 2px 0 6px;
+    border-radius: inherit;
+    background: linear-gradient(var(--edge-inward), #b09670, #ebd6ae 1px, #c7ad84 2px, #eedab4 3px,
+        #d8c098 5px, #b89a70 5.5px, #e6d0a7 7px, transparent 9px);
+}
+
 .book-page-stack-left {
-    left: 17px;
-    border-radius: 5px 28px 45% 7px / 4px 12px 12px 6px;
-    transform: rotate(-0.35deg);
-    transform-origin: right center;
+    --edge-inward: to right;
+    --stack-hinge: right;
+    left: 13px;
+    border-radius: 5px 34px 44% 7px / 5px 12px 10px 6px;
+    transform: rotate(-.22deg);
 }
 
 .book-page-stack-right {
-    right: 17px;
-    border-radius: 28px 5px 7px 45% / 12px 4px 6px 12px;
-    transform: rotate(0.35deg);
-    transform-origin: left center;
+    --edge-inward: to left;
+    --stack-hinge: left;
+    right: 13px;
+    border-radius: 34px 5px 7px 43% / 12px 5px 6px 11px;
+    transform: rotate(.22deg);
 }
 
+/* 中央暗缝贴着装订线，弯曲的两个页肩分别受光，避免整条书脊出现硬边。 */
 .notebook::after {
     content: "";
     position: absolute;
     z-index: 5;
-    top: 17px;
-    bottom: 24px;
-    left: calc(50% - 46px);
-    width: 92px;
-    background: linear-gradient(90deg, transparent, #7653280c 15%, #4b321c26 35%,
-        #35231352 47%, #27180c80 49.5%, #fff4d45c 51%, #4b321c30 55%, #7653280c 78%, transparent);
-    border-radius: 45%;
+    top: 15px;
+    bottom: 20px;
+    left: 50%;
+    width: 72px;
+    margin-left: -36px;
+    background: linear-gradient(90deg, transparent, #7443190a 23%, #532e161f 38%,
+        #42250e49 47%, #351d0f89 49%, #2b150db3 50%, #4a2c1659 52%,
+        #6b432026 63%, #81532208 81%, transparent);
+    border-radius: 45% / 14px;
     pointer-events: none;
 }
 
 .book-ribbon {
     position: absolute;
-    z-index: 1;
-    bottom: -22px;
-    left: calc(50% + 38px);
-    width: 24px;
-    height: 70px;
-    background: linear-gradient(90deg, #65362a, #aa6050 18%, #7c4033 78%, #50261e);
-    clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 88%, 0 100%);
-    transform: rotate(-6deg);
+    bottom: -21px;
+    left: calc(50% + 36px);
+    width: 18px;
+    height: 54px;
+    background:
+        linear-gradient(#36170f 0 22%, #43190eb5 32%, transparent 57%, #ffcfab18 86%, #2b090721),
+        repeating-linear-gradient(90deg, #ffcfbc26 0 1px, transparent 1px 2px),
+        repeating-linear-gradient(4deg, transparent 0 2px, #26050426 2px 3px),
+        linear-gradient(90deg, #61251e, #b05243 16%, var(--cloth-red) 39%, #812e26 74%, #541f19);
+    box-shadow: inset 2px 0 #ffd3a631, inset -2px 0 #2d100d55;
+    clip-path: polygon(0 0, 100% 0, 95% 44%, 100% 100%, 52% 86%, 4% 98%, 0 53%);
+    transform: rotate(-7deg);
+    transform-origin: 50% 0;
     pointer-events: none;
 }
 
@@ -261,20 +303,34 @@
 .page-spread::before {
     left: 0;
     border-radius: var(--book-left-radius);
-    background: linear-gradient(90deg, #8b66311a, transparent 4%, #fff9e91a 65%, #fff9e938 87%, #5c3b1b2e 99%);
-    box-shadow: inset 0 1px #fff7df, inset 0 -1px #ae915b80;
+    background: linear-gradient(90deg, #8f5b2021, transparent 22px, transparent calc(100% - 53px),
+        #fffcf03d calc(100% - 32px), #74471910 calc(100% - 10px), #502c122e);
+    box-shadow: inset 0 1px #fff6d8ad, inset 0 -1px #9166355e;
 }
 
 .page-spread::after {
     right: 0;
     border-radius: var(--book-right-radius);
-    background: linear-gradient(90deg, #5c3b1b30, #fff9e945 12%, transparent 38%, transparent 96%, #8b663120);
-    box-shadow: inset 0 1px #fff7df, inset 0 -1px #ae915b80;
+    background: linear-gradient(90deg, #5b33182b, #7447190c 15px, #fffae44a 34px, transparent 58px,
+        transparent calc(100% - 25px), #804e2421);
+    box-shadow: inset 0 1px #fff6d8a1, inset 0 -1px #9166356b;
 }
 
 @media (min-width: 761px) {
-    /* 斜向纸带的透明区域也会参与溢出计算；在书本外层裁绘，避免撑大根滚动区。 */
-    .journal-shell { overflow: clip; }
+    /* 斜向纸带的透明区域也会参与溢出计算；只在书本外层裁绘，留出右侧书签空间。 */
+    .journal-shell {
+        --book-height: min(820px, calc(100dvh - clamp(44px, 11.76dvh, 100px)));
+        overflow: clip;
+        padding: 28px 100px 28px 78px;
+    }
+    .journal-stage {
+        display: grid;
+        grid-template-rows: minmax(0, 1fr);
+        place-items: center;
+        height: calc(100dvh - 56px);
+        perspective: 2400px;
+    }
+    .notebook { perspective: 2400px; }
     .page-spread {
         --book-left-radius: 5px 36px 28px 7px / 4px 12px 10px 6px;
         --book-right-radius: 36px 5px 7px 28px / 12px 4px 6px 10px;
@@ -292,17 +348,10 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
-    padding: clamp(24px, 2.6vw, 40px);
+    padding: 66px clamp(26px, 3vw, 46px) 36px;
     border: 0;
     color: var(--ink);
-    background:
-        linear-gradient(180deg, rgba(255, 253, 237, 0.54), rgba(246, 232, 197, 0.26)),
-        url("../assets/textures/paper-grain.png"),
-        repeating-linear-gradient(0deg, transparent 0 30px, rgba(101, 72, 40, 0.08) 30px 31px),
-        linear-gradient(135deg, #f9edcf, #dfc895);
-    box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.64),
-        inset 0 -1px 0 rgba(122, 82, 38, 0.12);
+    background: var(--paper-100);
 }
 
 .paper-page::-webkit-scrollbar-track {
@@ -335,43 +384,29 @@
     background: transparent;
 }
 
-.paper-page-left {
-    --left-page-bg-image: url("../assets/images/pages/left-page-ledger-travel-diary.webp");
-
-    border-radius: 5px 1px 0 8px;
-    box-shadow: inset -20px 0 28px -22px #61451f99;
-    background:
-        linear-gradient(180deg, rgba(255, 252, 238, 0.92), rgba(248, 235, 204, 0.86)),
-        radial-gradient(ellipse at 50% 24%, rgba(255, 249, 225, 0.38), transparent 44%),
-        var(--left-page-bg-image),
-        url("../assets/textures/paper-grain.png"),
-        linear-gradient(135deg, #f9edcf, #dfc895);
-    background-blend-mode: normal, screen, normal, multiply, normal;
-    background-position: center, center, center, center, center;
-    background-size: 100% 100%, 100% 100%, cover, auto, auto;
-}
-
-body[data-route="ledger"] .paper-page-left,
-body[data-route="place"] .paper-page-left,
-body[data-route="entry"] .paper-page-left {
-    --left-page-bg-image: url("../assets/images/pages/left-page-ledger-travel-diary.webp");
-}
-
-body[data-route="archive"] .paper-page-left {
-    --left-page-bg-image: url("../assets/images/pages/left-page-profile-travel-diary.webp");
-}
-
-body[data-route="preface"] .paper-page-left {
-    --left-page-bg-image: url("../assets/images/pages/left-page-profile-travel-diary.webp");
-}
-
-.paper-page-right {
-    border-radius: 1px 5px 8px 0;
-    background:
-        linear-gradient(90deg, #a4824330, transparent 9%, #ffffff0d 85%, #a4824312),
-        url("../assets/textures/paper-grain.png"),
-        #f1e4c5;
-    box-shadow: inset 20px 0 28px -22px #61451f99;
+/* 底图的地图和邮戳只在页边透出，正文区保留纸纤维和一层柔光。 */
+@media (min-width: 761px) {
+    .paper-page {
+        --page-art: url("../assets/images/pages/left-page-ledger-travel-diary.webp");
+        --page-focus: 15% 22%;
+        --page-wash: radial-gradient(ellipse 68% 74% at 51% 46%,
+            #fbf2dfef 7%, #f7edd8e0 66%, #eedbbdab);
+        background:
+            linear-gradient(112deg, #fffcf12b, transparent 52%, #8e612908),
+            var(--page-wash), var(--paper-grain),
+            var(--page-art) var(--page-focus) / cover var(--paper-100);
+        box-shadow: inset -13px 0 19px -17px #542d177a;
+    }
+    body[data-route='archive'] .paper-page-left,
+    body[data-route='preface'] .paper-page-left {
+        --page-art: url("../assets/images/pages/left-page-profile-travel-diary.webp");
+    }
+    .paper-page-right {
+        --page-focus: 90% 77%;
+        --page-wash: radial-gradient(ellipse 68% 76% at 47% 51%,
+            #faf1dfed 10%, #f8eedde3 68%, #edddc3b5);
+        box-shadow: inset 13px 0 18px -16px #502e1975;
+    }
 }
 
 .journal-label {

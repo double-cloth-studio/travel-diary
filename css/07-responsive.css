@@ -1,8 +1,4 @@
 @media (max-width: 1180px) {
-    .journal-shell {
-        padding-inline: 24px;
-    }
-
     .journal-spine {
         grid-template-columns: minmax(160px, 1fr) auto auto;
         gap: 16px;
@@ -27,10 +23,6 @@
     .chapter-tab {
         font-size: 17px;
         padding-inline: 10px;
-    }
-
-    .paper-page {
-        padding: 22px;
     }
 }
 
@@ -116,12 +108,7 @@
         display: none;
     }
 
-    .notebook {
-        min-height: calc(100dvh - 86px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-        height: auto;
-        overflow: visible;
-        padding: 7px 5px 18px;
-    }
+    .notebook { overflow: visible; }
 
     .notebook::after,
     .book-corner-hardware,
@@ -148,10 +135,6 @@
         box-shadow: inset 8px 0 12px -12px #61451f99;
     }
 
-    .paper-page-right {
-        background: url("../assets/textures/paper-grain.png"), #f1e4c5;
-    }
-
     .paper-page-right.map-pocket,
     .paper-page-right.dossier-page {
         position: relative;
@@ -171,6 +154,11 @@
 
     /* 固定材质只绘制一个视口，避免 fixed 背景让超长纸面在每次滚动时重新栅格化。 */
     body:is([data-route="trip"], [data-route="entry"], [data-route="place"], [data-route="photos"])::after {
+        content: "";
+        position: fixed;
+        inset: 0;
+        z-index: 0;
+        pointer-events: none;
         display: block;
         background:
             linear-gradient(rgba(249, 239, 223, 0.58), rgba(244, 232, 215, 0.6)),

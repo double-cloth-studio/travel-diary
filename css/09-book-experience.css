@@ -256,16 +256,8 @@ body[data-route="cover"] .page-spread { visibility: hidden; }
 
 .entry-book-article .markdown-content { font-size: 17px; }
 
-/* 外侧页角给出可翻动的材质提示，真正交互仍由可访问的章节与篇章按钮承担。 */
+/* 双页书脊和侧边导航。 */
 @media (min-width: 761px) {
-    .journal-shell {
-        display: block;
-        padding: 20px 82px 28px 38px;
-    }
-
-    .journal-stage,
-    .notebook { height: calc(100dvh - 48px); }
-
     .journal-spine {
         position: absolute;
         inset: 20px 34px 28px 38px;
@@ -333,34 +325,6 @@ body[data-route="cover"] .page-spread { visibility: hidden; }
         width: 2px;
         height: 24px;
         transform: translateY(-50%);
-    }
-
-    .paper-page-left::after,
-    .paper-page-right::after {
-        content: "";
-        position: sticky;
-        z-index: 18;
-        bottom: -1px;
-        display: block;
-        width: 44px;
-        height: 44px;
-        margin-top: -44px;
-        pointer-events: none;
-        filter: drop-shadow(0 -3px 4px rgba(48, 28, 12, 0.13));
-    }
-
-    .paper-page-left::after {
-        left: 0;
-        margin-right: auto;
-        background: linear-gradient(45deg, #d6bd86 0 47%, #fff5d9 49% 62%, transparent 64%);
-        clip-path: polygon(0 0, 100% 100%, 0 100%);
-    }
-
-    .paper-page-right::after {
-        right: 0;
-        margin-left: auto;
-        background: linear-gradient(-45deg, #d6bd86 0 47%, #fff5d9 49% 62%, transparent 64%);
-        clip-path: polygon(100% 0, 100% 100%, 0 100%);
     }
 }
 

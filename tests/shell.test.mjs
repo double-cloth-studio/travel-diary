@@ -90,6 +90,29 @@ test('左侧三个章节入口更新为扉页、日记目录与日记归档', ()
     assert.match(appJs, /data-action="open-book"[\s\S]*navigateTo\(closedBookReadingContext\?\.hash \|\| '#preface'\)/);
 });
 
+test('桌面材质只有一个来源，四个包角仅改变裁片，铆钉受光一致', () => {
+    assert.equal(journalCss.match(/body-background-travel-diary\.webp/g)?.length, 1);
+    assert.match(journalCss, /body\s*\{[^}]*background: var\(--desk\);/);
+    assert.match(journalCss, /\.book-transition-backdrop\s*\{[^}]*background: var\(--desk\);/);
+    assert.doesNotMatch(journalCss, /body\s*\{[^}]*background-blend-mode:\s*screen,\s*multiply/);
+    assert.match(journalCss, /\.book-corner-hardware::after\s*\{[^}]*background: var\(--brass-rivet\);/);
+    for (const edge of ['top-left', 'top-right', 'bottom-left', 'bottom-right']) {
+        const rules = [...journalCss.matchAll(new RegExp('\\.book-corner-' + edge + '\\s*\\{([^}]+)\\}', 'g'))];
+        assert.equal(rules.length, 1);
+        assert.match(rules[0][1], /clip-path: polygon\(/);
+        assert.doesNotMatch(rules[0][1], /transform:|rotate:|scale:/);
+    }
+    assert.doesNotMatch(journalCss, /\.book-page-stack\s*\{[^}]*repeating-linear-gradient/);
+});
+
+test('纸面破边限于平面装饰与翻动外框，手机仅沿整张纸绘制一次', () => {
+    assert.match(journalCss, /\.page-spread::before,\s*\.page-spread::after,\s*\.paper-page\.book-page-copy\s*\{[^}]*paper-worn-edge\.svg[^}]*border-image-slice: 12;/);
+    assert.match(journalCss, /\.paper-page-left\.book-page-copy\s*\{ border-image-width: 12px 0 12px 12px;/);
+    assert.match(journalCss, /\.paper-page-right\.book-page-copy\s*\{ border-image-width: 12px 12px 12px 0;/);
+    assert.match(journalCss, /@media \(max-width: 760px\)[^{]*\{[^}]*\.page-spread::before\s*\{[^}]*inset: 0;[^}]*border-image-width: 12px;/);
+    assert.doesNotMatch(journalCss, /\.(?:paper-page|page-spread|book-curl-strip|book-turn-leaf|notebook|journal-stage)\s*\{[^}]*(?:clip-path|mask):/);
+});
+
 test('桌面端实体书签为标题和铆钉保留独立空间且不会伸出视口', () => {
     assert.match(journalCss, /@media \(min-width: 761px\)[\s\S]*\.journal-shell\s*\{[^}]*padding: 28px 100px 28px 78px;/);
     assert.match(journalCss, /\.journal-spine\s*\{[\s\S]*left: calc\(50% - 11px\);[\s\S]*width: min\(1220px, calc\(100% - 178px\)\);/);

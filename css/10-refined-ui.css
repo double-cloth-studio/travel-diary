@@ -3,38 +3,6 @@
  * 这一层负责统一比例、层级与响应式呈现，并保留前序文件中的业务组件和翻页逻辑。
  */
 
-:root {
-    --ink: #2a1a13;
-    --ink-soft: #67564b;
-    --ink-muted: #8c7868;
-    --paper-50: #fbf6e9;
-    --paper-100: #f2e8d2;
-    --paper-200: #dfcfad;
-    --stamp: #9b3d2e;
-    --green: #355344;
-    --line: rgba(70, 45, 29, 0.14);
-    --hairline: rgba(70, 45, 29, 0.2);
-    --ring: 0 0 0 3px rgba(155, 61, 46, 0.18);
-}
-
-body {
-    background-color: #24140d;
-    background-image:
-        linear-gradient(rgba(25, 13, 8, 0.18), rgba(25, 13, 8, 0.3)),
-        url("../assets/images/backgrounds/body-background-travel-diary.webp");
-    background-size: cover;
-    background-position: center;
-    background-attachment: fixed;
-}
-
-body::before {
-    background: radial-gradient(ellipse at center, rgba(255, 222, 168, 0.05), transparent 58%);
-}
-
-body::after {
-    background: radial-gradient(ellipse at center, transparent 58%, rgba(10, 5, 3, 0.28));
-}
-
 .paper-button {
     border-radius: 2px;
 }
@@ -346,51 +314,13 @@ body::after {
 }
 
 @media (min-width: 761px) {
-    .journal-shell {
-        width: min(100%, 1440px);
-        min-height: 100dvh;
-        padding: 28px 90px 28px 54px;
-        overflow: clip;
-    }
-
-    .journal-stage {
-        display: grid;
-        place-items: center;
-        height: calc(100dvh - 56px);
-    }
-
-    .notebook {
-        width: min(1220px, 100%);
-        height: min(820px, calc(100dvh - 84px));
-        min-height: 560px;
-        padding: 14px 18px 26px;
-        border-color: #6f4a31;
-        border-radius: 10px 10px 16px 16px;
-        background:
-            linear-gradient(90deg, #523424, #2c1c15 49.4%, #4f3323 50.6%, #3a251b);
-        box-shadow:
-            inset 0 0 0 2px #2a1a13,
-            inset 0 0 0 3px rgba(213, 170, 105, 0.22),
-            0 3px 0 #1b100b,
-            0 24px 54px rgba(10, 5, 3, 0.5);
-    }
-
-    .notebook::before { inset: 4px; border-radius: 7px 7px 13px 13px; }
-    .notebook::after { top: 13px; bottom: 22px; opacity: 0.7; }
-
-    .book-corner-hardware { display: none; }
-    .book-page-stack { top: 19px; bottom: 14px; }
-    .book-page-stack-left { left: 15px; }
-    .book-page-stack-right { right: 15px; }
-    .book-ribbon { width: 18px; height: 60px; opacity: 0.78; }
-
     .journal-spine {
         position: absolute;
         top: 50%;
-        left: 50%;
+        left: calc(50% - 11px);
         right: auto;
-        width: min(1220px, calc(100% - 144px));
-        height: min(820px, calc(100dvh - 84px));
+        width: min(1220px, calc(100% - 178px));
+        height: var(--book-height);
         bottom: auto;
         padding: 0;
         transform: translate(-50%, -50%);
@@ -449,57 +379,6 @@ body::after {
         height: 1px;
         background: rgba(255, 248, 231, 0.72);
     }
-
-    .paper-page {
-        padding: clamp(30px, 3vw, 46px);
-        background:
-            linear-gradient(180deg, rgba(255, 254, 248, 0.62), rgba(247, 239, 220, 0.22)),
-            url("../assets/textures/paper-grain.png"),
-            #f4ead7;
-        background-blend-mode: normal, multiply, normal;
-    }
-
-    .paper-page-left {
-        background:
-            linear-gradient(90deg, rgba(255, 254, 248, 0.34), transparent 82%, rgba(91, 59, 35, 0.06)),
-            url("../assets/textures/paper-grain.png"),
-            #f4ead7;
-        background-blend-mode: normal, multiply, normal;
-        box-shadow: inset -22px 0 28px -26px rgba(55, 34, 20, 0.55);
-    }
-
-    .paper-page-right,
-    .paper-page-right.map-pocket,
-    .paper-page-right.dossier-page {
-        padding: clamp(30px, 3vw, 46px);
-        background:
-            linear-gradient(90deg, rgba(81, 52, 30, 0.05), transparent 16%),
-            url("../assets/textures/paper-grain.png"),
-            #f4ead7;
-        background-blend-mode: normal, multiply, normal;
-        box-shadow: inset 22px 0 28px -26px rgba(55, 34, 20, 0.55);
-    }
-
-    .page-spread::before,
-    .page-spread::after { opacity: 0.42; }
-
-    .paper-page-left::after,
-    .paper-page-right::after { display: none; }
-
-    body[data-route="cover"] .notebook {
-        width: 100%;
-        height: 100%;
-        min-height: 0;
-        padding: 0;
-        border: 0;
-        background: transparent;
-        box-shadow: none;
-    }
-
-    body[data-route="cover"] .notebook::before,
-    body[data-route="cover"] .notebook::after,
-    body[data-route="cover"] .book-page-stack,
-    body[data-route="cover"] .book-ribbon { display: none; }
 
     .closed-book-cover {
         width: min(560px, calc((100dvh - 86px) * 0.72), calc(100% - 120px));
@@ -633,9 +512,6 @@ body::after {
         background: #f5eddd url("../assets/textures/paper-grain.png");
         background-attachment: fixed;
     }
-    body::before,
-    body::after { display: none; }
-
     .journal-shell {
         display: block;
         width: 100%;
@@ -718,15 +594,8 @@ body::after {
         overflow: visible;
         padding: 30px 22px 56px;
         border-radius: 0;
-        background:
-            linear-gradient(rgba(255, 253, 247, 0.32), rgba(255, 253, 247, 0.32)),
-            url("../assets/textures/paper-grain.png"),
-            #f5eddd;
         box-shadow: none;
     }
-
-    .paper-page-left::after,
-    .paper-page-right::after { display: none; }
 
     body[data-route="cover"] .journal-spine { display: none; }
     body[data-route="cover"] .journal-shell {
@@ -753,9 +622,7 @@ body::after {
     body[data-route="cover"] .notebook {
         display: grid;
         place-items: center;
-        background:
-            radial-gradient(ellipse at center, rgba(255, 225, 180, 0.07), transparent 58%),
-            url("../assets/images/backgrounds/body-background-travel-diary.webp") center / cover;
+        background: var(--desk);
     }
     body[data-route="cover"] .page-spread { display: none; }
     .closed-book-cover {
