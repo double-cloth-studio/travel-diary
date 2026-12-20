@@ -17,6 +17,7 @@ import { buildRecordSetSnapshot, deriveOverviewAnalytics } from './analytics.mjs
 import { buildFallbackTitle, escapeHtml } from './utils.js?v=2.1.157';
 import { createMediaPreview, getMediaPreviewUrl, loadMediaPreview, releaseMediaPreview, saveMediaPreview, clearMediaPreviewCache, observeMediaVisibility, isMediaPreviewVisible, prefetchMediaPreview } from './media-preview.mjs?v=2.1.157';
 import { loadOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=2.1.157';
+import { createMobilePageCurlFrames, createPageCurlFrames, getCurlDimensions } from './page-curl.mjs?v=2.1.157';
 import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=2.1.157';
 import { enhanceCustomSelects } from './custom-select.js?v=2.1.157';
 import { buildItineraryGroups, countDistinctVisits, getVisitKey } from './visits.mjs?v=2.1.157';
@@ -1553,6 +1554,7 @@ function getPlaceAdminAreaNavigation(params = {}) {
     if (index < 0) return null;
 
     return {
+        index,
         previous: country.adminAreas[index - 1] || null,
         next: country.adminAreas[index + 1] || null,
         typeLabel: country.labels.domestic ? '省份' : country.labels.adminArea
@@ -1605,7 +1607,7 @@ function getPlaceShortcutNavigation(params) {
         return null;
     }
     if (index < 0) return null;
-    return { previous: places[index - 1] || null, next: places[index + 1] || null, typeLabel };
+    return { index, previous: places[index - 1] || null, next: places[index + 1] || null, typeLabel };
 }
 
 function renderDetailPageTurns(navigation, kind) {
@@ -1622,7 +1624,7 @@ function renderDetailPageTurns(navigation, kind) {
             ? `data-action="entry-${direction}" data-entry-id="${escapeHtml(target.id)}"`
             : kind === 'trip' ? `data-action="open-trip" data-trip-key="${escapeHtml(target.key)}"`
             : `data-action="place-${direction}" data-country-key="${escapeHtml(target.countryKey)}" data-admin-area="${escapeHtml(target.adminArea || '')}" data-locality="${escapeHtml(target.locality || '')}"`;
-        const shortcut = kind === 'entry' && target ? ` aria-keyshortcuts="${direction === 'prev' ? 'ArrowLeft' : 'ArrowRight'}"` : '';
+        const shortcut = target ? ` aria-keyshortcuts="${direction === 'prev' ? 'ArrowLeft' : 'ArrowRight'}"` : '';
         return `<button class="detail-page-turn detail-page-turn-${direction}" type="button" ${attributes}${shortcut}
             aria-label="${escapeHtml(description)}" title="${escapeHtml(description)}">
             <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M2 12 12 2v6c14 2 20 12 18 22C27 21 20 16 12 16v6Z"/></svg>
@@ -2013,20 +2015,16 @@ function handleClearSearch(button) {
     }
 }
 
-function getEntryNavigation(record) {
+function getReadingRecords() {
     const contextRoute = parseRoute(lastReadingHash || '#ledger');
-    let records;
+    if (contextRoute.name === 'ledger') return getLedgerRecords(contextRoute.params);
+    if (contextRoute.name === 'place') return getPlaceRecords(contextRoute.params);
+    if (contextRoute.name === 'trip') return getTripRecords(contextRoute.params.id);
+    return travelModel.recordsDesc;
+}
 
-    if (contextRoute.name === 'ledger') {
-        records = getLedgerRecords(contextRoute.params);
-    } else if (contextRoute.name === 'place') {
-        records = getPlaceRecords(contextRoute.params);
-    } else if (contextRoute.name === 'trip') {
-        records = getTripRecords(contextRoute.params.id);
-    } else {
-        records = travelModel.recordsDesc;
-    }
-
+function getEntryNavigation(record) {
+    const records = getReadingRecords();
     const index = records.findIndex(item => item.id === record.id);
     const chronological = [...records].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
     const chronologicalIndex = chronological.findIndex(item => item.id === record.id);
@@ -3808,84 +3806,35 @@ function cloneTurningPage(page) {
     return clone;
 }
 
-// 章节顺序与书签一致；地点和附件属于向内阅读，返回所属章节时反向翻页。
+// 普通链接、页角快捷键和历史导航共用页面里的排列顺序。行程键本身没有时间含义。
 function getTurnDirection(previous, next) {
+    if (previous?.name === next?.name && previous?.params && next?.params && travelModel) {
+        const from = previous.params;
+        const to = next.params;
+        if (next.name === 'trip' && travelModel.recordsByTrip?.has(from.id) && travelModel.recordsByTrip.has(to.id)) {
+            const keys = [...travelModel.recordsByTrip.keys()];
+            return keys.indexOf(to.id) < keys.indexOf(from.id) ? 'back' : 'forward';
+        }
+        if (next.name === 'entry') {
+            const source = travelModel.recordsById.get(from.id);
+            const target = travelModel.recordsById.get(to.id);
+            if (source && target && source.date !== target.date) return target.date < source.date ? 'back' : 'forward';
+            if (source && target && travelModel.records) {
+                // 同日记录遵循进入日记时的筛选和排序，日期相同也能原路返回。
+                const records = getReadingRecords();
+                const before = records.findIndex(record => record.id === source.id);
+                const after = records.findIndex(record => record.id === target.id);
+                return after >= 0 && after < before ? 'back' : 'forward';
+            }
+        }
+        if (next.name === 'place' && travelModel.countries) {
+            const depth = place => place.locality ? 2 : place.area ? 1 : 0;
+            if (depth(from) !== depth(to)) return depth(to) < depth(from) ? 'back' : 'forward';
+            return getPlaceShortcutNavigation(to)?.index < getPlaceShortcutNavigation(from)?.index ? 'back' : 'forward';
+        }
+    }
     const order = { cover: 0, preface: 1, ledger: 2, archive: 3, place: 4, trip: 5, entry: 6, photos: 7 };
     return (order[next?.name] ?? 0) < (order[previous?.name] ?? 0) ? 'back' : 'forward';
-}
-
-// 折线从外侧下角沿斜向推进，圆柱曲面连接未翻区域与已翻区域。
-// 每条斜带共享端点；页角、正文和纸背使用同一组几何数据，不再拼接独立掀角动画。
-function createPageCurlFrames(width, height, backwards, count = 18) {
-    const extent = Math.hypot(width, height);
-    const step = extent / count;
-    const frames = Array.from({ length: count }, () => []);
-    for (let frame = 0; frame <= 48; frame += 1) {
-        const time = frame / 48;
-        const progress = time * time * (3 - 2 * time);
-        const tilt = 0.24 * (1 - progress);
-        const c = Math.cos(tilt);
-        const s = Math.sin(tilt);
-        const radius = width * 0.12 * Math.pow(Math.sin(Math.PI * progress), .8);
-        const boundary = (c * width + s * height) * (1 - progress) - Math.PI * radius * progress / 2;
-        const point = u => {
-            const distance = Math.max(0, u - boundary);
-            if (time === 0 || distance === 0) return { u, z: 0 };
-            if (radius < 0.00001) return { u: -u, z: 0 };
-            const angle = Math.min(Math.PI, distance / radius);
-            return { u: boundary + radius * Math.sin(angle) - Math.max(0, distance - Math.PI * radius),
-                z: radius * (1 - Math.cos(angle)) };
-        };
-        for (let index = 0; index < count; index += 1) {
-            const u = index * step;
-            const first = point(u);
-            const last = point(u + step);
-            const du = (last.u - first.u) / step;
-            const dz = (last.z - first.z) / step;
-            const length = Math.hypot(du, dz) || 1;
-            const mirror = backwards ? -1 : 1;
-            const x = c * first.u + s * width;
-            const y = s * first.u - c * width;
-            const transform = `matrix3d(${mirror * c * du},${s * du},${dz},0,${-mirror * s},${c},0,0,${-mirror * c * dz / length},${-s * dz / length},${du / length},0,${backwards ? width - x : x},${y},${first.z + 1},1)`;
-            const sample = flipped => {
-                const sign = flipped ? -1 : 1;
-                return `matrix(${c * sign},${-s * sign},${s},${c},${(flipped ? c * width : 0) - u},${width - (flipped ? s * width : 0)})`;
-            };
-            frames[index].push({ offset: time, transform,
-                front: sample(backwards), back: sample(!backwards),
-                shadow: `matrix(${mirror * c},${s},${-mirror * s},${c},${width + mirror * (c * (boundary - width * 0.1) + s * width)},${s * (boundary - width * 0.1) - c * width})`,
-                shadowOpacity: 0.72 * Math.sin(Math.PI * progress),
-                shade: Math.min(0.28, Math.abs(dz) * 0.24 + (du < 0 ? 0.075 * Math.sin(Math.PI * progress) : 0)),
-                // 测试直接验证共享边界、起页范围和终点，避免依赖 CSS 字符串解析。
-                first, last, tilt });
-        }
-    }
-    return frames;
-}
-
-// 左侧装订边固定在原点，沿纸宽积分连续曲面；外缘先弯，落页时恢复平整。
-// 返回只反放同一曲面，不镜像书脊或移动翻页支点。
-function createMobilePageCurlFrames(width, count = 18) {
-    const step = width / count;
-    const frames = Array.from({ length: count }, () => []);
-    for (let frame = 0; frame <= 48; frame += 1) {
-        const time = frame / 48;
-        const progress = time * time * (3 - 2 * time);
-        let x = 0;
-        let z = 0;
-        for (let index = 0; index < count; index += 1) {
-            const angle = Math.PI * progress + 1.15 * Math.sin(Math.PI * progress) * (index + .5) / count;
-            const c = Math.cos(angle);
-            const s = Math.sin(angle);
-            const first = { x, z };
-            x += step * c;
-            z += step * s;
-            frames[index].push({ offset: time,
-                transform: `matrix3d(${c},0,${s},0,0,1,0,0,${-s},0,${c},0,${first.x},0,${first.z},1)`,
-                shade: .22 * Math.sin(angle), first, last: { x, z } });
-        }
-    }
-    return frames;
 }
 
 function waitForPageTurnAssets(pages, onReady) {
@@ -3955,7 +3904,10 @@ function renderWithPageTurn(renderFn, options = {}) {
         return;
     }
 
-    if (isMobileLayout()) {
+    // 合成层的裁绘宽度会取整，至少保留一个布局像素。手机的纵向纸带侧转时还要补偿透视收窄。
+    const mobile = isMobileLayout();
+    const overlap = Math.max(1, (mobile ? 2 : 1) / (window.devicePixelRatio || 1));
+    if (mobile) {
         const bounds = refs.spread.getBoundingClientRect();
         const top = Math.max(0, bounds.top, refs.spine?.getBoundingClientRect().bottom || 0);
         const capture = () => {
@@ -4025,7 +3977,7 @@ function renderWithPageTurn(renderFn, options = {}) {
             frames.forEach((keyframes, index) => {
                 const strip = document.createElement('div');
                 strip.className = 'mobile-page-strip';
-                strip.style.width = `${stripWidth + .5}px`;
+                strip.style.width = `${stripWidth + overlap}px`;
                 const front = document.createElement('div');
                 front.className = 'mobile-page-front';
                 const copy = isolateTransitionIds(snapshot.cloneNode(true));
@@ -4038,11 +3990,9 @@ function renderWithPageTurn(renderFn, options = {}) {
                 strip.append(front, back);
                 leaf.append(strip);
                 animations.push(strip.animate(keyframes.map(({ offset, transform }) => ({ offset, transform })), timing));
-                animations.push(shade.animate(keyframes.map(({ offset, shade }) => ({ offset, opacity: Math.max(0, shade) })), timing));
+                animations.push(shade.animate(keyframes.map(frame => frame.light), timing));
             });
-            animations.push(shadow.animate([
-                { opacity: 0 }, { opacity: .28, offset: .5 }, { opacity: 0 }
-            ], timing));
+            animations.push(shadow.animate(frames[0].map(frame => frame.shadow), timing));
             if (backwards) animations.push(oldPage.animate([
                 { opacity: 1, offset: 0 }, { opacity: 1, offset: .88 }, { opacity: 0, offset: 1 }
             ], { ...timing, direction: 'normal' }));
@@ -4105,19 +4055,20 @@ function renderWithPageTurn(renderFn, options = {}) {
         const back = cloneTurningPage(reversePage);
         const reverseScroll = reversePage.scrollTop;
         const frames = createPageCurlFrames(width, height, backwards, getPageCurlStripCount(width));
-        const stripWidth = Math.hypot(width, height) / frames.length;
+        const { extent, stripHeight, lightWidth, lightHeight } = getCurlDimensions(width, height);
+        const stripWidth = extent / frames.length;
         const surfaces = [];
         const timing = { duration: PAGE_TURN_MS, fill: 'both', easing: 'linear' };
         // 纸张落下的最后阶段逐渐交接底页，消除副本移除瞬间的闪变。
         animations.push(resting.animate([
-            { opacity: 1, offset: 0 }, { opacity: 1, offset: .72 },
+            { opacity: 1, offset: 0 }, { opacity: 1, offset: .72 }, { opacity: 1, offset: .9 },
             { opacity: 0, offset: .96 }, { opacity: 0, offset: 1 }
         ], timing));
         frames.forEach((keyframes) => {
             const strip = document.createElement('div');
             strip.className = 'book-curl-strip';
-            strip.style.width = `${stripWidth + 0.5}px`;
-            strip.style.height = `${width + height}px`;
+            strip.style.width = `${stripWidth + overlap}px`;
+            strip.style.height = `${stripHeight}px`;
             strip.style.transform = keyframes[0].transform;
             [front, back].forEach((source, side) => {
                 const face = document.createElement('div');
@@ -4133,6 +4084,8 @@ function renderWithPageTurn(renderFn, options = {}) {
                 copy.style.left = '0';
                 const shade = document.createElement('div');
                 shade.className = 'book-curl-shade';
+                shade.style.width = `${lightWidth}px`;
+                shade.style.height = `${lightHeight}px`;
                 surface.append(copy, shade);
                 face.append(surface);
                 strip.append(face);
@@ -4141,24 +4094,20 @@ function renderWithPageTurn(renderFn, options = {}) {
                 animations.push(surface.animate(keyframes.map(frame => ({ offset: frame.offset,
                     transform: side ? frame.back : frame.front })), timing));
                 animations.push(shade.animate(keyframes.map(frame => ({ offset: frame.offset,
-                    opacity: frame.shade })), timing));
+                    transform: side ? frame.backLight : frame.frontLight, opacity: frame.intensity })), timing));
             });
             leaf.append(strip);
             animations.push(strip.animate(keyframes.map(({ offset, transform }) => ({ offset, transform })), timing));
         });
         const contact = document.createElement('div');
         contact.className = 'book-curl-contact';
-        contact.style.width = `${width * 0.2}px`;
-        contact.style.height = `${width + height}px`;
+        contact.style.height = `${stripHeight}px`;
         const ambient = document.createElement('div');
         ambient.className = 'book-curl-ambient';
-        ambient.style.width = `${width * 0.42}px`;
-        ambient.style.height = `${width + height}px`;
+        ambient.style.height = contact.style.height;
         shadow.append(ambient, contact);
-        animations.push(ambient.animate(frames[0].map(frame => ({ offset: frame.offset,
-            transform: frame.shadow, opacity: frame.shadowOpacity * .42 })), timing));
-        animations.push(contact.animate(frames[0].map(frame => ({ offset: frame.offset,
-            transform: frame.shadow, opacity: frame.shadowOpacity })), timing));
+        animations.push(ambient.animate(frames[0].map(frame => frame.ambient), timing));
+        animations.push(contact.animate(frames[0].map(frame => frame.contact), timing));
         // 纸面在落稳前交还真实正文，避免分条副本与最终页面之间出现细缝闪动。
         animations.push(leaf.animate([
             { opacity: 1, offset: 0 }, { opacity: 1, offset: .92 }, { opacity: 0, offset: 1 }
@@ -4606,9 +4555,10 @@ function handleDocumentKeydown(event) {
         return;
     }
 
-    if (horizontalArrow && !isMobileContextPanelOpen && activeRoute?.name === 'entry') {
+    if (horizontalArrow && !isMobileContextPanelOpen && ['entry', 'trip', 'place'].includes(activeRoute?.name)) {
         const direction = previous ? 'prev' : 'next';
-        const button = refs.pageTurns?.querySelector(`[data-action="entry-${direction}"]:not(:disabled)`);
+        const selector = activeRoute.name === 'entry' ? `[data-action="entry-${direction}"]` : `.detail-page-turn-${direction}`;
+        const button = refs.pageTurns?.querySelector(`${selector}:not(:disabled)`);
         if (button) {
             event.preventDefault();
             button.click();

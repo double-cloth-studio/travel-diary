@@ -117,6 +117,8 @@
 }
 
 .notebook {
+    --binding-shadow: linear-gradient(90deg, transparent, #74431909 18%, #67301225 37%, #46251061 46%,
+        #361b0d91 48.7%, #291106bb 50%, #41200b69 51.6%, #6034152b 58%, #8c56120a 76%, transparent);
     position: relative;
     width: min(1220px, 100%);
     height: var(--book-height);
@@ -276,8 +278,7 @@
     background:
         radial-gradient(ellipse 13px 17% at 50% 0, #31140591, transparent),
         radial-gradient(ellipse 12px 16% at 50% 100%, #471f0e7a, transparent),
-        linear-gradient(90deg, transparent, #74431909 18%, #67301225 37%, #46251061 46%,
-            #361b0d91 48.7%, #291106bb 50%, #41200b69 51.6%, #6034152b 58%, #8c56120a 76%, transparent);
+        var(--binding-shadow);
     border-radius: 45% / 14px;
     pointer-events: none;
 }

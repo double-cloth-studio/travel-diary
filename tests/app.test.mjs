@@ -18,6 +18,13 @@ export function stubSearchNavigation(route) {
     navigateTo = (next, options) => calls.push({ next, options });
     return { calls, restore() { ({ navigateTo, activeRoute } = originals); } };
 }
+export function testReadingDirection(records, previous, next, context = '#ledger') {
+    const saved = { travelModel, lastReadingHash };
+    travelModel = deriveTravelModel(records);
+    lastReadingHash = context;
+    try { return getTurnDirection(parseRoute(previous), parseRoute(next)); }
+    finally { ({ travelModel, lastReadingHash } = saved); }
+}
 export function stopTestPageMedia(...images) {
     images.forEach(image => pageMediaObservers.get(image)?.());
 }
@@ -688,6 +695,25 @@ test('行程快捷翻页打开对应行程路由', t => {
     });
     assert.equal(prevented, true);
     assert.deepEqual(navigation.calls[0].next, { name: 'trip', params: { id: 'trip:next' } });
+});
+
+test('行程与地点的方向键沿用页角控件，保留浏览器和输入框快捷键', t => {
+    const previous = globalThis.document;
+    globalThis.document = { querySelector: () => null, body: { querySelector: () => null } };
+    t.after(() => { globalThis.document = previous; });
+    for (const name of ['trip', 'place']) {
+        const navigation = app.stubSearchNavigation({ name, params: {} });
+        const calls = [];
+        const restore = app.stubPageTurns({ querySelector: selector => ({ click: () => calls.push(selector) }) });
+        try {
+            const event = { key: 'ArrowLeft', preventDefault() {}, target: { closest: () => null } };
+            app.handleDocumentKeydown(event);
+            app.handleDocumentKeydown({ ...event, key: 'ArrowRight' });
+            app.handleDocumentKeydown({ ...event, altKey: true });
+            app.handleDocumentKeydown({ ...event, target: { closest: selector => selector.includes('textarea') } });
+            assert.deepEqual(calls, ['.detail-page-turn-prev:not(:disabled)', '.detail-page-turn-next:not(:disabled)']);
+        } finally { restore(); navigation.restore(); }
+    }
 });
 
 test('目录记住分类，明确链接和历史记录覆盖偏好，存储不可用时保留会话状态', t => {
@@ -1813,6 +1839,25 @@ test('翻页方向与书签顺序及返回按钮一致', () => {
         ['entry', 'trip', 'back'], ['trip', 'entry', 'forward'],
         ['entry', 'photos', 'forward'], ['photos', 'entry', 'back']
     ]) assert.equal(app.getTurnDirection({ name: from }, { name: to }), direction);
+});
+
+test('同名路由按行程顺序、日记时间和地点层级翻动，历史回退与普通链接同向', () => {
+    const records = ['z', 'z', 'a'].map((trip_id, index) => normalizeTravelLocation({
+        country_code: 'CN', admin_area: '浙江省', locality: ['杭州', '绍兴', '湖州'][index],
+        record_id: 'note-' + index, date: index === 2 ? '2026-02-07' : '2026-01-20',
+        desc_md: 'data/' + index + '.md', trip_id, searchText: ''
+    }));
+    const context = '#trip?id=trip%3Az';
+    for (const [earlier, later] of [
+        [context, '#trip?id=trip%3Aa'],
+        ['#entry?id=note-0', '#entry?id=note-2'],
+        ['#entry?id=note-0', '#entry?id=note-1'],
+        ['#place?country=CN', '#place?country=CN&area=浙江省'],
+        ['#place?country=CN&area=浙江省&locality=杭州', '#place?country=CN&area=浙江省&locality=绍兴']
+    ]) {
+        assert.equal(app.testReadingDirection(records, later, earlier, context), 'back', earlier);
+        assert.equal(app.testReadingDirection(records, earlier, later, context), 'forward', later);
+    }
 });
 
 test('不同宽高比的封板和纸芯共用转轴，正面保持山景比例，落稳抵消板厚', () => {

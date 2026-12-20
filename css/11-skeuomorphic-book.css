@@ -1680,7 +1680,9 @@ body:is([data-route='entry'], [data-route='place']) .notebook .paper-page { padd
 }
 .mobile-page-back {
     transform: rotateY(180deg);
-    background: #f3e5c9 url('../assets/textures/paper-grain.png');
+    background: linear-gradient(90deg, #b9955921, #e59a4d10), var(--paper-grain), #ebd6b2;
+    background-size: auto, 128px 128px;
+    box-shadow: inset 0 1px #fff1c579, inset 0 -1px #66411b2b;
 }
 .mobile-page-shade,
 .mobile-page-shadow {
@@ -1689,8 +1691,17 @@ body:is([data-route='entry'], [data-route='place']) .notebook .paper-page { padd
     opacity: 0;
     pointer-events: none;
 }
-.mobile-page-shade { background: #392512; }
-.mobile-page-shadow { background: linear-gradient(90deg, #392512, transparent 85%); }
+.mobile-page-strip:last-child .mobile-page-back { border-left: 1px solid #fff3d7; }
+/* 右端留出四分之一实色，防止放大时把边缘的半透明像素拉成亮缝。 */
+.mobile-page-shade {
+    width: 133.333%;
+    transform-origin: 75% center;
+    background: linear-gradient(90deg, transparent, #3a1e0b 75%);
+}
+.mobile-page-shadow {
+    transform-origin: left center;
+    background: linear-gradient(90deg, transparent, #351807bf 12%, #4a240b68 29%, transparent 64%);
+}
 .mobile-page-snapshot.page-spread {
     position: absolute;
     margin: 0;

@@ -1193,6 +1193,7 @@
 
 .book-curl-surface {
     position: absolute;
+    overflow: hidden;
     top: 0;
     left: 0;
     transform-origin: 0 0;
@@ -1204,12 +1205,20 @@
     box-shadow: none;
 }
 
+/* 光带与纸面一起采样，亮部朝向左上光源，暗部在曲面接近竖直时最深。 */
 .book-curl-shade {
     position: absolute;
     z-index: 20;
-    inset: 0;
+    inset: 0 auto auto 0;
+    transform-origin: 0 0;
     pointer-events: none;
-    background: #49331c;
+    background: linear-gradient(90deg, transparent, #fff4c911 10%, #fffcdb52 21%, #eab87010 31%,
+        #62311412 35%, #45240933 45%, #391d0b54 50%, #49280d24 68%, transparent);
+}
+
+.book-curl-back .book-curl-shade {
+    background: linear-gradient(90deg, transparent, #44200d30 39%, #391d0b54 50%,
+        #4223092b 57%, #6640160c 68%, #fff3c82e 77%, transparent 95%);
 }
 
 .book-turn-shadow {
@@ -1217,16 +1226,28 @@
     z-index: 3;
     inset: 0;
     overflow: hidden;
+    background: var(--binding-shadow) center / 84px 100% no-repeat;
     pointer-events: none;
 }
 
-/* 接触阴影随斜向弯曲边界移动，始终留在纸张下方。 */
-.book-curl-contact {
+/* 两种投影分别围绕纸折与受光高度移动。柔边在渐变内预绘，避免逐层模糊。 */
+.book-curl-contact,
+.book-curl-ambient {
     position: absolute;
-    top: 0;
-    left: 0;
+    inset: 0 auto auto 0;
     transform-origin: 0 0;
-    background: linear-gradient(90deg, transparent, #35210b60 50%, transparent);
+}
+
+.book-curl-contact {
+    width: 6%;
+    background: linear-gradient(90deg, transparent, #32170816 21%, #2b13099c 38%,
+        #401e0c5c 57%, #461e0c1f 77%, transparent);
+}
+
+.book-curl-ambient {
+    width: 21%;
+    background: linear-gradient(90deg, transparent, #391d090d 13%, #31150854 36%, #45230b45 55%,
+        #47240c1f 74%, #47240c05 92%, transparent);
 }
 
 dialog.record-editor {

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { createPageCurlFrames, getCurlDimensions, createMobilePageCurlFrames } from '../js/page-curl.mjs';
 
 const dataJs = await readFile(new URL('../js/data.js', import.meta.url), 'utf8');
 const foundationCss = await readFile(new URL('../css/01-foundation.css', import.meta.url), 'utf8');
@@ -11,6 +12,55 @@ const recordEditorJs = await readFile(new URL('../js/record-editor.js', import.m
 const mediaFileLinkJs = await readFile(new URL('../js/media-file-link.js', import.meta.url), 'utf8');
 const mediaPreviewJs = await readFile(new URL('../js/media-preview.mjs', import.meta.url), 'utf8');
 const entrySheetCss = await readFile(new URL('../css/06-entry-sheet.css', import.meta.url), 'utf8');
+
+test('曲面沿实际投影分带，正反面共享光带，接触阴影与环境投影独立', () => {
+    for (const [width, height, count] of [[272, 760, 12], [400, 391, 18], [591, 708, 24]]) {
+        const { extent, lightWidth, lightHeight, stripHeight } = getCurlDimensions(width, height);
+        assert.ok(extent <= Math.hypot(width, height));
+        assert.ok(lightWidth * lightHeight <= 512 && stripHeight < width + height);
+        for (const backwards of [true, false]) {
+            const frames = createPageCurlFrames(width, height, backwards, count);
+            assert.equal(frames.length, count);
+            assert.equal(frames[0].length, 49);
+            assert.notEqual(frames[0][24].contact.transform, frames[0][24].ambient.transform);
+            assert.notEqual(frames[0][24].contact.opacity, frames[0][24].ambient.opacity);
+            for (const [time, first] of frames[0].entries()) {
+                assert.deepEqual(first.first, { u: 0, z: 0 });
+                assert.equal(first.contact.offset, first.offset);
+                assert.equal(first.ambient.offset, first.offset);
+                if (time === 0 || time === 48) {
+                    assert.equal(first.intensity, 0);
+                    assert.equal(first.contact.opacity, 0);
+                    assert.equal(first.ambient.opacity, 0);
+                }
+                for (const [index, strip] of frames.entries()) {
+                    const k = strip[time];
+                    assert.equal(k.frontLight, first.frontLight);
+                    assert.equal(k.backLight, first.backLight);
+                    assert.notEqual(k.frontLight, k.backLight);
+                    assert.doesNotMatch(k.transform + k.frontLight + k.backLight, /NaN|Infinity/);
+                    if (index) assert.equal(k.first, frames[index - 1][time].last);
+                }
+            }
+        }
+    }
+    assert.doesNotMatch(entrySheetCss, /\.book-curl-(ambient|contact|shade)\s*\{[^}]*filter:/);
+});
+
+test('手机光带两端连续，纸影随自由边移动，起点终点完全消隐', () => {
+    const frames = createMobilePageCurlFrames(390, 18);
+    assert.equal(frames[0].length, 49);
+    assert.equal(frames[0][0].shadow.opacity, 0);
+    assert.equal(frames[0].at(-1).shadow.opacity, 0);
+    assert.notEqual(frames[0][12].shadow.transform, frames[0][24].shadow.transform);
+    for (let i = 1; i < frames.length; i += 1) {
+        for (const [time, { light }] of frames[i].entries()) {
+            const scale = Number(light.transform.match(/scaleX\((.*)\)/)[1]);
+            const left = light.opacity * (1 - 1 / scale);
+            assert.ok(Math.abs(left - frames[i - 1][time].light.opacity) <= .00501);
+        }
+    }
+});
 
 test('旅行日记正文允许浏览器缓存', () => {
     assert.doesNotMatch(dataJs, /cache:\s*['"]no-store['"]/);
