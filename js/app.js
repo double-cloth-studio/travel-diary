@@ -1,31 +1,31 @@
-import { buildMediaGallery, getRecordMedia } from './media-gallery.js?v=2.1.157';
-import { createRecycleManager } from './recycle-manager.js?v=2.1.157';
-import { loadTravelData, loadTravelRecords } from './data.js?v=2.1.157';
-import { createRecordEditor } from './record-editor.js?v=2.1.157';
-import { createPasswordChangeDialog, createPasswordGate } from './record-password.js?v=2.1.157';
-import { createDataTransfer } from './data-transfer.js?v=2.1.157';
-import { createMediaManager } from './media-manager.js?v=2.1.157';
-import { detectWriterCapability } from './writer-capability.js?v=2.1.157';
-import { createRecordDeleteDialog } from './record-delete-dialog.js?v=2.1.157';
-import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=2.1.157';
-import { prepareProfilePicture, uploadProfilePicture } from './profile-picture.js?v=2.1.157';
-import { DEFAULT_OWNER_NAME, loadOwnerName, saveOwnerName } from './profile-owner.js?v=2.1.157';
-import { createOwnerNameDialog } from './profile-owner-dialog.js?v=2.1.157';
-import { createOperationProgress, downloadWithProgress, saveBlobDownload } from './operation-progress.js?v=2.1.157';
-import { buildLedgerIndex, compareLedgerRecords, legacyRecordIds, resolveLedgerLocations, resolvePlace } from './ledger-index.mjs?v=2.1.157';
-import { buildRecordSetSnapshot, deriveOverviewAnalytics } from './analytics.mjs?v=2.1.157';
-import { buildFallbackTitle, escapeHtml } from './utils.js?v=2.1.157';
-import { createMediaPreview, getMediaPreviewUrl, loadMediaPreview, releaseMediaPreview, saveMediaPreview, clearMediaPreviewCache, observeMediaVisibility, isMediaPreviewVisible, prefetchMediaPreview } from './media-preview.mjs?v=2.1.157';
-import { loadOriginalImage, releaseOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=2.1.157';
-import { createMobilePageCurlFrames, createPageCurlFrames, getCurlDimensions, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.1.157';
-import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=2.1.157';
-import { enhanceCustomSelects } from './custom-select.js?v=2.1.157';
-import { buildItineraryGroups, countDistinctVisits, getVisitKey } from './visits.mjs?v=2.1.157';
+import { buildMediaGallery, getRecordMedia } from './media-gallery.js?v=2.1.158';
+import { createRecycleManager } from './recycle-manager.js?v=2.1.158';
+import { loadTravelData, loadTravelRecords } from './data.js?v=2.1.158';
+import { createRecordEditor } from './record-editor.js?v=2.1.158';
+import { createPasswordChangeDialog, createPasswordGate } from './record-password.js?v=2.1.158';
+import { createDataTransfer } from './data-transfer.js?v=2.1.158';
+import { createMediaManager } from './media-manager.js?v=2.1.158';
+import { detectWriterCapability } from './writer-capability.js?v=2.1.158';
+import { createRecordDeleteDialog } from './record-delete-dialog.js?v=2.1.158';
+import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=2.1.158';
+import { prepareProfilePicture, uploadProfilePicture } from './profile-picture.js?v=2.1.158';
+import { DEFAULT_OWNER_NAME, loadOwnerName, saveOwnerName } from './profile-owner.js?v=2.1.158';
+import { createOwnerNameDialog } from './profile-owner-dialog.js?v=2.1.158';
+import { createOperationProgress, downloadWithProgress, saveBlobDownload } from './operation-progress.js?v=2.1.158';
+import { buildLedgerIndex, compareLedgerRecords, legacyRecordIds, resolveLedgerLocations, resolvePlace } from './ledger-index.mjs?v=2.1.158';
+import { buildRecordSetSnapshot, deriveOverviewAnalytics } from './analytics.mjs?v=2.1.158';
+import { buildFallbackTitle, escapeHtml } from './utils.js?v=2.1.158';
+import { createMediaPreview, getMediaPreviewUrl, loadMediaPreview, releaseMediaPreview, saveMediaPreview, clearMediaPreviewCache, observeMediaVisibility, isMediaPreviewVisible, prefetchMediaPreview } from './media-preview.mjs?v=2.1.158';
+import { loadOriginalImage, releaseOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=2.1.158';
+import { createMobilePageCurlFrames, createPageCurlFrames, getCurlDimensions, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.1.158';
+import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=2.1.158';
+import { enhanceCustomSelects } from './custom-select.js?v=2.1.158';
+import { buildItineraryGroups, countDistinctVisits, getVisitKey } from './visits.mjs?v=2.1.158';
 import {
     formatLocationText,
     getAdminAreaFilterLabel,
     isDomesticLocation
-} from './location.mjs?v=2.1.157';
+} from './location.mjs?v=2.1.158';
 import {
     constrainPhotoViewerTranslate,
     getInitialPhotoScale as calculateInitialPhotoScale,
@@ -34,7 +34,7 @@ import {
     getPhotoViewerBounds as calculatePhotoViewerBounds,
     getPhotoViewerRenderMetrics,
     getPhotoViewerZoomTranslate
-} from './photo-viewer-transform.mjs?v=2.1.157';
+} from './photo-viewer-transform.mjs?v=2.1.158';
 
 const DEFAULT_LEDGER_SORT = 'desc';
 const LEDGER_VIEW_STORAGE_KEY = 'travel-diary-ledger-view';
@@ -189,7 +189,7 @@ function loadJournalFonts(href) {
 }
 
 async function initApp() {
-    loadJournalFonts(new URL('../.cache/fonts/diary-kai-core.css?v=2.1.157', import.meta.url));
+    loadJournalFonts(new URL('../.cache/fonts/diary-kai-core.css?v=2.1.158', import.meta.url));
     cacheRefs();
     bindGlobalEvents();
     syncProfilePictureImages(refs.spine);

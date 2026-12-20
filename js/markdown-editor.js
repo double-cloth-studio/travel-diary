@@ -1,5 +1,5 @@
-import { markdownToHtml, getSafeInlineUrl } from './data.js?v=2.1.157';
-import { escapeHtml } from './utils.js?v=2.1.157';
+import { markdownToHtml, getSafeInlineUrl } from './data.js?v=2.1.158';
+import { escapeHtml } from './utils.js?v=2.1.158';
 
 export function splitMarkdown(source, fallbackTitle = '') {
     const normalized = source.replace(/\r\n?/g, '\n');
