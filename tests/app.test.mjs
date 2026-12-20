@@ -7,7 +7,7 @@ globalThis.document = { addEventListener() {} };
 const app = await loadBrowserModule(new URL('../js/app.js', import.meta.url), `
 export { getRecordMedia, parseRoute, deriveTravelModel, normalizePhotoIndex, hasRecordNoteContent, renderMediaOverview,
     renderWithPageTurn, renderWithBookCover, clearPageTurn, waitForPageTurnAssets, freezeMobilePaperBackground, cloneTurningPage, cloneTransitionContent, createTransitionMediaImage, observePhotoSleeveMedia, createPageCurlFrames, createMobilePageCurlFrames, getTurnDirection, scheduleSearchRouteUpdate, syncRouteFromHash,
-    applySearchRouteUpdate, syncPhotoSleevePreviewRows, syncProfilePictureImages, isMobileContextPanelDismissTarget,
+    applySearchRouteUpdate, syncPhotoSleevePreviewRows, syncProfilePictureImages, isMobileContextPanelDismissTarget, isolateTransitionIds,
     deleteTravelRecord, renderEmptyArchiveState, matchesMediaFilter, formatMediaReferenceError, trapPanelFocus, handleDocumentClick,
     restoreFocus, handleDocumentKeydown, updateLedgerRoute, serializeRoute, getRememberedLedgerView, rememberLedgerView, getTripRoutePlaces,
     getInitialPhotoScale, getPhotoViewerBounds, constrainPhotoViewerTransform, getPhotoViewerBackgroundColor, updatePhotoViewerBackground, toggleViewerFullscreen, syncViewerFullscreenButton };
@@ -194,6 +194,9 @@ export function stubBookReadingRoutes() {
             window.scrollTo(0, windowY);
         },
         getPosition: () => [refs.leftPage.scrollTop, refs.rightPage.scrollTop, window.scrollY],
+        setLedgerGroups(groups) {
+            refs.leftPage.querySelectorAll = selector => selector === '#ledgerList > .ledger-deferred' ? groups : [];
+        },
         rememberBackground: rememberReadingContext,
         open() {
             const original = navigateTo;
@@ -1585,27 +1588,93 @@ test('桌面连续翻页加速落稳后衔接最新目标，取消会清理副�
     assert.equal(leftPage.inert, false);
 });
 
-test('翻页复制前裁掉屏外记录，保持占位且不深拷贝屏外媒体', () => {
+test('翻页复制前裁掉屏外记录，保持占位且不深拷贝屏外媒体', t => {
+    const previous = globalThis.getComputedStyle;
+    t.after(() => { globalThis.getComputedStyle = previous; });
+    globalThis.getComputedStyle = () => ({ marginTop: '0px', marginBottom: '0px' });
     const depths = [];
     const makeRow = (top, height) => ({
+        classList: { contains: () => false }, matches: () => false,
         style: {}, getBoundingClientRect: () => ({ top, bottom: top + height, height }),
         cloneNode(deep) { depths.push({ top, deep }); return { style: {}, deep }; }
     });
     const visible = makeRow(850, 120);
     const outside = makeRow(1100, 150);
-    const source = {
-        childNodes: [visible, outside],
-        querySelectorAll: selector => selector === '.ledger-entry, .photo-sleeve-button' ? [visible, outside] : [],
-        cloneNode: () => ({ children: [], appendChild(child) { this.children.push(child); } })
-    };
-    visible.parentNode = source;
-    outside.parentNode = source;
-    const copy = app.cloneTransitionContent(source, { top: 100, bottom: 900 });
+    const cloneNode = () => ({ children: [], appendChild(child) { this.children.push(child); } });
+    const stack = { children: [visible, outside], cloneNode };
+    const source = { childNodes: [stack], cloneNode,
+        querySelectorAll: selector => selector.includes('.place-records') ? [stack] : [] };
+    stack.parentNode = source;
+    const copy = app.cloneTransitionContent(source, { top: 100, bottom: 900 }).children[0];
     assert.equal(copy.children[0].deep, true, '跨越可视边界的记录仍需保留');
     assert.equal(copy.children[1].deep, false, '屏外媒体不得进入深拷贝');
     assert.equal(copy.children[1].style.height, '150px');
     assert.equal(copy.children[1].style.visibility, 'hidden');
     assert.deepEqual(outside.style, {}, '真实记录保持原样');
+    assert.deepEqual(depths, [{ top: 850, deep: true }, { top: 1100, deep: false }]);
+});
+
+test('深滚动的多年目录及正文只测量边界，合并区间保留间距、小数高度与外边距', t => {
+    const previous = globalThis.getComputedStyle;
+    t.after(() => { globalThis.getComputedStyle = previous; });
+    globalThis.getComputedStyle = item => ({ marginTop: '4px', marginBottom: item.bottomMargin || '8px' });
+    let reads = 0;
+    const row = (top, height, className, children = []) => ({
+        top, children, classList: { contains: name => name === className },
+        matches: selector => selector.includes('.' + className),
+        getBoundingClientRect() { reads += 1; return { top, bottom: top + height, height }; },
+        cloneNode(deep) {
+            return { top, deep, style: {}, className, children: [], appendChild(n) { this.children.push(n); } };
+        }
+    });
+    const rows = Array.from({ length: 3000 }, (_, i) => row((i - 1700) * 101, 90.5, 'ledger-entry'));
+    rows[1699].bottomMargin = '9.5px';
+    const entries = row(-171700, 302989.5, 'ledger-year-entries', rows);
+    const years = row(-172500, 305000, 'timeline-list', [
+        row(-172500, 700, 'ledger-year-group'),
+        row(-171756, 303045.5, 'ledger-year-group', [row(-171756, 36, 'ledger-year-divider'), entries]),
+        row(131335, 1165, 'ledger-year-group')
+    ]);
+    const snapshot = (stack, selector) => {
+        const source = { childNodes: [stack], cloneNode: stack.cloneNode,
+            querySelectorAll: query => query.includes(selector) ? [stack] : [] };
+        stack.parentNode = source;
+        return app.cloneTransitionContent(source, { top: 25, bottom: 260 }).children[0];
+    };
+    const yearsCopy = snapshot(years, '.timeline-list');
+    assert.equal(yearsCopy.children[0].className, 'ledger-year-group');
+    assert.equal(yearsCopy.children[0].style.height, '700px');
+    assert.equal(yearsCopy.children[2].style.height, '1165px');
+    const entriesCopy = yearsCopy.children[1].children[1];
+    for (const copy of [entriesCopy, snapshot(entries, '.markdown-content')]) {
+        assert.equal(copy.children.length, 5);
+        assert.deepEqual(copy.children.filter(n => n.deep).map(n => n.top), [0, 101, 202]);
+        assert.equal(copy.children[0].style.height, '171689.5px');
+        assert.equal(copy.children[0].style.marginBottom, '9.5px');
+        assert.equal(copy.children.at(-1).style.height, '130986.5px');
+        assert.equal(copy.children.at(-1).style.marginTop, '4px');
+    }
+    assert.ok(reads < 90, '二分定位不逐条读取整个列表的矩形');
+    assert.equal(rows.length, 3000);
+});
+
+test('扉页与纸带各自保留环形印字的本地路径，清掉业务 id 且副本之间无重名', () => {
+    const snapshot = (id = 'prefaceSealTextRing') => {
+        const path = { id };
+        const button = { id: 'editProfile', removeAttribute(name) { delete this[name]; } };
+        const text = { href: '#' + id, getAttribute(name) { return this[name]; },
+            setAttribute(name, value) { this[name] = value; } };
+        const clone = { id: 'leftPage', removeAttribute: button.removeAttribute,
+            querySelectorAll: selector => selector === '[id]' ? [path, button] : [text] };
+        assert.equal(app.isolateTransitionIds(clone), clone);
+        assert.equal(clone.id, undefined);
+        assert.equal(button.id, undefined);
+        assert.equal(text.href, '#' + path.id);
+        assert.notEqual(path.id, id);
+        return path.id;
+    };
+    const template = snapshot();
+    assert.equal(new Set(Array.from({ length: 24 }, () => snapshot(template))).size, 24);
 });
 
 test('翻页附件网格只复制可见项，保留尺寸、位置和原始旋转', t => {
@@ -2039,6 +2108,30 @@ test('合书后重开保留筛选、详情与附件位置，且不覆盖详情�
     scenario.position(0, 0, 0);
     scenario.render('#ledger?q=other');
     assert.deepEqual(scenario.getPosition(), [0, 0, 0], '打开其他页面不套用合书位置');
+});
+
+test('返回目录先还原离屏年份的布局高度，视口和分组改变时不套用旧尺寸', t => {
+    const previous = { document: globalThis.document, window: globalThis.window };
+    globalThis.window = { innerWidth: 1360, scrollY: 0, matchMedia: () => ({ matches: false }),
+        scrollTo(options, y) { this.scrollY = typeof options === 'object' ? options.top : y; } };
+    globalThis.document = { body: { dataset: {}, scrollTop: 0 }, documentElement: { scrollTop: 0 } };
+    const scenario = app.stubBookReadingRoutes();
+    t.after(() => { scenario.restore(); Object.assign(globalThis, previous); });
+    const group = height => ({ style: {}, getBoundingClientRect: () => ({ height }) });
+    scenario.render('#ledger');
+    scenario.setLedgerGroups([group(6123.25), group(832)]);
+    scenario.position(6690, 0, 0);
+    scenario.rememberBackground();
+    for (const [width, count, restore] of [[1360, 2, true], [1360, 1, false], [390, 2, false]]) {
+        scenario.render('#entry?id=a');
+        window.innerWidth = width;
+        const groups = Array.from({ length: count }, () => group(100));
+        scenario.setLedgerGroups(groups);
+        scenario.render('#ledger');
+        assert.equal(groups[0].style.containIntrinsicBlockSize, restore ? 'auto 6123.25px' : undefined);
+        if (restore) assert.equal(groups[1].style.containIntrinsicBlockSize, 'auto 832px');
+        assert.deepEqual(scenario.getPosition(), [6690, 0, 0]);
+    }
 });
 
 test('合并连续导航时以实际显示的页面计算翻页方向', t => {

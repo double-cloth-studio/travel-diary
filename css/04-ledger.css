@@ -430,6 +430,20 @@
     margin-top: clamp(24px, 3vw, 38px);
 }
 
+/* 真实目录保留所有链接和键盘顺序。首组即时排版，后续分组离屏时沿用读过的高度。
+   纸带已按可见范围裁好，没有 ledgerList 的 id，不能再延迟绘制。 */
+#ledgerList > .ledger-deferred {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto calc(36px + var(--ledger-rows) * 109px);
+    overflow-clip-margin: 8px;
+}
+
+@media (max-width: 760px) {
+    #ledgerList > .ledger-deferred {
+        contain-intrinsic-block-size: auto calc(28px + var(--ledger-rows) * 102px);
+    }
+}
+
 .ledger-year-divider {
     display: flex;
     align-items: center;

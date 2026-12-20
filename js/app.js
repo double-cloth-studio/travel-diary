@@ -692,6 +692,7 @@ function renderRoute(route, options = {}) {
             hash: renderedPageHash,
             left: refs.leftPage?.scrollTop || 0,
             right: refs.rightPage?.scrollTop || 0,
+            ledger: captureLedgerLayout(),
             windowY: isMobileContextPageScrollLocked ? mobileContextScrollY : (window.scrollY || 0)
         };
     }
@@ -3367,6 +3368,47 @@ let lastCoverBounds = null;
 let lastCoverViewport = null;
 let lastMobileCoverBackground = null;
 
+// 目录、年份分组和正文都是自上而下排列。二分定位视口两端，只为连续的屏外区间留一次高度。
+function cloneTransitionStack(stack, top, bottom) {
+    const items = stack.children;
+    const lowerBound = matches => {
+        let start = 0;
+        let end = items.length;
+        while (start < end) {
+            const middle = (start + end) >>> 1;
+            if (matches(items[middle].getBoundingClientRect())) end = middle;
+            else start = middle + 1;
+        }
+        return start;
+    };
+    const first = lowerBound(rect => rect.bottom >= top);
+    const after = lowerBound(rect => rect.top > bottom);
+    const copy = stack.cloneNode(false);
+    const reserve = (start, end) => {
+        if (start >= end) return;
+        const head = items[start];
+        const tail = items[end - 1];
+        // 两端的真实坐标包含行间距和折叠后的段落间距。保留分组相邻选择器及首尾外边距。
+        const height = tail.getBoundingClientRect().bottom - head.getBoundingClientRect().top;
+        const spacer = head.cloneNode(false);
+        if (!head.classList.contains('ledger-year-group')) spacer.className = '';
+        Object.assign(spacer.style, {
+            display: 'block', height: `${height}px`, minHeight: `${height}px`, boxSizing: 'border-box',
+            marginTop: getComputedStyle(head).marginTop, marginBottom: getComputedStyle(tail).marginBottom,
+            visibility: 'hidden'
+        });
+        copy.appendChild(spacer);
+    };
+    reserve(0, first);
+    for (let index = first; index < after; index += 1) {
+        const item = items[index];
+        copy.appendChild(item.matches('.ledger-year-group, .ledger-year-entries, ul')
+            ? cloneTransitionStack(item, top, bottom) : item.cloneNode(true));
+    }
+    reserve(after, items.length);
+    return copy;
+}
+
 // 先裁掉屏外内容并冻结可见媒体，再复制条带，避免为每条纸带创建视频解码器。
 function cloneTransitionContent(node, viewport) {
     const replacements = new Map();
@@ -3379,19 +3421,16 @@ function cloneTransitionContent(node, viewport) {
         }
         branches.add(node);
     };
-    const rows = node.querySelectorAll('.ledger-entry, .photo-sleeve-button');
-    const rowBounds = Array.from(rows, row => row.getBoundingClientRect());
-    rows.forEach((row, index) => {
-        const rect = rowBounds[index];
-        if (rect.bottom >= viewport.top - 24 && rect.top <= viewport.bottom + 24 && rect.height > 0) return;
-        if (row.closest?.('.photo-sleeve')) {
-            replace(row, null);
-            return;
-        }
-        const copy = row.cloneNode(false);
-        Object.assign(copy.style, { height: `${rect.height}px`, minHeight: `${rect.height}px`,
-            boxSizing: 'border-box', visibility: 'hidden' });
-        replace(row, copy);
+    const top = viewport.top - 24;
+    const bottom = viewport.bottom + 24;
+    node.querySelectorAll('.timeline-list, .place-records:not(.entry-photos-page), .entry-book-article .markdown-content, .archive-country-list').forEach(stack => {
+        replace(stack, cloneTransitionStack(stack, top, bottom));
+    });
+    // 选择框的可见值由按钮绘制，屏外原生选项与收起的菜单不参与纸面排版。
+    node.querySelectorAll('.custom-select-native, .custom-select-menu[hidden]').forEach(menu => replace(menu, null));
+    node.querySelectorAll('.photo-sleeve-button').forEach(row => {
+        const rect = row.getBoundingClientRect();
+        if (!rect.height || rect.bottom < top || rect.top > bottom) replace(row, null);
     });
     node.querySelectorAll('.photo-sleeve-button img, .photo-sleeve-button video, [data-profile-picture-image]').forEach(media => {
         if (replacements.has(media.closest('.photo-sleeve-button'))) return;
@@ -3413,12 +3452,13 @@ function cloneTransitionContent(node, viewport) {
         const children = Array.from(sleeve.children).map(child => ({ child, rect: child.getBoundingClientRect() }));
         const copy = sleeve.cloneNode(false);
         Object.assign(copy.style, { display: 'block', position: 'relative',
-            width: `${bounds.width}px`, height: `${bounds.height}px`, boxSizing: 'border-box' });
+            width: `${bounds.width}px`, height: `${bounds.height}px`, boxSizing: 'border-box',
+            margin: getComputedStyle(sleeve).margin });
         children.forEach(({ child, rect }) => {
-            if (!rect.height || rect.bottom < viewport.top - 24 || rect.top > viewport.bottom + 24) return;
-            const width = child.offsetWidth;
-            const height = child.offsetHeight;
+            if (!rect.height || rect.bottom < top || rect.top > bottom) return;
             const style = getComputedStyle(child);
+            const width = parseFloat(style.width) || child.offsetWidth;
+            const height = parseFloat(style.height) || child.offsetHeight;
             const item = clone(child);
             Object.assign(item.style, { position: 'absolute', margin: '0', width: `${width}px`, height: `${height}px`,
                 left: `${rect.left + rect.width / 2 - width / 2 - bounds.left - sleeve.clientLeft}px`,
@@ -3460,10 +3500,26 @@ function createTransitionMediaImage(media) {
     return image;
 }
 
-function prepareTransitionClone(node, className) {
-    const clone = cloneTransitionContent(node, { top: 0, bottom: window.innerHeight });
+let transitionPathSequence = 0;
+
+// 扉页环形印字使用 SVG 局部路径。每次复制都重新配对，原页卸载后纸带仍能独立绘制。
+function isolateTransitionIds(clone) {
     clone.removeAttribute('id');
-    clone.querySelectorAll('[id]').forEach(element => element.removeAttribute('id'));
+    const paths = new Map();
+    clone.querySelectorAll('textPath[href^="#"]').forEach(text => {
+        const reference = text.getAttribute('href').slice(1);
+        if (!paths.has(reference)) paths.set(reference, `turn-path-${++transitionPathSequence}`);
+        text.setAttribute('href', `#${paths.get(reference)}`);
+    });
+    clone.querySelectorAll('[id]').forEach(element => {
+        if (paths.has(element.id)) element.id = paths.get(element.id);
+        else element.removeAttribute('id');
+    });
+    return clone;
+}
+
+function prepareTransitionClone(node, className, viewport = { top: 0, bottom: window.innerHeight }) {
+    const clone = isolateTransitionIds(cloneTransitionContent(node, viewport));
     clone.querySelectorAll('[data-action]').forEach(element => element.removeAttribute('data-action'));
     clone.querySelectorAll('[tabindex]').forEach(element => element.removeAttribute('tabindex'));
     clone.classList.add(className);
@@ -3587,6 +3643,9 @@ function renderWithBookCover(renderFn, mode) {
         if (finished) return;
         const { source: sourceBook, clone: transitionBook } = createTransitionBook();
         const bookBounds = sourceBook.getBoundingClientRect();
+        const pageScrolls = Array.from(sourceBook.querySelectorAll('.paper-page'), page => page.scrollTop);
+        // 同一张媒体只冻结一次。先复制未定位的纸芯，内衬不继承右半本的裁切和位移。
+        const lining = mobile ? null : isolateTransitionIds(transitionBook.cloneNode(true));
         // 封皮、衬纸与纸芯共用书脊坐标；只平移整本书，不再用移动裁剪展开正文。
         const target = {
             left: bookBounds.left + (mobile ? 0 : bookBounds.width / 2),
@@ -3620,20 +3679,15 @@ function renderWithBookCover(renderFn, mode) {
                 : 'inset(-40px -60px -60px 50%)'
         });
         overlay.append(transitionBook);
-        const sourcePages = sourceBook.querySelectorAll('.paper-page');
-        transitionBook.querySelectorAll('.paper-page').forEach((clonedPage, index) => {
-            clonedPage.scrollTop = sourcePages[index]?.scrollTop || 0;
-        });
-        if (!mobile) {
+        if (lining) {
             // 左半本直接贴在硬封皮背面，落平时与真实左页逐像素重合。
-            const lining = createTransitionBook().clone;
             lining.classList.add('book-transition-lining');
             Object.assign(lining.style, { width: `${bookBounds.width}px`, height: `${bookBounds.height}px` });
             back.append(lining);
-            lining.querySelectorAll('.paper-page').forEach((clonedPage, index) => {
-                clonedPage.scrollTop = sourcePages[index]?.scrollTop || 0;
-            });
         }
+        [transitionBook, lining].forEach(book => book?.querySelectorAll('.paper-page').forEach((page, index) => {
+            if (pageScrolls[index]) page.scrollTop = pageScrolls[index];
+        }));
         animations.push(scene.animate(movement, timing));
         const leafFrames = mobile ? [
             { offset: 0, transform: 'rotateY(0deg)' },
@@ -3714,16 +3768,11 @@ function renderWithBookCover(renderFn, mode) {
 }
 
 function cloneTurningPage(page) {
-    const clone = cloneTransitionContent(page, page.getBoundingClientRect());
-    clone.removeAttribute('id');
-    clone.querySelectorAll('[id]').forEach(node => node.removeAttribute('id'));
-    clone.setAttribute('aria-hidden', 'true');
-    clone.inert = true;
+    const clone = prepareTransitionClone(page, 'book-page-copy', page.getBoundingClientRect());
     // 固定纸面与内边距，避免切换路由后旧页套用新章节的样式。
     const style = getComputedStyle(page);
     clone.style.background = style.background;
     clone.style.padding = style.padding;
-    clone.classList.add('book-page-copy');
     return clone;
 }
 
@@ -3880,7 +3929,9 @@ function renderWithPageTurn(renderFn, options = {}) {
         const capture = () => {
             const snapshot = prepareTransitionClone(refs.spread, 'mobile-page-snapshot');
             // 固定当前路由的纸面和阅读顺序，尤其是详情页的 display: contents 布局。
-            const selector = '.paper-page, .entry-book-index, .entry-book-summary, .entry-neighbors, .place-page, .place-summary, .place-media, .place-neighbors, .entry-photos-summary';
+            const selector = '.paper-page, .entry-book-index, .entry-book-summary, .entry-book-media, .entry-neighbors, '
+                + '.place-page, .place-summary, .place-records, .place-media, .place-neighbors, '
+                + '.entry-photos-summary, .entry-photos-page > .journal-label';
             const originals = [refs.spread, ...refs.spread.querySelectorAll(selector)];
             [snapshot, ...snapshot.querySelectorAll(selector)].forEach((node, index) => {
                 const style = getComputedStyle(originals[index]);
@@ -3915,7 +3966,7 @@ function renderWithPageTurn(renderFn, options = {}) {
         shadow.className = 'mobile-page-shadow';
         if (backwards) viewport.append(oldPage);
         viewport.append(shadow, leaf);
-        const startingPage = oldPage.cloneNode(true);
+        const startingPage = isolateTransitionIds(oldPage.cloneNode(true));
         startingPage.classList.add('mobile-page-starting');
         viewport.append(startingPage);
         // 过渡层在导航下方，只对可见纸面分段变形，不变换长正文或固定夹层。
@@ -3945,7 +3996,7 @@ function renderWithPageTurn(renderFn, options = {}) {
                 strip.style.width = `${stripWidth + .5}px`;
                 const front = document.createElement('div');
                 front.className = 'mobile-page-front';
-                const copy = snapshot.cloneNode(true);
+                const copy = isolateTransitionIds(snapshot.cloneNode(true));
                 copy.style.left = `${-index * stripWidth}px`;
                 const shade = document.createElement('div');
                 shade.className = 'mobile-page-shade';
@@ -4020,6 +4071,7 @@ function renderWithPageTurn(renderFn, options = {}) {
     cancelAssets = waitForPageTurnAssets([refs.leftPage, refs.rightPage], ready => {
         if (!ready) { clearPageTurn(); return; }
         const back = cloneTurningPage(reversePage);
+        const reverseScroll = reversePage.scrollTop;
         const frames = createPageCurlFrames(width, height, backwards, getPageCurlStripCount(width));
         const stripWidth = Math.hypot(width, height) / frames.length;
         const surfaces = [];
@@ -4042,7 +4094,8 @@ function renderWithPageTurn(renderFn, options = {}) {
                 surface.className = 'book-curl-surface';
                 surface.style.width = `${width}px`;
                 surface.style.height = `${height}px`;
-                const copy = source.cloneNode(true);
+                const copy = isolateTransitionIds(source.cloneNode(true));
+                copy.classList.remove('book-turn-starting');
                 copy.style.width = `${width}px`;
                 copy.style.height = `${height}px`;
                 copy.style.left = '0';
@@ -4051,7 +4104,8 @@ function renderWithPageTurn(renderFn, options = {}) {
                 surface.append(copy, shade);
                 face.append(surface);
                 strip.append(face);
-                surfaces.push({ copy, scroll: side ? reversePage.scrollTop : frontScroll });
+                const scroll = side ? reverseScroll : frontScroll;
+                if (scroll) surfaces.push({ copy, scroll });
                 animations.push(surface.animate(keyframes.map(frame => ({ offset: frame.offset,
                     transform: side ? frame.back : frame.front })), timing));
                 animations.push(shade.animate(keyframes.map(frame => ({ offset: frame.offset,
@@ -4567,7 +4621,18 @@ function rememberReadingContext() {
     lastReadingScrollPosition = {
         left: refs.leftPage?.scrollTop || 0,
         right: refs.rightPage?.scrollTop || 0,
+        ledger: captureLedgerLayout(),
         windowY: window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0
+    };
+}
+
+// 浏览器会记住已读分组的实际高度。重建目录时沿用这些尺寸，避免上方分组退回估值挤走当前行。
+function captureLedgerLayout() {
+    const groups = refs.leftPage?.querySelectorAll?.('#ledgerList > .ledger-deferred');
+    if (!groups?.length) return null;
+    return {
+        width: window.innerWidth,
+        heights: Array.from(groups, group => group.getBoundingClientRect().height)
     };
 }
 
@@ -4584,6 +4649,13 @@ function restoreReadingScrollPosition(position = lastReadingScrollPosition) {
         return;
     }
 
+    if (position.ledger && position.ledger.width === window.innerWidth) {
+        const groups = refs.leftPage.querySelectorAll('#ledgerList > .ledger-deferred');
+        const { heights } = position.ledger;
+        if (groups.length === heights.length) groups.forEach((group, index) => {
+            group.style.containIntrinsicBlockSize = `auto ${heights[index]}px`;
+        });
+    }
     refs.leftPage.scrollTop = position.left;
     refs.rightPage.scrollTop = position.right;
     window.scrollTo({ top: position.windowY, behavior: 'instant' });
@@ -5062,8 +5134,9 @@ function renderLedgerGroups(records, params = {}, renderEntry = renderLedgerEntr
         groups.push({ label: currentKey.split(':').slice(1).join(':'), records: currentRecords });
     }
 
-    return groups.map(group => `
-        <section class="ledger-year-group" aria-label="${escapeHtml(getLedgerGroupAriaLabel(group.label, sort))}">
+    return groups.map((group, index) => `
+        <section class="ledger-year-group${index ? ' ledger-deferred' : ''}" style="--ledger-rows: ${group.records.length}"
+            aria-label="${escapeHtml(getLedgerGroupAriaLabel(group.label, sort))}">
             <header class="ledger-year-divider">
                 <h2>${escapeHtml(group.label)}</h2>
                 <p>${group.records.length} ${unit}</p>
