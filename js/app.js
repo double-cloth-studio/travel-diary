@@ -87,6 +87,7 @@ let pendingRefresh = null;
 let pendingFontStyles = null;
 let activeRoute = null;
 let lastLedgerView = 'notes';
+let cancelTouchPress = null;
 let pageTurnTimer = null;
 let pageTurnCleanup = null;
 let pageTurnInterrupt = null;
@@ -507,6 +508,7 @@ function bindGlobalEvents() {
     document.addEventListener('change', handleDocumentChange);
     document.addEventListener('compositionstart', handleSearchCompositionStart);
     document.addEventListener('compositionend', handleSearchCompositionEnd);
+    document.addEventListener('pointerdown', beginTouchPress, { capture: true, passive: true });
     document.addEventListener('pointerdown', handlePhotoPointerDown);
     document.addEventListener('pointermove', handlePhotoPointerMove);
     document.addEventListener('pointerup', handlePhotoPointerEnd);
@@ -525,12 +527,51 @@ function bindGlobalEvents() {
     });
 }
 
+// 部分触屏要到抬手时才匹配 :active。只补按住时的外观，让浏览器处理点击、滚动和缩放。
+function beginTouchPress(event) {
+    if (event.pointerType !== 'touch') return;
+    cancelTouchPress?.();
+    if (!event.isPrimary) return;
+    const button = event.target.closest?.('button, a[href], [data-open-entry]');
+    if (!button || button.matches(':disabled, [aria-disabled="true"], [data-media-drag]')) return;
+
+    const { pointerId, clientX, clientY } = event;
+    const controller = new AbortController();
+    const options = { capture: true, passive: true, signal: controller.signal };
+    // 从按下算起，为起手滚动留出判断时间。事件排队的时间也算在内，旧式时间戳回退到当前时刻。
+    const start = Math.min(event.timeStamp, performance.now());
+    let frame = requestAnimationFrame(show);
+    function show(time) {
+        if (time - start < 32) {
+            frame = requestAnimationFrame(show);
+            return;
+        }
+        frame = null;
+        if (!button.isConnected || button.disabled || button.closest('[inert]')) finish();
+        else button.setAttribute('data-touch-press', '');
+    }
+    function finish() {
+        if (frame !== null) cancelAnimationFrame(frame);
+        controller.abort();
+        button.removeAttribute('data-touch-press');
+        cancelTouchPress = null;
+    }
+    cancelTouchPress = finish;
+    document.addEventListener('pointermove', move => {
+        if (move.pointerId === pointerId && (Math.abs(move.clientX - clientX) > 8 || Math.abs(move.clientY - clientY) > 8)) finish();
+    }, options);
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture', 'contextmenu', 'scroll']) {
+        document.addEventListener(type, finish, options);
+    }
+}
+
 function handleReadingInterruption() {
     resetPhotoGestures();
     finishReadingMotion();
 }
 
 function finishReadingMotion() {
+    cancelTouchPress?.();
     // 保留已选中的路由与旋转角度。只清理阅读动效，不打断编辑、播放或进度反馈。
     if (pageTurnCleanup || pendingPageTurn) clearPageTurn();
     const ribbon = refs.spread?.parentElement?.querySelector?.('.book-ribbon');
@@ -725,6 +766,7 @@ function navigateTo(route, options = {}) {
 }
 
 function renderRoute(route, options = {}) {
+    cancelTouchPress?.();
     if (photoViewerState) closePhotoViewerDialog();
     const previousRoute = activeRoute;
     const shouldRestoreReadingScroll = isReturningToReadingBackground(previousRoute, route);
@@ -4945,6 +4987,7 @@ function clearSearchRouteTimer() {
 }
 
 function handleViewportResize() {
+    cancelTouchPress?.();
     clearPageTurn();
     syncMobileContextPanelState();
     syncMediaOverviewDisclosure();

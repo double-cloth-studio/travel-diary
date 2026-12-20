@@ -67,7 +67,7 @@
     transform: translateX(3px);
 }
 
-.archive-media-link:active {
+.archive-media-link:is(:active, [data-touch-press]) {
     background-color: color-mix(in srgb, var(--stamp) 9%, transparent);
 }
 
@@ -316,7 +316,7 @@
     .luggage-tag:hover strong { color: var(--stamp); }
 }
 
-.luggage-tag:active { background-color: #ccaa6657; }
+.luggage-tag:is(:active, [data-touch-press]) { background-color: #ccaa6657; }
 .luggage-tag strong { font-size: 18px; font-weight: 500; }
 .luggage-tag span { color: var(--ink-soft); font-size: 13px; }
 .luggage-tag small { color: var(--ink-muted); font: 11px/1.6 var(--font-code); }
@@ -347,7 +347,7 @@
     border-radius: 50%;
 }
 
-.city-tags .location-chip:is(:active, :focus-visible)::before { background: currentColor; }
+.city-tags .location-chip:is(:active, [data-touch-press], :focus-visible)::before { background: currentColor; }
 @media (hover: hover) and (pointer: fine) {
     .city-tags .location-chip:hover::before { background: currentColor; }
 }

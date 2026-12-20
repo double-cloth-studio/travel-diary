@@ -305,25 +305,25 @@
     body[data-route='cover'] .closed-book-cover:hover::after {
         transform: translate(1px, 3px) scale(1.003, 1.002);
     }
-    body[data-route='cover'] .closed-book-cover:active::after {
+    body[data-route='cover'] .closed-book-cover:is(:active, [data-touch-press])::after {
         transform: translateY(-1px);
         transition-duration: var(--press-duration);
     }
     body[data-route='cover'] .closed-book-cover:hover .closed-book-clasp {
         transform: translateX(1.5px) rotate(1.2deg);
     }
-    body[data-route='cover'] .closed-book-cover:active {
+    body[data-route='cover'] .closed-book-cover:is(:active, [data-touch-press]) {
         transform: translateY(1px) rotateY(-.3deg);
         transition-duration: var(--press-duration);
     }
-    body[data-route='cover'] .closed-book-cover:active .closed-book-clasp {
+    body[data-route='cover'] .closed-book-cover:is(:active, [data-touch-press]) .closed-book-clasp {
         transform: translateY(1px);
     }
 }
 
 @media (hover: none) and (pointer: coarse) {
     body[data-route='cover'] .closed-book-cover:hover { transform: none; }
-    body[data-route='cover'] .closed-book-cover:active {
+    body[data-route='cover'] .closed-book-cover:is(:active, [data-touch-press]) {
         transform: translateY(1.5px);
         transition-duration: var(--press-duration);
     }
@@ -339,7 +339,7 @@
 
 @media (prefers-reduced-motion: reduce) {
     .closed-book-cover, .closed-book-clasp { transition: none; }
-    body[data-route='cover'] .closed-book-cover:active {
+    body[data-route='cover'] .closed-book-cover:is(:active, [data-touch-press]) {
         transform: none;
         outline: 2px solid var(--brass-100);
     }

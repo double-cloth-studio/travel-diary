@@ -277,6 +277,11 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     }
 }
 
+.photo-sleeve-button:enabled:is(:active, [data-touch-press]) {
+    border-color: #835733;
+    box-shadow: inset 0 1px 3px #54321536, 0 1px 2px #4e32174a;
+}
+
 .photo-sleeve-button:focus-visible {
     z-index: 1;
     outline: 2px solid var(--stamp);
@@ -638,7 +643,7 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     outline: 2px solid #815535;
     outline-offset: 2px;
 }
-.photo-viewer-control:enabled:active {
+.photo-viewer-control:enabled:is(:active, [data-touch-press]) {
     translate: 0 1.5px;
     transition-duration: var(--press-duration);
     box-shadow: inset 0 2px 4px #4c301a40, 0 1px #fff7df;
@@ -1708,7 +1713,7 @@ a.media-file-link:hover .media-file-name { text-decoration: underline; text-unde
     border-color: #a88b6580;
     box-shadow: inset 0 1px #fffdf0cc, 0 1px #b0905d;
 }
-.management-dialog .management-secondary:active:enabled {
+.management-dialog .management-secondary:is(:active, [data-touch-press]):enabled {
     box-shadow: inset 0 2px 3px #4d341b2b;
     background: #e1cda661;
 }
@@ -2098,7 +2103,7 @@ a.media-file-link:hover .media-file-name { text-decoration: underline; text-unde
 .media-selection-tools { display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 12px; }
 .media-selection-tools .paper-button, .record-transfer-toolbar .paper-button { font-size: 13px; border-radius: 4px; }
 .media-selection-tools .paper-button:hover:not(:disabled), .record-transfer-toolbar .paper-button:hover:not(:disabled) { background: var(--paper-100); }
-.media-selection-tools .paper-button:active:not(:disabled), .record-transfer-toolbar .paper-button:active:not(:disabled) { background: var(--paper-200); }
+.media-selection-tools .paper-button:is(:active, [data-touch-press]):not(:disabled), .record-transfer-toolbar .paper-button:is(:active, [data-touch-press]):not(:disabled) { background: var(--paper-200); }
 .media-selection > p { margin: 0; font-variant-numeric: tabular-nums; }
 .media-manager .media-selection-note { width: 100%; font-size: 12px; }
 .media-manager [data-media-record] { color: var(--stamp); text-underline-offset: 3px; }
@@ -2203,9 +2208,9 @@ a.media-file-link:hover .media-file-name { text-decoration: underline; text-unde
 .media-file-actions button:hover:not(:disabled),
 .record-editor .media-file-drag:hover:not(:disabled),
 .media-file-restore:hover:not(:disabled) { border-color: var(--hairline); background: var(--paper-50); }
-.media-file-actions button:active:not(:disabled),
+.media-file-actions button:is(:active, [data-touch-press]):not(:disabled),
 .record-editor .media-file-drag:active:not(:disabled),
-.media-file-restore:active:not(:disabled) { background: var(--paper-100); }
+.media-file-restore:is(:active, [data-touch-press]):not(:disabled) { background: var(--paper-100); }
 .media-file-actions button:disabled,
 .record-editor .media-file-drag:disabled,
 .media-file-restore:disabled { opacity: 0.35; cursor: default; }
@@ -2293,7 +2298,7 @@ dialog.feedback-dialog.entry-sheet {
 @media (hover: hover) and (pointer: fine) {
     .record-password-keypad button:hover:enabled { border-color: var(--brass-300); }
 }
-.record-password-keypad button:active:enabled {
+.record-password-keypad button:is(:active, [data-touch-press]):enabled {
     transition-duration: var(--press-duration);
     box-shadow: inset 0 2px 3px #43271138, 0 1px #82613761;
 }
@@ -2308,7 +2313,7 @@ dialog.feedback-dialog.entry-sheet {
 .record-password-delete svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .record-password-error .record-password-digits span { border-color: var(--stamp); }
 @media (prefers-reduced-motion: no-preference) {
-    .record-password-keypad button:active:enabled { transform: translateY(var(--press-depth)); }
+    .record-password-keypad button:is(:active, [data-touch-press]):enabled { transform: translateY(var(--press-depth)); }
     .record-password-error .record-password-digits { animation: passwordShake 210ms ease-out both; }
 }
 

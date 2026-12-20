@@ -6,7 +6,7 @@ import { normalizeTravelLocation } from '../js/location.mjs';
 globalThis.document = { addEventListener() {} };
 const app = await loadBrowserModule(new URL('../js/app.js', import.meta.url), `
 export { getRecordMedia, parseRoute, deriveTravelModel, normalizePhotoIndex, hasRecordNoteContent, renderMediaOverview,
-    bindGlobalEvents, loadJournalFonts, renderWithPageTurn, renderWithBookCover, clearPageTurn, waitForPageTurnAssets, freezeMobilePaperBackground, cloneTurningPage, cloneTransitionContent, createTransitionMediaImage, observePhotoSleeveMedia, createPageCurlFrames, createMobilePageCurlFrames, getTurnDirection, scheduleSearchRouteUpdate, syncRouteFromHash,
+    bindGlobalEvents, beginTouchPress, loadJournalFonts, renderWithPageTurn, renderWithBookCover, clearPageTurn, waitForPageTurnAssets, freezeMobilePaperBackground, cloneTurningPage, cloneTransitionContent, createTransitionMediaImage, observePhotoSleeveMedia, createPageCurlFrames, createMobilePageCurlFrames, getTurnDirection, scheduleSearchRouteUpdate, syncRouteFromHash,
     applySearchRouteUpdate, syncPhotoSleevePreviewRows, syncProfilePictureImages, isMobileContextPanelDismissTarget, isolateTransitionIds, createCoverMotion, settleBookRibbon, getEntryTitleSize,
     deleteTravelRecord, renderEmptyArchiveState, matchesMediaFilter, formatMediaReferenceError, trapPanelFocus, handleDocumentClick,
     restoreFocus, handleDocumentKeydown, updateLedgerRoute, serializeRoute, getRememberedLedgerView, rememberLedgerView, getTripRoutePlaces,
@@ -744,6 +744,95 @@ test('路线保留起终点和重访，超过三个途经点时收起中间站',
     assert.deepEqual(route(['甲', '乙', '丙', '甲']), ['甲', '...', '甲']);
     assert.deepEqual(route([]), []);
     assert.deepEqual(app.getTripRoutePlaces([{ adminArea: '浙江省' }, { country: '日本' }]), ['浙江省', '日本']);
+});
+
+test('触摸按住才补充按压外观，拖动、滚动及第二根手指均取消且不拦截默认事件', t => {
+    const previous = {
+        document: globalThis.document, requestAnimationFrame: globalThis.requestAnimationFrame,
+        cancelAnimationFrame: globalThis.cancelAnimationFrame
+    };
+    const frames = new Map();
+    let time = 0;
+    let nextFrameId = 0;
+    t.mock.method(performance, 'now', () => time);
+    globalThis.requestAnimationFrame = callback => { frames.set(++nextFrameId, callback); return nextFrameId; };
+    globalThis.cancelAnimationFrame = id => frames.delete(id);
+    const tick = elapsed => {
+        time += elapsed;
+        const pending = [...frames.values()];
+        frames.clear();
+        pending.forEach(callback => callback(time));
+    };
+    const signals = new Set();
+    const events = new EventTarget();
+    globalThis.document = {
+        addEventListener(type, listener, options) {
+            assert.equal(options.passive, true);
+            signals.add(options.signal);
+            events.addEventListener(type, listener, options);
+        }
+    };
+    t.after(() => Object.assign(globalThis, previous));
+    const pressed = new Set();
+    const button = {
+        isConnected: true,
+        matches() { return this.excluded; },
+        closest() { return this.inert; },
+        setAttribute(name) { pressed.add(name); },
+        removeAttribute(name) { pressed.delete(name); }
+    };
+    const down = (options = {}) => app.beginTouchPress({
+        pointerType: 'touch', pointerId: 1, isPrimary: true, timeStamp: time, clientX: 30, clientY: 50,
+        target: { closest: () => button }, ...options
+    });
+    const dispatch = (type, attrs = {}) => {
+        const event = Object.assign(new Event(type, { cancelable: true }), attrs);
+        assert.ok(events.dispatchEvent(event));
+    };
+    down({ pointerType: 'mouse' });
+    button.excluded = true;
+    down();
+    button.excluded = false;
+    assert.equal(signals.size, 0);
+
+    tick(100);
+    down({ timeStamp: time - 70 });
+    tick(5);
+    assert.ok(pressed.has('data-touch-press'));
+    dispatch('pointerup');
+    down({ timeStamp: Date.now() });
+    tick(16);
+    assert.equal(pressed.size, 0);
+    tick(17);
+    assert.ok(pressed.has('data-touch-press'));
+    dispatch('pointerup');
+
+    down();
+    dispatch('pointermove', { pointerId: 1, clientX: 31, clientY: 63 });
+    tick(100);
+    assert.equal(pressed.size, 0);
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture', 'scroll', 'contextmenu', '多指']) {
+        down();
+        assert.equal(pressed.size, 0);
+        dispatch('pointermove', { pointerId: 1, clientX: 32, clientY: 49 });
+        tick(16);
+        assert.equal(pressed.size, 0);
+        tick(24);
+        assert.equal(frames.size, 0);
+        assert.ok(pressed.has('data-touch-press'));
+        if (type === '多指') down({ pointerId: 2, isPrimary: false });
+        else dispatch(type);
+        assert.equal(pressed.size, 0);
+    }
+    for (const change of [{ inert: true }, { disabled: true }, { isConnected: false }]) {
+        down();
+        Object.assign(button, change);
+        tick(100);
+        assert.equal(pressed.size, 0);
+        Object.assign(button, { inert: false, disabled: false, isConnected: true });
+    }
+    assert.equal(frames.size, 0);
+    assert.ok([...signals].every(signal => signal.aborted));
 });
 
 test('夹层与媒体面板的 Tab 焦点循环跳过禁用和隐藏控件', t => {

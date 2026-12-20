@@ -291,15 +291,6 @@
     }
     .ledger-year-nav { margin: 0; }
     .year-bookmarks { gap: 4px 16px; margin: 0; border-bottom: 1px solid var(--line); }
-    .year-bookmark {
-        min-height: 32px;
-        padding: 5px 2px 7px;
-        border: 0;
-        border-bottom: 2px solid transparent;
-        border-radius: 0;
-        background: transparent;
-    }
-    .year-bookmark-active { color: var(--stamp); border-color: var(--stamp); background: transparent; box-shadow: none; }
 
     .location-chip { min-height: 0; padding: 0; border: 0; background: transparent; font-size: 11px; }
     .repeat-stamp { min-height: 0; padding: 0 6px; border-radius: 2px; background: transparent; font-size: 10px; }
@@ -439,8 +430,6 @@
         padding: 0 0 5px;
         overflow-x: auto;
     }
-    .year-bookmark { flex: 0 0 auto; min-height: 36px; padding: 7px 13px; border: 0; border-radius: 18px; background: transparent; }
-    .year-bookmark-active { color: #fff8e9; background: var(--green); box-shadow: none; }
 
     .location-chip { min-height: 0; padding: 0; border: 0; background: transparent; font-size: 11px; }
     .repeat-stamp { min-height: 0; padding: 0 5px; border-radius: 2px; background: transparent; font-size: 9px; }

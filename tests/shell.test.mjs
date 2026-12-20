@@ -241,15 +241,17 @@ test('索引夹层分段按钮具备拟物化层次', () => {
     assert.match(journalCss, /\.index-segment::before/);
     assert.match(journalCss, /\.index-segment::after/);
     assert.match(journalCss, /\.index-segment-active::before/);
-    assert.match(journalCss, /\.index-segment:active/);
+    assert.match(journalCss, /\.index-segment:is\(:active, \[data-touch-press\]\)/);
     assert.match(journalCss, /\.index-segment\s*{[^}]*box-shadow: inset 0 1px #fffaf0, 0 2px #b3986c, var\(--shadow-contact\);/);
-    assert.match(journalCss, /\.index-segment:active\s*{[^}]*transition-duration: var\(--press-duration\);[^}]*box-shadow: inset 0 2px 4px [^,]+, 0 1px #fff2da;/);
+    assert.match(journalCss, /\.index-segment:is\(:active, \[data-touch-press\]\)\s*{[^}]*transition-duration: var\(--press-duration\);[^}]*box-shadow: inset 0 2px 4px [^,]+, 0 1px #fff2da;/);
     assert.match(journalCss, /\.index-segment-active\s*{[^}]*var\(--leather-grain\)[^}]*box-shadow: inset 1px 3px 5px/);
-    assert.match(journalCss, /\.index-segment:active:not\(\.index-segment-active\)\s*{ transform: translateY\(var\(--press-depth\)\);/);
+    assert.match(journalCss, /\.index-segment:is\(:active, \[data-touch-press\]\):not\(\.index-segment-active\)\s*{ transform: translateY\(var\(--press-depth\)\);/);
 });
 
 test('按钮按程、清除按钮占位、上下展开方向和减少动态效果保持一致', () => {
-    assert.match(journalCss, /:active:where\(:not\(:disabled\)\)\s*{[^}]*transition-duration: var\(--press-duration\);[^}]*box-shadow: inset/);
+    assert.match(journalCss, /:is\(:active, \[data-touch-press\]\):where\(:not\(:disabled\)\)\s*{[^}]*transition-duration: var\(--press-duration\);[^}]*box-shadow: inset/);
+    assert.match(journalCss, /\.journal-spine :is\(\.brand-lockup, \.chapter-tab, \.spine-avatar\):is\(:active, \[data-touch-press\]\)\s*{[^}]*filter: brightness\(\.86\);[^}]*transition-duration: var\(--press-duration\);/);
+    assert.match(journalCss, /button\.entry-neighbor:hover\s*{\s*background: #fff9e455;[\s\S]*button\.entry-neighbor:is\(:active, \[data-touch-press\]\)\s*{[^}]*background-color: #bd905328;/);
     assert.match(journalCss, /\.paper-button:disabled\s*{[^}]*color: #6b5947;[^}]*transition: none;/);
     assert.match(journalCss, /\.search-field \{ padding-right: 42px; \}/);
     assert.match(journalCss, /\.search-clear\s*{[^}]*position: absolute;[^}]*width: 44px;[^}]*height: 44px;/);
@@ -550,7 +552,7 @@ test('首页封面使用轻量过渡，日记详情与篇章导航仍进入整�
     assert.doesNotMatch(appJs, /book-transition-scene[\s\S]{0,800}opacity:\s*0/);
     assert.match(appJs, /rotateY\(-180deg\)/);
     assert.match(journalCss, /@media \(max-width: 760px\)[\s\S]*\.entry-book-index/);
-    assert.match(journalCss, /@media \(hover: none\) and \(pointer: coarse\)\s*\{[\s\S]*body\[data-route='cover'\] \.closed-book-cover:hover[\s\S]*body\[data-route='cover'\] \.closed-book-cover:active/);
+    assert.match(journalCss, /@media \(hover: none\) and \(pointer: coarse\)\s*\{[\s\S]*body\[data-route='cover'\] \.closed-book-cover:hover[\s\S]*body\[data-route='cover'\] \.closed-book-cover:is\(:active, \[data-touch-press\]\)/);
     assert.match(journalCss, /\.closed-book-cover\s*\{[\s\S]*touch-action: manipulation;/);
 });
 

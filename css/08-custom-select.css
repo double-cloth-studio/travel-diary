@@ -45,6 +45,7 @@
     .custom-select-trigger:hover:enabled { border-color: #93693a; }
 }
 
+.custom-select-trigger:enabled:is(:active, [data-touch-press]),
 .custom-select-trigger:focus-visible,
 .custom-select.is-open .custom-select-trigger {
     border-color: #815535;

@@ -60,6 +60,7 @@
 
 .ledger-view-option::after { content: ''; position: absolute; inset: -7px 0; }
 .ledger-view-option[aria-pressed="true"] { color: #632f21; font-weight: 600; }
+.ledger-view-option:is(:active, [data-touch-press]) { box-shadow: inset 0 1px 4px #4c2a1559; }
 .ledger-view-option:focus-visible { outline: 2px solid var(--stamp); outline-offset: 1px; }
 .ledger-view-hint { margin: 0 0 20px; color: var(--ink-soft); font-size: 13px; line-height: 1.8; }
 .ledger-trip-entry { color: var(--ink); text-decoration: none; }
@@ -258,13 +259,13 @@
     background: #efcf8f;
 }
 
-.index-segment:active {
+.index-segment:is(:active, [data-touch-press]) {
     transition-duration: var(--press-duration);
     box-shadow: inset 0 2px 4px #43220e40, 0 1px #fff2da;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    .index-segment:active:not(.index-segment-active) { transform: translateY(var(--press-depth)); }
+    .index-segment:is(:active, [data-touch-press]):not(.index-segment-active) { transform: translateY(var(--press-depth)); }
 }
 
 .search-clear {
@@ -288,7 +289,7 @@
     .search-clear:hover:enabled { color: var(--stamp); }
 }
 
-.search-clear:active:enabled {
+.search-clear:is(:active, [data-touch-press]):enabled {
     color: #321e10;
     background: radial-gradient(circle, #d6b579 10px, #856642 11px, transparent 12px);
     transition-duration: var(--press-duration);
@@ -321,32 +322,10 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-height: 34px;
-    padding: 7px 12px;
-    border: 1px solid rgba(83, 56, 30, 0.2);
-    border-radius: 999px;
-    color: var(--ink-soft);
-    background: rgba(255, 246, 222, 0.42);
     font-family: var(--font-code);
     font-size: 12px;
     cursor: pointer;
-    transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
-}
-
-.year-bookmark:active {
-    box-shadow: 0 2px 6px rgba(52, 31, 14, 0.1);
-}
-
-.year-bookmark-active {
-    color: var(--paper-50);
-    border-color: rgba(78, 51, 27, 0.38);
-    background: #583820;
-}
-
-.year-bookmark-active:active {
-    color: var(--paper-50);
-    background: #4a2d19;
-    box-shadow: inset 0 2px 5px rgba(22, 12, 6, 0.2);
+    transition: border-color var(--release-duration), color var(--release-duration), box-shadow var(--release-duration);
 }
 
 .timeline-list,
@@ -483,7 +462,7 @@
     outline-offset: -1px;
 }
 
-.ledger-entry:active { background-color: #bd905328; }
+.ledger-entry:is(:active, [data-touch-press]) { background-color: #bd905328; }
 
 .entry-date-chip {
     z-index: 2;

@@ -512,12 +512,12 @@
 }
 
 .preface-button:hover { color: #622019; text-decoration-thickness: 2px; }
-.preface-button:active { color: #52351f; }
+.preface-button:is(:active, [data-touch-press]) { color: #52351f; }
 .preface-button:disabled { opacity: .55; cursor: wait; }
 .preface-button:focus-visible { outline: 2px solid var(--stamp); outline-offset: 3px; }
 .preface-button-danger { color: #8b3228; }
 .preface-button-danger:hover { color: #76271f; }
-.preface-button-danger:active { color: #622019; }
+.preface-button-danger:is(:active, [data-touch-press]) { color: #622019; }
 
 .preface-tool-section {
     min-width: 0;
@@ -647,7 +647,7 @@
     }
 }
 
-.preface-tool-command:active { background-color: #e8d4aa; }
+.preface-tool-command:is(:active, [data-touch-press]) { background-color: #e8d4aa; }
 .preface-tool-command:disabled { opacity: .55; cursor: wait; }
 .preface-tool-command:focus-visible {
     outline: 2px solid var(--stamp);
@@ -690,7 +690,7 @@
     cursor: pointer;
 }
 .password-reset-help:hover { color: var(--stamp); background-color: #a482431a; }
-.password-reset-help:active { background-color: #a4824326; }
+.password-reset-help:is(:active, [data-touch-press]) { background-color: #a4824326; }
 .password-reset-help:focus-visible { outline: 2px solid var(--stamp); outline-offset: 2px; }
 .password-reset-help-mark { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
 
@@ -798,7 +798,7 @@
     pointer-events: none;
 }
 @media (hover: hover) and (pointer: fine) {
-    .year-bookmark:not(.year-bookmark-active):hover {
+    .year-bookmark:where(:not(.year-bookmark-active)):hover {
         color: #533623;
         border-color: #886744;
         background: linear-gradient(#fffbed, #ecd8b1 65%, #d8be8e);
@@ -812,6 +812,12 @@
     background: linear-gradient(#3d211a50, transparent 45%, #c07c5926), var(--leather-grain), #794232;
     box-shadow: inset 0 2px 3px #29120d55, inset 0 0 0 2px #d5a26742, 0 1px #fff1cc;
     text-shadow: 0 -1px #54281f;
+}
+
+.year-bookmark:is(:active, [data-touch-press]) {
+    border-color: #80512c;
+    box-shadow: inset 0 2px 4px #381e1061, 0 1px #fff1cc;
+    transition-duration: var(--press-duration);
 }
 
 .ledger-controls .ledger-filter-trigger {
@@ -913,6 +919,7 @@ body[data-route="ledger"] .paper-page-left::-webkit-scrollbar-track-piece {
 .entry-tags { gap: 8px; align-items: center; }
 .trip-stamp { font-size: 10px; }
 .journal-stage:focus { outline: none; }
+.brand-lockup { transition: filter var(--release-duration); }
 .journal-spine :is(.brand-lockup, .spine-avatar):focus-visible { outline: 2px solid #fff2bf; outline-offset: 2px; }
 /* 书签本体带裁切，焦点框放在缝线以内，保持文字可辨。 */
 .chapter-tab:focus-visible { outline: none; }
@@ -931,8 +938,8 @@ body[data-route="ledger"] .paper-page-left::-webkit-scrollbar-track-piece {
 .entry-book-toolbar { display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap; container: entry-toolbar / inline-size; }
 .entry-toolbar-management { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; margin-left: auto; max-width: 100%; }
 .entry-book-toolbar .entry-toolbar-toggle { display: none; width: auto; gap: 6px; }
-.paper-page .entry-book-toolbar .entry-toolbar-toggle,
-.paper-page .entry-book-toolbar .entry-toolbar-toggle:is(:hover, :focus-visible, :active) { background: transparent; box-shadow: none; transform: none; }
+.paper-page .entry-book-toolbar .entry-toolbar-toggle { background: transparent; box-shadow: none; transform: none; }
+.entry-book-toolbar .entry-toolbar-toggle:is(:active, [data-touch-press]) { color: var(--stamp); background-color: #ac6c4821; }
 /* 固定图标尺寸和旋转中心，避免文字三角随字体基线晃动。 */
 .entry-toolbar-toggle span { display: inline-flex; flex: 0 0 12px; width: 12px; height: 12px; transform: rotate(0deg); transform-origin: center; transition: transform 240ms cubic-bezier(.22, .61, .36, 1); }
 .entry-toolbar-toggle svg { display: block; width: 100%; height: 100%; fill: currentColor; }
@@ -995,7 +1002,7 @@ body[data-route="ledger"] .paper-page-left::-webkit-scrollbar-track-piece {
     transform: rotate(-1.8deg);
 }
 .entry-neighbors h2 { margin: 0 0 18px; font-size: 20px; font-weight: 500; color: #643925; }
-.entry-neighbor { display: grid; grid-template-columns: 64px minmax(0, 1fr) 18px; align-items: center; gap: 16px; width: 100%; min-height: 66px; padding: 14px 0; border: 0; border-top: 1px solid var(--line); color: var(--ink); background: transparent; text-align: left; font-family: inherit; cursor: pointer; transition: background 180ms ease-out; }
+.entry-neighbor { display: grid; grid-template-columns: 64px minmax(0, 1fr) 18px; align-items: center; gap: 16px; width: 100%; min-height: 66px; padding: 14px 0; border: 0; border-top: 1px solid var(--line); color: var(--ink); background: transparent; text-align: left; font-family: inherit; cursor: pointer; transition: background-color var(--release-duration) ease-out; }
 .entry-neighbor:last-child { border-bottom: 1px solid var(--line); }
 .entry-neighbor span { font-size: 13px; color: var(--ink-soft); }
 .entry-neighbor strong { font-size: 19px; font-weight: 500; overflow-wrap: anywhere; }
@@ -1006,6 +1013,10 @@ button.entry-neighbor:focus-visible { background: #fff9e455; }
     @media (prefers-reduced-motion: no-preference) {
         button.entry-neighbor:hover svg { transform: translateX(3px); }
     }
+}
+button.entry-neighbor:is(:active, [data-touch-press]) {
+    background-color: #bd905328;
+    transition-duration: var(--press-duration);
 }
 .entry-neighbor-empty { cursor: default; }
 /* 快捷箭头独立于纸页滚动区，长篇阅读时仍留在书页下角。 */
@@ -1035,7 +1046,7 @@ button.entry-neighbor:focus-visible { background: #fff9e455; }
     .detail-page-turn:hover:not(:disabled)::before { opacity: .9; transform: scale(1); }
 }
 .detail-page-turn:focus-visible { color: #684b30; outline: 1px dashed #815535; outline-offset: -5px; }
-.detail-page-turn:active:not(:disabled) { color: #4e3623; }
+.detail-page-turn:is(:active, [data-touch-press]):not(:disabled) { color: #4e3623; }
 .detail-page-turn:disabled { color: #b6a88d; cursor: default; }
 .notebook:has(.page-spread:is([inert], .turn-back, .turn-forward)) .detail-page-turns { visibility: hidden; }
 body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebook .paper-page {
@@ -1076,9 +1087,9 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
         pointer-events: none;
     }
     .detail-page-turn::before { opacity: .48; transform: none; }
-    .detail-page-turn:active:not(:disabled)::before { opacity: 1; }
+    .detail-page-turn:is(:active, [data-touch-press]):not(:disabled)::before { opacity: 1; }
     @media (prefers-reduced-motion: no-preference) {
-        .detail-page-turn:active:not(:disabled) svg { translate: 0 2px; }
+        .detail-page-turn:is(:active, [data-touch-press]):not(:disabled) svg { translate: 0 2px; }
     }
     .detail-page-turn:disabled { visibility: hidden; }
     /* 在连续纸面内预留操作空间，避免纸页和笔记本重复增加底部留白。 */
@@ -1166,7 +1177,7 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
         transform: translateX(0) rotate(.35deg);
         transform-origin: var(--fold-x) center;
         transition: scale 230ms var(--ease-settle), rotate 230ms var(--ease-settle),
-            clip-path 220ms var(--ease-settle), filter 180ms, color 180ms;
+            clip-path 220ms var(--ease-settle), filter var(--release-duration), color 180ms;
     }
     /* 未翻到的书签隐藏伸入书芯的部分，让右页自然盖住布条；翻过后再露出完整书签。 */
     .chapter-tab-unturned {
@@ -1589,12 +1600,12 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
         transform: none;
     }
     .paper-page-right.context-panel .index-segment-active::before { background: var(--brass-300); }
-    .paper-page-right.context-panel .index-segment:active {
+    .paper-page-right.context-panel .index-segment:is(:active, [data-touch-press]) {
         transition-duration: var(--press-duration);
         box-shadow: inset 0 2px 4px #4c301a40, 0 1px #fff7df;
     }
     @media (prefers-reduced-motion: no-preference) {
-        .paper-page-right.context-panel .index-segment:active { transform: translateY(var(--press-depth)); }
+        .paper-page-right.context-panel .index-segment:is(:active, [data-touch-press]) { transform: translateY(var(--press-depth)); }
     }
     .preface-profile-page { gap: 22px; }
     .preface-heading { padding-bottom: 13px; }
@@ -1838,8 +1849,12 @@ body.media-viewer-open { overflow: hidden; }
         position: absolute;
         inset: min(0px, 50% - 22px) 0;
     }
-    :is(.entry-tags, .entry-book-location) a:active { outline: 1px solid currentColor; outline-offset: 2px; }
-    .journal-spine :is(.brand-lockup, .chapter-tab, .spine-avatar):active { filter: brightness(.86); }
+    :is(.entry-tags, .entry-book-location) a:is(:active, [data-touch-press]) { outline: 1px solid currentColor; outline-offset: 2px; }
+}
+
+.journal-spine :is(.brand-lockup, .chapter-tab, .spine-avatar):is(:active, [data-touch-press]) {
+    filter: brightness(.86);
+    transition-duration: var(--press-duration);
 }
 
 @media (max-height: 540px) {
