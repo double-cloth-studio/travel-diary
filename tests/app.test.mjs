@@ -7,7 +7,7 @@ globalThis.document = { addEventListener() {} };
 const app = await loadBrowserModule(new URL('../js/app.js', import.meta.url), `
 export { getRecordMedia, parseRoute, deriveTravelModel, normalizePhotoIndex, hasRecordNoteContent, renderMediaOverview,
     renderWithPageTurn, renderWithBookCover, clearPageTurn, waitForPageTurnAssets, freezeMobilePaperBackground, cloneTurningPage, cloneTransitionContent, createTransitionMediaImage, observePhotoSleeveMedia, createPageCurlFrames, createMobilePageCurlFrames, getTurnDirection, scheduleSearchRouteUpdate, syncRouteFromHash,
-    applySearchRouteUpdate, syncPhotoSleevePreviewRows, syncProfilePictureImages, isMobileContextPanelDismissTarget, isolateTransitionIds, createCoverMotion, settleBookRibbon,
+    applySearchRouteUpdate, syncPhotoSleevePreviewRows, syncProfilePictureImages, isMobileContextPanelDismissTarget, isolateTransitionIds, createCoverMotion, settleBookRibbon, getEntryTitleSize,
     deleteTravelRecord, renderEmptyArchiveState, matchesMediaFilter, formatMediaReferenceError, trapPanelFocus, handleDocumentClick,
     restoreFocus, handleDocumentKeydown, updateLedgerRoute, serializeRoute, getRememberedLedgerView, rememberLedgerView, getTripRoutePlaces,
     getInitialPhotoScale, getPhotoViewerBounds, constrainPhotoViewerTransform, getPhotoViewerBackgroundColor, updatePhotoViewerBackground, toggleViewerFullscreen, syncViewerFullscreenButton };
@@ -1751,6 +1751,25 @@ test('翻页视频画面缩为静态图片，未解码和跨源失败保留占�
     assert.equal(app.createTransitionMediaImage({ ...video, videoWidth: 0 }).src, undefined);
 });
 
+test('翻页相册快照按实际显示大小同步读回，沿用 JPEG 且最长边不超过 512', t => {
+    const previous = { document: globalThis.document, window: globalThis.window };
+    t.after(() => Object.assign(globalThis, previous));
+    const calls = [];
+    globalThis.window = { devicePixelRatio: 3 };
+    globalThis.document = { createElement: tag => tag === 'img' ? { style: {} } : {
+        getContext(type, options) {
+            calls.push([type, options.willReadFrequently, this.width, this.height]);
+            return { drawImage() {} };
+        },
+        toDataURL(type) { return 'data:' + type; }
+    } };
+    const image = { naturalWidth: 640, naturalHeight: 480,
+        matches: selector => selector === '.photo-sleeve-button img',
+        getBoundingClientRect: () => ({ width: 400, height: 300 }) };
+    assert.equal(app.createTransitionMediaImage(image).src, 'data:image/jpeg');
+    assert.deepEqual(calls, [['2d', true, 512, 384]]);
+});
+
 test('翻页头像共用静态快照，不复制已释放的 Blob 地址，保留缺省头像隐藏状态', t => {
     const previous = { document: globalThis.document, window: globalThis.window };
     t.after(() => Object.assign(globalThis, previous));
@@ -1898,6 +1917,14 @@ test('不同宽高比的封板和纸芯共用转轴，正面保持山景比例�
         close(shadow.at(-1).opacity, 0);
         assert.ok(Math.max(...shadow.map(k => k.opacity)) > .5);
     }
+});
+
+test('日记和附件标题按照汉字与拉丁文本的字宽选档', () => {
+    assert.equal(app.getEntryTitleSize('西湖畔，等一场桂花雨'), 'regular');
+    assert.equal(app.getEntryTitleSize('湖'.repeat(20)), 'medium');
+    assert.equal(app.getEntryTitleSize('A'.repeat(24)), 'regular');
+    assert.equal(app.getEntryTitleSize('潮汐留下的画'.repeat(11)), 'compact');
+    assert.equal(app.getEntryTitleSize('1234567890'.repeat(9)), 'compact');
 });
 
 test('书芯丝带只在桌面落页后短暂回摆，新扰动替换上一次，减少动态效果时静止', t => {

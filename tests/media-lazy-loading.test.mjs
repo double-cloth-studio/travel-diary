@@ -104,6 +104,36 @@ test('虚拟列表解码失败向调用方报告，并释放显示队列供后�
     next.dispatchEvent(new Event('load'));
 });
 
+test('坏缩略图的解码和原生错误都淘汰失败版本，延迟失败不会释放新版本', async t => {
+    const source = 'data/photos/trip/decode.jpg';
+    let reads = 0;
+    const preview = await previewModule(t, { fetch: async (_url, options) => {
+        if (options.method) return new Response(null, { status: 204, headers: { ETag: 'version' } });
+        reads++;
+        return imageResponse();
+    } });
+    const image = Object.assign(new EventTarget(), { isConnected: true, decode: async () => { throw new Error('损坏'); } });
+    await assert.rejects(preview.loadMediaPreview(image, source, 'image'), /损坏/);
+    const failedUrl = image.src;
+    image.decode = async () => {};
+    await preview.loadMediaPreview(image, source, 'image');
+    assert.equal(reads, 2);
+    assert.notEqual(image.src, failedUrl);
+    image.dispatchEvent(new Event('error'));
+    let rejectOld, startOld;
+    const decoding = new Promise(resolve => { startOld = resolve; });
+    image.decode = () => new Promise((_, reject) => { rejectOld = reject; startOld(); });
+    const old = preview.loadMediaPreview(image, source, 'image');
+    await decoding;
+    assert.equal(reads, 3);
+    const saved = new Blob(['新版本'], { type: 'image/jpeg' });
+    await preview.saveMediaPreview(source, saved);
+    rejectOld(new Error('旧版损坏'));
+    await assert.rejects(old, /旧版损坏/);
+    assert.equal(await preview.getMediaPreviewBlob(source, 'image'), saved);
+    assert.equal(reads, 3);
+});
+
 test('两项慢媒体生成期间，缓存命中的缩略图仍可完成读取', async t => {
     const finish = [];
     let generating = 0;

@@ -183,13 +183,15 @@ function markdownToHtml(markdown) {
             return;
         }
 
+        // 仅在每行都显式标记时排成引用，保留行内比较符和普通段落的原意。
+        const quoted = paragraphLines.every(line => line.startsWith('> '));
         const paragraph = paragraphLines
-            .map(line => formatInlineMarkdown(line.trim()))
+            .map(line => formatInlineMarkdown(quoted ? line.slice(2).trim() : line.trim()))
             .filter(Boolean)
             .join('<br>');
 
         if (paragraph) {
-            htmlParts.push(`<p>${paragraph}</p>`);
+            htmlParts.push(quoted ? `<blockquote>${paragraph}</blockquote>` : `<p>${paragraph}</p>`);
         }
 
         paragraphLines = [];

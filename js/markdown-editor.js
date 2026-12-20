@@ -71,6 +71,7 @@ export function previewToMarkdown(root) {
         if (/^h[1-6]$/.test(tag)) return `\n\n${'#'.repeat(Number(tag[1]))} ${tag === 'h1' ? node.textContent : content.trim()}\n\n`;
         if (tag === 'li') return `- ${content.trim()}\n`;
         if (tag === 'ul' || tag === 'ol') return content + '\n';
+        if (tag === 'blockquote') return '\n\n' + content.trim().replace(/^/gm, '> ') + '\n\n';
         if (tag === 'p' || tag === 'div') return '\n\n' + content.trim() + '\n\n';
         return content;
     };

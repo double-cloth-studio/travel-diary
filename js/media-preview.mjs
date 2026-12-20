@@ -30,22 +30,24 @@ function releasePreviewUrl(blob) {
     }
 }
 
+function discardPreview(key, blob) {
+    // 并发读取或保存后，同一路径可能已指向新版本。只释放确实失败或被淘汰的那一份。
+    if (previews.get(key) !== blob) return;
+    previews.delete(key);
+    previewBytes -= blob.size;
+    releasePreviewUrl(blob);
+}
+
 // 保留压缩结果和 Blob URL，页面重绘与列表筛选无需再次请求或生成缩略图。
 function rememberPreview(key, blob) {
     const previous = previews.get(key);
     if (previous === blob) return blob;
-    if (previous) {
-        previewBytes -= previous.size;
-        releasePreviewUrl(previous);
-        previews.delete(key);
-    }
+    if (previous) discardPreview(key, previous);
     previews.set(key, blob);
     previewBytes += blob.size;
     while (previewBytes > MAXIMUM_PREVIEW_BYTES || previews.size > MAXIMUM_PREVIEW_COUNT) {
         const [oldest, value] = previews.entries().next().value;
-        previews.delete(oldest);
-        previewBytes -= value.size;
-        releasePreviewUrl(value);
+        discardPreview(oldest, value);
     }
     return blob;
 }
@@ -440,7 +442,9 @@ export function loadMediaPreview(image, source, kind, isNeeded = () => image.isC
                 };
                 const failed = () => {
                     release();
-                    if (imageRequests.get(image) === request) imageRequests.delete(image);
+                    if (imageRequests.get(image) !== request) return;
+                    discardPreview(`${kind}:${source}`, blob);
+                    imageRequests.delete(image);
                 };
                 request.release = release;
                 image.addEventListener?.('load', release, { once: true });
@@ -450,8 +454,15 @@ export function loadMediaPreview(image, source, kind, isNeeded = () => image.isC
                 image.src = entry.url;
                 // 虚拟列表在双项队列内解码，普通附件独立解码；两者都可取消且有超时保护。
                 request.decoding = true;
-                try { await waitForPreview(image.decode?.(), signal); }
-                finally { request.decoding = false; }
+                try {
+                    await waitForPreview(image.decode?.(), signal);
+                } catch (error) {
+                    // decode() 可能比原生 error 事件更早失败。下次可见重试需要重新读取字节。
+                    if (error.name !== 'AbortError' && !signal.aborted) discardPreview(`${kind}:${source}`, blob);
+                    throw error;
+                } finally {
+                    request.decoding = false;
+                }
             };
             if (beforeDisplay) await displayPreview(display);
             else await display();

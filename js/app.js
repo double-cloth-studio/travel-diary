@@ -1709,6 +1709,13 @@ function renderTrip(params = {}) {
     requestAnimationFrame(() => queuePhotoSleevePreviewSync());
 }
 
+function getEntryTitleSize(title) {
+    // 估算字宽只用于选择排字档位，实际字号随纸面宽度变化，无需渲染后重新量字。
+    let width = 0;
+    for (const char of String(title)) width += char.codePointAt(0) < 128 ? .56 : 1;
+    return width > 36 ? 'compact' : width > 15 ? 'medium' : 'regular';
+}
+
 function renderEntryRoute(params = {}) {
     if (['recycle', 'media', 'delete', 'export'].includes(params.from)) lastReadingHash = `#preface?panel=${params.from}`;
     const record = travelModel.recordsById.get(params.id);
@@ -1750,7 +1757,7 @@ function renderEntryRoute(params = {}) {
                 </header>
                 <div class="entry-book-heading">
                     <time class="entry-book-date" datetime="${escapeHtml(record.date || '')}">${escapeHtml(record.date || '日期未记')}</time>
-                    <h1 id="entryBookTitle">${escapeHtml(record.title)}</h1>
+                    <h1 id="entryBookTitle" data-title-size="${getEntryTitleSize(record.title)}">${escapeHtml(record.title)}</h1>
                     <div class="entry-book-location">
                         <a class="location-chip" href="${recordPlaceHash(record)}">${escapeHtml(travelModel.locationText(record))}</a>
                         ${renderTripGroupHint(record)}
@@ -1815,7 +1822,7 @@ function renderEntryPhotosRoute(params = {}) {
             <div class="entry-photos-summary">
                 <a class="ribbon-back" href="${serializeRoute({ name: 'entry', params: { id: record.id } })}">返回笔记</a>
                 <p class="journal-label">媒体附件</p>
-                <h1>${escapeHtml(record.title)}</h1>
+                <h1 data-title-size="${getEntryTitleSize(record.title)}">${escapeHtml(record.title)}</h1>
                 <p class="place-count">${escapeHtml(travelModel.locationText(record))} · ${photoCount} 张图片 · ${videoCount} 个视频</p>
                 ${renderMediaFilters(media.length)}
                 ${renderMediaOverview([record], gallery)}
@@ -3497,12 +3504,15 @@ function createTransitionMediaImage(media) {
     canvas.width = Math.max(1, Math.round(rect.width * scale));
     canvas.height = Math.max(1, Math.round(rect.height * scale));
     try {
-        const context = canvas.getContext('2d');
+        // 翻页只绘制一次就同步读回。相册预览已是 JPEG，沿用该格式以缩短编码等待。
+        const context = canvas.getContext('2d', { willReadFrequently: true });
         const ratio = Math.max(canvas.width / sourceWidth, canvas.height / sourceHeight);
         const width = sourceWidth * ratio;
         const height = sourceHeight * ratio;
         context.drawImage(media, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
-        image.src = canvas.toDataURL('image/webp', 0.8);
+        image.src = media.matches?.('.photo-sleeve-button img')
+            ? canvas.toDataURL('image/jpeg', .88)
+            : canvas.toDataURL('image/webp', .8);
         image.style.visibility = '';
     } catch {
         // 媒体未解码或画布被跨源资源污染时保留纸面占位，不阻断导航。
@@ -5317,7 +5327,10 @@ function renderPhotoSleeveItem(item, index) {
         <img data-src="${escapeHtml(getMediaPreviewUrl(item.src))}" alt="${escapeHtml(item.alt)}" loading="lazy" decoding="async">
         <span class="photo-sleeve-loading" aria-hidden="true">加载中…</span>
         ${item.kind === 'video' ? '<span class="photo-sleeve-play" aria-hidden="true">▶</span><span class="photo-sleeve-kind">视频</span>' : ''}
-        <span class="photo-sleeve-media-error" role="status" hidden><span class="sr-only">预览不可用：${escapeHtml(item.name)}，点击查看原文件。</span></span>
+        <span class="photo-sleeve-media-error" role="status" hidden>
+            <span aria-hidden="true">查看原文件</span>
+            <span class="sr-only">预览不可用：${escapeHtml(item.name)}，点击查看原文件。</span>
+        </span>
         <span class="photo-sleeve-index">${escapeHtml(String(index + 1).padStart(2, '0'))}</span>
     </button>
     `;
@@ -5327,6 +5340,12 @@ function loadPhotoSleeveMedia(image, retry = true, beforeDisplay) {
     if (!pageMediaLoads.has(image) && image.dataset?.src) {
         const button = image.closest('.photo-sleeve-button');
         if (!button) return;
+        if (button.classList?.contains('is-media-error')) {
+            button.classList.remove('is-media-error');
+            button.removeAttribute('title');
+            button.setAttribute('aria-label', `打开${button.dataset.mediaKind === 'video' ? '视频' : '图片'} ${button.dataset.mediaName}`);
+            button.querySelector('.photo-sleeve-media-error')?.setAttribute('hidden', '');
+        }
         // 视口检测已由调用方完成，主动解码不再等待浏览器的第二轮懒加载。
         image.loading = 'eager';
         const ready = loadMediaPreview(image, button.dataset.mediaSrc, button.dataset.mediaKind, () => isMediaPreviewVisible(image), beforeDisplay)
@@ -5336,11 +5355,7 @@ function loadPhotoSleeveMedia(image, retry = true, beforeDisplay) {
             .catch(async error => {
                 if (error.name === 'AbortError' || !retry || !image.isConnected) throw error;
                 await new Promise(resolve => setTimeout(resolve, 250));
-                button.classList.remove('is-media-error');
-                button.removeAttribute('title');
-                button.setAttribute('aria-label', `打开${button.dataset.mediaKind === 'video' ? '视频' : '图片'} ${button.dataset.mediaName}`);
-                button.querySelector('.photo-sleeve-media-error')?.setAttribute('hidden', '');
-                if (!image.isConnected || !isMediaPreviewVisible(button)) {
+                if (pageMediaLoads.get(image) !== ready || !image.isConnected || !isMediaPreviewVisible(button)) {
                     throw new DOMException('预览已离开可见区域', 'AbortError');
                 }
                 releaseMediaPreview(image);

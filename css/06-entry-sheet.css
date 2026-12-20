@@ -47,26 +47,56 @@
     background: linear-gradient(180deg, rgba(255, 247, 225, 0.92), rgba(206, 151, 107, 0.72));
 }
 
+/* 阅读页保留本地楷体。控制行长，链接、长数字与媒体路径都可以在纸面内折行。 */
 .markdown-content {
-    color: var(--ink-soft);
+    color: #39291e;
     font-size: 18px;
-    line-height: 1.86;
+    line-height: 1.96;
+    overflow-wrap: anywhere;
+    line-break: strict;
 }
 
-.markdown-content p {
-    margin: 0 0 1em;
-}
-
-.markdown-content h2,
-.markdown-content h3 {
+.markdown-content :is(p, ul, blockquote) { margin: 0 0 1.12em; }
+.markdown-content :is(h2, h3, h4, h5, h6) {
+    margin: 1.35em 0 .6em;
     color: var(--ink);
+    font-size: 1.1em;
+    font-weight: 600;
+    line-height: 1.55;
+    text-wrap: balance;
+}
+
+.markdown-content h2 { font-size: 1.32em; }
+.markdown-content h3 { font-size: 1.17em; }
+.markdown-content > :first-child { margin-top: 0; }
+.markdown-content > :last-child { margin-bottom: 0; }
+.markdown-content ul { padding-left: 1.42em; }
+.markdown-content li { padding-left: .12em; }
+.markdown-content li + li { margin-top: .24em; }
+.markdown-content li::marker { color: var(--stamp); font-size: .78em; }
+.markdown-content a {
+    color: var(--green);
+    text-decoration: underline;
+    text-decoration-color: #3553448f;
+    text-underline-offset: .2em;
 }
 
 .markdown-content code {
-    padding: 1px 5px;
-    border-radius: 4px;
-    background: rgba(96, 63, 32, 0.12);
-    font-family: var(--font-code);
+    padding: .08em .28em;
+    border-radius: 2px;
+    color: #703525;
+    background: #93502912;
+    font: .84em/1.6 var(--font-code);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    box-decoration-break: clone;
+}
+
+.markdown-content blockquote {
+    padding: .36em .9em;
+    border-inline-start: 2px solid #99463494;
+    color: #59402e;
+    background: linear-gradient(90deg, #a8652611, transparent);
 }
 
 .photo-sleeve {
@@ -75,11 +105,11 @@
     gap: 16px;
     margin-top: 24px;
     padding: 14px;
-    border: 1px dashed rgba(94, 63, 31, 0.28);
-    border-radius: 8px;
-    background:
-        linear-gradient(135deg, rgba(255, 253, 238, 0.54), rgba(205, 170, 106, 0.18)),
-        rgba(126, 86, 42, 0.06);
+    --album-line: #76522e70;
+    border: 1px dashed var(--album-line);
+    border-radius: 3px;
+    background: #a572310b;
+    box-shadow: inset 1px 2px 4px #66441a0e, 0 1px #fffbea91;
 }
 
 /* 仅将桌面有限高度的滚动纸页独立合成，避免重绘整本笔记或合成手机超长纸面。 */
@@ -107,10 +137,10 @@
     border-radius: inherit;
     pointer-events: none;
     background:
-        repeating-linear-gradient(90deg, rgba(94, 63, 31, 0.28) 0 5px, transparent 5px 10px) top / 100% 1px no-repeat,
-        repeating-linear-gradient(90deg, rgba(94, 63, 31, 0.28) 0 5px, transparent 5px 10px) bottom / 100% 1px no-repeat,
-        repeating-linear-gradient(180deg, rgba(94, 63, 31, 0.28) 0 5px, transparent 5px 10px) left / 1px 100% no-repeat,
-        repeating-linear-gradient(180deg, rgba(94, 63, 31, 0.28) 0 5px, transparent 5px 10px) right / 1px 100% no-repeat;
+        repeating-linear-gradient(90deg, var(--album-line) 0 5px, transparent 5px 10px) top / 100% 1px no-repeat,
+        repeating-linear-gradient(90deg, var(--album-line) 0 5px, transparent 5px 10px) bottom / 100% 1px no-repeat,
+        repeating-linear-gradient(180deg, var(--album-line) 0 5px, transparent 5px 10px) left / 1px 100% no-repeat,
+        repeating-linear-gradient(180deg, var(--album-line) 0 5px, transparent 5px 10px) right / 1px 100% no-repeat;
 }
 .photo-sleeve-virtual-content {
     position: relative;
@@ -171,37 +201,36 @@
     min-width: 0;
     min-height: 0;
     padding: 8px 8px 28px;
-    border: 1px solid rgba(102, 71, 36, 0.2);
-    border-radius: 6px;
+    border: 1px solid #aa8b5e7a;
+    border-radius: 2px;
     cursor: zoom-in;
     color: var(--ink);
-    background:
-        linear-gradient(180deg, #fff8df, #ead4a8);
-    box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.7),
-        0 13px 18px rgba(52, 31, 14, 0.18);
-    transform: rotate(-0.7deg);
-    transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+    background: linear-gradient(152deg, #fffefaf2, #fffaf0e0 58%, #f5ebd4ce), var(--paper-grain);
+    box-shadow: inset 0 1px #fff, inset 0 -1px #dfcea8a1, 0 1px #d3bd96,
+        1px 2px 2px #4e32174a, 2px 6px 8px #57372025;
+    transform: rotate(-.45deg);
+    transition: transform var(--switch-duration) var(--ease-settle);
 }
 
 .photo-sleeve-button[hidden] { display: none; }
 
-.photo-sleeve-button:nth-child(even) {
-    transform: rotate(0.9deg);
+/* 虚拟行挂载时兄弟顺序会变，按相册中的固定序号决定轻微错位。 */
+.photo-sleeve-button:is([data-media-index$="1"], [data-media-index$="4"], [data-media-index$="8"]) {
+    transform: rotate(.68deg);
+}
+.photo-sleeve-button:is([data-media-index$="2"], [data-media-index$="6"]) { transform: rotate(.12deg); }
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .photo-sleeve-button:not(:disabled):hover {
+        z-index: 1;
+        transform: translateY(-2px) rotate(0deg);
+        box-shadow: inset 0 1px #fff, 0 1px #d3bd96, var(--shadow-lift);
+    }
 }
 
-.photo-sleeve-button:hover,
 .photo-sleeve-button:focus-visible {
     z-index: 1;
-    filter: saturate(1.04);
-    box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.76),
-        0 18px 28px rgba(52, 31, 14, 0.26);
-    transform: translateY(-3px) rotate(0deg);
-}
-
-.photo-sleeve-button:focus-visible {
-    outline: 3px solid rgba(145, 94, 34, 0.42);
+    outline: 2px solid var(--stamp);
     outline-offset: 3px;
 }
 
@@ -214,9 +243,10 @@
     width: 100%;
     aspect-ratio: 4 / 3;
     object-fit: cover;
-    border-radius: 3px;
+    border-radius: 1px;
     pointer-events: none;
-    box-shadow: inset 0 0 0 1px rgba(65, 40, 19, 0.2);
+    outline: 1px solid #41301f2e;
+    outline-offset: -1px;
 }
 
 .photo-sleeve-button:not(.is-media-ready) > img,
@@ -230,9 +260,9 @@
     place-items: center;
     width: 100%;
     aspect-ratio: 4 / 3;
-    border-radius: 3px;
+    border-radius: 1px;
     color: var(--ink-soft);
-    background: var(--paper-100);
+    background: linear-gradient(138deg, #ede3cf, #f6eedf);
     font-size: 12px;
     pointer-events: none;
 }
@@ -250,18 +280,27 @@
 
 .photo-sleeve-media-error {
     position: relative;
-    display: block;
+    display: grid;
+    grid-area: 1 / 1;
+    place-items: center;
     width: 100%;
     aspect-ratio: 4 / 3;
     overflow: hidden;
-    border-radius: 3px;
+    border-radius: 1px;
     background: var(--paper-100);
 }
 
 .photo-sleeve-media-error[hidden] { display: none; }
 
 .photo-sleeve-media-error,
-.media-file-thumbnail.is-media-error { color: #777; }
+.media-file-thumbnail.is-media-error { color: var(--ink-soft); }
+
+.photo-sleeve-media-error > [aria-hidden] {
+    padding-top: 36px;
+    font: 13px/1.5 var(--font-serif);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
 
 .photo-sleeve-media-error::before,
 .photo-sleeve-media-error::after,
@@ -291,11 +330,15 @@
     transform: translate(-50%, -50%) rotate(45deg);
 }
 
+.photo-sleeve-media-error::before,
+.photo-sleeve-media-error::after { top: calc(50% - 10px); }
+
 .photo-sleeve-index {
     position: absolute;
     left: 12px;
     bottom: 8px;
-    color: rgba(70, 45, 22, 0.72);
+    color: #574330;
+    font-variant-numeric: tabular-nums;
     font-family: var(--font-code);
     font-size: 12px;
 }
@@ -324,8 +367,8 @@
     position: absolute;
     right: 11px;
     bottom: 7px;
-    color: rgba(70, 45, 22, 0.76);
-    font: 11px var(--font-code);
+    color: var(--stamp);
+    font: 12px/1.3 var(--font-code);
     pointer-events: none;
 }
 

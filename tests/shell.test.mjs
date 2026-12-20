@@ -890,6 +890,16 @@ test('媒体附件页在移动端使用连续纸面并让摘要紧接媒体网�
     assert.match(journalCss, /body\[data-route="photos"\] \.paper-page-right\.dossier-page\s*\{[\s\S]*min-height: 0;/);
 });
 
+test('相册和媒体整理搜索分别关联自己的标签，虚拟相纸按照片序号保持角度', async () => {
+    const manager = await readFile(new URL('../js/media-manager.js', import.meta.url), 'utf8');
+    assert.match(manager, /for="mediaManagerSearch"[\s\S]*id="mediaManagerSearch"[^>]*data-media-search/);
+    assert.doesNotMatch(manager, /id="mediaSearch"/);
+    assert.match(appJs, /for="mediaSearch"[\s\S]*id="mediaSearch"[^>]*aria-controls="mediaResults"/);
+    assert.match(journalCss, /\.photo-sleeve-button:is\(\[data-media-index\$/);
+    assert.doesNotMatch(journalCss, /\.photo-sleeve-button:nth-child/);
+    assert.match(journalCss, /\.detail-page-turns:has\(:enabled\)::before\s*\{[^}]*pointer-events:\s*none/);
+});
+
 test('不存在的媒体引用显示可定位到 travel_data.json 字段的错误', () => {
     assert.match(appJs, /document\.addEventListener\('error', handleMediaLoadError, true\)/);
     assert.match(appJs, /data-media-name="\$\{escapeHtml\(item\.name\)\}"/);

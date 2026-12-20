@@ -39,6 +39,15 @@ test('可编辑预览序列化标题、段落、行内格式及列表，文字�
     assert.match(html, /和 \*\*字面星号\*\*/);
 });
 
+test('整段引用保留行内标记和换行，正文中的比较符不会被误判', () => {
+    const quote = element('BLOCKQUOTE', [text('湖边'), element('BR', []), element('EM', [text('一阵风')])]);
+    const source = previewToMarkdown({ childNodes: [quote, element('P', [text('2 > 1')])] });
+    assert.equal(source, '> 湖边\n> *一阵风*\n\n2 > 1');
+    const html = previewHtml(source, '晚潮');
+    assert.equal(html, '<h1>晚潮</h1><blockquote>湖边<br><em>一阵风</em></blockquote><p>2 &gt; 1</p>');
+    assert.equal(previewHtml('> <b>一行</b>\n下一行', '湖'), '<h1>湖</h1><p>&gt; &lt;b&gt;一行&lt;/b&gt;<br>下一行</p>');
+});
+
 test('粘贴结构不会把脚本、图片或危险链接写入正文', () => {
     const markdown = previewToMarkdown({ childNodes: [element('SCRIPT', [text('evil')]), element('IMG', [], { src: 'x' }), element('A', [text('链接')], { href: 'javascript:evil' })] });
     assert.equal(markdown, '链接');

@@ -12,8 +12,8 @@ function fixture() {
     const classes = new Set();
     const button = {
         dataset: { mediaSrc: 'data/photos/trip/loading.jpg', mediaKind: 'image', mediaName: 'loading.jpg' },
-        classList: { add: name => classes.add(name), remove: name => classes.delete(name) },
-        setAttribute() {}, querySelector: () => ({ removeAttribute() {} })
+        classList: { add: name => classes.add(name), remove: name => classes.delete(name), contains: name => classes.has(name) },
+        setAttribute() {}, removeAttribute() {}, querySelector: () => ({ removeAttribute() {}, setAttribute() {} })
     };
     const image = Object.assign(new EventTarget(), {
         isConnected: true, dataset: { src: '.cache/media-previews/photos/trip/loading.jpg.jpg' },
@@ -21,6 +21,8 @@ function fixture() {
         matches: () => true,
         getBoundingClientRect: () => ({ width: 160, height: 120, top: 0, bottom: 120, left: 0, right: 160 })
     });
+    button.isConnected = true;
+    button.getBoundingClientRect = image.getBoundingClientRect;
     return { image, button, classes };
 }
 
@@ -66,12 +68,46 @@ test('解码失败和节点移除都不会显示未就绪的图片，失败保�
     app.releasePhotoSleeveMedia(removed.image);
 });
 
+test('相册解码异常只重试一次，重试等待期间卸载的旧请求不会改写重挂的照片', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let reads = 0;
+    t.mock.method(globalThis, 'fetch', async () => {
+        reads++;
+        return new Response(new Blob(['preview']), { headers: { 'Content-Type': 'image/jpeg' } });
+    });
+    for (const detached of [false, true]) {
+        const { image, button, classes } = fixture();
+        button.dataset.mediaSrc = 'data/photos/trip/retry-' + detached + '.jpg';
+        image.addEventListener('error', () => app.handleMediaLoadError({ target: image }));
+        const failed = new Promise(resolve => image.addEventListener('error', resolve, { once: true }));
+        image.decode = async () => { throw new Error('坏预览'); };
+        const first = app.loadPhotoSleeveMedia(image);
+        await failed;
+        await new Promise(resolve => setImmediate(resolve));
+        assert.ok(classes.has('is-media-error'));
+        image.decode = async () => {};
+        if (detached) {
+            app.releasePhotoSleeveMedia(image);
+            await app.loadPhotoSleeveMedia(image);
+        }
+        t.mock.timers.tick(250);
+        if (detached) await assert.rejects(first, { name: 'AbortError' });
+        else await first;
+        assert.ok(classes.has('is-media-ready'));
+        assert.ok(!classes.has('is-media-error'));
+        app.releasePhotoSleeveMedia(image);
+    }
+    assert.equal(reads, 4);
+});
+
 test('图片和视频预览共用纸色占位并保留可访问名称', () => {
     for (const kind of ['image', 'video']) {
         const html = app.renderPhotoSleeveItem({ kind, name: '旅途.jpg', src: 'data/photos/trip/loading.jpg', alt: '旅途照片' }, 0);
         assert.match(html, /photo-sleeve-loading" aria-hidden="true">加载中…/);
         assert.match(html, /alt="旅途照片"/);
         assert.match(html, /data-action="open-media-viewer"/);
+        assert.match(html, /class="photo-sleeve-media-error" role="status" hidden>\s*<span aria-hidden="true">查看原文件<\/span>/);
+        assert.match(html, /class="sr-only">预览不可用：旅途.jpg，点击查看原文件。/);
         assert.doesNotMatch(html, /<img[^>]*\ssrc=/);
     }
 });

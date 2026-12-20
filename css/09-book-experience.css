@@ -376,15 +376,11 @@ body[data-route="cover"] .page-spread { visibility: hidden; }
 .entry-book-index h1 {
     margin: 0;
     color: var(--ink);
-    font-size: clamp(34px, 3.5vw, 52px);
-    line-height: 1.16;
 }
 
 .entry-book-date {
     width: fit-content;
-    padding-bottom: 7px;
-    border-bottom: 1px solid rgba(117, 66, 37, 0.32);
-    color: var(--stamp);
+    color: var(--ink-soft);
     font-family: var(--font-code);
     font-size: 13px;
     letter-spacing: 0.08em;
@@ -405,22 +401,11 @@ body[data-route="cover"] .page-spread { visibility: hidden; }
 }
 
 .entry-book-article {
-    display: grid;
+    display: flex;
+    flex-direction: column;
     min-height: 100%;
-    align-content: start;
+    container-type: inline-size;
 }
-
-.entry-book-article::before {
-    content: "旅行日记 · JOURNAL";
-    display: block;
-    margin-bottom: 18px;
-    color: var(--ink-muted);
-    font-family: var(--font-code);
-    font-size: 11px;
-    letter-spacing: 0.14em;
-}
-
-.entry-book-article .markdown-content { font-size: 17px; }
 
 /* 双页书脊和侧边导航。 */
 @media (min-width: 761px) {
@@ -480,7 +465,5 @@ body[data-route="cover"] .page-spread { visibility: hidden; }
 
 @media (max-width: 760px) {
     .entry-book-index { min-height: auto; }
-    .entry-book-index h1 { font-size: 32px; }
     .entry-book-index .sheet-record-actions { margin-top: 8px; }
-    .entry-book-article::before { margin-top: 8px; }
 }
