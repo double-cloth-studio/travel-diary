@@ -1245,8 +1245,10 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 @supports selector(::-webkit-scrollbar) {
     .paper-page.book-page-copy { scrollbar-color: auto; }
 }
-.book-turn-resting { z-index: 2; }
-.book-turn-starting { z-index: 101; }
+/* 准备期由两张平页遮住首帧，静态页肩和书脊仍压在上面。起翻后纸带自带对应的半幅阴影。 */
+.book-turn-resting,
+.book-turn-starting { z-index: 2; }
+.book-turn-preparing > .book-turn-leaf { z-index: 1; }
 .turn-forward > .book-turn-starting { left: 50%; }
 .turn-back > .book-turn-starting { left: 0; }
 .turn-forward > .book-turn-resting { left: 0; }
@@ -1296,7 +1298,6 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     top: 0;
     left: var(--curl-inset);
     border-radius: 0;
-    box-shadow: none;
 }
 
 /* 光带与纸面一起采样，亮部朝向左上光源，暗部在曲面接近竖直时最深。 */
@@ -1317,10 +1318,9 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 
 .book-turn-shadow {
     position: absolute;
-    z-index: 3;
+    z-index: 4;
     inset: 0;
     overflow: hidden;
-    background: var(--binding-shadow) center / 84px 100% no-repeat;
     pointer-events: none;
 }
 

@@ -538,6 +538,15 @@ test('栗棕皮脊沿用封皮素纹，藏线织带留在纸芯后，封板三�
     assert.match(journalCss, /\.book-transition-edge\s*\{[^}]*width: 4px;[^}]*translateZ\(-4px\) rotateY\(90deg\)/);
 });
 
+test('翻页准备保留平页的破边和中缝，纸带正反面沿各自装订边取半幅阴影', () => {
+    assert.match(journalCss, /\.notebook::after,\s*\.book-turn-shadow,\s*\.book-curl-surface::after\s*\{[^}]*var\(--binding-anchor, center\)[^}]*var\(--paper-shoulder, none\)/);
+    assert.match(journalCss, /\.page-spread::before,\s*\.turn-back \.book-curl-front \.book-curl-surface::after,\s*\.turn-forward \.book-curl-back \.book-curl-surface::after\s*\{[^}]*--binding-side: right;/);
+    assert.match(journalCss, /\.page-spread::after,\s*\.book-curl-surface::after\s*\{[^}]*--binding-side: left;/);
+    assert.match(journalCss, /\.book-curl-surface::after\s*\{[^}]*--binding-anchor: var\(--binding-side\) calc\(-1 \* var\(--binding-half\)\) top;/);
+    assert.match(journalCss, /\.page-spread > \.book-turn-starting,\s*\.page-spread > \.book-turn-resting\s*\{ border-image-source: none; \}/);
+    assert.doesNotMatch(journalCss, /\.book-curl-surface > \.paper-page\.book-page-copy\s*\{[^}]*box-shadow: none/);
+});
+
 test('首页封面使用轻量过渡，日记详情与篇章导航仍进入整书翻页', () => {
     assert.match(indexHtml, /id="closedBookCover"[\s\S]*data-action="open-book"/);
     assert.doesNotMatch(indexHtml, /id="sheetRoot"/);

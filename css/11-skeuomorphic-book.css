@@ -27,6 +27,9 @@
 /* 边框绘在副本的外框上，不随正文滚动，也不被滚动条槽挤向页内。 */
 .paper-page-left.book-page-copy { border-image-width: 12px 0 12px 12px; }
 .paper-page-right.book-page-copy { border-image-width: 12px 12px 12px 0; }
+/* 平放的两张旧页沿用跨页的破边，避免同一层纤维重复压暗。 */
+.page-spread > .book-turn-starting,
+.page-spread > .book-turn-resting { border-image-source: none; }
 
 @media (max-width: 760px) {
     /* 整张单列纸面只绘一圈，详情摘要和正文之间不重复起边。 */

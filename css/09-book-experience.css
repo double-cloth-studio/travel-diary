@@ -451,17 +451,17 @@ body[data-route="cover"] .page-spread { visibility: hidden; }
 
 /* 纸面副本已经保留纤维。薄纸边只作窄幅受光，纸背轻微透暖，保留正文对比度。 */
 .book-curl-surface::after {
+    --binding-anchor: var(--binding-side) calc(-1 * var(--binding-half)) top;
     content: "";
     position: absolute;
     z-index: 1;
     inset: 0 auto 0 var(--curl-inset);
     width: var(--curl-page-width);
     pointer-events: none;
-    box-shadow: inset 1px 1px #fff5d686, inset -1px -1px #75411d45;
 }
 
 .book-curl-back .book-curl-surface::after {
-    background: linear-gradient(100deg, #87400c12, #ffc76909 20%, #7343120a);
+    --page-tint: linear-gradient(100deg, #87400c12, #ffc76909 20%, #7343120a);
 }
 
 @media (max-width: 760px) {

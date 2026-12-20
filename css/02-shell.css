@@ -80,8 +80,6 @@
 }
 
 .notebook {
-    --binding-shadow: linear-gradient(90deg, transparent, #74431909 18%, #67301225 37%, #46251061 46%,
-        #361b0d91 48.7%, #291106bb 50%, #41200b69 51.6%, #6034152b 58%, #8c56120a 76%, transparent);
     position: relative;
     width: min(1220px, 100%);
     height: var(--book-height);
@@ -228,7 +226,20 @@
     .book-endbands::after { bottom: 0; height: 10px; }
 }
 
-/* 藏线精装的纸折在两端最深，中段由弯曲纸面反光。暗缝窄于两侧的页肩。 */
+/* 藏线精装的纸折在两端最深。平摊时居中，卷起时每个面只取靠装订边的一半。 */
+.notebook::after,
+.book-turn-shadow,
+.book-curl-surface::after {
+    --binding-half: 42px;
+    --binding-strip: var(--binding-anchor, center) / calc(2 * var(--binding-half)) 100% no-repeat;
+    background:
+        radial-gradient(ellipse 13px 17% at 50% 0, #31140591, transparent) var(--binding-strip),
+        radial-gradient(ellipse 12px 16% at 50% 100%, #471f0e7a, transparent) var(--binding-strip),
+        linear-gradient(90deg, transparent, #74431909 18%, #67301225 37%, #46251061 46%,
+            #361b0d91 48.7%, #291106bb 50%, #41200b69 51.6%, #6034152b 58%, #8c56120a 76%, transparent) var(--binding-strip),
+        var(--paper-shoulder, none), var(--page-tint, none);
+}
+
 .notebook::after {
     content: "";
     position: absolute;
@@ -236,12 +247,8 @@
     top: 15px;
     bottom: 20px;
     left: 50%;
-    width: 84px;
-    margin-left: -42px;
-    background:
-        radial-gradient(ellipse 13px 17% at 50% 0, #31140591, transparent),
-        radial-gradient(ellipse 12px 16% at 50% 100%, #471f0e7a, transparent),
-        var(--binding-shadow);
+    width: calc(2 * var(--binding-half));
+    margin-left: calc(-1 * var(--binding-half));
     border-radius: 45% / 14px;
     pointer-events: none;
 }
@@ -281,6 +288,9 @@
 .page-spread:is(.turn-back, .turn-forward) { z-index: 10; }
 .page-spread:is(.turn-back, .turn-forward) > .paper-page:not(.book-page-copy) { z-index: 0; pointer-events: none; }
 
+.page-spread:is(.turn-back, .turn-forward)::before,
+.page-spread:is(.turn-back, .turn-forward)::after { z-index: 3; }
+
 .page-spread::before,
 .page-spread::after {
     content: "";
@@ -289,21 +299,27 @@
     top: 0;
     bottom: 0;
     width: 50%;
+    background: var(--paper-shoulder);
     pointer-events: none;
 }
 
-.page-spread::before {
-    left: 0;
-    border-radius: var(--book-left-radius);
-    background: linear-gradient(90deg, #8f5b2021, transparent 22px, transparent calc(100% - 53px),
+.page-spread::before { left: 0; border-radius: var(--book-left-radius); }
+.page-spread::after { right: 0; border-radius: var(--book-right-radius); }
+
+/* 正翻的背面与反翻的正面落在左页，页肩的受光方向随纸面交换。 */
+.page-spread::before,
+.turn-back .book-curl-front .book-curl-surface::after,
+.turn-forward .book-curl-back .book-curl-surface::after {
+    --binding-side: right;
+    --paper-shoulder: linear-gradient(90deg, #8f5b2021, transparent 22px, transparent calc(100% - 53px),
         #fffcf04a calc(100% - 35px), #74471914 calc(100% - 13px), #502c123d);
     box-shadow: inset 0 1px #fff6d8ad, inset 0 -1px #9166355e;
 }
 
-.page-spread::after {
-    right: 0;
-    border-radius: var(--book-right-radius);
-    background: linear-gradient(90deg, #5b331830, #7447190a 12px, #fffae463 27px, transparent 53px,
+.page-spread::after,
+.book-curl-surface::after {
+    --binding-side: left;
+    --paper-shoulder: linear-gradient(90deg, #5b331830, #7447190a 12px, #fffae463 27px, transparent 53px,
         transparent calc(100% - 25px), #804e2421);
     box-shadow: inset 0 1px #fff6d8a1, inset 0 -1px #9166356b;
 }
