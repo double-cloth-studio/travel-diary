@@ -2,7 +2,80 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadBrowserModule } from './helpers/browser-modules.mjs';
 
-const { createRecordEditor } = await loadBrowserModule(new URL('../js/record-editor.js', import.meta.url));
+const { createRecordEditor, restoreEditorAction, focusEditorTrigger } = await loadBrowserModule(new URL('../js/record-editor.js', import.meta.url),
+    'export { restoreEditorAction, focusEditorTrigger };');
+
+test('编辑器解除忙碌后恢复可用操作，保留输入焦点和上层对话框焦点', t => {
+    const previous = globalThis.document;
+    t.after(() => { globalThis.document = previous; });
+    const focused = [];
+    const scrolled = [];
+    const button = {
+        disabled: false,
+        focus(options) { focused.push(options); },
+        closest(selector) { return selector === '.record-editor-scroll' && this.inScroll; },
+        scrollIntoView(options) { scrolled.push(options); }
+    };
+    const dialog = { open: true, querySelector(selector) { assert.equal(selector, '[data-editor-save]'); return button; } };
+    globalThis.document = { body: {} };
+    const restore = () => restoreEditorAction(dialog, '[data-editor-save]');
+    document.activeElement = document.body;
+    restore();
+    document.activeElement = dialog;
+    restore();
+    assert.deepEqual(focused, [{ preventScroll: true }, { preventScroll: true }]);
+    assert.deepEqual(scrolled, []);
+    document.activeElement = button;
+    button.inScroll = true;
+    restore();
+    assert.deepEqual(scrolled, [{ block: 'nearest', inline: 'nearest', behavior: 'instant' }]);
+    document.activeElement = { tagName: 'INPUT' };
+    restore();
+    document.activeElement = { tagName: 'BUTTON' };
+    restore();
+    document.activeElement = document.body;
+    button.disabled = true;
+    restore();
+    button.disabled = false;
+    dialog.open = false;
+    restore();
+    assert.equal(focused.length, 2);
+    assert.equal(scrolled.length, 1);
+});
+
+test('关闭编辑器时优先返回原入口，纸页重建后定位可见的管理入口或阅读区', t => {
+    const previous = globalThis.document;
+    t.after(() => { globalThis.document = previous; });
+    const focused = [];
+    const entry = name => ({
+        isConnected: true,
+        closest() { return this.inert; },
+        getClientRects() { return this.hidden ? [] : [{}]; },
+        focus() { focused.push(name); }
+    });
+    const original = entry('原入口');
+    const edit = entry('新入口');
+    const actions = entry('管理');
+    const add = entry('新增');
+    globalThis.document = {
+        body: {},
+        querySelector: selector => ({
+            '[data-action="edit-record"]': edit,
+            '[data-action="toggle-record-actions"]': actions,
+            '[data-action="add-record"]': add
+        })[selector],
+        getElementById: id => entry(id)
+    };
+    focusEditorTrigger(original, true);
+    original.isConnected = false;
+    focusEditorTrigger(original, true);
+    edit.hidden = true;
+    focusEditorTrigger(original, true);
+    focusEditorTrigger(null, false);
+    add.inert = true;
+    focusEditorTrigger(document.body, false);
+    assert.deepEqual(focused, ['原入口', '新入口', '管理', '新增', 'journalStage']);
+});
 
 function installEditor(t) {
     const handlers = [];

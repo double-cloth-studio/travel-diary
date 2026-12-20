@@ -35,6 +35,50 @@ function progressLog() {
     return Object.fromEntries(['phase', 'update', 'handOff', 'complete', 'fail', 'remove'].map(name => [name, (...args) => calls.push([name, ...args])]).concat([['calls', calls]]));
 }
 
+test('损坏的草稿可以直接重选，取消读取后页脚播报结果并恢复导入焦点', async t => {
+    const { createRecordEditor } = await loadBrowserModule(new URL('../js/record-editor.js', import.meta.url));
+    const nodes = installEnvironment(t);
+    const previous = globalThis.ResizeObserver;
+    t.after(() => { globalThis.ResizeObserver = previous; });
+    globalThis.ResizeObserver = class {};
+    window.addEventListener = document.addEventListener = () => {};
+    createRecordEditor(() => assert.fail('草稿不能触发保存'));
+    const dialog = nodes[0];
+    dialog.open = true;
+    document.querySelector = () => dialog;
+    const form = dialog.querySelector('form');
+    const button = dialog.querySelector('[data-editor-import]');
+    button.closest = () => null;
+    button.focus = () => { document.activeElement = button; };
+    const messages = [];
+    Object.defineProperty(dialog.querySelector('[data-editor-status]'), 'textContent', {
+        set(value) {
+            assert.equal(form.inert, false);
+            messages.push(value);
+        }
+    });
+
+    for (const cancel of [false, true]) {
+        document.activeElement = document.body;
+        const file = {
+            name: '未完成.json', size: 1,
+            async text() {
+                assert.equal(form.inert, true);
+                const progress = nodes.at(-1);
+                assert.equal(progress.parentNode, dialog);
+                if (cancel) progress.querySelector('[data-progress-cancel]').events.click();
+                return '{';
+            }
+        };
+        const target = { files: [file], value: file.name, matches: selector => selector === '[data-editor-file]' };
+        await dialog.events.change({ target });
+        assert.equal(target.value, '');
+        assert.equal(nodes.at(-1).removed, true);
+        assert.equal(document.activeElement, button);
+    }
+    assert.deepEqual(messages, ['文件不是有效的 JSON 草稿。', '草稿导入已取消。']);
+});
+
 test('准备阶段不挂载进度，实际处理时选择当前模态窗口，移除后不会重新出现', t => {
     const nodes = installEnvironment(t);
     const progress = createOperationProgress('多步骤导入');

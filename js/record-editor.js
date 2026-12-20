@@ -151,6 +151,28 @@ function mediaDragIcon() {
     return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg>';
 }
 
+function restoreEditorAction(dialog, selector) {
+    // 禁用表单或移除进度条会让焦点退回页面。保留仍在输入框或其他弹窗中的焦点。
+    if (!dialog.open) return;
+    const action = dialog.querySelector(selector);
+    const active = document.activeElement;
+    if (!action || action.disabled || (active !== document.body && active !== dialog && active !== action)) return;
+    if (active !== action) action.focus({ preventScroll: true });
+    // 窄屏状态文字换行后会挤压附件区，只滚动到能看清操作和焦点框的位置。
+    if (action.closest('.record-editor-scroll')) {
+        action.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    }
+}
+
+function focusEditorTrigger(trigger, editing) {
+    // 保存后纸页已重建。窄屏的“修改记录”可能折叠在管理按钮下。
+    const candidates = [trigger, document.querySelector(editing ? '[data-action="edit-record"]' : '[data-action="add-record"]')];
+    if (editing) candidates.push(document.querySelector('[data-action="toggle-record-actions"]'));
+    const target = candidates.find(node => node?.isConnected && node !== document.body
+        && !node.closest('[inert]') && node.getClientRects().length);
+    (target || document.getElementById('journalStage'))?.focus();
+}
+
 export function createRecordEditor(onSaved, getRecords = () => []) {
     const editorIndex = ++recordEditorCount;
     const editorId = suffix => `recordEditor${editorIndex}${suffix}`;
@@ -205,6 +227,14 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         operationProgress?.remove();
         operationProgress = createOperationProgress(title);
         operationProgress.phase(phase);
+    }
+    // 解除表单屏蔽后再播报结果。常驻页脚保留完整说明，浮层只在处理期间占用按钮上方的空间。
+    function finishFormOperation(selector, message) {
+        operationProgress.remove();
+        busy = false;
+        dialog.querySelector('form').inert = false;
+        status(message);
+        restoreEditorAction(dialog, selector);
     }
     const getDraft = () => ({
         format: DRAFT_FORMAT,
@@ -852,6 +882,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         busy = true;
         dialog.querySelector('form').inert = true;
         startProgress('按拍摄时间排序', '正在读取媒体元数据…');
+        let message;
         try {
             for (const [index, item] of items.entries()) {
                 operationProgress.throwIfCancelled();
@@ -878,17 +909,11 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             dirty = true;
             renderPhotos();
             const timed = [...times.values()].filter(Number.isFinite).length;
-            const message = `已按拍摄时间从早到晚排序：${timed} 项有时间，${items.length - timed} 项无可用时间，放在最后按文件名排序。${unreadable ? `其中 ${unreadable} 项元数据无法读取。` : ''}保存后生效。`;
-            status(message);
-            dialog.querySelector('[data-editor-media-announcement]').textContent = message;
-            operationProgress.complete(message);
+            message = `已按拍摄时间从早到晚排序：${timed} 项有时间，${items.length - timed} 项无可用时间，放在最后按文件名排序。${unreadable ? `其中 ${unreadable} 项元数据无法读取。` : ''}保存后生效。`;
         } catch (error) {
-            status(operationProgress.signal.aborted ? '排序已取消，文件顺序未更改。' : `排序失败，文件顺序未更改：${error.message}`);
-            operationProgress.fail(error);
+            message = operationProgress.signal.aborted ? '排序已取消，文件顺序未更改。' : `排序失败，文件顺序未更改：${error.message}`;
         } finally {
-            busy = false;
-            dialog.querySelector('form').inert = false;
-            dialog.querySelector('[data-media-sort-time]').focus({ preventScroll: true });
+            finishFormOperation('[data-media-sort-time]', message);
         }
     }
 
@@ -1346,15 +1371,18 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             dirty = true;
             renderPhotos();
             updatePhotoStatus();
-            operationProgress.complete(`已读取 ${files.length} 项媒体，保存记录时将一并上传。`);
         } catch (error) {
-            status(error.message);
+            status(operationProgress.signal.aborted ? '读取已取消，未添加本次选择的媒体。' : error.message);
             if (error.code === 'DUPLICATE_MEDIA') {
                 operationProgress.remove();
-                showFeedback(error.message, { label: '媒体上传', title: '文件重复' });
-            } else operationProgress.fail(error);
+                await showFeedback(error.message, { label: '媒体上传', title: '文件重复' });
+            }
+        } finally {
+            operationProgress.remove();
+            readingPhotos = false;
+            saveButton.disabled = saved || !token;
+            restoreEditorAction(dialog, '[data-editor-upload]');
         }
-        finally { readingPhotos = false; saveButton.disabled = saved || !token; }
     }
 
     function archiveProgress(processed, total) {
@@ -1372,8 +1400,8 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         finishMediaDrag();
         setBodyFullscreen(false, false);
         dialog.close();
-        if (trigger?.isConnected) trigger.focus();
-        else document.querySelector('[data-action="add-record"]')?.focus();
+        focusEditorTrigger(trigger, editingRecord);
+        trigger = null;
     }
 
     dialog.addEventListener('cancel', event => {
@@ -1652,18 +1680,17 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             busy = true;
             archivePhase = '正在校验并打包草稿媒体…';
             startProgress('导出草稿', archivePhase);
+            let message;
             dialog.querySelector('form').inert = true;
             try {
                 const draft = getDraft();
                 const input = draft.input;
                 download(await createDraftBlob(draft, {}, archiveProgress), `travel-diary-draft-${input.date || 'undated'}-${recordSlug(input.locality || 'destination')}.zip`, 'application/zip');
-                status('草稿已打包并交给浏览器下载，请查看下载列表。');
+                message = '草稿已交给浏览器下载，请在下载列表查看进度、取消下载或确认结果。';
             } catch (error) {
-                status(operationProgress.signal.aborted ? '草稿导出已取消。' : `草稿导出失败：${error.message}`);
-                operationProgress.fail(error);
+                message = operationProgress.signal.aborted ? '草稿导出已取消。' : `草稿导出失败：${error.message}`;
             } finally {
-                busy = false;
-                dialog.querySelector('form').inert = false;
+                finishFormOperation('[data-editor-download]', message);
             }
             return;
         }
@@ -1719,6 +1746,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         busy = true;
         archivePhase = '正在读取并校验草稿媒体…';
         startProgress('导入草稿', archivePhase);
+        let message;
         dialog.querySelector('form').inert = true;
         try {
             const isZip = file.name.toLocaleLowerCase('en-US').endsWith('.zip');
@@ -1763,15 +1791,13 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             renderPhotos();
             dialog.querySelector('.record-editor-files').open = false;
             renderExistingMedia();
-            status('草稿已导入，请核对内容后保存。');
-            operationProgress.complete('草稿和媒体已导入，请核对后保存。');
+            message = '草稿和媒体已导入，请核对后保存。';
         } catch (error) {
-            status(error instanceof SyntaxError ? '文件不是有效的 JSON 草稿。' : error.message);
-            operationProgress.fail(error);
+            message = operationProgress.signal.aborted ? '草稿导入已取消。'
+                : error instanceof SyntaxError ? '文件不是有效的 JSON 草稿。' : error.message;
         } finally {
-            busy = false;
-            dialog.querySelector('form').inert = false;
             event.target.value = '';
+            finishFormOperation('[data-editor-import]', message);
         }
     });
     dialog.addEventListener('submit', async event => {
@@ -1855,7 +1881,6 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
                     label: '媒体上传', title: '发现重复媒体', cancelLabel: '返回编辑', confirmLabel: '仍然保存'
                 })) {
                     status('已取消保存，草稿仍保留，可移除重复媒体后继续。');
-                    operationProgress.remove();
                     return;
                 }
                 operationProgress.setCancelable(true);
@@ -1883,18 +1908,17 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             operationProgress.phase('记录已保存，正在刷新旅行档案…');
             try { await onSaved(result.record, { mode: editingRecord ? 'edit' : 'create', originalRecord: editingRecord }); }
             catch { status(`记录已保存：${result.record.desc_md}。页面数据刷新失败，请手动刷新后查看。`); }
-            operationProgress.complete('记录和媒体已保存。');
         } catch (error) {
             if (error.code === 'DUPLICATE_MEDIA') {
                 const message = `${error.message} 请移除重复文件后保存。`;
                 status(message);
                 operationProgress.remove();
-                showFeedback(message, { label: '媒体上传', title: '文件重复' });
+                await showFeedback(message, { label: '媒体上传', title: '文件重复' });
             } else {
                 status(operationProgress.signal.aborted ? '保存已取消，草稿仍在本页。' : `保存结果未确认：${error.message} 草稿仍在本页，可导出或重试。`);
-                operationProgress.fail(error);
             }
         } finally {
+            operationProgress.remove();
             busy = false;
             dialog.querySelectorAll('[name]').forEach(control => { control.disabled = saved; });
             dialog.querySelectorAll('button').forEach(button => { button.disabled = false; });
@@ -1907,6 +1931,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             dialog.querySelector('[data-editor-source]').readOnly = saved;
             renderPhotos();
             renderExistingMedia();
+            restoreEditorAction(dialog, saved ? '[data-editor-close]' : '[data-editor-save]');
         }
     });
     window.addEventListener('beforeunload', event => {

@@ -1363,7 +1363,7 @@ dialog.record-editor[open] { display: flex; flex-direction: column; }
 .record-editor-heading .journal-label { margin: 0; }
 .record-editor-heading button { flex-shrink: 0; width: auto; }
 .record-editor form { display: flex; flex-direction: column; min-height: 0; }
-.record-editor-scroll { padding: 0 28px 24px; overflow-y: auto; overscroll-behavior: contain; }
+.record-editor-scroll { padding: 0 28px 24px; overflow-y: auto; scroll-padding-block: 6px; overscroll-behavior: contain; }
 .record-editor-mode { margin: 16px 0 24px; color: var(--ink-soft); font-size: 13px; line-height: 1.7; }
 .record-editor-layout { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.2fr); gap: 28px; }
 .record-editor-section { min-width: 0; }
