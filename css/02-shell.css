@@ -237,7 +237,33 @@
     transform: rotate(.22deg);
 }
 
-/* 中央暗缝贴着装订线，弯曲的两个页肩分别受光，避免整条书脊出现硬边。 */
+/* 堵头布压在两叠书芯与纸折之间，只有弧形缺口露出短短一截经纬线。 */
+@media (min-width: 761px) {
+    .book-endbands {
+        position: absolute;
+        inset: 9px calc(50% - 13px) 8px;
+        pointer-events: none;
+    }
+
+    .book-endbands::before,
+    .book-endbands::after {
+        content: "";
+        position: absolute;
+        width: 100%;
+        height: 14px;
+        border-radius: 38% 42% 31% 33% / 37% 31% 46% 42%;
+        background:
+            linear-gradient(#210a05bb, #ffc57452 21%, transparent 37%, #2b1008a8 83%, #230e08),
+            repeating-linear-gradient(72deg, #260e0f44 0 1px, #ffc47327 1px 2px),
+            repeating-linear-gradient(98deg, #731d17, #ab4932 3px, #4b1410 5px, #f3c571 6px, #aa632f 8px);
+        box-shadow: 0 0 2px 1px #190904ad, inset 1px 0 3px #30110894;
+    }
+
+    .book-endbands::before { top: 0; }
+    .book-endbands::after { bottom: 0; height: 10px; }
+}
+
+/* 藏线精装的纸折在两端最深，中段由弯曲纸面反光。暗缝窄于两侧的页肩。 */
 .notebook::after {
     content: "";
     position: absolute;
@@ -245,11 +271,13 @@
     top: 15px;
     bottom: 20px;
     left: 50%;
-    width: 72px;
-    margin-left: -36px;
-    background: linear-gradient(90deg, transparent, #7443190a 23%, #532e161f 38%,
-        #42250e49 47%, #351d0f89 49%, #2b150db3 50%, #4a2c1659 52%,
-        #6b432026 63%, #81532208 81%, transparent);
+    width: 84px;
+    margin-left: -42px;
+    background:
+        radial-gradient(ellipse 13px 17% at 50% 0, #31140591, transparent),
+        radial-gradient(ellipse 12px 16% at 50% 100%, #471f0e7a, transparent),
+        linear-gradient(90deg, transparent, #74431909 18%, #67301225 37%, #46251061 46%,
+            #361b0d91 48.7%, #291106bb 50%, #41200b69 51.6%, #6034152b 58%, #8c56120a 76%, transparent);
     border-radius: 45% / 14px;
     pointer-events: none;
 }
@@ -304,14 +332,14 @@
     left: 0;
     border-radius: var(--book-left-radius);
     background: linear-gradient(90deg, #8f5b2021, transparent 22px, transparent calc(100% - 53px),
-        #fffcf03d calc(100% - 32px), #74471910 calc(100% - 10px), #502c122e);
+        #fffcf04a calc(100% - 35px), #74471914 calc(100% - 13px), #502c123d);
     box-shadow: inset 0 1px #fff6d8ad, inset 0 -1px #9166355e;
 }
 
 .page-spread::after {
     right: 0;
     border-radius: var(--book-right-radius);
-    background: linear-gradient(90deg, #5b33182b, #7447190c 15px, #fffae44a 34px, transparent 58px,
+    background: linear-gradient(90deg, #5b331830, #7447190a 12px, #fffae463 27px, transparent 53px,
         transparent calc(100% - 25px), #804e2421);
     box-shadow: inset 0 1px #fff6d8a1, inset 0 -1px #9166356b;
 }

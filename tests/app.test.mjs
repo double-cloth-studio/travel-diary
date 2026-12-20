@@ -7,7 +7,7 @@ globalThis.document = { addEventListener() {} };
 const app = await loadBrowserModule(new URL('../js/app.js', import.meta.url), `
 export { getRecordMedia, parseRoute, deriveTravelModel, normalizePhotoIndex, hasRecordNoteContent, renderMediaOverview,
     renderWithPageTurn, renderWithBookCover, clearPageTurn, waitForPageTurnAssets, freezeMobilePaperBackground, cloneTurningPage, cloneTransitionContent, createTransitionMediaImage, observePhotoSleeveMedia, createPageCurlFrames, createMobilePageCurlFrames, getTurnDirection, scheduleSearchRouteUpdate, syncRouteFromHash,
-    applySearchRouteUpdate, syncPhotoSleevePreviewRows, syncProfilePictureImages, isMobileContextPanelDismissTarget, isolateTransitionIds,
+    applySearchRouteUpdate, syncPhotoSleevePreviewRows, syncProfilePictureImages, isMobileContextPanelDismissTarget, isolateTransitionIds, createCoverMotion,
     deleteTravelRecord, renderEmptyArchiveState, matchesMediaFilter, formatMediaReferenceError, trapPanelFocus, handleDocumentClick,
     restoreFocus, handleDocumentKeydown, updateLedgerRoute, serializeRoute, getRememberedLedgerView, rememberLedgerView, getTripRoutePlaces,
     getInitialPhotoScale, getPhotoViewerBounds, constrainPhotoViewerTransform, getPhotoViewerBackgroundColor, updatePhotoViewerBackground, toggleViewerFullscreen, syncViewerFullscreenButton };
@@ -1815,6 +1815,46 @@ test('翻页方向与书签顺序及返回按钮一致', () => {
     ]) assert.equal(app.getTurnDirection({ name: from }, { name: to }), direction);
 });
 
+test('不同宽高比的封板和纸芯共用转轴，正面保持山景比例，落稳抵消板厚', () => {
+    for (const [mobile, width, height, targetWidth, targetHeight] of [
+        [false, 568, 800, 291.5, 800], [false, 338.15, 476.27, 423, 476.27],
+        [true, 342, 342 / .71, 390, 732], [true, 220.81, 311, 667, 263]
+    ]) {
+        const cover = { width, height, top: 32, left: 25, transform: 'none' };
+        const target = { width: targetWidth, height: targetHeight, left: mobile ? 0 : 501.5, top: 112 };
+        const { movement, board, shadow } = app.createCoverMotion(cover, target, mobile);
+        const factors = frame => frame.transform.match(/scale\(([^)]+)\)/)[1].split(',').map(Number);
+        const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-7, `${a} 与 ${b} 不一致`);
+        assert.deepEqual(movement.map(k => k.offset), board.map(k => k.offset));
+        assert.deepEqual(movement.map(k => k.offset), shadow.map(k => k.offset));
+        movement.forEach((frame, index) => {
+            const [sx, sy] = factors(frame);
+            const [bx, by] = factors(board[index]);
+            const [x, y] = frame.transform.match(/translate\(([^)]+)\)/)[1].split(',').map(parseFloat);
+            assert.ok(sx > 0 && sy > 0 && bx > 0 && by > 0);
+            close(by * height, targetHeight);
+            if (frame.offset < (mobile ? .28 : .38)) close(bx * sx, by * sy);
+            if (!index) {
+                close(target.left + x, cover.left);
+                close(target.top + y, cover.top);
+                close(targetWidth * sx, width);
+                close(targetHeight * sy, height);
+            }
+            if (frame.offset === 1) {
+                close(x, 0);
+                close(y, 0);
+                close(sx, 1);
+                close(sy, 1);
+                close(width * bx, targetWidth);
+                assert.match(board[index].transform, /^translateZ\(4px\)/);
+            }
+        });
+        close(shadow[0].opacity, 0);
+        close(shadow.at(-1).opacity, 0);
+        assert.ok(Math.max(...shadow.map(k => k.opacity)) > .5);
+    }
+});
+
 test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', async t => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const previous = { window: globalThis.window, document: globalThis.document,
@@ -1867,8 +1907,10 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     assert.equal([...nodes].some(node => node.className === 'book-transition-overlay'), true);
     assert.equal(animations.length, 0, '书页仍可见时尚未开始合书');
     frames.shift()();
-    assert.equal(animations.length, 7);
+    assert.equal(animations.length, 8);
     assert.equal(animations[1].timing.direction, 'reverse');
+    assert.deepEqual(animations[6].keyframes.map(frame => frame.opacity), [1, 1, 0, 0], '书口只在合起时可见');
+    assert.ok(animations[6].keyframes[2].offset < .5, '露出内衬前撤掉封皮下方的书口');
     assert.deepEqual(animations[0].keyframes, animations[2].keyframes, '封皮与纸芯必须共用书脊位移');
     assert.deepEqual(animations[1].keyframes.map(frame => frame.transform),
         ['rotateY(0deg)', 'rotateY(-4deg)', 'rotateY(-178deg)', 'rotateY(-180deg)']);
@@ -1903,10 +1945,10 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     assert.ok(mobileOverlay);
     assert.equal([...nodes].findLast(node => node.className === 'book-transition-scene').style.width, '342px');
     frames.shift()(performance.now() + 1000);
-    const mobileScaleY = Number(animations.at(-7).keyframes[0].transform.match(/scale\([^,]+, ([^)]+)\)/)[1]);
+    const mobileScaleY = Number(animations.at(-8).keyframes[0].transform.match(/scale\([^,]+, ([^)]+)\)/)[1]);
     assert.ok(mobileScaleY > .5 && mobileScaleY < 2, '连续滚动的手机书页不能把封皮拉伸到整页高度');
-    assert.equal(animations.at(-7).timing.duration, 1040, '手机开书应以稍慢于原版的节奏完成');
-    assert.deepEqual(animations.at(-6).keyframes.map(frame => frame.transform),
+    assert.equal(animations.at(-8).timing.duration, 1040, '手机开书应以稍慢于原版的节奏完成');
+    assert.deepEqual(animations.at(-7).keyframes.map(frame => frame.transform),
         ['rotateY(0deg)', 'rotateY(-3deg)', 'rotateY(-164deg)', 'rotateY(-179deg)', 'rotateY(-180deg)']);
     assert.deepEqual(animations.at(-1).keyframes.map(frame => frame.opacity),
         [1, .94, .18, 0], '封面背景应贯穿整段动画渐变，不能在末尾突然跳换');
@@ -1921,7 +1963,7 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     app.renderWithBookCover(() => { renders += 1; }, 'closing');
     assert.equal([...nodes].findLast(node => node.className === 'book-transition-scene').style.width, '342px');
     frames.shift()();
-    assert.equal(animations.at(-7).timing.duration, 920, '手机合书速度应保持利落');
+    assert.equal(animations.at(-8).timing.duration, 920, '手机合书速度应保持利落');
     t.mock.timers.tick(920);
     assert.equal(renders, 5);
 
@@ -1936,7 +1978,7 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     await Promise.resolve();
     assert.equal(frames.length, frameCount + 1);
     frames.pop()(performance.now() + 1000);
-    assert.equal(animations.length, animationCount + 7);
+    assert.equal(animations.length, animationCount + 8);
     app.clearPageTurn();
 
     globalThis.document.fonts = { ready: new Promise(resolve => { finishFonts = resolve; }) };
@@ -1946,6 +1988,18 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     await Promise.resolve();
     await Promise.resolve();
     assert.equal(frames.length, frameCount, '取消开书后迟到资源不能重启动画');
+
+    globalThis.document.fonts = { ready: new Promise(resolve => { finishFonts = resolve; }) };
+    const beforeClose = renders;
+    app.renderWithBookCover(() => { renders += 1; }, 'closing');
+    assert.equal(frames.length, frameCount, '深链接合书也要等待封皮字体');
+    t.mock.timers.tick(2000);
+    assert.equal(renders, beforeClose + 1, '资源超时后直接显示封面');
+    assert.equal(shell.inert, false);
+    finishFonts();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(frames.length, frameCount, '超时后不补播动画');
 });
 
 test('卷曲从下角向内扩散，纸面共享边界且正反向准确落页', () => {

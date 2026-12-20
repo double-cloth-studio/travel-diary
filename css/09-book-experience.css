@@ -1,99 +1,126 @@
-/* 合盖首页与整书阅读体验。此文件只覆盖外壳与路由页，不改变编辑器等事务型对话框。 */
+/* 合盖时山景原图铺满封板右侧，额外的宽度留给圆脊。展开后复用同一块封板。 */
+.closed-book-cover,
+.book-transition-rim {
+    --block-shadow: 3px 4px #bf9f6e, 4px 6px #f0d9ab, 5px 7px #c8ab7b, 6px 9px #e1c496,
+        7px 10px #967450, 8px 13px #452919, 8px 15px 3px #11060475,
+        11px 20px 16px #10050278, 17px 32px 45px #10060475;
+}
+
 .closed-book-cover {
+    --cover-leather: url("../assets/images/pages/leather-mountain-cover.webp");
+    --cover-width: min(calc(var(--book-height) * .71), calc(100vw - 116px));
+    --cover-inset: inset 1px 1px 1px #ffdda85c, inset -2px -3px 3px #1b0908a8,
+        inset 0 0 0 3px #c07d4142, inset 0 0 13px #2a130c91;
     position: absolute;
     z-index: 30;
-    top: 50%;
-    left: 50%;
+    inset: 0;
     display: none;
-    width: min(1020px, calc(100% - 120px));
-    aspect-ratio: 1.43;
+    width: var(--cover-width);
+    height: calc(var(--cover-width) / .71);
+    aspect-ratio: 71 / 100;
+    margin: auto;
     padding: 0;
-    border: 1px solid #25150e;
-    border-radius: 11px 18px 18px 10px / 18px 12px 12px 18px;
-    color: #ead19a;
+    border: 1px solid #392016;
+    border-radius: 2.4% 3% 3% 2% / 3.4% 2% 2% 3%;
+    color: #efd39b;
     background:
-        radial-gradient(ellipse at 32% 17%, rgba(255, 224, 164, 0.13), transparent 27%),
-        repeating-linear-gradient(102deg, rgba(255, 255, 255, 0.025) 0 1px, transparent 1px 4px),
-        repeating-linear-gradient(8deg, rgba(16, 7, 3, 0.08) 0 1px, transparent 1px 3px),
-        linear-gradient(105deg, #25140e, #553322 13%, #3a2117 47%, #2b1711 100%);
-    box-shadow:
-        inset 0 0 0 3px #7b513477,
-        inset 0 0 0 5px #1d0f0b,
-        inset 18px 0 24px rgba(10, 4, 2, 0.42),
-        inset -3px 0 2px rgba(223, 172, 94, 0.24),
-        0 10px 0 #d6c096,
-        0 13px 0 #806f53,
-        0 17px 1px #311d13,
-        0 36px 55px rgba(8, 3, 1, 0.68);
-    transform: translate(-50%, -50%) rotateX(2deg) rotateZ(-0.45deg);
-    transform-origin: 4.5% 50%;
-    transform-style: preserve-3d;
+        linear-gradient(102deg, #ffd2940f, transparent 51%, #250c081a),
+        var(--cover-leather) right center / auto 100% no-repeat,
+        var(--leather-dark);
+    box-shadow: var(--cover-inset);
+    transform-origin: left center;
+    container-type: inline-size;
+    touch-action: manipulation;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
+    transition: transform 220ms var(--ease-settle);
 }
 
-.closed-book-cover::before {
-    content: "";
-    position: absolute;
-    inset: 18px 20px 18px 76px;
-    border: 1px solid rgba(209, 164, 91, 0.25);
-    border-radius: 2px 10px 10px 2px;
-    box-shadow: inset 0 0 0 2px rgba(17, 7, 3, 0.54), inset 0 0 34px rgba(12, 5, 2, 0.28);
-    z-index: 1;
-    pointer-events: none;
-}
-
+/* 封板的窄侧边与纸芯的投影独立，转起时纸芯留在桌上。 */
+.closed-book-cover::before,
 .closed-book-cover::after {
     content: "";
     position: absolute;
-    inset: 0;
+    inset: -1px;
     border-radius: inherit;
-    background: linear-gradient(112deg, transparent 8%, rgba(255, 230, 173, 0.09) 15%, transparent 25%, transparent 72%, rgba(0, 0, 0, 0.22));
-    z-index: 2;
     pointer-events: none;
 }
 
-.closed-book-cover:hover {
-    box-shadow:
-        inset 0 0 0 3px #88603f88,
-        inset 0 0 0 5px #1d0f0b,
-        inset 18px 0 24px rgba(10, 4, 2, 0.42),
-        inset -3px 0 2px rgba(223, 172, 94, 0.28),
-        0 10px 0 #ded0aa,
-        0 13px 0 #897a5d,
-        0 17px 1px #311d13,
-        0 42px 65px rgba(8, 3, 1, 0.72);
-    transform: translate(-50%, calc(-50% - 4px)) rotateX(2.5deg) rotateZ(-0.25deg);
+.closed-book-cover::before {
+    background:
+        linear-gradient(90deg, #59281847, transparent 12%, transparent 98%, #fbc4811f),
+        radial-gradient(ellipse at 50% 90%, #230f0a80, transparent 26%);
+    box-shadow: 1px 2px #5a3421, 2px 3px #301b12;
+}
+
+.closed-book-cover::after {
+    box-shadow: var(--block-shadow);
 }
 
 .closed-book-cover:focus-visible {
-    outline: 2px solid #e5c57b;
-    outline-offset: 7px;
-    box-shadow: 0 0 0 5px rgba(229, 197, 123, 0.18), 0 38px 62px rgba(8, 3, 1, 0.7);
+    outline: 2px solid var(--brass-100);
+    outline-offset: 9px;
 }
 
+/* 取封面山脊上方的素皮。高光贴着圆脊左肩，折槽处压暗，再向封板反光。 */
 .closed-book-spine {
     position: absolute;
+    inset: 0 auto 0 -1px;
     z-index: 3;
-    inset: 0 auto 0 23px;
-    width: 58px;
-    border: 1px solid rgba(18, 7, 3, 0.78);
-    border-block: 0;
-    border-radius: 46% 15% 15% 46%;
-    background: linear-gradient(90deg, #160a07, #70462d 32%, #372016 72%, #170a07);
-    box-shadow: inset 4px 0 7px rgba(255, 208, 136, 0.16), 8px 0 11px rgba(9, 3, 1, 0.34);
+    width: 9.1%;
+    border-radius: 36% 9% 11% 31% / 3.3% 1.1% 1% 2.7%;
+    background: var(--cover-leather) 26% 10% / auto 276% no-repeat var(--leather-dark);
+    box-shadow: 2px 0 2px #170805b3, 4px 0 1px #f6b56440, 8px 1px 9px #2e11084a;
 }
 
+.closed-book-spine i,
+.closed-book-spine i::before,
+.closed-book-spine i::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+}
+
+.closed-book-spine i {
+    overflow: hidden;
+    border-radius: inherit;
+    z-index: -1;
+}
+
+/* 1024 × 1536 原图左上角的细纹按脊宽平铺，避免拉伸山景或单独加载纹理。 */
+.closed-book-spine i::before {
+    left: -212%;
+    border-image: var(--cover-leather) 206 0 931 310 / 0 0 0 100% stretch round;
+    opacity: .74;
+}
+
+.closed-book-spine i::after {
+    border-radius: inherit;
+    background:
+        radial-gradient(ellipse 46% 6% at 25% 2%, #ffcc8859, transparent),
+        radial-gradient(ellipse 86% 11% at 24% 98%, #e091481c, transparent),
+        linear-gradient(90deg, #250d08b5, #8b43180a 9%, #fca56337 21%, #ffcd852b 29%,
+            #a2561e0c 48%, #20080261 78%, #100504ba 93%, #28110961 98%, #ffc78432),
+        linear-gradient(165deg, transparent, #210c0733);
+    box-shadow: inset 1px 1px 1px #ffdaa479, inset 0 -3px 3px #27110caa;
+}
+
+/* 两道包皮横筋随圆脊收弧，金箔压在筋脚外侧，脊背与横筋共用同一份皮纹。 */
 .closed-book-spine::before,
 .closed-book-spine::after {
     content: "";
     position: absolute;
-    left: 4px;
-    width: 48px;
-    height: 11px;
-    border-block: 1px solid rgba(224, 176, 103, 0.2);
-    background: linear-gradient(180deg, #2a150d, #72462d, #25120c);
-    box-shadow: 0 2px 5px rgba(9, 3, 1, 0.35);
+    left: -2%;
+    width: 99%;
+    height: 1.46%;
+    border-radius: 44% 49% 42% 33% / 44% 25% 28% 23%;
+    background:
+        linear-gradient(90deg, #270e08b3, transparent 15%, #ffcc8c26 27%, #22090030 60%, #190902c2 98%),
+        linear-gradient(#18090473, #ffdc9a61 22%, #ffa85b54 34%, transparent 57%, #180804ce),
+        var(--cover-leather) 27% 22% / 1120% auto var(--leather-dark);
+    box-shadow: inset 0 1px #ffc78a63, 0 1px 2px #150703db, 0 -1px 2px #200a0380,
+        0 -.52cqw #452011ab, 0 calc(-.52cqw - 1px) #e8b967bd,
+        0 .52cqw #331305ad, 0 calc(.52cqw + 1px) #dba959d9, 0 .72cqw 2px #210c076e;
 }
 
 .closed-book-spine::before { top: 12%; }
@@ -101,84 +128,222 @@
 
 .closed-book-stitching {
     position: absolute;
-    z-index: 3;
-    inset: 28px 34px;
-    border: 1px dashed rgba(220, 176, 105, 0.34);
-    border-radius: 4px 12px 12px 4px;
-    pointer-events: none;
+    z-index: 2;
+    inset: 1.55% 2% 1.55% 11%;
+    border: 1px dashed #dfb07870;
+    border-left-color: #d8a26359;
+    border-radius: .6cqw 1.5cqw 1.5cqw .6cqw;
+    box-shadow: 0 1px #250d0733;
 }
 
 .closed-book-title,
 .closed-book-subtitle,
 .closed-book-invitation {
     position: absolute;
-    left: 50%;
+    left: 54%;
     display: block;
-    transform: translateX(-46%);
+    transform: translateX(-50%);
     z-index: 4;
+    line-height: 1.3;
     text-align: center;
     white-space: nowrap;
-    text-shadow: 0 1px rgba(255, 242, 199, 0.2), 0 -1px #120805, 0 3px 5px #0e0604;
+    text-shadow: 0 -1px 1px #250d07, 0 1px #f9dc9e38;
 }
 
 .closed-book-title {
-    top: 28%;
-    font-size: clamp(48px, 5vw, 72px);
+    top: 20.6%;
+    padding: .05em 0 .05em .16em;
+    font-size: clamp(22px, 11.4cqw, 67px);
     font-weight: 700;
-    letter-spacing: 0.14em;
+    letter-spacing: .16em;
 }
 
 .closed-book-subtitle {
-    top: 43%;
+    top: 33.4%;
+    padding-left: .4em;
     font-family: var(--font-code);
-    font-size: clamp(12px, 1.3vw, 18px);
-    letter-spacing: 0.38em;
+    font-size: clamp(9px, 2.55cqw, 15px);
+    letter-spacing: .4em;
+    color: #dfbe83;
+}
+
+@supports (background-clip: text) {
+    .closed-book-title,
+    .closed-book-subtitle {
+        background: linear-gradient(122deg, #c69450, #fbe0a1 16%, #e1af66 35%,
+            #ffe8a9 50%, #c8954b 67%, #f1d38f 85%, #dfb775);
+        background-clip: text;
+        color: transparent;
+        text-shadow: 0 1px #fff3bf26;
+        filter: drop-shadow(0 -1px .5px #270b06) drop-shadow(.5px 1px .5px #ffd78b42);
+    }
 }
 
 .closed-book-invitation {
-    top: 69%;
-    color: rgba(231, 206, 151, 0.76);
-    font-size: clamp(14px, 1.45vw, 19px);
-    letter-spacing: 0.16em;
+    bottom: 10.6%;
+    color: #eed2a1;
+    padding-left: .17em;
+    letter-spacing: .17em;
+    font-size: clamp(10px, 2.75cqw, 15px);
+    text-shadow: 0 1px 2px #180600, 1px 2px 5px #1a0906;
+}
+
+.closed-book-invitation::before,
+.closed-book-invitation::after {
+    content: "";
+    display: inline-block;
+    vertical-align: middle;
+    width: 4.5cqw;
+    height: 1px;
+    margin: 0 .8em;
+    background: #f3d08a88;
 }
 
 .closed-book-clasp {
     position: absolute;
-    top: 43%;
-    right: -22px;
-    width: 86px;
-    height: 70px;
-    border: 1px solid #1c0c07;
-    border-radius: 8px 22px 22px 8px;
-    background: linear-gradient(100deg, #24110b, #613a26 48%, #2a160f);
-    box-shadow: inset 0 1px rgba(255, 220, 157, 0.15), 0 8px 12px rgba(8, 3, 1, 0.48);
+    z-index: 6;
+    top: 45%;
+    right: -3.1%;
+    width: 17%;
+    height: 7.8%;
+    border-radius: 42% 10% 12% 42% / 50% 16% 16% 50%;
+    border: 1px solid #361709;
+    background:
+        var(--leather-grain),
+        linear-gradient(176deg, #ffce8144, transparent 26%, #19070357),
+        linear-gradient(90deg, #61351f, var(--leather-light) 39%, #53301c 76%, #2b140b 88%, #79472d 94%, #331b11);
+    box-shadow: inset 1px 1px 1px #ffc58473, inset 0 -2px #1c0c0780, 0 2px #381c10,
+        1px 4px 3px #190b06a6, 3px 7px 9px #1c0a065c;
+    transform-origin: right center;
+    transition: transform var(--release-duration) var(--ease-settle);
+}
+
+.closed-book-clasp::before {
+    content: "";
+    position: absolute;
+    inset: 8% 14% 9% 5%;
+    border: 1px dashed var(--stitch);
+    border-right: 0;
+    border-radius: 44% 0 0 44% / 50% 0 0 50%;
+}
+
+.closed-book-clasp::after {
+    content: "";
+    position: absolute;
+    inset: 10% 11% 11% auto;
+    width: 6%;
+    border-radius: 1px;
+    background: linear-gradient(90deg, #452819, #a67745 20%, #e3c286 42%, #7f5933 75%, #42240e);
+    box-shadow: 1px 1px 1px #1909049c;
 }
 
 .closed-book-clasp i {
     position: absolute;
-    top: 19px;
-    right: 13px;
-    width: 30px;
-    height: 30px;
-    border: 2px solid #6e4a25;
+    top: 50%;
+    left: 39%;
+    width: 40%;
+    aspect-ratio: 1;
+    transform: translate(-50%, -50%);
+    border: 1px solid #583517;
     border-radius: 50%;
-    background: radial-gradient(circle at 35% 28%, #f3d48b, #b58944 34%, #6c4724 70%, #d2aa61);
-    box-shadow: inset 0 0 0 2px rgba(57, 34, 15, 0.6), 0 2px 3px #130905;
+    background: var(--brass-rivet);
+    box-shadow: inset 1px 1px #fff3c69c, inset -1px -1px #4a280e66, 0 0 0 1px #c69b59,
+        0 0 0 3px #41200c91, 1px 3px 3px #1d0906;
+}
+
+.closed-book-clasp i::before {
+    content: "";
+    position: absolute;
+    inset: 17%;
+    border-radius: 50%;
+    background: var(--brass-rivet);
+    box-shadow: 0 -1px #65451f, 0 1px #fff4b17d;
 }
 
 .closed-book-corner {
     position: absolute;
     right: -1px;
-    z-index: 2;
-    width: 58px;
-    height: 58px;
-    background: linear-gradient(135deg, #f0d68c, #956a34 28%, #d3ad64 48%, #56391f 70%, #c39249);
-    clip-path: polygon(100% 0, 100% 100%, 76% 100%, 70% 36%, 0 28%, 0 0);
-    filter: drop-shadow(-2px 2px 2px rgba(17, 8, 3, 0.55));
+    z-index: 5;
+    width: 8.4%;
+    aspect-ratio: 1;
+    background: linear-gradient(135deg, var(--brass-300), var(--brass-100) 14%, #a98047 30%,
+        var(--brass-glint) 42%, #c99e5a 52%, #916937 65%, #e6c286 82%, var(--brass-patina));
+    box-shadow: inset 1px 1px #ffe7a58c, inset -1px -1px #522e14, inset 0 0 0 3px #66442057;
 }
 
-.closed-book-corner-top { top: -1px; }
-.closed-book-corner-bottom { bottom: -1px; transform: scaleY(-1); }
+.closed-book-corner-top {
+    top: -1px;
+    border-top-right-radius: 34%;
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 79% 96%, 75% 88%, 72% 60%, 60% 41%, 42% 30%, 9% 25%, 0 19%);
+}
+.closed-book-corner-bottom {
+    bottom: -1px;
+    border-bottom-right-radius: 34%;
+    clip-path: polygon(0 100%, 100% 100%, 100% 0, 79% 4%, 75% 12%, 72% 40%, 60% 59%, 42% 70%, 9% 75%, 0 81%);
+}
+.closed-book-corner::after {
+    content: "";
+    position: absolute;
+    right: 15%;
+    width: 17%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: var(--brass-rivet);
+    box-shadow: 0 0 0 1px #5c3e216b, 0 1px 1px #3b1d09;
+}
+.closed-book-corner-top::after { top: 15%; }
+.closed-book-corner-bottom::after { bottom: 15%; }
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    body[data-route='cover'] .closed-book-cover:hover {
+        transform: translateY(-3px) rotateY(-1.8deg);
+    }
+    body[data-route='cover'] .closed-book-cover::after {
+        transform-origin: left top;
+        transition: transform 220ms var(--ease-settle);
+    }
+    body[data-route='cover'] .closed-book-cover:hover::after {
+        transform: translate(1px, 3px) scale(1.003, 1.002);
+    }
+    body[data-route='cover'] .closed-book-cover:active::after {
+        transform: translateY(-1px);
+        transition-duration: var(--press-duration);
+    }
+    body[data-route='cover'] .closed-book-cover:hover .closed-book-clasp {
+        transform: translateX(1.5px) rotate(1.2deg);
+    }
+    body[data-route='cover'] .closed-book-cover:active {
+        transform: translateY(1px) rotateY(-.3deg);
+        transition-duration: var(--press-duration);
+    }
+    body[data-route='cover'] .closed-book-cover:active .closed-book-clasp {
+        transform: translateY(1px);
+    }
+}
+
+@media (hover: none) and (pointer: coarse) {
+    body[data-route='cover'] .closed-book-cover:hover { transform: none; }
+    body[data-route='cover'] .closed-book-cover:active {
+        transform: translateY(1.5px);
+        transition-duration: var(--press-duration);
+    }
+}
+
+@media (max-width: 760px) {
+    .closed-book-cover {
+        --cover-width: min(clamp(342px, 74vw, 510px), calc(100vw - 44px), calc((100dvh - 64px) * .71));
+    }
+    .closed-book-stitching { border-color: #edc28b61; }
+    .closed-book-clasp { width: 18%; height: 8.5%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .closed-book-cover, .closed-book-clasp { transition: none; }
+    body[data-route='cover'] .closed-book-cover:active {
+        transform: none;
+        outline: 2px solid var(--brass-100);
+    }
+}
 
 body[data-route="cover"] .closed-book-cover { display: block; }
 body[data-route="cover"] .journal-spine { visibility: hidden; pointer-events: none; }
@@ -190,6 +355,7 @@ body[data-route="cover"] .notebook {
 body[data-route="cover"] .notebook::before,
 body[data-route="cover"] .notebook::after,
 body[data-route="cover"] .book-page-stack,
+body[data-route="cover"] .book-endbands,
 body[data-route="cover"] .book-corner-hardware,
 body[data-route="cover"] .book-ribbon,
 body[data-route="cover"] .page-spread { visibility: hidden; }
@@ -362,37 +528,6 @@ body[data-route="cover"] .page-spread { visibility: hidden; }
 }
 
 @media (max-width: 760px) {
-    body[data-route="cover"] .journal-shell {
-        display: grid;
-        min-height: 100dvh;
-        padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
-    }
-
-    body[data-route="cover"] .journal-stage,
-    body[data-route="cover"] .notebook { min-height: calc(100dvh - 28px); }
-
-    .closed-book-cover {
-        width: min(92vw, 560px);
-        aspect-ratio: 0.76;
-        border-radius: 10px 14px 14px 10px;
-        box-shadow: inset 0 0 0 3px #7b513477, inset 0 0 0 5px #1d0f0b,
-            inset 16px 0 21px rgba(10, 4, 2, 0.42), 0 7px 0 #d6c096, 0 10px 0 #806f53,
-            0 28px 48px rgba(8, 3, 1, 0.65);
-        transform: translate(-50%, -50%);
-    }
-
-    .closed-book-cover:hover { transform: translate(-50%, -50%); }
-    .closed-book-cover::before { inset: 16px 15px 16px 56px; }
-    .closed-book-spine { left: 16px; width: 44px; }
-    .closed-book-spine::before,
-    .closed-book-spine::after { left: 3px; width: 36px; }
-    .closed-book-stitching { inset: 22px 20px 22px 65px; }
-    .closed-book-title { top: 29%; font-size: clamp(40px, 11vw, 58px); letter-spacing: 0.08em; }
-    .closed-book-subtitle { top: 41%; font-size: 11px; }
-    .closed-book-invitation { top: 68%; font-size: 14px; }
-    .closed-book-clasp { right: -13px; width: 64px; height: 62px; }
-    .closed-book-clasp i { top: 16px; right: 9px; width: 28px; height: 28px; }
-
     .entry-book-index { min-height: auto; }
     .entry-book-index h1 { font-size: 32px; }
     .entry-book-index .sheet-record-actions { margin-top: 8px; }

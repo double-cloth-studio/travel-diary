@@ -3364,10 +3364,6 @@ function startPageTurn(animations, duration) {
     }
 }
 
-let lastCoverBounds = null;
-let lastCoverViewport = null;
-let lastMobileCoverBackground = null;
-
 // 目录、年份分组和正文都是自上而下排列。二分定位视口两端，只为连续的屏外区间留一次高度。
 function cloneTransitionStack(stack, top, bottom) {
     const items = stack.children;
@@ -3545,6 +3541,62 @@ function freezeMobilePaperBackground(snapshot) {
     snapshot.style.backgroundAttachment = 'fixed, fixed, fixed, scroll';
 }
 
+function measureBookCover(mobile, closing) {
+    const cover = refs.closedBookCover;
+    const book = refs.spread.parentElement.getBoundingClientRect();
+    // 深链接可能从未打开过封面。只在合书时让浏览器测量同一个按钮，避免缓存上一次视口的尺寸。
+    const display = cover.style.display;
+    if (closing) cover.style.display = 'block';
+    const style = getComputedStyle(cover);
+    const bounds = cover.getBoundingClientRect();
+    const width = parseFloat(style.width) || bounds.width || Math.max(1,
+        Math.min(342, window.innerWidth - 44, (window.innerHeight - 64) * .71));
+    const height = parseFloat(style.height) || bounds.height || width / .71;
+    const transform = closing ? 'none' : style.transform || 'none';
+    const clasp = cover.querySelector('.closed-book-clasp');
+    const claspTransform = !closing && clasp ? getComputedStyle(clasp).transform : null;
+    if (closing) cover.style.display = display;
+    return {
+        width, height, transform, claspTransform,
+        left: mobile ? (window.innerWidth - width) / 2 : book.left + (book.width - width) / 2,
+        top: mobile ? (window.innerHeight - height) / 2 : book.top + (book.height - height) / 2
+    };
+}
+
+// 封板与展开的半本书在窄双页和横屏上宽高比可能相差很大。共享书脊位移，
+// 正面可见时抵消纸芯横纵缩放差，转过侧面再交给按展开尺寸制作的内衬。
+function createCoverMotion(cover, target, mobile) {
+    const movement = [];
+    const board = [];
+    const shadow = [];
+    const release = mobile ? .06 : .1;
+    const smooth = x => x * x * (3 - 2 * x);
+    const settle = mobile ? .7 : .92;
+    for (const offset of [0, release, .18, .26, .32, .36, .4, .44, .48, .52, .56, .6, .68, .72, .8, .88, .92, .96, 1]) {
+        const travel = smooth(clamp((offset - release) / ((mobile ? .66 : .71) - release), 0, 1));
+        const lift = Math.sin(Math.PI * smooth(clamp((offset - release) / (settle - release), 0, 1)));
+        const zoom = 1 - lift * (mobile ? .045 : .105);
+        const scaleX = (1 + (cover.width / target.width - 1) * (1 - travel)) * zoom;
+        const scaleY = (1 + (cover.height / target.height - 1) * (1 - travel)) * zoom;
+        const x = (cover.left - target.left) * (1 - travel);
+        const y = (cover.top - target.top + (cover.height - target.height) / 2) * (1 - travel)
+            + target.height * (1 - scaleY) / 2;
+        movement.push({ offset,
+            transform: `translate(${x}px, ${y}px) scale(${scaleX}, ${scaleY}) scaleZ(${.48 * scaleX})` });
+
+        // 只在即将侧对视线时切换宽高比。板厚沿法线补偿，正反两端都恰好落在桌面。
+        const align = smooth(clamp((offset - (mobile ? .28 : .38)) / .12, 0, 1));
+        const natural = scaleY * target.height / (scaleX * cover.height);
+        const boardX = natural + (target.width / cover.width - natural) * align;
+        const pose = !offset && cover.transform !== 'none' ? ' ' + cover.transform : '';
+        board.push({ offset, transform: `translateZ(${4 * align}px) scale(${boardX}, ${target.height / cover.height})${pose}` });
+        const cast = Math.cos(Math.PI * smooth(clamp((offset - release) / .8, 0, 1)));
+        shadow.push({ offset, opacity: .55 * lift,
+            transform: `translate(${12 * lift}px, ${9 * lift}px) scaleX(${cast + .18 * lift})` });
+    }
+    return { movement, board, shadow };
+}
+
 function renderWithBookCover(renderFn, mode) {
     clearPageTurn({ renderPending: false });
     if (!refs.shell || prefersReducedMotion()) {
@@ -3554,37 +3606,15 @@ function renderWithBookCover(renderFn, mode) {
 
     const closing = mode === 'closing';
     const mobile = isMobileLayout();
-    const sameViewport = lastCoverViewport?.width === window.innerWidth
-        && lastCoverViewport?.height === window.innerHeight
-        && lastCoverViewport?.mobile === mobile;
-    const bounds = closing ? (sameViewport ? lastCoverBounds : null)
-        : refs.closedBookCover.getBoundingClientRect();
-    const coverBounds = bounds?.width && bounds?.height ? bounds : (() => {
-        const width = mobile
-            ? Math.max(0, Math.min(342, window.innerWidth - 40, (window.innerHeight - 64) * .72))
-            : refs.spread.parentElement.getBoundingClientRect().width / 2;
-        const height = mobile ? width / .72 : refs.spread.parentElement.getBoundingClientRect().height - 54;
-        return { top: (window.innerHeight - height) / 2, left: (window.innerWidth - width) / 2, width, height };
-    })();
-    lastCoverBounds = { top: coverBounds.top, left: coverBounds.left,
-        width: coverBounds.width, height: coverBounds.height };
-    lastCoverViewport = { width: window.innerWidth, height: window.innerHeight, mobile };
+    const coverBounds = measureBookCover(mobile, closing);
 
     const overlay = document.createElement('div');
     overlay.className = 'book-transition-overlay';
     overlay.setAttribute('aria-hidden', 'true');
     const backdrop = document.createElement('div');
     backdrop.className = 'book-transition-backdrop';
-    if (mobile && !closing) {
-        const coverBackground = getComputedStyle(refs.spread.parentElement);
-        lastMobileCoverBackground = {
-            background: coverBackground.background,
-            backgroundBlendMode: coverBackground.backgroundBlendMode
-        };
-    }
     const backdropBackground = mobile
-        ? lastMobileCoverBackground
-        : getComputedStyle(document.body);
+        ? (closing ? null : getComputedStyle(refs.spread.parentElement)) : getComputedStyle(document.body);
     if (backdropBackground?.background) {
         backdrop.style.background = backdropBackground.background;
         backdrop.style.backgroundBlendMode = backdropBackground.backgroundBlendMode;
@@ -3599,17 +3629,26 @@ function renderWithBookCover(renderFn, mode) {
     });
     const leaf = document.createElement('div');
     leaf.className = 'book-transition-leaf';
+    const board = document.createElement('div');
+    board.className = 'book-transition-board';
+    board.style.transform = coverBounds.transform;
     const cover = prepareTransitionClone(refs.closedBookCover, 'book-transition-cover');
     cover.removeAttribute('data-action');
+    const clasp = cover.querySelector('.closed-book-clasp');
+    if (clasp && coverBounds.claspTransform) clasp.style.transform = coverBounds.claspTransform;
     const back = document.createElement('div');
     back.className = 'book-transition-back';
     const edge = document.createElement('div');
     edge.className = 'book-transition-edge';
-    leaf.append(cover, back, edge);
+    board.append(cover, edge, back);
+    leaf.append(board);
     const castShadow = document.createElement('div');
     castShadow.className = 'book-transition-cast-shadow';
-    scene.append(castShadow, leaf);
-    overlay.append(backdrop, scene);
+    const rim = document.createElement('div');
+    rim.className = 'book-transition-rim';
+    scene.append(rim, castShadow, leaf);
+    backdrop.append(scene);
+    overlay.append(backdrop);
     document.body.append(overlay);
 
     let finished = false;
@@ -3646,88 +3685,86 @@ function renderWithBookCover(renderFn, mode) {
         const pageScrolls = Array.from(sourceBook.querySelectorAll('.paper-page'), page => page.scrollTop);
         // 同一张媒体只冻结一次。先复制未定位的纸芯，内衬不继承右半本的裁切和位移。
         const lining = mobile ? null : isolateTransitionIds(transitionBook.cloneNode(true));
-        // 封皮、衬纸与纸芯共用书脊坐标；只平移整本书，不再用移动裁剪展开正文。
+        // 手机深滚动时书本顶部可能远在视口之外，只让导航下方的可见纸芯参与三维变换。
+        const top = mobile ? Math.max(0, bookBounds.top, refs.spine?.getBoundingClientRect().bottom || 0) : bookBounds.top;
         const target = {
             left: bookBounds.left + (mobile ? 0 : bookBounds.width / 2),
-            top: bookBounds.top,
+            top,
             width: bookBounds.width / (mobile ? 1 : 2),
-            height: mobile ? Math.min(bookBounds.height,
-                Math.max(coverBounds.height, window.innerHeight - bookBounds.top - 12)) : bookBounds.height
+            height: mobile ? Math.max(1, window.innerHeight - top) : bookBounds.height
         };
-        const scaleX = coverBounds.width / target.width;
-        const scaleY = coverBounds.height / target.height;
-        const closedMove = `translate(${coverBounds.left - target.left}px, ${coverBounds.top - target.top}px) scale(${scaleX}, ${scaleY})`;
+        const motion = createCoverMotion(coverBounds, target, mobile);
         const turnDuration = mobile
             ? (closing ? MOBILE_BOOK_COVER_CLOSE_MS : MOBILE_BOOK_COVER_OPEN_MS)
             : BOOK_COVER_TURN_MS;
         const timing = { duration: turnDuration, fill: 'both',
             direction: closing ? 'reverse' : 'normal', easing: 'linear' };
-        const movement = [
-            { offset: 0, transform: closedMove },
-            { offset: mobile ? .06 : .12, transform: closedMove,
-                easing: 'cubic-bezier(.16,.84,.24,1)' },
-            { offset: 1, transform: 'translate(0px, 0px) scale(1, 1)' }
-        ];
-        Object.assign(scene.style, { top: `${target.top}px`, left: `${target.left}px`,
-            width: `${target.width}px`, height: `${target.height}px`, opacity: '1' });
-        Object.assign(transitionBook.style, {
-            top: `${bookBounds.top}px`, left: `${bookBounds.left}px`,
-            width: `${bookBounds.width}px`, height: `${bookBounds.height}px`,
-            transformOrigin: mobile ? 'left top' : '50% 0',
-            // 手机只保留封皮下的首屏纸芯，长正文在落平后交还真实页面。
-            clipPath: mobile ? `inset(0 0 ${Math.max(0, bookBounds.height - target.height)}px 0)`
-                : 'inset(-40px -60px -60px 50%)'
+        const aperture = document.createElement('div');
+        aperture.className = 'book-transition-window';
+        const position = { top: `${target.top}px`, left: `${target.left}px`,
+            width: `${target.width}px`, height: `${target.height}px` };
+        Object.assign(scene.style, position, { opacity: '1' });
+        Object.assign(aperture.style, position);
+        Object.assign(board.style, {
+            width: `${coverBounds.width}px`, height: `${coverBounds.height}px`,
+            top: `${(target.height - coverBounds.height) / 2}px`
         });
-        overlay.append(transitionBook);
+        Object.assign(transitionBook.style, {
+            top: `${bookBounds.top - target.top}px`, left: `${bookBounds.left - target.left}px`,
+            width: `${bookBounds.width}px`, height: `${bookBounds.height}px`
+        });
+        aperture.append(transitionBook);
+        backdrop.append(aperture);
+        scene.classList.add('book-transition-moving');
         if (lining) {
             // 左半本直接贴在硬封皮背面，落平时与真实左页逐像素重合。
             lining.classList.add('book-transition-lining');
-            Object.assign(lining.style, { width: `${bookBounds.width}px`, height: `${bookBounds.height}px` });
+            Object.assign(lining.style, { width: `${bookBounds.width}px`, height: `${bookBounds.height}px`,
+                transform: `scale(${coverBounds.width / target.width}, ${coverBounds.height / target.height})` });
             back.append(lining);
         }
         [transitionBook, lining].forEach(book => book?.querySelectorAll('.paper-page').forEach((page, index) => {
             if (pageScrolls[index]) page.scrollTop = pageScrolls[index];
         }));
-        animations.push(scene.animate(movement, timing));
+        animations.push(scene.animate(motion.movement, timing));
         const leafFrames = mobile ? [
             { offset: 0, transform: 'rotateY(0deg)' },
-            { offset: .06, transform: 'rotateY(-3deg)', easing: 'cubic-bezier(.16,.84,.24,1)' },
-            { offset: .72, transform: 'rotateY(-164deg)', easing: 'cubic-bezier(.2,.7,.2,1)' },
+            { offset: .08, transform: 'rotateY(-3deg)', easing: 'cubic-bezier(.39,.06,.4,.96)' },
+            { offset: .77, transform: 'rotateY(-164deg)', easing: 'cubic-bezier(.26,.58,.28,1)' },
             { offset: .94, transform: 'rotateY(-179deg)', easing: 'ease-out' },
             { offset: 1, transform: 'rotateY(-180deg)' }
         ] : [
             { offset: 0, transform: 'rotateY(0deg)' },
-            { offset: .12, transform: 'rotateY(-4deg)', easing: 'cubic-bezier(.42,0,.25,1)' },
-            { offset: .9, transform: 'rotateY(-178deg)', easing: 'ease-out' },
+            { offset: .1, transform: 'rotateY(-4deg)', easing: 'cubic-bezier(.42,.05,.46,.97)' },
+            { offset: .92, transform: 'rotateY(-178deg)', easing: 'ease-out' },
             { offset: 1, transform: 'rotateY(-180deg)' }
         ];
         animations.push(leaf.animate(leafFrames, timing));
-        animations.push(transitionBook.animate(movement, timing));
-        const clasp = cover.querySelector('.closed-book-clasp');
+        animations.push(aperture.animate(motion.movement, timing));
         if (clasp) animations.push(clasp.animate([
-            { offset: 0, transform: 'translateX(0) rotateY(0deg)', opacity: 1 },
-            { offset: .12, transform: 'translateX(22px) rotateY(-100deg)', opacity: 0 },
-            { offset: 1, transform: 'translateX(22px) rotateY(-100deg)', opacity: 0 }
+            { offset: 0, transform: coverBounds.claspTransform || 'none', opacity: 1 },
+            { offset: .04, transform: 'translateX(-1px) rotateY(7deg)', opacity: 1 },
+            { offset: .1, transform: 'translateX(4px) rotateY(57deg) rotate(2deg)', opacity: 1 },
+            { offset: .16, transform: 'translateX(7px) rotateY(88deg) rotate(4deg)', opacity: .32 },
+            { offset: .2, transform: 'translateX(7px) rotateY(93deg)', opacity: 0 },
+            { offset: 1, transform: 'translateX(7px) rotateY(93deg)', opacity: 0 }
         ], timing));
-        animations.push(castShadow.animate([
-            { offset: 0, opacity: .16, transform: 'scaleX(1)' },
-            { offset: .38, opacity: .45, transform: 'scaleX(.65)' },
-            { offset: .58, opacity: .32, transform: 'scaleX(.18)' },
-            { offset: 1, opacity: 0, transform: 'scaleX(.02)' }
-        ], timing));
-        animations.push(back.animate([
-            { offset: 0, filter: 'brightness(.7)' },
-            { offset: .5, filter: 'brightness(.7)' },
-            { offset: 1, filter: 'brightness(1)' }
+        animations.push(castShadow.animate(motion.shadow, timing));
+        animations.push(board.animate(motion.board, timing));
+        // 封面刚抬起时书口留在桌上。纸芯露出后由真实的左右两叠书页接手。
+        animations.push(rim.animate([
+            { offset: 0, opacity: 1 }, { offset: .12, opacity: 1 },
+            { offset: .44, opacity: 0 }, { offset: 1, opacity: 0 }
         ], timing));
         const backdropFrames = mobile ? [
-            { offset: 0, opacity: 1, easing: 'cubic-bezier(.16,.84,.24,1)' },
-            { offset: .18, opacity: .94, easing: 'cubic-bezier(.2,.7,.2,1)' },
-            { offset: .72, opacity: .18, easing: 'ease-out' },
+            { offset: 0, opacity: 1, easing: 'cubic-bezier(.75,0,1,0)' },
+            { offset: .69, opacity: .94, easing: 'cubic-bezier(.36,0,.48,1)' },
+            { offset: .85, opacity: .18, easing: 'ease-out' },
             { offset: 1, opacity: 0 }
         ] : [
             { offset: 0, opacity: 1 },
-            { offset: .9, opacity: 1 },
+            { offset: .89, opacity: 1, easing: 'ease-in-out' },
+            { offset: .96, opacity: 0 },
             { offset: 1, opacity: 0 }
         ];
         animations.push(backdrop.animate(backdropFrames, timing));
@@ -3738,12 +3775,7 @@ function renderWithBookCover(renderFn, mode) {
         }
     };
 
-    if (closing) {
-        frame = requestAnimationFrame(startTurn);
-        return;
-    }
-
-    // 新书页先在封面后完成首帧绘制，再沿书脊翻开封面。
+    // 新书页先在封面后完成首帧绘制，深链接合书也需等到封皮和桌面完成解码。
     let lastFrame = 0;
     let stableFrames = 0;
     const started = performance.now();
@@ -3761,9 +3793,9 @@ function renderWithBookCover(renderFn, mode) {
             frame = requestAnimationFrame(awaitPaint);
         }
     };
-    cancelAssets = waitForPageTurnAssets([refs.leftPage, refs.rightPage], ready => {
+    cancelAssets = waitForPageTurnAssets([refs.leftPage, refs.rightPage, cover, backdrop], ready => {
         if (!ready) { clearPageTurn(); return; }
-        frame = requestAnimationFrame(awaitPaint);
+        frame = requestAnimationFrame(closing ? startTurn : awaitPaint);
     });
 }
 

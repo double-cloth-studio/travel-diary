@@ -506,6 +506,17 @@ test('全部数据导入分别提交当前密码和备份密码，由服务端�
     assert.match(authJs, /PASSWORD_LENGTH = 6/);
 });
 
+test('栗棕皮脊沿用封皮素纹，藏线织带留在纸芯后，封板三面共用坐标', () => {
+    assert.match(indexHtml, /class="book-endbands" aria-hidden="true"[\s\S]*class="book-page-stack book-page-stack-left"/);
+    assert.match(indexHtml, /class="closed-book-spine" aria-hidden="true"><i><\/i>/);
+    assert.match(journalCss, /\.closed-book-cover\s*\{[^}]*aspect-ratio: 71 \/ 100;[^}]*var\(--cover-leather\) right center \/ auto 100% no-repeat/);
+    assert.match(journalCss, /\.closed-book-spine i::before\s*\{[^}]*border-image: var\(--cover-leather\)/);
+    assert.match(journalCss, /\.book-endbands::after\s*\{[^}]*repeating-linear-gradient/);
+    assert.match(appJs, /board\.append\(cover, edge, back\);\s*leaf\.append\(board\)/);
+    assert.match(appJs, /waitForPageTurnAssets\(\[refs\.leftPage, refs\.rightPage, cover, backdrop\]/);
+    assert.match(journalCss, /\.book-transition-edge\s*\{[^}]*width: 4px;[^}]*translateZ\(-4px\) rotateY\(90deg\)/);
+});
+
 test('首页封面使用轻量过渡，日记详情与篇章导航仍进入整书翻页', () => {
     assert.match(indexHtml, /id="closedBookCover"[\s\S]*data-action="open-book"/);
     assert.doesNotMatch(indexHtml, /id="sheetRoot"/);

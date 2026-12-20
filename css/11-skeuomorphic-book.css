@@ -50,14 +50,13 @@
     isolation: isolate;
     overflow: clip;
     pointer-events: auto;
-    perspective: 1800px;
 }
 
 .book-transition-backdrop {
+    perspective: 1800px;
     position: absolute;
     inset: 0;
     background: var(--desk);
-    transform: translateZ(0);
     will-change: opacity;
 }
 
@@ -69,14 +68,39 @@
     z-index: 3;
 }
 
-.book-transition-book {
+.book-transition-rim {
+    display: none;
+    position: absolute;
+    inset: 0;
+    border-radius: 2.4% 3% 3% 2% / 3.4% 2% 2% 3%;
+    box-shadow: var(--block-shadow);
+}
+
+.book-transition-moving .book-transition-rim { display: block; }
+
+.book-transition-window {
     position: absolute;
     z-index: 2;
+    overflow: hidden;
+    border-radius: 0 12px 16px 0;
+    box-shadow: 5px 12px 24px #1005024a;
+    transform-origin: left top;
+    pointer-events: none;
+}
+
+.book-transition-book {
+    position: absolute;
     margin: 0;
     pointer-events: none;
-    transform: translateZ(0);
-    transform-origin: center;
-    will-change: transform;
+}
+
+.book-transition-board {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    height: 100%;
+    transform-origin: left center;
+    transform-style: preserve-3d;
 }
 
 .book-transition-leaf {
@@ -88,8 +112,8 @@
     z-index: 3;
 }
 
-/* 动画使用真实封面，避免从页面皮革跳换成另一张图片。 */
-.book-transition-leaf > .book-transition-cover,
+/* 封面与内衬贴在厚板的两面，封板侧边围绕同一条自由边转动。 */
+.book-transition-board > .book-transition-cover,
 .book-transition-back {
     position: absolute;
     inset: 0;
@@ -101,45 +125,39 @@
     -webkit-backface-visibility: hidden;
     pointer-events: none;
 }
-.book-transition-leaf > .book-transition-cover {
-    transform: translateZ(1px);
+.book-transition-board > .book-transition-cover {
     transition: none;
-    box-shadow: inset 0 0 0 2px #9b74404d, 0 6px 16px #180c0644;
 }
+.book-transition-moving .book-transition-cover::after { display: none; }
 .book-transition-cover .closed-book-clasp { transition: none; }
+
 .book-transition-back {
     overflow: hidden;
-    transform: rotateY(180deg);
-    border-radius: var(--book-left-radius);
-    background: var(--leather-grain), #e8d9bd;
-    box-shadow: -5px 8px 18px #28160c44;
+    transform: translateZ(-4px) rotateY(180deg);
+    border-radius: 12px 0 0 16px;
+    background: var(--paper-grain), linear-gradient(90deg, #d0b48c, #f2e3c6 4%, #e8d7b7 98%, #bc9d76);
+    box-shadow: -3px 5px 11px #28160c3d;
 }
 .book-transition-back > .book-transition-lining {
-    position: absolute;
+    transform-origin: left top;
     top: 0;
     left: 0;
-    margin: 0;
-    transform: none;
-    will-change: auto;
 }
 .book-transition-edge {
     position: absolute;
-    inset: 0 0 0 auto;
-    width: 3px;
-    background: linear-gradient(90deg, #2b180f, #a27747, #382116);
-    transform: rotateY(90deg);
+    inset: 1.25% 0 1.25% auto;
+    width: 4px;
+    background: linear-gradient(90deg, #301b11, #aa7650 28%, #603820 59%, #351b0e);
+    transform: translateZ(-4px) rotateY(90deg);
     transform-origin: right center;
+    backface-visibility: hidden;
 }
-
 .book-transition-cast-shadow {
     position: absolute;
-    z-index: 1;
-    inset: 4% 2% 4% 0;
-    border-radius: 50% 8% 8% 50%;
+    inset: 0;
     transform-origin: left center;
-    background: linear-gradient(90deg, transparent 1%, #160a0752 22%, #160a078f 66%, transparent);
-    filter: blur(15px);
-    will-change: transform, opacity;
+    background: radial-gradient(ellipse 73% 64% at 18% 49%, #180c06cc 7%, #321c0e77 61%, transparent);
+    opacity: 0;
 }
 
 /* 扉页像千禧年旅行相册的身份页：冲印照片、黄铜铭牌、手写题记与归档印章。 */
@@ -868,21 +886,6 @@
 .luggage-tag::before { background: #5c4230; box-shadow: 0 1px #fff5d7, inset 0 1px 2px #160c0a; }
 .luggage-tag:hover { background: #f5e7c9; box-shadow: 1px 4px 7px #76553725; }
 
-.closed-book-cover {
-    background: #52301e url('../assets/images/pages/leather-mountain-cover.webp') center / 100% 100%;
-    transition: transform 320ms ease, box-shadow 320ms ease;
-}
-.closed-book-cover::before { inset: 15px 15px 15px 48px; border-color: #e9c98633; box-shadow: inset 0 0 0 2px #21110866; }
-.closed-book-title { top: 21%; left: 53%; color: #ecd199; letter-spacing: .18em; text-shadow: 0 -1px #211109, 0 1px #ffe3a680, 0 3px 4px #211109; }
-.closed-book-subtitle { top: 33%; left: 53%; color: #d8b984; font-size: 13px; letter-spacing: .42em; }
-.closed-book-invitation { top: auto; bottom: 10%; left: 53%; font-size: 14px; color: #f2d6a3; padding: 9px 14px; background: #24120773; border-block: 1px solid #d9b57844; }
-.closed-book-stitching { inset: 24px 24px 24px 56px; border-color: #deb16a44; }
-.closed-book-spine { left: 9px; width: 34px; background: linear-gradient(90deg, #1c0e09, #895b39 42%, #482817 78%, #25120a); }
-.closed-book-spine::before, .closed-book-spine::after { left: 1px; width: 30px; }
-.closed-book-clasp { z-index: 6; top: 45%; right: -15px; width: 75px; height: 60px; transform-origin: right center; }
-.closed-book-clasp i { top: 14px; }
-.closed-book-corner { width: 38px; height: 38px; }
-
 .ledger-controls .ledger-filter-trigger {
     display: inline-flex;
     align-items: center;
@@ -1280,26 +1283,6 @@ body:is([data-route='entry'], [data-route='place']) .notebook .paper-page { padd
     .entry-book-page { padding-top: 48px; padding-bottom: 40px; }
     body[data-route='entry'] .paper-page-left { padding-top: 48px; padding-bottom: 40px; }
     .brand-lockup { top: 38%; }
-    .closed-book-cover {
-        width: 50%;
-        height: 100%;
-        aspect-ratio: auto;
-        transform: translate(-50%, -50%);
-        transform-origin: 0 50%;
-        box-shadow: inset 0 0 0 2px #9b74404d, 3px 3px 0 #b4a081, 6px 6px 0 #e8d7b7, 8px 8px 0 #a08c69, 10px 11px 0 #452d1f, 0 28px 44px #1009078c;
-        transition: transform 420ms cubic-bezier(.2,.7,.2,1), box-shadow 420ms cubic-bezier(.2,.7,.2,1);
-    }
-    .closed-book-cover::after { transition: opacity 420ms ease; opacity: .65; }
-    .closed-book-clasp { transform: translateZ(18px); transition: transform 360ms cubic-bezier(.2,.7,.2,1), box-shadow 360ms ease; }
-    @media (hover: hover) and (pointer: fine) {
-        body[data-route='cover'] .closed-book-cover:hover {
-            transform: translate(-50%, calc(-50% - 4px)) rotateY(-3deg) rotateX(1deg);
-            box-shadow: inset 0 0 0 2px #af895857, 3px 4px 0 #b4a081, 6px 7px 0 #e8d7b7, 8px 9px 0 #a08c69, 11px 13px 0 #452d1f, 14px 36px 52px #100907a8;
-        }
-        .closed-book-cover:hover::after { opacity: 1; }
-        .closed-book-cover:hover .closed-book-clasp { transform: translateX(5px) translateZ(18px) rotate(-4deg); box-shadow: inset 0 1px #ffdc9d33, -2px 8px 13px #08030199; }
-    }
-    .closed-book-title { font-size: clamp(36px, 4vw, 58px); }
     body[data-route='preface'] .paper-page-left { padding-top: 42px; }
 }
 
@@ -1307,32 +1290,6 @@ body:is([data-route='entry'], [data-route='place']) .notebook .paper-page { padd
 .spine-avatar { display: none; }
 
 @media (max-width: 760px) {
-    .closed-book-title { top: 22%; left: 53%; font-size: clamp(30px, 10vw, 44px); }
-    .closed-book-subtitle { top: 35%; left: 53%; font-size: 10px; }
-    .closed-book-invitation { top: auto; bottom: 10%; font-size: 11px; letter-spacing: .08em; }
-    .closed-book-spine { left: 7px; width: 26px; }
-    .closed-book-spine::before, .closed-book-spine::after { width: 24px; }
-    .closed-book-cover::before { inset: 12px 12px 12px 36px; }
-    .closed-book-stitching { inset: 19px 19px 19px 42px; }
-    .closed-book-clasp { width: 50px; height: 48px; }
-    .closed-book-clasp i { top: 11px; right: 9px; width: 24px; height: 24px; }
-    .closed-book-corner { width: 30px; height: 30px; }
-    .closed-book-cover {
-        touch-action: manipulation;
-        transition: transform 160ms cubic-bezier(.16,.84,.24,1), box-shadow 160ms ease;
-    }
-    @media (hover: none) and (pointer: coarse) {
-        body[data-route='cover'] .closed-book-cover:hover {
-            transform: translate(-50%, -50%);
-            box-shadow: -8px 9px 0 -5px #c5b28f, -11px 12px 0 -6px #6f5d46, 0 24px 44px rgba(9, 4, 2, .52);
-        }
-        body[data-route='cover'] .closed-book-cover:hover::after { opacity: 1; }
-        body[data-route='cover'] .closed-book-cover:active {
-            transform: translate(-50%, calc(-50% + 2px)) scale(.995);
-            box-shadow: -7px 7px 0 -5px #c5b28f, -10px 10px 0 -6px #6f5d46, 0 17px 30px rgba(9, 4, 2, .46);
-        }
-        body[data-route='cover'] .closed-book-cover:active::after { opacity: .82; }
-    }
     body[data-route='archive'] .paper-page,
     body[data-route='preface'] .paper-page {
         --page-art: url('../assets/images/pages/left-page-profile-travel-diary.webp');

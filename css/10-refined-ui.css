@@ -380,20 +380,6 @@
         background: rgba(255, 248, 231, 0.72);
     }
 
-    .closed-book-cover {
-        width: min(560px, calc((100dvh - 86px) * 0.72), calc(100% - 120px));
-        aspect-ratio: 0.72;
-        border-radius: 7px 18px 18px 7px;
-        box-shadow:
-            -12px 12px 0 -8px #c7b596,
-            -16px 16px 0 -10px #7c684d,
-            0 32px 58px rgba(9, 4, 2, 0.55);
-    }
-
-    .closed-book-title { top: 31%; font-size: clamp(44px, 4vw, 60px); }
-    .closed-book-subtitle { top: 42%; }
-    .closed-book-invitation { top: 70%; }
-
     .page-head { margin-bottom: 18px; }
     .page-head h1 { max-width: 13em; font-size: clamp(30px, 2.7vw, 42px); line-height: 1.25; letter-spacing: -0.04em; }
 
@@ -612,36 +598,13 @@
         min-height: 0;
         padding: 0;
     }
-    body[data-route="cover"] .journal-stage {
-        position: relative;
-        width: 100%;
-        height: 100dvh;
-        min-height: 0;
-        padding: 0;
-    }
+    body[data-route="cover"] .journal-stage { position: relative; }
     body[data-route="cover"] .notebook {
         display: grid;
         place-items: center;
         background: var(--desk);
     }
     body[data-route="cover"] .page-spread { display: none; }
-    .closed-book-cover {
-        width: min(342px, calc(100% - 40px), calc((100dvh - 64px) * 0.72));
-        aspect-ratio: 0.72;
-        border-radius: 6px 13px 13px 6px;
-        box-shadow:
-            -8px 9px 0 -5px #c5b28f,
-            -11px 12px 0 -6px #6f5d46,
-            0 24px 44px rgba(9, 4, 2, 0.52);
-    }
-    .closed-book-cover::before { inset: 15px 14px 15px 52px; }
-    .closed-book-spine { left: 14px; width: 40px; }
-    .closed-book-stitching { inset: 20px 18px 20px 60px; }
-    .closed-book-title { top: 31%; font-size: clamp(38px, 11vw, 50px); }
-    .closed-book-subtitle { top: 42%; }
-    .closed-book-invitation { top: 69%; font-size: 13px; }
-    .closed-book-clasp { right: -11px; width: 58px; height: 56px; }
-
     .page-head { margin-bottom: 20px; }
     .page-head h1 { max-width: none; font-size: clamp(30px, 7.5vw, 36px); line-height: 1.28; letter-spacing: -0.04em; }
     .journal-label { color: var(--stamp); font-size: 12px; letter-spacing: 0.14em; }
