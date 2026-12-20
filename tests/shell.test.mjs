@@ -940,6 +940,29 @@ test('相册和媒体整理搜索分别关联自己的标签，虚拟相纸按�
     assert.match(journalCss, /\.detail-page-turns:has\(:enabled\)::before\s*\{[^}]*pointer-events:\s*none/);
 });
 
+test('手机翻页区拦住纸面下的误触，按钮避开安全区且装饰不截获点按', () => {
+    assert.match(journalCss, /\.detail-page-turns\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*auto 0 0;[^}]*height:\s*calc\(\d+px \+ env\(safe-area-inset-bottom\)\)/);
+    assert.match(journalCss, /\.detail-page-turns:has\(:enabled\)\s*\{[^}]*pointer-events:\s*auto/);
+    assert.match(journalCss, /\.detail-page-turn\s*\{[^}]*bottom:\s*calc\(\d+px \+ env\(safe-area-inset-bottom\)\)/);
+    assert.match(journalCss, /\.detail-page-turn-prev\s*\{[^}]*left:[^}]*safe-area-inset-left/);
+    assert.match(journalCss, /\.detail-page-turn-next\s*\{[^}]*right:[^}]*safe-area-inset-right/);
+    assert.doesNotMatch(journalCss, /\.detail-page-turns[^{]*\{[^}]*touch-action:\s*none/);
+});
+
+test('手机年份、页码和小印章在深色纸纹上保持可读', () => {
+    const mobile = journalCss.match(/@media \(max-width: 760px\)\s*\{\s*:root\s*\{([^}]*--mobile-spine-height:[^}]*)\}/)[1];
+    const luminance = hex => hex.match(/../g).reduce((sum, part, i) => {
+        const v = parseInt(part, 16) / 255;
+        return sum + [0.2126, 0.7152, 0.0722][i] * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    }, 0);
+    const paper = luminance('d9c4ac');
+    const inks = ['--stamp', '--ink-muted', '--ink-soft', '--green'].map(name => mobile.match(new RegExp(name + ':\\s*#([\\da-f]{6})', 'i'))[1]);
+    for (const ink of inks) assert.ok((paper + 0.05) / (luminance(ink) + 0.05) >= 4.5, ink);
+    assert.doesNotMatch(journalCss, /\.entry-neighbor-empty\s*\{[^}]*opacity\s*:/);
+    assert.doesNotMatch(appJs, /entry-neighbor-empty">\s*<span>[^<]*<\/span>\s*<strong>/);
+    assert.match(journalCss, /\.ledger-year-label\s*\{[^}]*color:\s*var\(--ink-soft\)/);
+});
+
 test('不存在的媒体引用显示可定位到 travel_data.json 字段的错误', () => {
     assert.match(appJs, /document\.addEventListener\('error', handleMediaLoadError, true\)/);
     assert.match(appJs, /data-media-name="\$\{escapeHtml\(item\.name\)\}"/);

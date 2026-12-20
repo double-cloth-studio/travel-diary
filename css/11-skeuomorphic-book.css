@@ -198,7 +198,7 @@
 .preface-heading p {
     max-width: 34em;
     margin: 13px 0 0;
-    color: #715b43;
+    color: var(--ink-muted);
     font-size: 14px;
     line-height: 1.8;
 }
@@ -744,7 +744,7 @@
     padding: 5px 16px;
     border: 1px solid var(--plaque-edge);
     border-radius: 4px;
-    color: #68402a;
+    color: #4a2916;
     background: var(--plaque-face);
     box-shadow: inset 0 0 0 2px #fff1c59c, inset 0 1px #fffbe5, 0 2px 0 #78542c, 0 3px 5px #54391e40;
     text-shadow: 0 1px #fff4ce;
@@ -994,7 +994,7 @@ body[data-route="ledger"] .paper-page-left::-webkit-scrollbar-track-piece {
     font-size: 11px;
     transform: rotate(-1.8deg);
 }
-.entry-neighbors h2 { margin: 0 0 18px; font-size: 20px; font-weight: 500; color: #754633; }
+.entry-neighbors h2 { margin: 0 0 18px; font-size: 20px; font-weight: 500; color: #643925; }
 .entry-neighbor { display: grid; grid-template-columns: 64px minmax(0, 1fr) 18px; align-items: center; gap: 16px; width: 100%; min-height: 66px; padding: 14px 0; border: 0; border-top: 1px solid var(--line); color: var(--ink); background: transparent; text-align: left; font-family: inherit; cursor: pointer; transition: background 180ms ease-out; }
 .entry-neighbor:last-child { border-bottom: 1px solid var(--line); }
 .entry-neighbor span { font-size: 13px; color: var(--ink-soft); }
@@ -1007,7 +1007,7 @@ button.entry-neighbor:focus-visible { background: #fff9e455; }
         button.entry-neighbor:hover svg { transform: translateX(3px); }
     }
 }
-.entry-neighbor-empty { cursor: default; opacity: .6; }
+.entry-neighbor-empty { cursor: default; }
 /* 快捷箭头独立于纸页滚动区，长篇阅读时仍留在书页下角。 */
 .detail-page-turns { position: absolute; z-index: 12; inset: auto 24px 28px; height: 48px; pointer-events: none; }
 .detail-page-turns[hidden] { display: none; }
@@ -1054,16 +1054,25 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
 @media (max-width: 760px) {
     .detail-page-turns {
         position: fixed;
-        inset: auto calc(8px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
-        height: 50px;
+        inset: auto 0 0;
+        height: calc(66px + env(safe-area-inset-bottom));
     }
-    .detail-page-turn { width: 50px; height: 50px; padding: 11px; -webkit-tap-highlight-color: transparent; }
-    /* 留出纸页底部的一行作为翻页区，文字滑出阅读范围时先淡入纸色。 */
+    .detail-page-turn {
+        bottom: calc(8px + env(safe-area-inset-bottom));
+        width: 50px;
+        height: 50px;
+        padding: 11px;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .detail-page-turn-prev { left: calc(8px + env(safe-area-inset-left)); }
+    .detail-page-turn-next { right: calc(8px + env(safe-area-inset-right)); }
+    /* 纸色盖住的链接不能隔着翻页区点开。由导航接住点按，滑动仍交给浏览器滚动。 */
+    .detail-page-turns:has(:enabled) { pointer-events: auto; }
     .detail-page-turns:has(:enabled)::before {
         content: "";
         position: absolute;
-        inset: -12px calc(-8px - env(safe-area-inset-right)) calc(-8px - env(safe-area-inset-bottom)) calc(-8px - env(safe-area-inset-left));
-        background: linear-gradient(#eedece00, #ebddc3e8 26%, #eddfc6 42%, #e9d9bf);
+        inset: -4px 0 0;
+        background: linear-gradient(#eedece00, #ebddc3e8 18px, #eddfc6 30px, #e9d9bf);
         pointer-events: none;
     }
     .detail-page-turn::before { opacity: .48; transform: none; }
@@ -1089,7 +1098,7 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
     padding-bottom: 12px;
     margin-bottom: clamp(22px, 5.6cqw, 32px);
     border-bottom: 1px solid #80684752;
-    color: var(--ink-muted);
+    color: var(--ink-soft);
     font-size: 15px;
     letter-spacing: .06em;
 }
@@ -1138,7 +1147,7 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
         padding: 8px 10px 8px 9px;
         border: 0;
         border-radius: 0;
-        color: #f8ebcd;
+        color: #fcefd2;
         background:
             linear-gradient(90deg, #1b0909a8 var(--fold-x), #20100756 calc(var(--fold-x) + 3px),
                 #ffeab71c calc(var(--fold-x) + 6px), transparent calc(var(--fold-x) + 13px)),
@@ -1323,8 +1332,7 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
     .ledger-year-label {
         display: block;
         padding: 0 5px 7px;
-        color: #8c674e;
-        font-size: 10px;
+        color: var(--ink-soft);
     }
     .ledger-year-nav .year-bookmarks {
         display: block;
@@ -1456,8 +1464,8 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
         --bookmark-cloth-dark: #5e302b;
     }
     .chapter-tab:nth-child(3) {
-        --bookmark-cloth: #6a6749;
-        --bookmark-cloth-light: #898460;
+        --bookmark-cloth: #625f43;
+        --bookmark-cloth-light: #817d59;
         --bookmark-cloth-dark: #444431;
     }
     .chapter-tab::before {

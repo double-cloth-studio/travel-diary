@@ -327,7 +327,7 @@
     margin: 14px 0 18px;
     padding-block: 7px;
     border-block: 1px solid #933b2a47;
-    color: #843e30;
+    color: var(--stamp);
     font: 13px/1.8 var(--font-code);
     overflow-wrap: anywhere;
 }

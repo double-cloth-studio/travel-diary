@@ -28,6 +28,11 @@
 
 @media (max-width: 760px) {
     :root {
+        /* 手机纸面插画铺满视口，题注和小号红印也要能落在较深的纸纹上。 */
+        --ink-soft: #513f32;
+        --ink-muted: #5b4736;
+        --stamp: #762e22;
+        --green: #2b4638;
         --mobile-spine-height: calc(112px + env(safe-area-inset-top));
         --mobile-gutter: max(clamp(16px, 4.5vw, 20px), env(safe-area-inset-left) + 5px, env(safe-area-inset-right) + 5px);
         scroll-padding-block: calc(var(--mobile-spine-height) + 6px) calc(12px + env(safe-area-inset-bottom));
@@ -163,7 +168,7 @@
         z-index: 0;
         pointer-events: none;
         background:
-            linear-gradient(rgba(249, 239, 223, 0.58), rgba(244, 232, 215, 0.6)),
+            linear-gradient(rgba(249, 239, 223, 0.58), rgba(244, 232, 215, 0.65)),
             var(--page-art, url("../assets/images/pages/left-page-ledger-travel-diary.webp")) center / cover,
             var(--paper-grain),
             #f3e8cf;

@@ -1616,7 +1616,7 @@ function renderPlaceAdminAreaNeighbor(area, direction, typeLabel) {
         return `
             <div class="place-neighbor place-neighbor-${direction} entry-neighbor entry-neighbor-empty">
                 <span>${escapeHtml(label)}</span>
-                <strong>${escapeHtml(endLabel)}${escapeHtml(typeLabel)}</strong>
+                <span>${escapeHtml(endLabel)}${escapeHtml(typeLabel)}</span>
             </div>
         `;
     }
@@ -1690,7 +1690,7 @@ function getTripRecords(key) {
 
 function renderTripNeighbor(trip, direction) {
     const label = direction === 'prev' ? '上次行程' : '下次行程';
-    if (!trip) return `<div class="entry-neighbor entry-neighbor-empty"><span>${label}</span><strong>已到${direction === 'prev' ? '首次' : '末次'}行程</strong></div>`;
+    if (!trip) return `<div class="entry-neighbor entry-neighbor-empty"><span>${label}</span><span>已到${direction === 'prev' ? '首次' : '末次'}行程</span></div>`;
     return `<a class="entry-neighbor" href="${serializeRoute({ name: 'trip', params: { id: trip.key } })}">
         <span>${label}</span><strong>${escapeHtml(trip.label)}</strong>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
