@@ -44,6 +44,9 @@
 
 /* 章节像夹在书里的布书签，选中项通过材质高光与缝线变化强调。 */
 .chapter-tabs {
+    --bookmark-weave:
+        repeating-linear-gradient(0deg, #ffffff12 0 1px, transparent 1px 3px),
+        repeating-linear-gradient(90deg, #170b091c 0 1px, transparent 1px 2px);
     align-self: end;
     display: grid;
     grid-template-columns: repeat(3, minmax(104px, 1fr));
@@ -56,55 +59,15 @@
     position: relative;
     display: grid;
     place-items: center;
-    min-height: 55px;
-    padding: 12px 18px 17px;
-    border: 1px solid rgba(244, 224, 178, 0.2);
-    border-bottom: 0;
-    border-radius: 4px 4px 0 0;
-    color: #eee0c4;
-    background: linear-gradient(90deg, #5e664e, #72795f 50%, #596149);
-    box-shadow: inset 0 2px 0 #ffffff33, inset 2px 0 2px #ffffff12, inset -2px 0 2px #1a100533, 0 -3px 12px #100a0526;
-    font-size: 17px;
+    min-width: 0;
     line-height: 1.25;
     white-space: nowrap;
-    transition: transform 200ms ease-out, color 160ms ease-out, filter 160ms ease-out;
-}
-
-.chapter-tab:nth-child(2) {
-    background: linear-gradient(90deg, #8f6847, #a17d57 50%, #846044);
-}
-
-.chapter-tab:nth-child(3) {
-    background: linear-gradient(90deg, #755145, #916657 50%, #704b40);
 }
 
 .chapter-tab::before {
     content: "";
     position: absolute;
-    inset: 4px 5px 0;
-    border: 1px dashed #f0e1c133;
-    border-bottom: 0;
     pointer-events: none;
-}
-
-.chapter-tab:hover {
-    filter: brightness(1.14);
-}
-
-.chapter-tab-active {
-    padding-top: 23px;
-    padding-bottom: 22px;
-    color: #fff5de;
-    text-shadow: 0 -1px 0 #422b19, 0 1px 1px #fff0ce44;
-}
-
-.chapter-tab-active::after {
-    content: "";
-    position: absolute;
-    bottom: 8px;
-    width: 22px;
-    height: 2px;
-    background: #ecdbaf;
 }
 
 .chapter-icon {
@@ -294,7 +257,7 @@
         repeating-linear-gradient(90deg, #ffcfbc26 0 1px, transparent 1px 2px),
         repeating-linear-gradient(4deg, transparent 0 2px, #26050426 2px 3px),
         linear-gradient(90deg, #61251e, #b05243 16%, var(--cloth-red) 39%, #812e26 74%, #541f19);
-    box-shadow: inset 2px 0 #ffd3a631, inset -2px 0 #2d100d55;
+    box-shadow: inset 1px 0 #ffd3a660, inset 3px 0 #3b0c0a57, inset -1px 0 #2d100d75, inset -3px 0 #ffae9b3b;
     clip-path: polygon(0 0, 100% 0, 95% 44%, 100% 100%, 52% 86%, 4% 98%, 0 53%);
     transform: rotate(-7deg);
     transform-origin: 50% 0;

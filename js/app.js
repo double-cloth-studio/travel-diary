@@ -895,8 +895,11 @@ function renderPreface() {
                                 <path id="prefaceSealTextRing" d="M14 50a36 36 0 1 1 72 0a36 36 0 1 1-72 0"/>
                             </defs>
                             <g fill="none" stroke="currentColor">
-                                <circle cx="50" cy="50" r="47" stroke-width="1.8"/>
-                                <circle cx="50" cy="50" r="30" stroke-width=".9"/>
+                                <circle cx="50" cy="50" r="47" stroke-width="1.6" opacity=".68"/>
+                                <circle cx="50" cy="50" r="47" stroke-width="2.4" stroke-dasharray="39 3 13 1 7 2 19 6 4 2" opacity=".6"/>
+                                <circle cx="50" cy="50" r="30" stroke-width="1.1" opacity=".82"/>
+                                <path d="M20 75q9 11 22 13m16 0q13-2 22-13" stroke-width="1.5"/>
+                                <path d="m50 85 3 4-3 4-3-4Z" fill="currentColor"/>
                             </g>
                             <text><textPath href="#prefaceSealTextRing" startOffset="25%" text-anchor="middle">MEMORY · ARCHIVE</textPath></text>
                             <g transform="translate(34 34)" fill="none" stroke="currentColor" stroke-width="1.2">
@@ -3331,12 +3334,24 @@ function clearPageTurn({ renderPending = true } = {}) {
     if (renderPending) pending?.renderFn();
 }
 
+function settleBookRibbon() {
+    const ribbon = refs.spread?.parentElement?.querySelector?.('.book-ribbon');
+    if (!ribbon?.animate || isMobileLayout() || prefersReducedMotion() || isConstrainedDevice()) return;
+    // 夹紧的一端不动，独立的 rotate 叠在原有垂落角度上，结束后交还样式表。
+    ribbon.getAnimations?.().forEach(animation => animation.cancel());
+    ribbon.animate([
+        { rotate: '0deg' }, { rotate: '2.2deg', offset: .3 },
+        { rotate: '-.85deg', offset: .68 }, { rotate: '0deg' }
+    ], { delay: 35, duration: 360, easing: 'ease-in-out' });
+}
+
 function startPageTurn(animations, duration) {
     const finish = () => {
         if (pageTurnInterrupt !== interrupt) return;
         const pending = pendingPageTurn;
         clearPageTurn({ renderPending: false });
         if (pending) renderWithPageTurn(pending.renderFn, pending.options);
+        else settleBookRibbon();
     };
     let interrupted = false;
     const interrupt = () => {
@@ -3767,7 +3782,11 @@ function renderWithBookCover(renderFn, mode) {
         ];
         animations.push(backdrop.animate(backdropFrames, timing));
         if (animations[0].finished) {
-            animations[0].finished.then(() => { if (!finished) clearPageTurn(); }, () => {});
+            animations[0].finished.then(() => {
+                if (finished) return;
+                clearPageTurn();
+                if (!closing) settleBookRibbon();
+            }, () => {});
         } else {
             finishTimer = setTimeout(clearPageTurn, turnDuration);
         }
@@ -4128,10 +4147,13 @@ function renderWithPageTurn(renderFn, options = {}) {
     });
 }
 
-function getPageCurlStripCount(width) {
-    const constrainedDevice = globalThis.navigator?.hardwareConcurrency
+function isConstrainedDevice() {
+    return globalThis.navigator?.hardwareConcurrency
         && globalThis.navigator.hardwareConcurrency <= 4;
-    if (constrainedDevice) return 12;
+}
+
+function getPageCurlStripCount(width) {
+    if (isConstrainedDevice()) return 12;
     return width < 520 ? 18 : 24;
 }
 

@@ -346,40 +346,6 @@
         letter-spacing: 0.12em;
     }
 
-    .chapter-tabs {
-        top: 126px;
-        right: -43px;
-        grid-template-columns: 43px;
-        gap: 8px;
-    }
-
-    .chapter-tab {
-        min-width: 43px;
-        min-height: 104px;
-        padding: 13px 8px;
-        border: 0;
-        border-radius: 0 3px 3px 0;
-        color: rgba(255, 248, 231, 0.86);
-        background: #355344;
-        box-shadow: inset 1px 0 rgba(255, 255, 255, 0.1), 3px 7px 12px rgba(12, 6, 3, 0.24);
-        font-size: 13px;
-        letter-spacing: 0.08em;
-    }
-
-    .chapter-tab:nth-child(2) { background: #9b4a35; }
-    .chapter-tab:nth-child(3) { background: #66584d; }
-    .chapter-tab::before { display: none; }
-    .chapter-tab:hover { filter: brightness(1.08); transform: translateX(3px); }
-    .chapter-tab-active { padding: 13px 8px; transform: translateX(6px); }
-    .chapter-tab-active::after {
-        right: 8px;
-        bottom: 12px;
-        left: 8px;
-        width: auto;
-        height: 1px;
-        background: rgba(255, 248, 231, 0.72);
-    }
-
     .page-head { margin-bottom: 18px; }
     .page-head h1 { max-width: 13em; font-size: clamp(30px, 2.7vw, 42px); line-height: 1.25; letter-spacing: -0.04em; }
 
@@ -539,25 +505,6 @@
         min-width: 0;
         padding: 0;
     }
-    .chapter-tab,
-    .chapter-tab:nth-child(2),
-    .chapter-tab:nth-child(3) {
-        min-width: 0;
-        min-height: 48px;
-        padding: 13px 4px 11px;
-        border: 0;
-        border-radius: 0;
-        color: var(--ink-muted);
-        background: transparent;
-        box-shadow: none;
-        font-size: 14px;
-    }
-    .chapter-tab::before { display: none; }
-    .chapter-tab-active,
-    .chapter-tab-active:nth-child(2),
-    .chapter-tab-active:nth-child(3) { color: var(--stamp); background: transparent; }
-    .chapter-tab-active::after { bottom: 0; width: 34px; height: 2px; background: var(--stamp); }
-
     .journal-stage,
     .notebook { min-height: calc(100dvh - 112px); height: auto; }
     .notebook {

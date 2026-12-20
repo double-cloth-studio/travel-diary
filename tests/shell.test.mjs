@@ -796,6 +796,13 @@ test('扉页头像不显示操作提示小字，章节入口使用实体书签�
     assert.match(journalCss, /linear-gradient\(180deg, var\(--bookmark-cloth-light\), var\(--bookmark-cloth\) 34%, var\(--bookmark-cloth-dark\) 100%\)/);
     assert.match(journalCss, /\.chapter-icon\s*{[\s\S]*display:\s*grid;/);
     assert.match(journalCss, /\.chapter-tab::before\s*{[\s\S]*border:\s*1px dashed/);
+    assert.match(journalCss, /--bookmark-weave:\s*repeating-linear-gradient\(0deg,[^;]*repeating-linear-gradient\(90deg,/);
+    assert.match(journalCss, /\.chapter-tab-unturned \.chapter-icon\s*\{\s*opacity: 0;/);
+    assert.match(journalCss, /\.chapter-tab:focus-visible > span:last-child\s*\{[^}]*outline: 2px solid/);
+    assert.match(journalCss, /transform-origin: var\(--fold-x\) center;\s*transition: scale [^;]*clip-path [^;]*filter [^;]*color/);
+    assert.doesNotMatch(journalCss, /\.chapter-tab:hover\s*\{[^}]*translateX\(/);
+    assert.doesNotMatch(journalCss, /\.preface-(?:portrait|owner-plaque):hover/);
+    assert.match(journalCss, /@container \(max-width: 245px\)[^@]*\.preface-inscription\s*\{\s*grid-template-columns: minmax\(0, 1fr\);/);
 });
 
 test('省份详情页在左页提供返回与相邻省份导航', () => {

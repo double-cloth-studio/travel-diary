@@ -460,37 +460,7 @@ body[data-route="cover"] .page-spread { visibility: hidden; }
 
     .chapter-tabs {
         position: absolute;
-        top: 118px;
-        right: -48px;
-        display: grid;
-        grid-template-columns: 48px;
-        gap: 10px;
         padding: 0;
-        pointer-events: auto;
-    }
-
-    .chapter-tab {
-        min-width: 48px;
-        min-height: 116px;
-        padding: 14px 10px;
-        border: 1px solid rgba(244, 224, 178, 0.2);
-        border-left: 0;
-        border-radius: 0 5px 5px 0;
-        font-size: 14px;
-        letter-spacing: 0.08em;
-        writing-mode: vertical-rl;
-        transition: transform 0.18s ease, filter 0.18s ease;
-    }
-
-    .chapter-tab:hover { transform: translateX(4px); }
-    .chapter-tab-active { padding: 14px 10px; transform: translateX(7px); }
-    .chapter-tab-active::after {
-        top: 50%;
-        bottom: auto;
-        left: 8px;
-        width: 2px;
-        height: 24px;
-        transform: translateY(-50%);
     }
 }
 

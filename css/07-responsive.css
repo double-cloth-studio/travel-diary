@@ -103,11 +103,6 @@
         white-space: nowrap;
     }
 
-    .chapter-tab + .chapter-tab::before,
-    .chapter-tab-active::after {
-        display: none;
-    }
-
     .notebook { overflow: visible; }
 
     .notebook::after,

@@ -7,7 +7,7 @@ globalThis.document = { addEventListener() {} };
 const app = await loadBrowserModule(new URL('../js/app.js', import.meta.url), `
 export { getRecordMedia, parseRoute, deriveTravelModel, normalizePhotoIndex, hasRecordNoteContent, renderMediaOverview,
     renderWithPageTurn, renderWithBookCover, clearPageTurn, waitForPageTurnAssets, freezeMobilePaperBackground, cloneTurningPage, cloneTransitionContent, createTransitionMediaImage, observePhotoSleeveMedia, createPageCurlFrames, createMobilePageCurlFrames, getTurnDirection, scheduleSearchRouteUpdate, syncRouteFromHash,
-    applySearchRouteUpdate, syncPhotoSleevePreviewRows, syncProfilePictureImages, isMobileContextPanelDismissTarget, isolateTransitionIds, createCoverMotion,
+    applySearchRouteUpdate, syncPhotoSleevePreviewRows, syncProfilePictureImages, isMobileContextPanelDismissTarget, isolateTransitionIds, createCoverMotion, settleBookRibbon,
     deleteTravelRecord, renderEmptyArchiveState, matchesMediaFilter, formatMediaReferenceError, trapPanelFocus, handleDocumentClick,
     restoreFocus, handleDocumentKeydown, updateLedgerRoute, serializeRoute, getRememberedLedgerView, rememberLedgerView, getTripRoutePlaces,
     getInitialPhotoScale, getPhotoViewerBounds, constrainPhotoViewerTransform, getPhotoViewerBackgroundColor, updatePhotoViewerBackground, toggleViewerFullscreen, syncViewerFullscreenButton };
@@ -1898,6 +1898,43 @@ test('不同宽高比的封板和纸芯共用转轴，正面保持山景比例�
         close(shadow.at(-1).opacity, 0);
         assert.ok(Math.max(...shadow.map(k => k.opacity)) > .5);
     }
+});
+
+test('书芯丝带只在桌面落页后短暂回摆，新扰动替换上一次，减少动态效果时静止', t => {
+    const previous = { window: globalThis.window, navigator: Object.getOwnPropertyDescriptor(globalThis, 'navigator') };
+    let mobile = false;
+    let reduced = false;
+    const played = [];
+    const ribbon = {
+        getAnimations: () => played,
+        animate(frames, options) {
+            played.push({ frames, options, cancel() { this.cancelled = true; } });
+        }
+    };
+    globalThis.window = { matchMedia: query => ({ matches: query.includes('reduced-motion') ? reduced : mobile }) };
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { hardwareConcurrency: 8 } });
+    t.after(() => {
+        globalThis.window = previous.window;
+        if (previous.navigator) Object.defineProperty(globalThis, 'navigator', previous.navigator);
+        else delete globalThis.navigator;
+    });
+    app.setTestState({ spread: { parentElement: { querySelector: selector => selector === '.book-ribbon' && ribbon } } });
+    app.settleBookRibbon();
+    const { frames, options } = played[0];
+    assert.equal(frames[0].rotate, '0deg');
+    assert.equal(frames.at(-1).rotate, '0deg');
+    assert.ok(options.delay > 0 && options.duration < 500 && (options.iterations ?? 1) === 1);
+    app.settleBookRibbon();
+    assert.equal(played[0].cancelled, true);
+    mobile = true;
+    app.settleBookRibbon();
+    mobile = false;
+    reduced = true;
+    app.settleBookRibbon();
+    reduced = false;
+    globalThis.navigator.hardwareConcurrency = 4;
+    app.settleBookRibbon();
+    assert.equal(played.length, 2);
 });
 
 test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', async t => {
