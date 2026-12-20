@@ -6,7 +6,7 @@ import { normalizeTravelLocation } from '../js/location.mjs';
 globalThis.document = { addEventListener() {} };
 const app = await loadBrowserModule(new URL('../js/app.js', import.meta.url), `
 export { getRecordMedia, parseRoute, deriveTravelModel, normalizePhotoIndex, hasRecordNoteContent, renderMediaOverview,
-    bindGlobalEvents, beginTouchPress, loadJournalFonts, renderWithPageTurn, renderWithBookCover, clearPageTurn, waitForPageTurnAssets, freezeMobilePaperBackground, cloneTurningPage, cloneTransitionContent, createTransitionMediaImage, observePhotoSleeveMedia, createPageCurlFrames, createMobilePageCurlFrames, getTurnDirection, scheduleSearchRouteUpdate, syncRouteFromHash,
+    renderLedgerGroups, restoreYearBookmarks, bindGlobalEvents, beginTouchPress, loadJournalFonts, renderWithPageTurn, renderWithBookCover, clearPageTurn, waitForPageTurnAssets, freezeMobilePaperBackground, cloneTurningPage, cloneTransitionContent, createTransitionMediaImage, observePhotoSleeveMedia, createPageCurlFrames, createMobilePageCurlFrames, getTurnDirection, scheduleSearchRouteUpdate, syncRouteFromHash,
     applySearchRouteUpdate, syncPhotoSleevePreviewRows, syncProfilePictureImages, isMobileContextPanelDismissTarget, isolateTransitionIds, createCoverMotion, settleBookRibbon, getEntryTitleSize,
     deleteTravelRecord, renderEmptyArchiveState, matchesMediaFilter, formatMediaReferenceError, trapPanelFocus, handleDocumentClick,
     restoreFocus, handleDocumentKeydown, updateLedgerRoute, serializeRoute, getRememberedLedgerView, rememberLedgerView, getTripRoutePlaces,
@@ -201,8 +201,12 @@ export function stubBookReadingRoutes() {
             window.scrollTo(0, windowY);
         },
         getPosition: () => [refs.leftPage.scrollTop, refs.rightPage.scrollTop, window.scrollY],
-        setLedgerGroups(groups) {
-            refs.leftPage.querySelectorAll = selector => selector === '#ledgerList > .ledger-deferred' ? groups : [];
+        setLedgerGroups(groups, years = null) {
+            refs.leftPage.querySelector = selector => selector === '.year-bookmarks' ? years : null;
+            refs.leftPage.querySelectorAll = selector => {
+                if (selector === '.year-bookmarks' && years) return [years];
+                return selector === '#ledgerList .ledger-deferred' ? groups : [];
+            };
         },
         rememberBackground: rememberReadingContext,
         open() {
@@ -2547,6 +2551,58 @@ test('合书后重开保留筛选、详情与附件位置，且不覆盖详情�
     assert.deepEqual(scenario.getPosition(), [0, 0, 0], '打开其他页面不套用合书位置');
 });
 
+test('长目录先按逻辑分组，再分段排版，保留分隔线、全部链接和组内下标', () => {
+    const records = Array.from({ length: 130 }, (_, i) => ({ id: i, year: i < 65 ? '2026' : '2025' }));
+    const entry = (row, index) => `<a href="#entry?id=${row.id}" data-index="${index}">${row.id}</a>`;
+    const check = (params, counts, groupCount, expectedIndex) => {
+        const html = app.renderLedgerGroups(records, params, entry);
+        assert.equal((html.match(/class="ledger-year-divider"/g) || []).length, groupCount);
+        assert.equal((html.match(/class="ledger-year-entries"/g) || []).length, 1);
+        assert.equal((html.match(/class="ledger-year-entries ledger-deferred"/g) || []).length, counts.length - 1);
+        assert.deepEqual([...html.matchAll(/--ledger-rows: (\d+)/g)].map(m => Number(m[1])), counts);
+        const links = [...html.matchAll(/href="#entry\?id=(\d+)" data-index="(\d+)"/g)];
+        assert.deepEqual(links.map(m => Number(m[1])), records.map(row => row.id));
+        assert.deepEqual(links.map(m => Number(m[2])), records.map((_, i) => expectedIndex(i)));
+    };
+    check({ sort: 'title' }, [64, 64, 2], 1, i => i);
+    check({}, [64, 1, 64, 1], 2, i => i % 65);
+    assert.equal(app.renderLedgerGroups([]), '');
+});
+
+test('年份横向位置在只有一组记录时也可还原，所有纸带一起对齐', t => {
+    const previous = { document: globalThis.document, window: globalThis.window };
+    globalThis.window = { innerWidth: 390, scrollY: 0, matchMedia: () => ({ matches: false }),
+        scrollTo(options, y) { this.scrollY = typeof options === 'object' ? options.top : y; } };
+    globalThis.document = { body: { dataset: {}, scrollTop: 0 }, documentElement: { scrollTop: 0 } };
+    const scenario = app.stubBookReadingRoutes();
+    t.after(() => { scenario.restore(); Object.assign(globalThis, previous); });
+    scenario.render('#ledger');
+    scenario.setLedgerGroups([], { scrollLeft: 2077.5 });
+    scenario.rememberBackground();
+    scenario.render('#entry?id=a');
+    const bar = { scrollLeft: 0 };
+    scenario.setLedgerGroups([], bar);
+    scenario.render('#ledger');
+    assert.equal(bar.scrollLeft, 2077.5);
+    scenario.render('#cover');
+    bar.scrollLeft = 0;
+    scenario.render('#ledger');
+    assert.equal(bar.scrollLeft, 2077.5);
+    scenario.render('#cover');
+    bar.scrollLeft = 0;
+    window.innerWidth = 1360;
+    scenario.render('#ledger');
+    assert.equal(bar.scrollLeft, 0);
+
+    const bars = Array.from({ length: 18 }, () => ({ scrollLeft: 0 }));
+    app.restoreYearBookmarks({ querySelectorAll(selector) {
+        assert.equal(selector, '.year-bookmarks');
+        return bars;
+    } }, 248);
+    assert.ok(bars.every(years => years.scrollLeft === 248));
+    app.restoreYearBookmarks({ querySelectorAll() { assert.fail('未横向滚动时不应查询所有副本'); } }, 0);
+});
+
 test('返回目录先还原离屏年份的布局高度，视口和分组改变时不套用旧尺寸', t => {
     const previous = { document: globalThis.document, window: globalThis.window };
     globalThis.window = { innerWidth: 1360, scrollY: 0, matchMedia: () => ({ matches: false }),
@@ -2610,16 +2666,27 @@ test('手机翻页保留当前曲面加速落稳，过期回调不清理新动�
     });
     globalThis.document = { createElement: createNode, body: createNode() };
     globalThis.window = { matchMedia: query => ({ matches: !query.includes('reduced-motion') }) };
-    globalThis.getComputedStyle = () => ({ background: '#fff' });
+    globalThis.getComputedStyle = () => ({
+        background: '#fff', border: '', borderWidth: '0px 5px', borderStyle: 'none solid', borderColor: 'black tan'
+    });
     globalThis.requestAnimationFrame = callback => { callback(); return 1; };
     globalThis.cancelAnimationFrame = () => {};
     const spread = createNode();
+    const snapshots = [];
+    spread.cloneNode = () => {
+        const copy = createNode();
+        snapshots.push(copy);
+        return copy;
+    };
     app.setTestState({ shell: createNode(), spread, leftPage: createNode(), rightPage: createNode() });
     let rendered;
     app.renderWithPageTurn(() => { rendered = '第一页'; });
     const first = animations[0];
     assert.equal(first.timing.direction, 'normal');
     assert.equal(first.timing.duration, 760);
+    assert.equal(snapshots[0].style.borderWidth, '0px 5px');
+    assert.equal(snapshots[0].style.borderStyle, 'none solid');
+    assert.equal(snapshots[0].style.borderColor, 'black tan');
     assert.equal([...nodes].findLast(node => node.className === 'mobile-page-leaf').style.transformOrigin, 'left center');
     const secondStart = animations.length;
     assert.equal(spread.inert, true);

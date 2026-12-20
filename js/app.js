@@ -60,6 +60,7 @@ const MOBILE_BOOK_COVER_OPEN_MS = 1040;
 const MOBILE_BOOK_COVER_CLOSE_MS = 920;
 const MOBILE_BOOK_COVER_PAINT_WAIT_MS = 240;
 const SEARCH_UPDATE_DELAY_MS = 180;
+const LEDGER_BLOCK_SIZE = 64;
 const ENTRY_PHOTO_PREVIEW_ROWS = 3;
 const MOBILE_CONTEXT_PANEL_QUERY = '(max-width: 760px)';
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
@@ -1097,10 +1098,22 @@ function renderRecordPaperclip() {
             <span class="record-paperclip record-paperclip-front" aria-hidden="true"></span>`;
 }
 
+function getYearBookmarksScrollLeft() {
+    return refs.leftPage?.querySelector?.('.year-bookmarks')?.scrollLeft || 0;
+}
+
+// 横向位置不能被 cloneNode 复制。等整组纸带挂载后再写入，避免逐条纸带触发布局。
+function restoreYearBookmarks(scope, yearBookmarksScrollLeft) {
+    if (!yearBookmarksScrollLeft) return;
+    scope.querySelectorAll('.year-bookmarks').forEach(yearBookmarks => {
+        yearBookmarks.scrollLeft = yearBookmarksScrollLeft;
+    });
+}
+
 function renderLedger(params = {}, options = {}) {
     const ledgerParams = normalizeLedgerParams(params);
     const previousView = refs.leftPage?.querySelector('.ledger-view-switch')?.dataset.view;
-    const yearBookmarksScrollLeft = refs.leftPage?.querySelector('.year-bookmarks')?.scrollLeft || 0;
+    const yearBookmarksScrollLeft = getYearBookmarksScrollLeft();
     const filtered = getLedgerRecords(ledgerParams);
     const trips = ledgerParams.view === 'trips' ? getLedgerTrips(filtered) : [];
     const resultLabel = ledgerParams.view === 'trips'
@@ -1153,12 +1166,7 @@ function renderLedger(params = {}, options = {}) {
         ], { duration: 230, easing: 'cubic-bezier(.3,.68,.22,1)' });
     }
 
-    if (yearBookmarksScrollLeft) {
-        const yearBookmarks = refs.leftPage?.querySelector('.year-bookmarks');
-        if (yearBookmarks) {
-            yearBookmarks.scrollLeft = yearBookmarksScrollLeft;
-        }
-    }
+    restoreYearBookmarks(refs.leftPage, yearBookmarksScrollLeft);
 }
 
 function renderLedgerContextPanel(snapshot, resultLabel, ledgerParams) {
@@ -3890,6 +3898,7 @@ function renderWithBookCover(renderFn, mode) {
         const { source: sourceBook, clone: transitionBook } = createTransitionBook();
         const bookBounds = sourceBook.getBoundingClientRect();
         const pageScrolls = Array.from(sourceBook.querySelectorAll('.paper-page'), page => page.scrollTop);
+        const yearScroll = getYearBookmarksScrollLeft();
         // 同一张媒体只冻结一次。先复制未定位的纸芯，内衬不继承右半本的裁切和位移。
         const lining = mobile ? null : isolateTransitionIds(transitionBook.cloneNode(true));
         // 手机深滚动时书本顶部可能远在视口之外，只让导航下方的可见纸芯参与三维变换。
@@ -3933,6 +3942,7 @@ function renderWithBookCover(renderFn, mode) {
         [transitionBook, lining].forEach(book => book?.querySelectorAll('.paper-page').forEach((page, index) => {
             if (pageScrolls[index]) page.scrollTop = pageScrolls[index];
         }));
+        restoreYearBookmarks(backdrop, yearScroll);
         animations.push(scene.animate(motion.movement, timing));
         const leafFrames = mobile ? [
             { offset: 0, transform: 'rotateY(0deg)' },
@@ -4122,6 +4132,7 @@ function renderWithPageTurn(renderFn, options = {}) {
     // 合成层的裁绘宽度会取整，至少保留一个布局像素。手机的纵向纸带侧转时还要补偿透视收窄。
     const mobile = isMobileLayout();
     const overlap = Math.max(1, (mobile ? 2 : 1) / (window.devicePixelRatio || 1));
+    const previousYearScroll = getYearBookmarksScrollLeft();
     if (mobile) {
         const bounds = refs.spread.getBoundingClientRect();
         const top = Math.max(0, bounds.top, refs.spine?.getBoundingClientRect().bottom || 0);
@@ -4134,8 +4145,10 @@ function renderWithPageTurn(renderFn, options = {}) {
             const originals = [refs.spread, ...refs.spread.querySelectorAll(selector)];
             [snapshot, ...snapshot.querySelectorAll(selector)].forEach((node, index) => {
                 const style = getComputedStyle(originals[index]);
+                // 纸边只占左右两侧，四边不同时 border 简写会读到空字符串。
                 for (const property of ['display', 'flexDirection', 'alignItems', 'gap', 'order',
-                    'padding', 'margin', 'border', 'borderRadius', 'background', 'backgroundBlendMode',
+                    'padding', 'margin', 'borderWidth', 'borderStyle', 'borderColor', 'borderRadius',
+                    'background', 'backgroundBlendMode',
                     'backgroundAttachment', 'boxShadow', 'minHeight', 'overflow']) {
                     node.style[property] = style[property];
                 }
@@ -4170,6 +4183,7 @@ function renderWithPageTurn(renderFn, options = {}) {
         viewport.append(startingPage);
         // 过渡层在导航下方，只对可见纸面分段变形，不变换长正文或固定夹层。
         refs.shell.append(viewport);
+        restoreYearBookmarks(viewport, previousYearScroll);
         const timing = { duration: MOBILE_PAGE_TURN_MS, easing: 'linear', fill: 'both',
             direction: backwards ? 'reverse' : 'normal' };
         const animations = [];
@@ -4187,6 +4201,7 @@ function renderWithPageTurn(renderFn, options = {}) {
         cancelAssets = waitForPageTurnAssets([refs.leftPage, refs.rightPage], ready => {
             if (!ready) { clearPageTurn(); return; }
             const snapshot = backwards ? capture() : oldPage;
+            const yearScroll = backwards ? getYearBookmarksScrollLeft() : previousYearScroll;
             const frames = createMobilePageCurlFrames(bounds.width, getPageCurlStripCount(bounds.width));
             const stripWidth = bounds.width / frames.length;
             frames.forEach((keyframes, index) => {
@@ -4207,6 +4222,7 @@ function renderWithPageTurn(renderFn, options = {}) {
                 animations.push(strip.animate(keyframes.map(({ offset, transform }) => ({ offset, transform })), timing));
                 animations.push(shade.animate(keyframes.map(frame => frame.light), timing));
             });
+            restoreYearBookmarks(leaf, yearScroll);
             animations.push(shadow.animate(frames[0].map(frame => frame.shadow), timing));
             if (backwards) animations.push(oldPage.animate([
                 { opacity: 1, offset: 0 }, { opacity: 1, offset: .88 }, { opacity: 0, offset: 1 }
@@ -4253,6 +4269,8 @@ function renderWithPageTurn(renderFn, options = {}) {
     refs.rightPage.inert = true;
     resting.scrollTop = restingScroll;
     front.scrollTop = frontScroll;
+    restoreYearBookmarks(front, previousYearScroll);
+    restoreYearBookmarks(resting, previousYearScroll);
     refs.spread.classList.add(backwards ? 'turn-back' : 'turn-forward');
     pageTurnCleanup = () => {
         cancelled = true;
@@ -4269,6 +4287,7 @@ function renderWithPageTurn(renderFn, options = {}) {
         if (!ready) { clearPageTurn(); return; }
         const back = cloneTurningPage(reversePage);
         const reverseScroll = reversePage.scrollTop;
+        const yearScroll = backwards ? previousYearScroll : getYearBookmarksScrollLeft();
         const frames = createPageCurlFrames(width, height, backwards, getPageCurlStripCount(width));
         const { extent, stripHeight, lightWidth, lightHeight, sampleBounds } = getCurlDimensions(width, height);
         const stripWidth = extent / frames.length;
@@ -4332,6 +4351,7 @@ function renderWithPageTurn(renderFn, options = {}) {
             { opacity: 1, offset: 0 }, { opacity: 1, offset: .92 }, { opacity: 0, offset: 1 }
         ], timing));
         surfaces.forEach(({ copy, scroll }) => { copy.scrollTop = scroll; });
+        restoreYearBookmarks(leaf, yearScroll);
         refs.spread.style.setProperty('--page-turn-ms', `${PAGE_TURN_MS}ms`);
         animations.forEach(animation => { animation.pause(); animation.currentTime = 0; });
         // 先完成首帧栅格化，再开始掀角，防止建层耗时吃掉动画开头。
@@ -4827,12 +4847,14 @@ function rememberReadingContext() {
     };
 }
 
-// 浏览器会记住已读分组的实际高度。重建目录时沿用这些尺寸，避免上方分组退回估值挤走当前行。
+// 浏览器会记住已读区段的实际高度。重建目录时沿用这些尺寸，避免上方区段退回估值挤走当前行。
 function captureLedgerLayout() {
-    const groups = refs.leftPage?.querySelectorAll?.('#ledgerList > .ledger-deferred');
-    if (!groups?.length) return null;
+    const groups = refs.leftPage?.querySelectorAll?.('#ledgerList .ledger-deferred');
+    const yearScroll = getYearBookmarksScrollLeft();
+    if (!groups?.length && !yearScroll) return null;
     return {
         width: window.innerWidth,
+        yearScroll,
         heights: Array.from(groups, group => group.getBoundingClientRect().height)
     };
 }
@@ -4851,11 +4873,12 @@ function restoreReadingScrollPosition(position = lastReadingScrollPosition) {
     }
 
     if (position.ledger && position.ledger.width === window.innerWidth) {
-        const groups = refs.leftPage.querySelectorAll('#ledgerList > .ledger-deferred');
+        const groups = refs.leftPage.querySelectorAll('#ledgerList .ledger-deferred');
         const { heights } = position.ledger;
         if (groups.length === heights.length) groups.forEach((group, index) => {
             group.style.containIntrinsicBlockSize = `auto ${heights[index]}px`;
         });
+        restoreYearBookmarks(refs.leftPage, position.ledger.yearScroll);
     }
     refs.leftPage.scrollTop = position.left;
     refs.rightPage.scrollTop = position.right;
@@ -5346,17 +5369,28 @@ function renderLedgerGroups(records, params = {}, renderEntry = renderLedgerEntr
     }
 
     return groups.map((group, index) => `
-        <section class="ledger-year-group${index ? ' ledger-deferred' : ''}" style="--ledger-rows: ${group.records.length}"
-            aria-label="${escapeHtml(getLedgerGroupAriaLabel(group.label, sort))}">
+        <section class="ledger-year-group" aria-label="${escapeHtml(getLedgerGroupAriaLabel(group.label, sort))}">
             <header class="ledger-year-divider">
                 <h2>${escapeHtml(group.label)}</h2>
                 <p>${group.records.length} ${unit}</p>
             </header>
-            <div class="ledger-year-entries">
-                ${group.records.map(renderEntry).join('')}
-            </div>
+            ${renderLedgerBlocks(group.records.map(renderEntry), index === 0)}
         </section>
     `).join('');
+}
+
+// 标题排序可能只有一个分组。按整组生成条目再分段，保留链接顺序和每组第一张日期牌的回形针。
+function renderLedgerBlocks(entries, firstGroup) {
+    const blocks = [];
+    for (let start = 0; start < entries.length; start += LEDGER_BLOCK_SIZE) {
+        const rows = entries.slice(start, start + LEDGER_BLOCK_SIZE);
+        const deferred = firstGroup && start === 0 ? '' : ' ledger-deferred';
+        blocks.push(`
+            <div class="ledger-year-entries${deferred}" style="--ledger-rows: ${rows.length}">
+                ${rows.join('')}
+            </div>`);
+    }
+    return blocks.join('');
 }
 
 function getLedgerGroupLabel(record, sort) {

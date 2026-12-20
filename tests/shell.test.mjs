@@ -685,7 +685,10 @@ test('日记目录年份方框支持多选并在年份过多时横向滚动', ()
     assert.match(appJs, /year: normalizeFilterValues\(params\.year\)/);
     assert.match(appJs, /const yearMatch = matchesLedgerFilterValue\(normalized\.year, record\.year\);/);
     assert.match(appJs, /appendLedgerFilterParams\(params, 'year', ledgerParams\.year\)/);
-    assert.match(appJs, /const yearBookmarksScrollLeft = refs\.leftPage\?\.querySelector\('\.year-bookmarks'\)\?\.scrollLeft \|\| 0;/);
+    assert.match(appJs, /function getYearBookmarksScrollLeft\(\)\s*\{\s*return refs\.leftPage\?\.querySelector\?\.\('\.year-bookmarks'\)\?\.scrollLeft \|\| 0;/);
+    assert.match(appJs, /const yearBookmarksScrollLeft = getYearBookmarksScrollLeft\(\);[\s\S]*?restoreYearBookmarks\(refs\.leftPage, yearBookmarksScrollLeft\);/);
+    assert.match(journalCss, /\.year-bookmark-buttons:has\(> \.year-bookmark:nth-child\(10\)\)\s*\{[^}]*flex-wrap: nowrap;[^}]*max-width: none;/);
+    assert.match(journalCss, /#ledgerList \.ledger-deferred\s*\{[^}]*content-visibility: auto;[^}]*contain-intrinsic-block-size: auto calc\(var\(--ledger-rows\) \* 109px\)/);
     assert.match(appJs, /yearBookmarks\.scrollLeft = yearBookmarksScrollLeft;/);
     assert.match(journalCss, /\.year-bookmarks\s*{[^}]*flex-wrap: nowrap;[^}]*overflow-x: auto;/);
     assert.match(journalCss, /\.year-bookmarks\s*{[^}]*border-bottom: 1px solid var\(--line\);/);

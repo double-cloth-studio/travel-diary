@@ -1349,7 +1349,8 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
         display: block;
         margin: 0;
         padding: 6px;
-        overflow: visible;
+        overflow-x: auto;
+        scroll-padding-inline: 6px;
     }
     .ledger-year-nav .year-bookmark-buttons {
         display: flex;
@@ -1359,6 +1360,11 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
         /* 按完整按钮列收拢宽度，让首行贴左、后续行对齐首行右侧列。 */
         max-width: calc(round(down, calc(100% - 6px), 68px) + 6px);
         gap: 6px;
+    }
+    /* 按最窄屏每行三枚预留空间。从第十枚起改用横向滚动，给首条日记留出空间。 */
+    .ledger-year-nav .year-bookmark-buttons:has(> .year-bookmark:nth-child(10)) {
+        flex-wrap: nowrap;
+        max-width: none;
     }
     .ledger-year-nav .year-bookmark {
         flex: 0 0 62px;
