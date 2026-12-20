@@ -708,14 +708,14 @@ function renderRoute(route, options = {}) {
         && renderedPageHash === serializeRoute(previousRoute)
         && previousRoute.params.panel !== route.params.panel) {
         renderedPageHash = serializeRoute(route);
-        restoreFocus(options.focusId, options.reopenSelectId, options.selectScrollTop, options.searchInputState);
+        restoreFocus(options);
         return;
     }
 
     if (shouldRestoreReadingScroll && renderedPageHash === serializeRoute(route)) {
         clearPageTurn();
         restoreReadingScrollPosition();
-        restoreFocus(options.focusId, options.reopenSelectId, options.selectScrollTop, options.searchInputState);
+        restoreFocus(options);
         return;
     }
     const isSameChapter = previousRoute?.name === route.name
@@ -760,7 +760,7 @@ function renderRoute(route, options = {}) {
         } else if (!isSameChapter && !options.initial && isMobileLayout()) {
             window.scrollTo({ top: 0, behavior: 'instant' });
         }
-        restoreFocus(options.focusId, options.reopenSelectId, options.selectScrollTop, options.searchInputState);
+        restoreFocus(options);
     };
     const shouldAnimate = options.animate !== false && !options.initial && !isSameChapter;
     const crossesCover = previousRoute && (previousRoute.name === 'cover' || route.name === 'cover')
@@ -4743,6 +4743,7 @@ function handleDocumentChange(event) {
         focusId: filter.id || '',
         reopenSelectId: filter.multiple ? filter.id : '',
         selectScrollTop,
+        selectActiveValue: filter.multiple ? filter.closest('.custom-select')?.dataset.customSelectActiveValue : undefined,
         animate: false,
         preserveRightScroll: true,
         keepContextPanelOpen: isMobileContextPanelOpen
@@ -5697,7 +5698,7 @@ function formatDateForRange(dateStr, precision) {
     return `${year}.${month}`;
 }
 
-function restoreFocus(focusId, reopenSelectId = '', selectScrollTop = 0, searchInputState = null) {
+function restoreFocus({ focusId, reopenSelectId, selectScrollTop = 0, selectActiveValue, searchInputState }) {
     if (!focusId) return;
 
     if (reopenSelectId === focusId) {
@@ -5705,6 +5706,7 @@ function restoreFocus(focusId, reopenSelectId = '', selectScrollTop = 0, searchI
         const wrapper = trigger?.closest('[data-custom-select]');
         if (!trigger || !wrapper) return;
         wrapper.classList.add('is-reopening');
+        if (selectActiveValue !== undefined) wrapper.dataset.customSelectActiveValue = selectActiveValue;
         trigger.focus({ preventScroll: true });
         trigger.click();
         const menu = wrapper.querySelector('[data-custom-select-menu]');

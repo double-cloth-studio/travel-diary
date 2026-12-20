@@ -227,7 +227,7 @@ test('移动端多选筛选勾选重绘后保持菜单滚动位置', () => {
     assert.match(customSelectJs, /if \(previousScrollTop\) menu\.scrollTop = previousScrollTop;/);
     assert.match(appJs, /const selectScrollTop = filter\.multiple[\s\S]*?filter\.closest\('\.custom-select'\)\?\.dataset\.customSelectScrollTop/);
     assert.match(appJs, /reopenSelectId: filter\.multiple \? filter\.id : '',\s*selectScrollTop,/);
-    assert.match(appJs, /function restoreFocus\(focusId, reopenSelectId = '', selectScrollTop = 0, searchInputState = null\)[\s\S]*const menu = wrapper\.querySelector\('\[data-custom-select-menu\]'\);\s*if \(menu\) menu\.scrollTop = selectScrollTop;/);
+    assert.match(appJs, /function restoreFocus\(\{ focusId, reopenSelectId, selectScrollTop = 0, selectActiveValue, searchInputState \}\)[\s\S]*wrapper\.dataset\.customSelectActiveValue = selectActiveValue;[\s\S]*const menu = wrapper\.querySelector\('\[data-custom-select-menu\]'\);\s*if \(menu\) menu\.scrollTop = selectScrollTop;/);
 });
 
 test('索引夹层下拉菜单统一靠右弹出且移动端重置不聚焦搜索框', () => {
@@ -241,8 +241,22 @@ test('索引夹层分段按钮具备拟物化层次', () => {
     assert.match(journalCss, /\.index-segment::after/);
     assert.match(journalCss, /\.index-segment-active::before/);
     assert.match(journalCss, /\.index-segment:active/);
-    assert.match(journalCss, /inset 0 1px 0 rgba\(255, 255, 255/);
-    assert.match(journalCss, /0 7px 0 rgba\(121, 84, 43/);
+    assert.match(journalCss, /\.index-segment\s*{[^}]*box-shadow: inset 0 1px #fffaf0, 0 2px #b3986c, var\(--shadow-contact\);/);
+    assert.match(journalCss, /\.index-segment:active\s*{[^}]*transition-duration: var\(--press-duration\);[^}]*box-shadow: inset 0 2px 4px [^,]+, 0 1px #fff2da;/);
+    assert.match(journalCss, /\.index-segment-active\s*{[^}]*var\(--leather-grain\)[^}]*box-shadow: inset 1px 3px 5px/);
+    assert.match(journalCss, /\.index-segment:active:not\(\.index-segment-active\)\s*{ transform: translateY\(var\(--press-depth\)\);/);
+});
+
+test('按钮按程、清除按钮占位、上下展开方向和减少动态效果保持一致', () => {
+    assert.match(journalCss, /:active:where\(:not\(:disabled\)\)\s*{[^}]*transition-duration: var\(--press-duration\);[^}]*box-shadow: inset/);
+    assert.match(journalCss, /\.paper-button:disabled\s*{[^}]*color: #6b5947;[^}]*transition: none;/);
+    assert.match(journalCss, /\.search-field \{ padding-right: 42px; \}/);
+    assert.match(journalCss, /\.search-clear\s*{[^}]*position: absolute;[^}]*width: 44px;[^}]*height: 44px;/);
+    assert.match(journalCss, /\.record-editor-autocomplete-menu\s*{[^}]*transform-origin: top center;[^}]*display 140ms allow-discrete/);
+    assert.match(journalCss, /\.is-open-upward > :is\(\.custom-select-menu, \.record-editor-autocomplete-menu\) { transform-origin: bottom center; }/);
+    assert.match(journalCss, /@starting-style\s*{\s*:is\(\.custom-select-menu, \.record-editor-autocomplete-menu\):not\(\[hidden\]\) { opacity: 0; scale: 1 \.975; }/);
+    assert.match(journalCss, /@media \(prefers-reduced-motion: reduce\)\s*{\s*\.custom-select-menu, \.record-editor-autocomplete-menu { transition: none !important; scale: none !important;/);
+    assert.match(recordEditorJs, /function showAutocomplete\(input\)[\s\S]*?updateCustomSelectPlacement\(wrapper\);/);
 });
 
 test('记录特征标签扣除按钮阴影后上边距略大于下边距', () => {

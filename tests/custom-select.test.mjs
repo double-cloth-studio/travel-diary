@@ -250,3 +250,60 @@ test('打开的菜单按滚动容器可用宽度定位，排除边框与滚动�
     assert.equal(menu.style.left, '-11px');
     assert.equal(menu.style.maxHeight, '272px');
 });
+
+test('软键盘挤压可视区时，上拉菜单与编辑建议都留在可见纸面内', t => {
+    const { wrapper, trigger, menu } = createSelectFixture(t);
+    globalThis.window.visualViewport = { width: 224, height: 300, offsetTop: 70, offsetLeft: 25 };
+    trigger.getBoundingClientRect = () => ({ top: 288, bottom: 328, left: 120, right: 340, width: 220 });
+    trigger.emit('click');
+    assert.ok(wrapper.classList.contains('is-open-upward'));
+    assert.equal(menu.style.maxHeight, '202px');
+    assert.equal(menu.style.width, '208px');
+    assert.equal(menu.style.left, '13px');
+    wrapper.querySelector = selector => ({
+        '[data-editor-autocomplete]': trigger,
+        '[data-editor-autocomplete-menu]': menu
+    })[selector];
+    globalThis.window.visualViewport.height = 560;
+    customSelect.updateCustomSelectPlacement(wrapper);
+    assert.ok(wrapper.classList.contains('is-open-downward'));
+    assert.equal(menu.style.maxHeight, '272px');
+});
+
+test('多选的原生值、取消勾选后的键盘位置和滚动位置独立保持，禁用时立即收回', t => {
+    const { wrapper, trigger, menu } = createSelectFixture(t);
+    const select = wrapper.querySelector('select');
+    select.multiple = true;
+    select.required = true;
+    select.dispatchEvent = event => select.emit(event.type);
+    for (const value of ['甲', '乙', '丙']) {
+        select.options.push({ value, textContent: value, selected: value !== '乙', disabled: value === '乙' });
+    }
+    select.options[0].selected = false;
+    Object.defineProperty(select, 'selectedOptions', { get: () => select.options.filter(o => o.selected) });
+    customSelect.enhanceCustomSelect(select);
+    assert.equal(trigger.getAttribute('aria-required'), 'true');
+    assert.equal(menu.getAttribute('aria-multiselectable'), 'true');
+    trigger.emit('click');
+    menu.scrollTop = 60;
+    assert.equal(trigger.getAttribute('aria-activedescendant'), menu.children[1].id);
+    trigger.emit('keydown', { key: ' ' });
+    assert.deepEqual(select.selectedOptions.map(o => o.value), ['丙']);
+    assert.equal(menu.scrollTop, 60);
+    assert.ok(menu.children[1].classList.contains('is-active'));
+    const value = wrapper.dataset.customSelectActiveValue;
+    assert.equal(value, '甲');
+    trigger.emit('keydown', { key: 'Escape' });
+    assert.equal(wrapper.dataset.customSelectActiveValue, undefined);
+    wrapper.dataset.customSelectActiveValue = value;
+    trigger.emit('click');
+    assert.ok(menu.children[1].classList.contains('is-active'));
+    trigger.emit('keydown', { key: 'ArrowDown' });
+    assert.equal(trigger.getAttribute('aria-activedescendant'), menu.children[3].id);
+    select.disabled = true;
+    customSelect.enhanceCustomSelect(select);
+    assert.equal(menu.hidden, true);
+    assert.equal(trigger.disabled, true);
+    assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+    assert.equal(wrapper.dataset.customSelectActiveValue, undefined);
+});

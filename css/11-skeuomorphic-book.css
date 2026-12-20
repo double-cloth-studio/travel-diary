@@ -711,51 +711,6 @@
 .preface-transfer-status { margin: 0; color: var(--stamp); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
 .preface-transfer-status:empty { display: none; }
 
-.paper-page .paper-button,
-.paper-page .ribbon-back {
-    border: 1px solid var(--metal-edge);
-    border-radius: 5px;
-    color: #513824;
-    background: var(--control-face);
-    box-shadow: var(--control-shadow);
-    text-shadow: 0 1px #fff8e6;
-    transition: filter 160ms, transform 160ms, box-shadow 160ms;
-}
-
-.paper-page .paper-button:hover,
-.paper-page .ribbon-back:hover {
-    color: #452c1b;
-    border-color: #805b31;
-    background: var(--control-face);
-    box-shadow: var(--control-shadow);
-    filter: brightness(1.06);
-    transform: translateY(-1px);
-}
-
-.paper-page .paper-button:active,
-.paper-page .ribbon-back:active {
-    transform: translateY(2px);
-    box-shadow: inset 0 2px 4px #4c301a40, 0 1px #fff7df;
-}
-
-.paper-page .paper-button:disabled { opacity: .45; filter: grayscale(.6); transform: none; }
-
-.paper-page .sheet-delete-button { color: #8b3228; }
-
-.ink-field {
-    display: flex;
-    align-items: center;
-    min-height: 44px;
-    padding: 0 10px;
-    border: 1px solid #aa8961;
-    border-radius: 9px;
-    background: linear-gradient(#dcc7a573, #fff8e4 27%, #f7ecd4);
-    box-shadow: inset 0 2px 5px #644b2938, inset 0 0 0 3px #fff8df96, 0 1px 0 #fff9e9, 0 2px 3px #60432024;
-}
-
-.ink-field:focus-within { border-color: #8c6d41; box-shadow: inset 0 2px 4px #644b2926, 0 0 0 3px #ae895128; }
-.ink-field input { flex: 1; width: 0; min-width: 0; background: transparent; }
-.ink-field .search-clear { flex-shrink: 0; }
 .search-field::before {
     content: '';
     flex: 0 0 20px;
@@ -771,7 +726,7 @@
     content: '';
     position: absolute;
     left: 34px;
-    top: 29px;
+    top: calc(50% + 7px);
     width: 8px;
     height: 3px;
     border-radius: 2px;
@@ -937,7 +892,6 @@ body[data-route="ledger"] .paper-page-left::-webkit-scrollbar-track-piece {
 }
 .ledger-feature-filters:focus { outline: none; }
 .ledger-feature-filters:focus-visible { outline: 2px solid #9b6e42; outline-offset: 8px; }
-.ink-field input::placeholder { color: var(--ink-soft); opacity: 1; }
 .index-filter-field > span,
 .index-filter-section > .field-label { color: var(--ink-soft); }
 .empty-note,
@@ -991,23 +945,7 @@ body[data-route="ledger"] .paper-page-left::-webkit-scrollbar-track-piece {
         background: #ddc8a014;
     }
 }
-.paper-page .entry-book-index .entry-book-back {
-    display: inline-flex;
-    align-items: center;
-    width: fit-content;
-    min-height: 38px;
-    padding: 8px 12px;
-    border: 1px solid #8e714b;
-    border-radius: 5px;
-    background: var(--control-face);
-    font-size: 14px;
-}
-.paper-page .entry-book-index .entry-book-back:hover,
-.paper-page .entry-book-index .entry-book-back:focus-visible {
-    padding: 8px 12px;
-    border-color: #795b36;
-    background: var(--control-face);
-}
+.paper-page .entry-book-index .entry-book-back { font-size: 14px; }
 .entry-book-heading {
     display: grid;
     container-type: inline-size;
@@ -1626,19 +1564,14 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
         text-shadow: 0 1px #fff8e6;
         font-weight: 700;
         transform: none;
-        transition: filter 160ms, transform 160ms, box-shadow 160ms;
     }
-    .paper-page-right.context-panel .index-segment-active:hover {
-        color: #452c1b;
-        border-color: #805b31;
-        background: var(--control-face);
-        box-shadow: var(--control-shadow);
-        filter: brightness(1.06);
-        transform: translateY(-1px);
-    }
-    .paper-page-right.context-panel .index-segment-active:active {
-        transform: translateY(2px);
+    .paper-page-right.context-panel .index-segment-active::before { background: var(--brass-300); }
+    .paper-page-right.context-panel .index-segment:active {
+        transition-duration: var(--press-duration);
         box-shadow: inset 0 2px 4px #4c301a40, 0 1px #fff7df;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+        .paper-page-right.context-panel .index-segment:active { transform: translateY(var(--press-depth)); }
     }
     .preface-profile-page { gap: 22px; }
     .preface-heading { padding-bottom: 13px; }
@@ -1760,33 +1693,21 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
 /* 离散显隐与透明度一起过渡；旧浏览器保留原有即时显隐。 */
 @supports (transition-behavior: allow-discrete) {
     dialog.entry-sheet,
-    dialog.entry-sheet::backdrop,
-    .custom-select-menu,
-    .record-editor-autocomplete-menu {
+    dialog.entry-sheet::backdrop {
         opacity: 0;
         transition: opacity 160ms ease-out, translate 160ms ease-out,
             display 160ms allow-discrete, overlay 160ms allow-discrete;
     }
     dialog.entry-sheet { translate: 0 8px; pointer-events: none; }
     dialog.entry-sheet[open] { pointer-events: auto; }
-    .custom-select-menu[hidden],
-    .record-editor-autocomplete-menu[hidden] { pointer-events: none; }
     dialog.entry-sheet[open],
-    dialog.entry-sheet[open]::backdrop,
-    .custom-select-menu:not([hidden]),
-    .record-editor-autocomplete-menu:not([hidden]) {
+    dialog.entry-sheet[open]::backdrop {
         opacity: 1;
         translate: 0 0;
         transition-duration: 220ms;
     }
-    .custom-select-menu,
-    .record-editor-autocomplete-menu { translate: 0 -4px; }
-    .is-open-upward .custom-select-menu { translate: 0 4px; }
-    .is-open-upward .custom-select-menu:not([hidden]) { translate: 0 0; }
     @starting-style {
-        dialog.entry-sheet[open],
-        .custom-select-menu:not([hidden]),
-        .record-editor-autocomplete-menu:not([hidden]) { opacity: 0; translate: 0 6px; }
+        dialog.entry-sheet[open] { opacity: 0; translate: 0 8px; }
         dialog.entry-sheet[open]::backdrop { opacity: 0; }
     }
     @media (max-width: 760px) {
@@ -1807,7 +1728,6 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
 }
 @media (prefers-reduced-motion: reduce) {
     dialog.entry-sheet, dialog.entry-sheet::backdrop,
-    .custom-select-menu, .record-editor-autocomplete-menu,
     .paper-page-right.context-panel { transition: none !important; translate: none !important; }
 }
 
@@ -1823,14 +1743,11 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
     overflow-wrap: anywhere;
 }
 
-.custom-select-menu { min-width: 0; }
-.custom-select-menu > [aria-disabled="true"] { opacity: .55; cursor: default; }
-.custom-select-trigger:disabled { opacity: .6; cursor: default; }
-
 body.media-viewer-open { overflow: hidden; }
 
 @media (max-width: 760px), (pointer: coarse) {
     .custom-select-trigger,
+    .index-filter-field .custom-select-trigger,
     .custom-select-menu > [role="option"],
     .record-editor-autocomplete-menu > [role="option"],
     .year-bookmark,

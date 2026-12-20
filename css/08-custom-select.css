@@ -28,29 +28,34 @@
     width: 100%;
     min-height: 42px;
     padding: 10px 38px 10px 12px;
-    border: 1px solid rgba(78, 51, 27, 0.24);
-    border-radius: 3px;
+    border: 1px solid #b3976d;
+    border-radius: 4px;
     color: var(--ink);
-    background:
-        linear-gradient(180deg, rgba(255, 255, 255, 0.48), rgba(232, 208, 164, 0.22)),
-        rgba(255, 246, 222, 0.64);
-    box-shadow: inset 0 1px 3px rgba(58, 34, 15, 0.08);
+    background: linear-gradient(#e8d7ba77, transparent 35%), var(--paper-grain), #fff7e2bd;
+    box-shadow: inset 1px 2px 3px #5e381619, 0 1px #fff9eb;
     font: inherit;
     line-height: 1.3;
     text-align: left;
     cursor: pointer;
     outline: none;
-    transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+    transition: border-color var(--release-duration), box-shadow var(--release-duration);
 }
 
-.custom-select-trigger:hover,
+@media (hover: hover) and (pointer: fine) {
+    .custom-select-trigger:hover:enabled { border-color: #93693a; }
+}
+
 .custom-select-trigger:focus-visible,
 .custom-select.is-open .custom-select-trigger {
-    border-color: rgba(143, 91, 42, 0.48);
-    background:
-        linear-gradient(180deg, rgba(255, 255, 255, 0.56), rgba(232, 208, 164, 0.26)),
-        rgba(255, 248, 229, 0.76);
-    box-shadow: inset 0 1px 3px rgba(58, 34, 15, 0.08), 0 0 0 3px rgba(183, 138, 69, 0.16);
+    border-color: #815535;
+    box-shadow: inset 1px 2px 3px #5e38161c, var(--ring);
+}
+
+.custom-select-trigger:disabled {
+    cursor: not-allowed;
+    background: #ebe0cb;
+    color: #695542;
+    box-shadow: none;
 }
 
 .custom-select-trigger > [data-custom-select-label] {
@@ -72,6 +77,7 @@
     border-right: 2px solid rgba(88, 56, 28, 0.78);
     border-bottom: 2px solid rgba(88, 56, 28, 0.78);
     pointer-events: none;
+    transform-origin: center;
     transform: translateY(-65%) rotate(45deg);
     transition: transform 0.16s ease, border-color 0.16s ease;
 }
@@ -105,22 +111,17 @@
     z-index: 40;
     display: grid;
     width: 100%;
-    min-width: min(320px, calc(100vw - 48px));
-    max-width: calc(100vw - 48px);
+    min-width: 0;
+    max-width: calc(100vw - 16px);
     max-height: 272px;
     overflow-y: auto;
     overscroll-behavior: contain;
     padding: 8px;
-    border: 1px solid rgba(91, 60, 30, 0.2);
-    border-radius: 10px 16px 16px 10px;
+    border: 1px solid #a7875e;
+    border-radius: 3px 6px 6px 3px;
     color: var(--ink);
-    background:
-        linear-gradient(180deg, rgba(255, 253, 242, 0.98), rgba(249, 239, 210, 0.98)),
-        url("../assets/textures/paper-grain.png");
-    box-shadow:
-        0 2px 0 rgba(255, 255, 255, 0.72) inset,
-        0 14px 24px rgba(60, 36, 16, 0.2),
-        0 4px 7px rgba(60, 36, 16, 0.1);
+    background: var(--paper-grain), linear-gradient(162deg, #fffbed, #f7ebd0);
+    box-shadow: inset 1px 1px #fffef5, 0 2px #ceb589, var(--shadow-lift);
     touch-action: pan-y;
     -webkit-overflow-scrolling: touch;
 }
@@ -129,10 +130,33 @@
     inset: auto 0 calc(100% + 8px);
 }
 
-.ledger-feature-filters .custom-select-menu,
-.media-filters .custom-select-menu {
-    min-width: 0;
-    max-width: none;
+.record-editor-autocomplete.is-open-upward .record-editor-autocomplete-menu {
+    inset: auto 0 calc(100% + 8px);
+}
+
+/* 先测量可见菜单，再决定向上或向下。转轴独立于首帧，测量不会触发反向位移。 */
+@supports (transition-behavior: allow-discrete) {
+    .custom-select-menu,
+    .record-editor-autocomplete-menu {
+        opacity: 0;
+        transform-origin: top center;
+        scale: 1 .975;
+        transition: opacity 140ms ease-out, scale 140ms ease-out, display 140ms allow-discrete;
+    }
+    .is-open-upward > :is(.custom-select-menu, .record-editor-autocomplete-menu) { transform-origin: bottom center; }
+    :is(.custom-select-menu, .record-editor-autocomplete-menu)[hidden] { pointer-events: none; }
+    :is(.custom-select-menu, .record-editor-autocomplete-menu):not([hidden]) {
+        opacity: 1;
+        scale: none;
+        transition-duration: 180ms;
+    }
+    @starting-style {
+        :is(.custom-select-menu, .record-editor-autocomplete-menu):not([hidden]) { opacity: 0; scale: 1 .975; }
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .custom-select-menu, .record-editor-autocomplete-menu { transition: none !important; scale: none !important; }
 }
 
 .custom-select-menu[hidden],
@@ -197,10 +221,12 @@
     transition: none !important;
 }
 
-.custom-select-menu > [role="option"]:hover,
-.record-editor-autocomplete-menu > [role="option"]:hover {
-    color: var(--stamp);
-    background: rgba(143, 53, 39, 0.07);
+@media (hover: hover) and (pointer: fine) {
+    .custom-select-menu > [role="option"]:where(:not([aria-disabled="true"])):hover,
+    .record-editor-autocomplete-menu > [role="option"]:hover {
+        color: var(--stamp);
+        background: #8f352712;
+    }
 }
 
 .custom-select-menu > [role="option"][aria-selected="true"],
@@ -215,6 +241,14 @@
     background: rgba(143, 53, 39, 0.1);
 }
 
+.custom-select-menu > [role="option"].is-active,
+.record-editor-autocomplete-menu > [role="option"].is-active {
+    outline: 1px solid var(--stamp);
+    outline-offset: -2px;
+}
+
+.custom-select-menu > [role="option"][aria-disabled="true"] { color: #695542; cursor: not-allowed; }
+.custom-select-menu > [role="option"][hidden],
 .record-editor-autocomplete-menu > [role="option"][hidden] { display: none; }
 
 .record-editor .custom-select {
@@ -223,41 +257,10 @@
     font-size: inherit;
 }
 
-.record-editor .custom-select-trigger {
-    min-height: 42px;
-    padding: 10px 40px 10px 10px;
-    border-color: var(--hairline);
-    border-radius: 5px;
-    background: rgba(255, 251, 235, 0.5);
-    box-shadow: none;
-}
-
-.record-editor .custom-select-trigger:hover,
-.record-editor .custom-select-trigger:focus-visible,
-.record-editor .custom-select.is-open .custom-select-trigger {
-    border-color: rgba(143, 91, 42, 0.52);
-    background: rgba(255, 251, 235, 0.78);
-    box-shadow: 0 0 0 3px rgba(183, 138, 69, 0.15);
-}
+.record-editor .custom-select-trigger { padding-inline: 10px 40px; }
 
 .index-filter-field .custom-select-trigger {
     min-height: 38px;
     padding: 8px 34px 8px 10px;
     font: 12px/1.3 var(--font-code);
-}
-
-@media (max-width: 540px) {
-    .custom-select-menu,
-    .record-editor-autocomplete-menu {
-        width: calc(100vw - 80px);
-        min-width: 0;
-        max-width: none;
-    }
-
-    .record-editor-grid > label:nth-child(even) .custom-select-menu,
-    .record-editor-grid > label:nth-child(even) .record-editor-autocomplete-menu,
-    .index-filter-field:nth-child(even) .custom-select-menu {
-        right: 0;
-        left: auto;
-    }
 }

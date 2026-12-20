@@ -22,6 +22,7 @@ function closeCustomSelect(wrapper) {
     wrapper.classList.remove('is-open');
     trigger.setAttribute('aria-expanded', 'false');
     menu.hidden = true;
+    delete wrapper.dataset.customSelectActiveValue;
     getOptions(wrapper).forEach(option => option.classList.remove('is-active'));
     trigger.removeAttribute('aria-activedescendant');
 }
@@ -36,13 +37,17 @@ function getCustomSelectBoundary(wrapper) {
     return document.documentElement;
 }
 
-function updateCustomSelectPlacement(wrapper) {
-    const trigger = wrapper.querySelector('[data-custom-select-trigger]');
-    const menu = wrapper.querySelector('[data-custom-select-menu]');
+export function updateCustomSelectPlacement(wrapper) {
+    const trigger = wrapper.querySelector('[data-custom-select-trigger]') || wrapper.querySelector('[data-editor-autocomplete]');
+    const menu = wrapper.querySelector('[data-custom-select-menu]') || wrapper.querySelector('[data-editor-autocomplete-menu]');
     if (!trigger || !menu || menu.hidden || !trigger.getClientRects().length) return;
 
     const boundary = getCustomSelectBoundary(wrapper);
     const triggerRect = trigger.getBoundingClientRect();
+    const wrapperLeft = wrapper.getBoundingClientRect().left;
+    const viewport = window.visualViewport;
+    const top = viewport?.offsetTop ?? 0;
+    const left = viewport?.offsetLeft ?? 0;
     const bounds = boundary === document.documentElement ? null : boundary.getBoundingClientRect();
     const boundaryRect = boundary === document.documentElement
         ? { top: 0, right: window.innerWidth, bottom: window.innerHeight, left: 0 }
@@ -54,14 +59,14 @@ function updateCustomSelectPlacement(wrapper) {
         };
     const usesBoundedMenu = Boolean(wrapper.closest('.ledger-feature-filters, .media-filters'));
     const gap = 8;
-    const visibleTop = Math.max(8, boundaryRect.top);
-    const visibleBottom = Math.min(window.innerHeight - 8, boundaryRect.bottom);
+    const visibleTop = Math.max(top + 8, boundaryRect.top);
+    const visibleBottom = Math.min(top + (viewport?.height ?? window.innerHeight) - 8, boundaryRect.bottom);
     const spaceBelow = Math.max(0, visibleBottom - triggerRect.bottom - gap);
     const spaceAbove = Math.max(0, triggerRect.top - visibleTop - gap);
 
     {
-        const boundaryLeft = Math.max(8, boundaryRect.left + 8);
-        const boundaryRight = Math.min(window.innerWidth - 8, boundaryRect.right - 8);
+        const boundaryLeft = Math.max(left + 8, boundaryRect.left + 8);
+        const boundaryRight = Math.min(left + (viewport?.width ?? window.innerWidth) - 8, boundaryRect.right - 8);
         const preferredWidth = usesBoundedMenu ? Math.min(320, Math.max(240, triggerRect.width)) : Math.max(240, triggerRect.width);
         const menuWidth = Math.max(0, Math.min(preferredWidth, boundaryRight - boundaryLeft));
         const alignsRight = usesBoundedMenu;
@@ -69,7 +74,7 @@ function updateCustomSelectPlacement(wrapper) {
             ? Math.min(Math.max(triggerRect.right - menuWidth, boundaryLeft), boundaryRight - menuWidth)
             : Math.min(Math.max(triggerRect.left, boundaryLeft), boundaryRight - menuWidth);
         menu.style.width = `${menuWidth}px`;
-        menu.style.left = `${menuLeft - wrapper.getBoundingClientRect().left}px`;
+        menu.style.left = `${menuLeft - wrapperLeft}px`;
         menu.style.right = 'auto';
     }
 
@@ -97,7 +102,10 @@ function openCustomSelect(wrapper, activeIndex = -1) {
     menu.hidden = false;
     updateCustomSelectPlacement(wrapper);
     trigger.setAttribute('aria-expanded', 'true');
-    const selected = activeIndex >= 0 ? activeIndex : options.findIndex(option => option.getAttribute('aria-selected') === 'true');
+    // 多选会重绘整个筛选面板。取消勾选后仍要停在本次操作的选项。
+    const restored = wrapper.dataset.customSelectActiveValue;
+    const cursor = activeIndex >= 0 ? activeIndex : options.findIndex(option => option.dataset.customSelectValue === restored);
+    const selected = cursor >= 0 ? cursor : options.findIndex(option => option.getAttribute('aria-selected') === 'true');
     options.forEach(option => option.classList.remove('is-active'));
     if (selected >= 0) {
         const option = options[selected];
@@ -113,7 +121,11 @@ function renderCustomSelect(wrapper) {
     const menu = wrapper.querySelector('[data-custom-select-menu]');
     if (!select || !triggerLabel || !menu) return;
     const trigger = wrapper.querySelector('[data-custom-select-trigger]');
-    if (trigger) trigger.disabled = select.disabled;
+    if (trigger) {
+        trigger.disabled = select.disabled;
+        trigger.setAttribute('aria-required', String(Boolean(select.required)));
+        if (select.disabled) closeCustomSelect(wrapper);
+    }
     wrapper.classList.toggle('is-multiple', select.multiple);
     if (select.multiple) menu.setAttribute('aria-multiselectable', 'true');
     else menu.removeAttribute('aria-multiselectable');
@@ -130,6 +142,10 @@ function renderCustomSelect(wrapper) {
         option.setAttribute('aria-disabled', String(nativeOption.disabled || nativeOption.parentElement?.disabled || false));
         option.hidden = nativeOption.hidden;
         option.textContent = nativeOption.textContent;
+        if (!menu.hidden && nativeOption.value === wrapper.dataset.customSelectActiveValue) {
+            option.classList.add('is-active');
+            trigger.setAttribute('aria-activedescendant', option.id);
+        }
         menu.append(option);
     });
     const selected = [...select.selectedOptions].filter(option => option.value !== 'all');
@@ -157,7 +173,7 @@ function selectCustomOption(wrapper, option) {
                 allOption.selected = true;
             }
         }
-        renderCustomSelect(wrapper);
+        wrapper.dataset.customSelectActiveValue = nativeOption.value;
         select.dispatchEvent(new Event('change', { bubbles: true }));
         trigger?.focus({ preventScroll: true });
         return;
@@ -225,6 +241,7 @@ function enhanceCustomSelect(select) {
     menu.className = 'custom-select-menu';
     menu.dataset.customSelectMenu = '';
     menu.setAttribute('role', 'listbox');
+    menu.setAttribute('aria-label', accessibleLabel);
     menu.tabIndex = -1;
     if (select.multiple) menu.setAttribute('aria-multiselectable', 'true');
     menu.hidden = true;
@@ -317,10 +334,12 @@ function enhanceCustomSelect(select) {
 
 function updateCustomSelectPlacements() {
     if (placementUpdateFrame) return;
-    if (!document.querySelectorAll('[data-custom-select].is-open').length) return;
+    if (!document.querySelectorAll('[data-custom-select].is-open').length
+        && !document.querySelectorAll('.record-editor-autocomplete.is-open').length) return;
     placementUpdateFrame = requestAnimationFrame(() => {
         placementUpdateFrame = 0;
         document.querySelectorAll('[data-custom-select].is-open').forEach(updateCustomSelectPlacement);
+        document.querySelectorAll('.record-editor-autocomplete.is-open').forEach(updateCustomSelectPlacement);
     });
 }
 
@@ -333,6 +352,8 @@ function bindDocumentEvents() {
     });
     document.addEventListener('scroll', updateCustomSelectPlacements, { passive: true, capture: true });
     window.addEventListener('resize', updateCustomSelectPlacements, { passive: true });
+    window.visualViewport?.addEventListener('resize', updateCustomSelectPlacements, { passive: true });
+    window.visualViewport?.addEventListener('scroll', updateCustomSelectPlacements, { passive: true });
 }
 
 export function enhanceCustomSelects(root = document) {

@@ -3,10 +3,6 @@
  * 这一层负责统一比例、层级与响应式呈现，并保留前序文件中的业务组件和翻页逻辑。
  */
 
-.paper-button {
-    border-radius: 2px;
-}
-
 /* 路线页右页专注于筛选，概览内容统一归入“日记归档”。 */
 .ledger-feature-filters {
     container: ledger-filters / inline-size;
@@ -14,38 +10,6 @@
     gap: 16px;
     min-height: 100%;
 }
-
-/* 统一书页内控件：不再用厚重渐变与悬浮卡片模拟网页按钮。 */
-.paper-page .paper-button,
-.paper-page .ribbon-back {
-    min-height: 38px;
-    padding: 8px 12px;
-    border: 1px solid rgba(92, 58, 37, 0.2);
-    border-radius: 2px;
-    color: var(--ink-soft);
-    background: rgba(255, 253, 245, 0.26);
-    box-shadow: none;
-    font-size: 13px;
-    transition: color 160ms ease, border-color 160ms ease, background 160ms ease, transform 160ms ease;
-}
-
-.paper-page .paper-button:hover,
-.paper-page .paper-button:focus-visible,
-.paper-page .ribbon-back:hover,
-.paper-page .ribbon-back:focus-visible {
-    color: var(--stamp);
-    border-color: rgba(155, 61, 46, 0.34);
-    background: rgba(155, 61, 46, 0.045);
-    box-shadow: none;
-    transform: translateY(-1px);
-}
-
-.paper-page .paper-button:active,
-.paper-page .ribbon-back:active { box-shadow: none; transform: translateY(0); }
-
-.paper-page .paper-button:disabled { background: transparent; box-shadow: none; opacity: 0.38; }
-
-.paper-page .sheet-delete-button { color: var(--stamp); }
 
 /* 个人主页以开放式档案清单呈现，避免一层卡片再套一层卡片。 */
 .archive-page .page-copy {
@@ -315,24 +279,6 @@
     }
     .ledger-controls { margin: 0 0 12px; }
     .ledger-controls .field-label { display: none; }
-    .ink-field {
-        min-height: 44px;
-        border: 0;
-        border-bottom: 1px solid var(--hairline);
-        border-radius: 0;
-        background: transparent;
-        box-shadow: none;
-    }
-    .ink-field::before {
-        content: "";
-        width: 17px;
-        height: 17px;
-        margin-left: 2px;
-        border: 0;
-        border-radius: 0;
-        background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='10.8' cy='10.8' r='6.8' fill='none' stroke='%238c7868' stroke-width='1.8'/%3E%3Cpath d='m16 16 4 4' fill='none' stroke='%238c7868' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
-        box-shadow: none;
-    }
     .ink-field input { padding-left: 10px; background: transparent; font-size: 13px; }
 
     .ledger-browse-row {
@@ -463,7 +409,7 @@
     .ledger-catalog-tools { margin-bottom: 17px; }
     .ledger-controls { margin: 0 0 12px; }
     .ledger-controls .field-label { display: none; }
-    .ink-field { min-height: 48px; border: 0; border-radius: 24px; background: rgba(93, 72, 55, 0.07); box-shadow: none; }
+    .ink-field { min-height: 48px; }
     .ink-field input { padding-left: 18px; background: transparent; font-size: 14px; }
 
     .mobile-context-toggle {
@@ -551,19 +497,12 @@
         transform: none;
     }
 
-    /* 移动端沿用纸面筛选样式，避免叠加桌面按钮的立体高光与暗角。 */
-    .paper-page-right.context-panel .index-segment::before,
-    .paper-page-right.context-panel .index-segment::after {
-        content: none;
-    }
-
-    .paper-page-right.context-panel .index-segment:hover,
-    .paper-page-right.context-panel .index-segment:focus-visible {
-        color: var(--brass-300);
-        border-color: var(--brass-300);
-        background: rgba(183, 138, 69, 0.08);
-        box-shadow: none;
-        transform: none;
+    @media (hover: hover) and (pointer: fine) {
+        .paper-page-right.context-panel .index-segment:hover {
+            color: var(--brass-300);
+            border-color: var(--brass-300);
+            background: #b78a4514;
+        }
     }
 
     .paper-page-right.context-panel .index-segment:focus-visible {

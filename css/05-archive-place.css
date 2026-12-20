@@ -362,25 +362,10 @@
 }
 
 .ribbon-back {
-    display: inline-flex;
-    align-items: center;
     gap: 7px;
     width: fit-content;
-    min-height: 40px;
     margin-bottom: 22px;
-    padding: 9px 14px 9px 12px;
-    border: 1px solid rgba(143, 53, 39, 0.3);
-    border-radius: 8px;
-    color: var(--stamp);
-    background:
-        linear-gradient(180deg, rgba(255, 250, 229, 0.72), rgba(221, 192, 132, 0.48)),
-        url("../assets/textures/paper-grain.png"),
-        rgba(255, 246, 222, 0.72);
     font-family: var(--font-code);
-    font-size: 14px;
-    font-weight: 700;
-    box-shadow: 0 7px 14px rgba(52, 31, 14, 0.15), inset 0 1px 0 rgba(255, 255, 255, 0.5);
-    transition: transform 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .ribbon-back::before {
@@ -389,19 +374,6 @@
     height: 20px;
     background: currentColor;
     clip-path: polygon(46% 18%, 54% 26%, 34% 46%, 82% 46%, 82% 58%, 34% 58%, 54% 78%, 46% 86%, 12% 52%);
-}
-
-.ribbon-back:hover,
-.ribbon-back:focus-visible {
-    border-color: rgba(143, 53, 39, 0.48);
-    color: #6f271e;
-    box-shadow: 0 10px 18px rgba(52, 31, 14, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.58);
-    transform: translateY(-1px);
-}
-
-.ribbon-back:active {
-    box-shadow: 0 5px 10px rgba(52, 31, 14, 0.15), inset 0 1px 4px rgba(76, 53, 32, 0.18);
-    transform: translateY(0);
 }
 
 .place-records > .journal-label { margin-bottom: 12px; }

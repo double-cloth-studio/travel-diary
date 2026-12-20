@@ -17,7 +17,7 @@ import { createDraftBlob, readRecordSource } from './draft-archive.mjs?v=2.1.157
 import { fetchMediaTime, readMediaTime, sortMediaByTime } from './media-time.mjs?v=2.1.157';
 import { orderMedia } from './media-order.mjs?v=2.1.157';
 import { detectWriterCapability } from './writer-capability.js?v=2.1.157';
-import { enhanceCustomSelects } from './custom-select.js?v=2.1.157';
+import { enhanceCustomSelects, updateCustomSelectPlacement } from './custom-select.js?v=2.1.157';
 import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=2.1.157';
 import { ByteSource, sourceOf } from './zip-stream.mjs';
 import { MAXIMUM_JSON_DRAFT_BYTES, MAXIMUM_RECORD_ARCHIVE_BYTES, MAXIMUM_RECORD_MEDIA_ITEMS } from './file-limits.mjs?v=2.1.157';
@@ -1087,7 +1087,8 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
     }
 
     function showAutocomplete(input) {
-        const menu = input.closest('.record-editor-autocomplete')?.querySelector('[data-editor-autocomplete-menu]');
+        const wrapper = input.closest('.record-editor-autocomplete');
+        const menu = wrapper?.querySelector('[data-editor-autocomplete-menu]');
         if (!menu) return;
         const query = input.name === 'trip_id' ? '' : input.value.trim().toLocaleLowerCase();
         const options = [...menu.querySelectorAll('[role="option"]')];
@@ -1104,7 +1105,8 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         menu.hidden = false;
         input.setAttribute('aria-expanded', 'true');
         input.removeAttribute('aria-activedescendant');
-        input.closest('.record-editor-autocomplete').classList.add('is-open');
+        wrapper.classList.add('is-open');
+        updateCustomSelectPlacement(wrapper);
     }
 
     function selectAutocompleteOption(input, option) {

@@ -1929,7 +1929,6 @@ html:has(.media-manager[open]) { overflow: hidden; }
 .media-manager-filters { display: grid; grid-template-columns: minmax(0, 240px) minmax(0, 1fr); align-items: start; gap: 16px; margin-top: 16px; }
 .media-filter-field { display: grid; min-width: 0; gap: 8px; }
 .media-filter-field .field-label { margin: 0; color: var(--ink-soft); font-size: 12px; line-height: 1.6; }
-.media-manager .custom-select-menu { min-width: 100%; }
 .media-manager .media-filter-hint { margin: 12px 0; font-size: 13px; overflow-wrap: anywhere; }
 .media-manager .media-diary-list .media-file-list { min-height: 0; max-height: none; overflow: visible; }
 .media-manager .media-special-group > .recycle-diary-history > summary { color: var(--ink); background: rgba(145, 66, 44, 0.06); }
@@ -2108,7 +2107,6 @@ dialog.feedback-dialog.entry-sheet {
 .data-import-confirm-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .data-import-confirm-actions .paper-button { min-width: 0; padding-inline: 12px; }
 .data-import-confirm-actions .data-import-confirm-submit { color: var(--paper-50); border-color: rgba(91, 27, 20, 0.52); background: linear-gradient(180deg, #a84a39, #76271e); }
-.data-import-confirm-actions .data-import-confirm-submit:hover { border-color: rgba(91, 27, 20, 0.72); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -3px 8px rgba(58, 13, 9, 0.22), 0 12px 20px rgba(52, 31, 14, 0.2); }
 
 .data-import-success-card { padding: 32px 38px 36px; text-align: center; }
 .data-import-success-seal {
@@ -2132,7 +2130,6 @@ dialog.feedback-dialog.entry-sheet {
 .data-import-success-actions .data-import-success-close,
 .record-delete-dialog-success .record-delete-dialog-close { color: var(--paper-50); border-color: rgba(45, 56, 34, 0.56); background: linear-gradient(180deg, #596747, #35422b); }
 .data-import-success-actions .data-import-success-close:hover,
-.record-delete-dialog-success .record-delete-dialog-close:hover { border-color: rgba(45, 56, 34, 0.78); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 -3px 8px rgba(25, 34, 18, 0.2), 0 12px 20px rgba(52, 31, 14, 0.2); }
 
 .record-delete-dialog-card { padding: 32px 38px 36px; text-align: center; }
 .record-delete-dialog-seal {
@@ -2165,7 +2162,6 @@ dialog.feedback-dialog.entry-sheet {
 .record-delete-dialog-actions[hidden] { display: none; }
 .record-delete-dialog-actions .paper-button { min-width: 0; padding-inline: 12px; }
 .record-delete-dialog-actions .record-delete-dialog-submit { color: var(--paper-50); border-color: rgba(91, 27, 20, 0.52); background: linear-gradient(180deg, #a84a39, #76271e); }
-.record-delete-dialog-actions .record-delete-dialog-submit:hover { border-color: rgba(91, 27, 20, 0.72); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -3px 8px rgba(58, 13, 9, 0.22), 0 12px 20px rgba(52, 31, 14, 0.2); }
 .record-delete-dialog-result .record-delete-dialog-note { margin-bottom: 22px; }
 .record-delete-dialog-result .record-delete-dialog-actions { grid-template-columns: minmax(0, 1fr); }
 .record-delete-dialog-error .record-delete-dialog-close { color: var(--paper-50); border-color: rgba(91, 27, 20, 0.52); background: linear-gradient(180deg, #a84a39, #76271e); }

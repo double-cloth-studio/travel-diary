@@ -477,10 +477,10 @@ test('恢复搜索焦点保留选区，单选排序聚焦可见按钮', t => {
     globalThis.document = { getElementById: id => ({ ledgerSearch: input, ledgerSortButton: sortButton })[id] };
     globalThis.requestAnimationFrame = callback => callback();
     t.after(() => { globalThis.document = previous.document; globalThis.requestAnimationFrame = previous.frame; });
-    app.restoreFocus('ledgerSearch', '', 0, { value: ' axbc ', start: 2, end: 3, direction: 'backward' });
+    app.restoreFocus({ focusId: 'ledgerSearch', searchInputState: { value: ' axbc ', start: 2, end: 3, direction: 'backward' } });
     assert.equal(input.value, ' axbc ');
     assert.deepEqual(calls, ['input', [2, 3, 'backward']]);
-    app.restoreFocus('ledgerSort');
+    app.restoreFocus({ focusId: 'ledgerSort' });
     assert.equal(calls.at(-1), 'sort');
 });
 
@@ -2457,11 +2457,11 @@ test('刷新后的输入控件不被过时的选区回调重写，移动端夹�
     const restore = app.stubContextPanel({ contains: element => element === menu, focus() { focused++; } });
     t.after(() => { globalThis.document = previous.document; globalThis.requestAnimationFrame = previous.frame; restore(); });
     app.focusMobileContextPanel();
-    app.restoreFocus('ledgerSearch', '', 0, { value: '旧搜索词' });
+    app.restoreFocus({ focusId: 'ledgerSearch', searchInputState: { value: '旧搜索词' } });
     input.value = '新的输入';
     nextFrame();
     assert.equal(input.value, '新的输入');
-    app.restoreFocus('ledgerSearch');
+    app.restoreFocus({ focusId: 'ledgerSearch' });
     input.isConnected = false;
     nextFrame();
     assert.equal(focused, 0);
