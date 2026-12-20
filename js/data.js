@@ -168,7 +168,7 @@ export function parseMarkdown(markdown, record = {}) {
     };
 }
 
-function markdownToHtml(markdown) {
+export function markdownToHtml(markdown) {
     if (!markdown) {
         return '';
     }

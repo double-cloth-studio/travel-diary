@@ -470,6 +470,9 @@ test('日记详情通过 Node 服务验证修改与删除', () => {
 test('Markdown 源码高亮层与输入层使用相同字形和滚动槽', () => {
     assert.match(journalCss, /\.record-editor-source-layer pre,\s*\.record-editor-source-layer textarea\s*{[\s\S]*font-weight: 400;[\s\S]*font-synthesis: none;[\s\S]*scrollbar-width: thin;[\s\S]*scrollbar-gutter: stable;/);
     assert.doesNotMatch(journalCss, /\.record-editor-source-layer \.md-(?:marker|fence|heading)[^{]*\{[^}]*font-weight:\s*700/);
+    assert.match(journalCss, /\.record-editor-workbench \.record-editor-preview,\s*\.record-editor-source-layer pre,\s*\.record-editor-source-layer textarea\s*\{[^}]*font: var\(--editor-font-size\)\/1\.8 var\(--font-code\);[^}]*letter-spacing: normal;[^}]*scrollbar-gutter: stable;[^}]*tab-size: 4;/);
+    assert.match(journalCss, /\.record-editor-workbench \{ --editor-font-size: 16px; \}/);
+    assert.match(journalCss, /@media \(forced-colors: active\)\s*\{\s*\.record-editor-source-layer pre \{ visibility: hidden; \}/);
 });
 
 test('全部数据和记录备份导出仅通过认证 API', () => {
@@ -1075,7 +1078,9 @@ test('视频进度条使用原生 range 拖动并在拖动期间暂停自动同�
 test('文件设置在常见手机宽度下改为单列并保持可读字号', () => {
     assert.match(recordEditorJs, /class="record-editor-grid record-editor-files-grid"/);
     assert.match(journalCss, /@media \(max-width: 540px\)[\s\S]*\.record-editor-files-grid\s*{[\s\S]*grid-template-columns: minmax\(0, 1fr\);[\s\S]*gap: 16px;/);
-    assert.match(journalCss, /@media \(max-width: 540px\)[\s\S]*\.record-editor-files input:not\(\[type="file"\]\),[\s\S]*\.record-editor-files textarea\s*{[\s\S]*font-size: 16px;/);
+    assert.match(recordEditorJs, /dialog\.className = 'record-editor entry-sheet'[\s\S]*<details class="record-editor-files">/);
+    assert.match(journalCss, /@media \(max-width: 760px\), \(pointer: coarse\)\s*\{\s*\.record-editor-workbench \{ --editor-font-size: 16px; \}\s*\.record-editor input:not\(\[type="file"\]\),\s*\.record-editor select,\s*\.record-editor textarea \{ font-size: 16px; \}/);
+    assert.doesNotMatch(journalCss, /\.record-editor-files (?:input|textarea)[^{]*\{[^}]*font-size:\s*(?:[0-9]|1[0-5])px/);
 });
 
 test('图片与视频初始居中适配舞台且平移不会完全移出屏幕', () => {

@@ -1,4 +1,4 @@
-import { parseMarkdown, getSafeInlineUrl } from './data.js?v=2.1.157';
+import { markdownToHtml, getSafeInlineUrl } from './data.js?v=2.1.157';
 import { escapeHtml } from './utils.js?v=2.1.157';
 
 export function splitMarkdown(source, fallbackTitle = '') {
@@ -10,12 +10,13 @@ export function splitMarkdown(source, fallbackTitle = '') {
 }
 
 export function previewHtml(markdown, title) {
-    const parsed = parseMarkdown(markdown);
-    return `<h1>${escapeHtml(title)}</h1>${parsed.bodyHtml || '<p><br></p>'}`;
+    // 标题由编辑器单独维护。即使标题为空，也不能把下一行正文当作标题吞掉。
+    const bodyHtml = markdownToHtml(splitMarkdown(markdown).body);
+    return `<h1>${escapeHtml(title)}</h1>${bodyHtml || '<p><br></p>'}`;
 }
 
 function highlightedInline(source) {
-    const token = /(`(?:\\.|[^`\n])+`|\[[^\]\n]*\]\([^\n)]*\)|\*\*[^*\n]+\*\*|__[^_\n]+__|~~[^~\n]+~~|==[^=\n]+==|\*[^*\n]+\*|_[^_\n]+_)/g;
+    const token = /(`(?:\\.|[^`\\\n])+`|\[[^\]\n]*\]\([^\n)]*\)|\*\*[^*\n]+\*\*|__[^_\n]+__|~~[^~\n]+~~|==[^=\n]+==|\*[^*\n]+\*|_[^_\n]+_)/g;
     let output = '';
     let offset = 0;
     for (const match of source.matchAll(token)) {
@@ -31,6 +32,7 @@ function highlightedInline(source) {
 export function highlightMarkdown(source) {
     let inFence = false;
     return source.replace(/\r\n?/g, '\n').split('\n').map(line => {
+        if (!line) return '';
         const fence = line.match(/^(\s*)(```+|~~~+)(.*)$/);
         if (fence) {
             inFence = !inFence;
@@ -45,6 +47,22 @@ export function highlightMarkdown(source) {
         if (list) return `${escapeHtml(list[1])}<span class="md-marker">${escapeHtml(list[2])}</span>${escapeHtml(list[3])}${highlightedInline(list[4])}`;
         return highlightedInline(line);
     }).join('\n');
+}
+
+// 围栏会改变后续行的着色。先按完整语法生成安全标记，再找出真正改变的连续范围。
+// 合并相邻空行，保留末尾的换行，使最后一个空行与输入框的光标位于同一高度。
+export function markdownHighlightChange(source, previous) {
+    const lines = (highlightMarkdown(source) + '\n').match(/[^\n]*\n+/g);
+    let start = 0;
+    while (start < lines.length && lines[start] === previous[start]) start++;
+    let end = previous.length;
+    let nextEnd = lines.length;
+    while (end > start && nextEnd > start && previous[end - 1] === lines[nextEnd - 1]) {
+        end--;
+        nextEnd--;
+    }
+    const html = lines.slice(start, nextEnd).map(line => `<span>${line}</span>`).join('');
+    return { lines, start, end, html };
 }
 
 function escapeMarkdown(text) {
@@ -75,5 +93,6 @@ export function previewToMarkdown(root) {
         if (tag === 'p' || tag === 'div') return '\n\n' + content.trim() + '\n\n';
         return content;
     };
-    return [...root.childNodes].map(walk).join('').replace(/\n{3,}/g, '\n\n').trim();
+    const source = [...root.childNodes].map(walk).join('').replace(/\n{3,}/g, '\n\n').trim();
+    return source === '#' && root.childNodes[0]?.tagName === 'H1' ? '# ' : source;
 }

@@ -1740,8 +1740,6 @@ body.media-viewer-open { overflow: hidden; }
     }
     .photo-viewer-control { min-width: 44px; }
     .journal-shell input,
-    .record-editor input,
-    .record-editor textarea,
     .profile-owner-dialog-input { font-size: 16px; }
 }
 

@@ -15,7 +15,7 @@ import { DRAFT_FORMAT, defaultMarkdownPath, recordSlug } from '../js/record-inpu
 import { createDraftBlob, readRecordSource } from '../js/draft-archive.mjs';
 import { createZip } from './helpers/zip-archive.mjs';
 
-const { highlightMarkdown, splitMarkdown, previewToMarkdown, previewHtml } = await loadBrowserModule(new URL('../js/markdown-editor.js', import.meta.url));
+const { highlightMarkdown, markdownHighlightChange, splitMarkdown, previewToMarkdown, previewHtml } = await loadBrowserModule(new URL('../js/markdown-editor.js', import.meta.url));
 const recordEditorSource = await readFile(new URL('../js/record-editor.js', import.meta.url), 'utf8');
 const { prepareProfilePicture } = await loadBrowserModule(new URL('../js/profile-picture.js', import.meta.url));
 const text = value => ({ nodeType: 3, nodeValue: value, textContent: value });
@@ -127,6 +127,47 @@ test('Markdown 源码高亮转义 HTML 并标记标题、列表、链接和代�
     assert.match(html, /class="md-link">\[链接\]\(note\.md\)<\/span>/);
     assert.match(html, /class="md-code">`&lt;script&gt;`<\/span>/);
     assert.doesNotMatch(html, /<script>/);
+});
+
+test('预览与源码来回编辑时空标题不吃掉首段，也不生成孤立井号', () => {
+    assert.equal(previewHtml('# \n\n首段\n第二行', ''), '<h1></h1><p>首段<br>第二行</p>');
+    assert.equal(previewHtml('# \n\n# 日程', ''), '<h1></h1><p># 日程</p>');
+    const title = element('H1', []);
+    assert.deepEqual(splitMarkdown(previewToMarkdown({ childNodes: [title] }), '旧标题'), { title: '', body: '' });
+    const nodes = [title, element('P', [text('第一段')])];
+    assert.deepEqual(splitMarkdown(previewToMarkdown({ childNodes: nodes })), { title: '', body: '第一段' });
+    assert.equal(previewToMarkdown({ childNodes: [text('#')] }), '\\#');
+});
+
+test('高亮只替换受影响的行，连续空行、围栏、行尾光标与完整着色一致', () => {
+    const check = (text, previous, range) => {
+        const change = markdownHighlightChange(text, previous);
+        const { start, end, lines, html } = change;
+        assert.deepEqual([start, end], range);
+        assert.equal(lines.join(''), highlightMarkdown(text) + '\n');
+        const tag = line => `<span>${line}</span>`;
+        assert.equal(previous.slice(0, start).map(tag).join('') + html + previous.slice(end).map(tag).join(''), lines.map(tag).join(''));
+        assert.doesNotMatch(html, /<script>/);
+        return change;
+    };
+    const before = '# 晚潮\r\n\r\n\r\n湖\r\n<script>\r\n末尾\r\n';
+    const initial = check(before, [], [0, 0]);
+    assert.equal(initial.lines.length, 4);
+    assert.equal(check(before, initial.lines, [4, 4]).html, '');
+    const after = check(before.replace('湖', '湖水🌊'), initial.lines, [1, 2]);
+    const insert = check('# 晚潮\n\n\n湖水🌊\n岸边\n<script>\n末尾\n', after.lines, [2, 2]);
+    const remove = check(before.replace('湖', '湖水🌊'), insert.lines, [2, 3]);
+    assert.equal(remove.html, '');
+    const fence = check('# 晚潮\n\n\n~~~\n<script>\n末尾\n', remove.lines, [1, 4]);
+    assert.match(fence.html, /md-code">&lt;script&gt;/);
+    assert.equal(check('', fence.lines, [0, 4]).html, '<span>\n</span>');
+    assert.equal(markdownHighlightChange('\n'.repeat(3000), []).lines.length, 1);
+});
+
+test('反斜线与未闭合的行内代码保留原文，转义的反引号不提前闭合', () => {
+    const source = '`' + '\\'.repeat(512) + '未闭合';
+    assert.equal(highlightMarkdown(source), source);
+    assert.equal(highlightMarkdown('`a\\`b`'), '<span class="md-code">`a\\`b`</span>');
 });
 
 test('草稿 ZIP 将图片和视频保存为独立文件且兼容旧 ZIP 无损导入', async () => {

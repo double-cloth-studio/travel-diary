@@ -1414,54 +1414,92 @@ dialog.record-editor[open] { display: flex; flex-direction: column; }
     box-shadow: 0 0 0 3px rgba(183, 138, 69, 0.15);
 }
 .record-editor textarea { resize: vertical; line-height: 1.7; }
-.record-editor-workbench { margin: 18px 0 10px; border: 1px solid var(--hairline); border-radius: 6px; overflow: hidden; }
+.record-editor-workbench {
+    --editor-font-size: 15px;
+    margin: 18px 0 10px;
+    border: 1px solid var(--hairline);
+    border-radius: 6px;
+    overflow: hidden;
+    background: #fffbeb80;
+}
 .record-editor-toolbar { display: flex; align-items: center; border-bottom: 1px solid var(--hairline); background: rgba(142, 102, 52, 0.08); }
 .record-editor-toolbar .record-editor-tabs { flex: 1; min-width: 0; border-bottom: 0; background: transparent; }
 .record-editor-toolbar > button { flex-shrink: 0; width: auto; min-height: 36px; margin: 6px; padding: 6px 12px; font-size: 13px; }
 .record-editor-word-count { display: block; padding: 6px 16px; border-top: 1px solid var(--hairline); color: var(--ink-soft); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; background: rgba(142, 102, 52, 0.08); }
 .record-editor-tabs { display: flex; align-items: stretch; gap: 4px; padding: 6px; background: rgba(142, 102, 52, 0.08); border-bottom: 1px solid var(--hairline); }
-.record-editor-tabs button { min-height: 36px; padding: 6px 14px; border: 1px solid transparent; border-radius: 4px; color: var(--ink-soft); background: transparent; cursor: pointer; }
+.record-editor-tabs button { position: relative; min-height: 36px; padding: 6px 14px; border: 1px solid transparent; border-radius: 4px; color: var(--ink-soft); background: transparent; cursor: pointer; }
 .record-editor-tabs button[aria-selected="true"] { color: var(--stamp); background: var(--paper-50); border-color: var(--hairline); box-shadow: 0 2px 4px rgba(78, 48, 19, 0.1); }
-.record-editor-tabs button:hover { background: rgba(255, 251, 235, 0.75); }
+.record-editor-tabs button::after {
+    content: '';
+    position: absolute;
+    inset: auto 12px 2px;
+    height: 2px;
+    background: currentColor;
+    transform: scaleX(0);
+}
+.record-editor-tabs button[aria-selected="true"]::after { transform: scaleX(1); }
+@media (prefers-reduced-motion: no-preference) {
+    .record-editor-tabs button::after { transition: transform var(--release-duration) ease-out; }
+}
+@media (hover: hover) and (pointer: fine) {
+    .record-editor-tabs button:hover { background: #fffbebbf; }
+    .record-editor-formatting button:enabled:hover { background: #8e663415; }
+}
 .record-editor-format { margin: auto 5px auto auto; color: var(--ink-muted); font: 11px var(--font-code); }
-.record-editor-workbench textarea { margin: 0; height: 320px; min-height: 320px; padding: 16px; border: 0; border-radius: 0; font-size: 15px; }
-.record-editor-source-layer { position: relative; height: 320px; background: rgba(255, 251, 235, 0.5); }
+.record-editor-workbench [data-editor-panel] { height: 320px; }
+.record-editor-workbench [data-editor-panel="preview"]:not([hidden]) { display: flex; flex-direction: column; }
+.record-editor-source-layer { position: relative; height: 100%; }
+/* 输入、着色和可编辑预览共用字形度量与滚动槽。只有源码的两层需要逐字重合。 */
+.record-editor-workbench .record-editor-preview,
+.record-editor-source-layer pre,
+.record-editor-source-layer textarea {
+    min-height: 0;
+    margin: 0;
+    padding: 16px;
+    overflow: auto;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    font: var(--editor-font-size)/1.8 var(--font-code);
+    font-weight: 400;
+    font-synthesis: none;
+    font-variant-ligatures: none;
+    letter-spacing: normal;
+    scrollbar-width: thin;
+    scrollbar-gutter: stable;
+    tab-size: 4;
+}
+@supports selector(::-webkit-scrollbar) {
+    .record-editor-workbench .record-editor-preview,
+    .record-editor-source-layer pre,
+    .record-editor-source-layer textarea { scrollbar-width: auto; }
+}
 .record-editor-source-layer pre,
 .record-editor-source-layer textarea {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
-    margin: 0;
-    padding: 16px;
-    overflow: auto;
-    border: 0;
     white-space: pre-wrap;
     overflow-wrap: break-word;
     word-break: normal;
-    font: 14px/1.8 var(--font-code), var(--font-serif);
-    font-weight: 400;
-    font-synthesis: none;
-    scrollbar-width: thin;
-    scrollbar-gutter: stable;
-    tab-size: 4;
 }
-@supports selector(::-webkit-scrollbar) {
-    .record-editor-source-layer pre,
-    .record-editor-source-layer textarea { scrollbar-width: auto; }
-}
-.record-editor-source-layer pre { overflow: hidden; pointer-events: none; color: var(--ink); background: transparent; }
-.record-editor-source-layer pre code { font: inherit; }
+.record-editor-source-layer pre { overflow: hidden; overflow-anchor: none; pointer-events: none; color: var(--ink); }
+.record-editor-source-layer pre code { display: block; font: inherit; font-variant-ligatures: inherit; }
+.record-editor-source-layer pre code > span { display: block; }
 .record-editor-source-layer textarea {
     z-index: 1;
     resize: none;
     color: transparent;
     caret-color: var(--ink);
-    background: transparent;
     -webkit-text-fill-color: transparent;
 }
 .record-editor-source-layer textarea::selection { background: rgba(143, 53, 39, 0.2); }
-.record-editor-source-layer textarea:focus { outline: 2px solid rgba(143, 53, 39, 0.42); outline-offset: -2px; }
+.record-editor-workbench :is([data-editor-source], [data-editor-rich]):focus-visible { outline: 2px solid var(--stamp); outline-offset: -2px; }
+@media (forced-colors: active) {
+    .record-editor-source-layer pre { visibility: hidden; }
+    .record-editor-source-layer textarea { color: CanvasText; -webkit-text-fill-color: currentColor; }
+}
 .record-editor-source-layer .md-marker,
 .record-editor-source-layer .md-fence { color: #9a342d; }
 .record-editor-source-layer .md-heading { color: #71372e; }
@@ -1470,15 +1508,26 @@ dialog.record-editor[open] { display: flex; flex-direction: column; }
 .record-editor-source-layer .md-code { color: #355b39; background: rgba(60, 103, 65, 0.08); }
 .record-editor-source-layer .md-meta { color: var(--ink-muted); }
 .record-editor [hidden] { display: none; }
-.record-editor-preview { height: 278px; min-height: 278px; overflow: auto; padding: 16px; background: rgba(255, 251, 235, 0.5); overflow-wrap: anywhere; outline: none; }
-.record-editor-preview > h1:first-child { margin-top: 0; font-size: 22px; }
+.record-editor-preview { flex: 1; outline: none; }
+.record-editor-preview > h1:first-child { margin: 0 0 .7em; font: 700 1.35em/1.45 var(--font-serif); }
+.record-editor-preview :is(h2, h3, h4, h5, h6) { margin: 1em 0 .4em; font: 600 1.08em/1.55 var(--font-serif); }
+.record-editor-preview h2 { font-size: 1.18em; }
 .record-editor-preview h1:empty::before { content: '日记标题'; color: var(--ink-muted); pointer-events: none; }
 .record-editor-preview[contenteditable="true"] { cursor: text; }
-.record-editor-workbench [data-editor-source] { font-family: var(--font-code), var(--font-serif); font-size: 14px; line-height: 1.8; tab-size: 4; resize: none; }
-.record-editor-formatting { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 42px; padding: 4px 8px; border-bottom: 1px solid var(--hairline); background: rgba(255, 249, 229, 0.5); }
-.record-editor-formatting button { min-height: 32px; padding: 4px 10px; border-radius: 4px; background: transparent; color: var(--ink-soft); cursor: pointer; font-size: 13px; }
-.record-editor-formatting button:hover { background: rgba(142, 102, 52, 0.13); }
+.record-editor-formatting { display: flex; flex-shrink: 0; align-items: center; gap: 2px; min-height: 42px; padding: 4px; border-bottom: 1px solid var(--hairline); }
+.record-editor-formatting button { flex: 0 1 60px; min-width: 0; min-height: 32px; padding: 4px 2px; border-radius: 4px; background: transparent; color: var(--ink-soft); cursor: pointer; font-size: 13px; }
 .record-editor-formatting button:disabled { cursor: default; opacity: 0.5; }
+@media (max-width: 760px), (pointer: coarse) {
+    .record-editor-workbench { --editor-font-size: 16px; }
+    .record-editor input:not([type="file"]),
+    .record-editor select,
+    .record-editor textarea { font-size: 16px; }
+    .record-editor-tabs button,
+    .record-editor-toolbar > button,
+    .record-editor-formatting button { min-height: 44px; }
+    .record-editor-tabs button { padding-inline: 10px; }
+    .record-editor-formatting { gap: 1px; }
+}
 dialog.record-editor.is-body-fullscreen { --editor-page-inset: 28px; inset: 0; width: 100%; max-width: none; height: 100dvh; max-height: none; margin: 0; border: 0; border-radius: 0; box-shadow: none; translate: none; }
 .record-editor.is-body-fullscreen > .record-editor-heading,
 .record-editor.is-body-fullscreen .record-editor-footer,
@@ -1491,7 +1540,6 @@ dialog.record-editor.is-body-fullscreen { --editor-page-inset: 28px; inset: 0; w
 .record-editor.is-body-fullscreen .record-editor-body-section { height: 100%; padding: 0; border: 0; }
 .record-editor.is-body-fullscreen .record-editor-workbench { display: flex; flex-direction: column; height: 100%; margin: 0; border: 0; border-radius: 0; }
 .record-editor.is-body-fullscreen .record-editor-toolbar,
-.record-editor.is-body-fullscreen .record-editor-formatting,
 .record-editor.is-body-fullscreen .record-editor-word-count { flex-shrink: 0; }
 .record-editor.is-body-fullscreen .record-editor-toolbar { padding: env(safe-area-inset-top) max(calc(var(--editor-page-inset) - 6px), env(safe-area-inset-right)) 0 max(calc(var(--editor-page-inset) - 6px), env(safe-area-inset-left)); }
 .record-editor.is-body-fullscreen .record-editor-formatting,
@@ -1501,10 +1549,6 @@ dialog.record-editor.is-body-fullscreen { --editor-page-inset: 28px; inset: 0; w
 .record-editor.is-body-fullscreen .record-editor-source-layer textarea,
 .record-editor.is-body-fullscreen .record-editor-preview { padding: var(--editor-page-inset) max(var(--editor-page-inset), env(safe-area-inset-right)) var(--editor-page-inset) max(var(--editor-page-inset), env(safe-area-inset-left)); }
 .record-editor.is-body-fullscreen [data-editor-panel] { flex: 1; min-height: 0; }
-.record-editor.is-body-fullscreen [data-editor-panel="preview"]:not([hidden]) { display: flex; flex-direction: column; }
-.record-editor.is-body-fullscreen .record-editor-source-layer { height: 100%; }
-.record-editor.is-body-fullscreen [data-editor-source] { min-height: 0; }
-.record-editor.is-body-fullscreen .record-editor-preview { flex: 1; height: auto; min-height: 0; }
 .record-editor-files { margin-top: 24px; border-top: 1px dashed var(--hairline); }
 .record-editor-files summary { padding: 18px 0; cursor: pointer; color: var(--ink-soft); font-size: 17px; }
 .record-editor-files summary > span:last-child { margin-left: 10px; font-size: 12px; color: var(--ink-muted); }
@@ -1522,7 +1566,6 @@ dialog.record-editor.is-body-fullscreen { --editor-page-inset: 28px; inset: 0; w
 
 .record-editor-scroll,
 .record-editor textarea,
-.record-editor-preview,
 .record-editor-status {
     scrollbar-gutter: stable;
 }
@@ -2580,8 +2623,6 @@ dialog.feedback-dialog-with-guide.entry-sheet { width: min(560px, calc(100% - 32
     .record-editor-exports button { flex: 1; padding: 8px 4px; font-size: 12px; }
     .record-editor-files summary > span:last-child { display: block; margin: 6px 0 0 28px; }
     .record-editor-files-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-    .record-editor-files input:not([type="file"]),
-    .record-editor-files textarea { font-size: 16px; }
     .record-editor-upload-zone { gap: 6px 12px; padding: 12px; }
     .media-file-list > li { column-gap: 10px; }
     .media-file-link { gap: 12px; }

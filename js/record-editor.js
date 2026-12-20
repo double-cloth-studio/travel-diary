@@ -1,7 +1,7 @@
 import { createMediaPreview, saveMediaPreview } from './media-preview.mjs?v=2.1.157';
 import { escapeHtml, getMediaFileUrl } from './utils.js?v=2.1.157';
 import { createMediaFileLink, mediaOrderIcon } from './media-file-link.js?v=2.1.157';
-import { highlightMarkdown, splitMarkdown, previewHtml, previewToMarkdown } from './markdown-editor.js?v=2.1.157';
+import { markdownHighlightChange, splitMarkdown, previewHtml, previewToMarkdown } from './markdown-editor.js?v=2.1.157';
 import {
     MAXIMUM_IMAGE_FILE_BYTES,
     MAXIMUM_MEDIA_BATCH_BYTES,
@@ -173,6 +173,8 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
     let originalDerivedLocation = null;
     let derivedPathsActivated = false;
     let bodyView = 'source';
+    let highlightLines = [];
+    let wordCountTimer;
     let bodyFullscreen = false;
     let bodyScrollTop = 0;
     let uploads = [];
@@ -482,6 +484,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         selectedRemovedMedia.clear();
         mediaReferenceEdits.clear();
         bodyView = 'source';
+        highlightLines = [];
         userEditedAutofillFields.clear();
         autoFilledValues.clear();
         userEditedPaths.clear();
@@ -1220,11 +1223,10 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
 
     function updateBodyView(view) {
         bodyView = view;
-        const input = getDraft().input;
+        const input = { title: field('title').value, body: field('body').value };
         const markdown = buildMarkdown(input);
-        if (view === 'preview') {
-            dialog.querySelector('[data-editor-rich]').innerHTML = previewHtml(markdown, input.title);
-        }
+        const preview = view === 'preview' ? dialog.querySelector('[data-editor-rich]') : null;
+        if (preview) preview.innerHTML = previewHtml(markdown, input.title);
         if (view === 'source') {
             dialog.querySelector('[data-editor-source]').value = markdown;
             updateMarkdownHighlight(markdown);
@@ -1235,13 +1237,16 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             button.tabIndex = active ? 0 : -1;
         });
         dialog.querySelectorAll('[data-editor-panel]').forEach(panel => { panel.hidden = panel.dataset.editorPanel !== view; });
-        updateWordCount();
+        updateWordCount(preview);
     }
 
-    function updateWordCount() {
-        const preview = document.createElement('div');
-        // 固定解析用标题，避免空标题的标记被计入正文，并保留正文开头的内容。
-        preview.innerHTML = previewHtml(`# _\n\n${field('body').value}`, field('title').value);
+    function updateWordCount(preview) {
+        clearTimeout(wordCountTimer);
+        if (!preview) {
+            preview = document.createElement('div');
+            // 只剥离这一行标题标记，正文首行也可以以 # 开头。
+            preview.innerHTML = previewHtml(`# \n\n${field('body').value}`, field('title').value);
+        }
         const count = Array.from(preview.textContent.replace(/\s/g, '')).length;
         dialog.querySelector('[data-editor-word-count]').textContent = `${count} 字`;
     }
@@ -1250,13 +1255,25 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         const input = splitMarkdown(source, field('title').value);
         field('title').value = input.title;
         field('body').value = input.body;
-        updateMarkdownHighlight(source);
-        updateWordCount();
+        if (bodyView === 'source') updateMarkdownHighlight(source);
+        // 表单值每次同步。长文连续输入时合并仅用于显示的字数统计，避免反复构建预览。
+        if (source.length > 8000) {
+            clearTimeout(wordCountTimer);
+            wordCountTimer = setTimeout(updateWordCount, 160);
+        } else updateWordCount();
         dirty = true;
     }
 
     function updateMarkdownHighlight(source) {
-        dialog.querySelector('[data-editor-highlight] code').innerHTML = `${highlightMarkdown(source)}\n`;
+        const change = markdownHighlightChange(source, highlightLines);
+        if (change.start === change.end && !change.html) return;
+        const code = dialog.querySelector('[data-editor-highlight] code');
+        const range = document.createRange();
+        range.setStart(code, change.start);
+        range.setEnd(code, change.end);
+        range.deleteContents();
+        if (change.html) range.insertNode(range.createContextualFragment(change.html));
+        highlightLines = change.lines;
     }
 
     function syncPreview() {
@@ -1630,7 +1647,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         }
         if (event.target.closest('[data-editor-upload]') && !saved) dialog.querySelector('[data-editor-photos]').click();
         const view = event.target.closest('[data-editor-view]');
-        if (view) updateBodyView(view.dataset.editorView);
+        if (view && view.dataset.editorView !== bodyView) updateBodyView(view.dataset.editorView);
         if (event.target.closest('[data-editor-download]')) {
             busy = true;
             archivePhase = '正在校验并打包草稿媒体…';
