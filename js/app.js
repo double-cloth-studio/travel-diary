@@ -115,7 +115,7 @@ let photoViewerDialog = null;
 let photoViewerTrigger = null;
 let photoViewerShellWasInert = false;
 let photoGestureState = createPhotoGestureState();
-let photoRotationTimer = null;
+let photoRotationMotion = null;
 let photoViewerFitFrame = null;
 let photoViewerStageResizeObserver = null;
 let photoViewerLoadingTimer = null;
@@ -2113,6 +2113,7 @@ function openPhotoViewer(photos, index = 0, trigger = document.activeElement) {
 function renderPhotoViewer(previewImage) {
     clearPhotoViewerLoading();
     stopObservingPhotoViewerStage();
+    stopPhotoRotation();
     const previousImage = document.querySelector('[data-photo-viewer-image]');
     // 连续切换时复用最后实际显示的节点，保留已解码的图片和适配结果。
     const previousFrame = document.querySelector('[data-photo-viewer-previous]')
@@ -2182,6 +2183,12 @@ function renderPhotoViewer(previewImage) {
     // 只有查看器舞台需要阻止原生滚动，附件页的滚轮交给浏览器合成线程。
     if (!viewer) root.querySelector('[data-photo-viewer-stage]').addEventListener('wheel', handlePhotoWheel, { passive: false });
     const panel = root.querySelector('.photo-viewer-panel');
+    photoViewerState.view = {
+        stage: panel.querySelector('[data-photo-viewer-stage]'),
+        frame: panel.querySelector('[data-photo-viewer-frame]'),
+        media: panel.querySelector('[data-photo-viewer-media]'),
+        zoom: panel.querySelector('[data-photo-viewer-zoom]')
+    };
     if (!panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
     syncViewerFullscreenButton();
     void updatePhotoViewerFileSize(photo, root.querySelector('[data-photo-viewer-size]'));
@@ -2355,7 +2362,7 @@ function closePhotoViewerDialog() {
     photoViewerDialog?.remove();
     photoViewerDialog = null;
     photoGestureState = createPhotoGestureState();
-    clearPhotoRotationTimer();
+    stopPhotoRotation();
     if (refs.shell) refs.shell.inert = photoViewerShellWasInert;
     document.body.classList.remove('media-viewer-open');
     if (photoViewerTrigger?.isConnected) photoViewerTrigger.focus({ preventScroll: true });
@@ -2856,17 +2863,24 @@ function showPhotoAt(index) {
     renderPhotoViewer();
 }
 
-function fitPhotoToStage() {
-    if (!photoViewerState) {
-        return;
-    }
-
-    const stage = getPhotoViewerRoot()?.querySelector('[data-photo-viewer-stage]');
-    const media = getViewerMedia();
-    if (!stage || !media) {
-        return;
-    }
-
+function fitPhotoToStage(onlyIfResized = false) {
+    const view = photoViewerState?.view;
+    if (!view) return;
+    const { stage, media } = view;
+    // 舞台固定在视口内。只在适配时一次读完边框内尺寸和手势参考中心。
+    const rect = stage.getBoundingClientRect();
+    const previous = view.box;
+    const box = {
+        clientWidth: stage.clientWidth,
+        clientHeight: stage.clientHeight,
+        centerX: rect.left + rect.width / 2,
+        centerY: rect.top + rect.height / 2,
+        fullscreen: Boolean(document.fullscreenElement?.contains(stage))
+    };
+    view.box = box;
+    if (onlyIfResized && previous?.clientWidth === box.clientWidth
+        && previous.clientHeight === box.clientHeight && previous.fullscreen === box.fullscreen) return;
+    photoGestureState.wheelStart = null;
     photoViewerState.scale = getInitialPhotoScale(stage, media);
     photoViewerState.initialScale = photoViewerState.scale;
     photoViewerState.translateX = 0;
@@ -2879,7 +2893,7 @@ function schedulePhotoViewerFit() {
     if (photoViewerFitFrame !== null) window.cancelAnimationFrame(photoViewerFitFrame);
     photoViewerFitFrame = window.requestAnimationFrame(() => {
         photoViewerFitFrame = null;
-        fitPhotoToStage();
+        fitPhotoToStage(true);
     });
 }
 
@@ -2906,18 +2920,20 @@ function handlePhotoViewerFullscreenChange() {
 
 function getInitialPhotoScale(stage, media) {
     const { width, height } = getViewerMediaSourceSize(media);
+    const box = photoViewerState?.view?.box ?? stage;
     return calculateInitialPhotoScale({
-        stageWidth: stage.clientWidth,
-        stageHeight: stage.clientHeight,
+        stageWidth: box.clientWidth,
+        stageHeight: box.clientHeight,
         naturalWidth: width,
         naturalHeight: height,
+        rotation: photoViewerState?.rotation,
         allowUpscale: media.matches('[data-video-viewer-video]')
             || Boolean(document.fullscreenElement?.contains(stage))
     });
 }
 
 function getViewerMedia() {
-    return getPhotoViewerRoot()?.querySelector('[data-photo-viewer-media]') || null;
+    return photoViewerState?.view?.media ?? getPhotoViewerRoot()?.querySelector('[data-photo-viewer-media]') ?? null;
 }
 
 function getViewerMediaSourceSize(media = getViewerMedia()) {
@@ -2928,18 +2944,30 @@ function getViewerMediaSourceSize(media = getViewerMedia()) {
     return { width: media.naturalWidth || 0, height: media.naturalHeight || 0 };
 }
 
-function zoomPhoto(factor, focalPoint) {
+function zoomPhoto(factor, focalPoint, time) {
     if (!photoViewerState) {
         return;
     }
 
     const previousScale = photoViewerState.scale;
     const nextScale = clamp(previousScale * factor, getMinimumPhotoScale(), getMaximumPhotoScale());
+    if (!focalPoint) photoGestureState.wheelStart = null;
     if (focalPoint && previousScale > 0) {
+        // 同一轮滚动共用最初的焦点，避免画面暂时受留白上限约束后累积偏移。
+        const start = photoGestureState.wheelStart;
+        if (!start || time === undefined || start.x !== focalPoint.x || start.y !== focalPoint.y || time - start.time > 220) {
+            photoGestureState.wheelStart = {
+                ...focalPoint, scale: previousScale,
+                translateX: photoViewerState.translateX, translateY: photoViewerState.translateY
+            };
+        }
+        const anchor = photoGestureState.wheelStart;
+        anchor.time = time;
+        if (time === undefined) photoGestureState.wheelStart = null;
         const nextTranslate = getPhotoViewerZoomTranslate({
-            translateX: photoViewerState.translateX,
-            translateY: photoViewerState.translateY,
-            previousScale,
+            translateX: anchor.translateX,
+            translateY: anchor.translateY,
+            previousScale: anchor.scale,
             nextScale,
             startFocalPoint: focalPoint
         });
@@ -2971,7 +2999,14 @@ function rotatePhoto(delta) {
         return;
     }
 
+    photoGestureState.wheelStart = null;
+    const { view, scale, initialScale, translateX, translateY } = photoViewerState;
     photoViewerState.rotation += delta;
+    if (view?.box) {
+        photoViewerState.initialScale = getInitialPhotoScale(view.stage, view.media);
+        // 仅跟随自动适配的画面，保留读者手动选择的倍率和位置。
+        if (scale === initialScale && !translateX && !translateY) photoViewerState.scale = photoViewerState.initialScale;
+    }
     updatePhotoViewerTransform({ animateRotation: true });
 }
 
@@ -2985,57 +3020,48 @@ function resetPhotoTransform(options = {}) {
     photoViewerState.translateX = 0;
     photoViewerState.translateY = 0;
     photoGestureState = createPhotoGestureState();
-    if (options.render !== false) {
-        updatePhotoViewerTransform();
-    }
+    if (options.render !== false) fitPhotoToStage();
 }
 
 function updatePhotoViewerTransform(options = {}) {
-    if (!photoViewerState) {
-        return;
-    }
-
-    const image = getViewerMedia();
-    const frame = getPhotoViewerRoot()?.querySelector('[data-photo-viewer-frame]');
-    if (!image || !frame) {
-        return;
-    }
-
+    const view = photoViewerState?.view;
+    if (!view) return;
+    const { media: image, frame, zoom } = view;
+    const { rotation, scale } = photoViewerState;
     constrainPhotoViewerTransform();
 
-    if (options.animateRotation) {
-        clearPhotoRotationTimer();
-        image.classList.remove('photo-viewer-image-rotating');
-        frame.classList.remove('photo-viewer-image-rotating');
-        void image.offsetWidth;
-        image.classList.add('photo-viewer-image-rotating');
-        frame.classList.add('photo-viewer-image-rotating');
-        photoRotationTimer = window.setTimeout(() => {
-            image.classList.remove('photo-viewer-image-rotating');
-            frame.classList.remove('photo-viewer-image-rotating');
-            photoRotationTimer = null;
-        }, PHOTO_ROTATION_ANIMATION_MS);
+    const previousScale = view.scale;
+    if (previousScale !== scale) {
+        if (!options.animateRotation) stopPhotoRotation();
+        const sourceSize = getViewerMediaSourceSize(image);
+        const renderMetrics = getPhotoViewerRenderMetrics({
+            naturalWidth: sourceSize.width,
+            naturalHeight: sourceSize.height,
+            scale: photoViewerState.scale
+        });
+        if (renderMetrics) {
+            // 仅比例变化才重设实际尺寸，边框和阴影随同一个容器排版。
+            image.style.width = `${renderMetrics.width}px`;
+            image.style.height = `${renderMetrics.height}px`;
+            view.scale = scale;
+        }
+        const label = `${Math.round(scale * 100)}%`;
+        if (zoom && zoom.textContent !== label) zoom.textContent = label;
     }
-
-    const sourceSize = getViewerMediaSourceSize(image);
-    const renderMetrics = getPhotoViewerRenderMetrics({
-        naturalWidth: sourceSize.width,
-        naturalHeight: sourceSize.height,
-        scale: photoViewerState.scale
-    });
-    if (renderMetrics) {
-        image.style.width = `${renderMetrics.width}px`;
-        image.style.height = `${renderMetrics.height}px`;
-        frame.style.setProperty('--viewer-media-width', `${renderMetrics.width}px`);
-        frame.style.setProperty('--viewer-media-height', `${renderMetrics.height}px`);
+    if (view.rotation !== rotation) {
+        const current = stopPhotoRotation();
+        frame.style.transform = `rotate(${rotation}deg)`;
+        if (options.animateRotation && previousScale && frame.animate && !prefersReducedMotion()) {
+            animatePhotoRotation(frame, current || { rotation: view.rotation, scale: previousScale }, { rotation, scale });
+        }
+        view.rotation = rotation;
     }
-    frame.style.setProperty('--viewer-media-rotation', `${photoViewerState.rotation}deg`);
-    // 使用二维平移，让静止图片无需长期保留独立的 GPU 合成层。
-    frame.style.transform = `translate(calc(-50% + ${photoViewerState.translateX}px), calc(-50% + ${photoViewerState.translateY}px))`;
-    image.style.transform = `rotate(${photoViewerState.rotation}deg)`;
-    const zoom = getPhotoViewerRoot()?.querySelector('[data-photo-viewer-zoom]');
-    if (zoom) {
-        zoom.textContent = `${Math.round(photoViewerState.scale * 100)}%`;
+    // 平移独立于旋转过渡，拖动时只写这一项，保持二维定位。
+    const { translateX, translateY } = photoViewerState;
+    if (view.x !== translateX || view.y !== translateY) {
+        frame.style.translate = `calc(-50% + ${translateX}px) calc(-50% + ${translateY}px)`;
+        view.x = translateX;
+        view.y = translateY;
     }
 }
 
@@ -3064,19 +3090,10 @@ function getPhotoViewerBounds() {
         return null;
     }
 
-    const stage = getPhotoViewerRoot()?.querySelector('[data-photo-viewer-stage]');
+    const stage = photoViewerState.view?.box ?? getPhotoViewerRoot()?.querySelector('[data-photo-viewer-stage]');
     const image = getViewerMedia();
-    if (!stage || !image) {
-        return null;
-    }
-
-    const sourceSize = getViewerMediaSourceSize(image);
-    const sourceWidth = sourceSize.width || image.width;
-    const sourceHeight = sourceSize.height || image.height;
-    if (!stage.clientWidth || !stage.clientHeight || !sourceWidth || !sourceHeight) {
-        return null;
-    }
-
+    if (!stage || !image) return null;
+    const { width: sourceWidth, height: sourceHeight } = getViewerMediaSourceSize(image);
     return calculatePhotoViewerBounds({
         stageWidth: stage.clientWidth,
         stageHeight: stage.clientHeight,
@@ -3087,13 +3104,29 @@ function getPhotoViewerBounds() {
     });
 }
 
-function clearPhotoRotationTimer() {
-    if (!photoRotationTimer) {
-        return;
-    }
+function animatePhotoRotation(frame, from, to) {
+    // 最终宽高已经实绘。仅在这次转动中短暂抵消适配比例变化，结束后无需合成缩放。
+    const animation = frame.animate([
+        { transform: `rotate(${from.rotation}deg) scale(${from.scale / to.scale})` },
+        { transform: `rotate(${to.rotation}deg) scale(1)` }
+    ], { duration: PHOTO_ROTATION_ANIMATION_MS, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+    photoRotationMotion = { animation, from, to };
+    animation.onfinish = () => {
+        if (photoRotationMotion?.animation === animation) photoRotationMotion = null;
+    };
+}
 
-    window.clearTimeout(photoRotationTimer);
-    photoRotationTimer = null;
+function stopPhotoRotation() {
+    if (!photoRotationMotion) return null;
+    const { animation, from, to } = photoRotationMotion;
+    // 连点从上一帧实际的角度和倍率接续，不强制同步排版。
+    const progress = animation.effect.getComputedTiming().progress ?? 1;
+    photoRotationMotion = null;
+    animation.cancel();
+    return {
+        rotation: from.rotation + (to.rotation - from.rotation) * progress,
+        scale: from.scale + (to.scale - from.scale) * progress
+    };
 }
 
 function handlePhotoPointerDown(event) {
@@ -3121,6 +3154,7 @@ function handlePhotoPointerDown(event) {
     } else {
         photoGestureState.videoTapPointerId = null;
     }
+    photoGestureState.wheelStart = null;
     stage.setPointerCapture?.(event.pointerId);
     photoGestureState.pointers.set(event.pointerId, getPointerPoint(event));
     syncPhotoGestureStart();
@@ -3198,12 +3232,9 @@ function handlePhotoWheel(event) {
     }
 
     event.preventDefault();
-    const stage = getPhotoViewerRoot()?.querySelector('[data-photo-viewer-stage]');
-    const rect = stage?.getBoundingClientRect();
-    const focalPoint = rect
-        ? { x: event.clientX - rect.left - rect.width / 2, y: event.clientY - rect.top - rect.height / 2 }
-        : undefined;
-    zoomPhoto(event.deltaY < 0 ? 1.12 : 0.88, focalPoint);
+    if (!event.deltaY) return;
+    const focalPoint = getPhotoViewerStageFocalPoint(getPointerPoint(event));
+    zoomPhoto(event.deltaY < 0 ? 1.12 : 0.88, focalPoint, event.timeStamp);
 }
 
 function handlePhotoDoubleClick(event) {
@@ -3217,8 +3248,7 @@ function handlePhotoDoubleClick(event) {
         return;
     }
 
-    photoViewerState.scale = 2.2;
-    updatePhotoViewerTransform();
+    zoomPhoto(2.2 / photoViewerState.scale, getPhotoViewerStageFocalPoint(getPointerPoint(event)));
 }
 
 function syncPhotoGestureStart() {
@@ -3274,6 +3304,7 @@ function createPhotoGestureState() {
         pointers: new Map(),
         dragStart: null,
         pinchStart: null,
+        wheelStart: null,
         suppressClick: false,
         videoTapPointerId: null,
         videoSeekPointerId: null,
@@ -3289,16 +3320,8 @@ function getPointerPoint(event) {
 }
 
 function getPhotoViewerStageFocalPoint(point) {
-    const stage = getPhotoViewerRoot()?.querySelector('[data-photo-viewer-stage]');
-    const rect = stage?.getBoundingClientRect();
-    if (!rect) {
-        return null;
-    }
-
-    return {
-        x: point.x - rect.left - rect.width / 2,
-        y: point.y - rect.top - rect.height / 2
-    };
+    const box = photoViewerState?.view?.box;
+    return box ? { x: point.x - box.centerX, y: point.y - box.centerY } : null;
 }
 
 function getGestureMetrics(first, second) {

@@ -536,7 +536,7 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 .photo-viewer {
     /* 中等明度的暖灰衬底，让深色与浅色媒体都能显出边界。 */
     --viewer-screen: #b8b5ad;
-    --viewer-paper-face: linear-gradient(145deg, #fff8e8e8, #ead7b8e8), url('../assets/textures/paper-grain.png');
+    --viewer-paper-face: var(--paper-grain), linear-gradient(135deg, #fff8e7, #ead7b8);
     position: fixed;
     inset: 0;
     z-index: 5;
@@ -548,8 +548,7 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 .photo-viewer-backdrop {
     position: absolute;
     inset: 0;
-    background: rgba(21, 11, 6, 0.78);
-    backdrop-filter: blur(4px);
+    background: radial-gradient(ellipse at 48% 42%, #201209ad, #130904e0);
 }
 
 .photo-viewer:fullscreen {
@@ -627,23 +626,21 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     font-size: 15px;
     text-shadow: 0 1px #fff8e6;
     box-shadow: var(--control-shadow);
-    transition: filter 150ms ease, transform 150ms ease, box-shadow 150ms ease;
+    transition: translate var(--release-duration) ease-out;
 }
-
-.photo-viewer-control:hover,
-.photo-viewer-control:focus-visible {
-    border-color: #805b31;
-    filter: brightness(1.06);
-    transform: translateY(-1px);
+@media (hover: hover) and (pointer: fine) {
+    .photo-viewer-control:enabled:hover {
+        border-color: #805b31;
+        translate: 0 -1px;
+    }
 }
-
 .photo-viewer-control:focus-visible {
     outline: 2px solid #815535;
-    outline-offset: 3px;
+    outline-offset: 2px;
 }
-
-.photo-viewer-control:active {
-    transform: translateY(2px);
+.photo-viewer-control:enabled:active {
+    translate: 0 1.5px;
+    transition-duration: var(--press-duration);
     box-shadow: inset 0 2px 4px #4c301a40, 0 1px #fff7df;
 }
 
@@ -651,7 +648,6 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     cursor: default;
     filter: saturate(0.35);
     opacity: 0.48;
-    transform: none;
 }
 
 .photo-viewer-control-icon {
@@ -789,21 +785,17 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     position: absolute;
     left: 50%;
     top: 50%;
+    width: max-content;
     line-height: 0;
 }
 
 .photo-viewer-media-frame::after {
-    /* 阴影按显示尺寸单独绘制，缩放时保持柔和，旋转和拖动时贴合媒体。 */
+    /* 结合媒体的实绘尺寸，旋转和拖动只作用于整个相框。 */
     content: '';
     position: absolute;
-    left: 50%;
-    top: 50%;
-    width: var(--viewer-media-width, 100%);
-    height: var(--viewer-media-height, 100%);
-    box-sizing: border-box;
-    box-shadow: 0 6px 18px rgba(59, 49, 37, 0.18), 0 2px 6px rgba(59, 49, 37, 0.1);
+    inset: 0;
+    box-shadow: 0 0 0 1px #49331824, 0 6px 18px #3b31252e, 0 2px 6px #3b31251a;
     pointer-events: none;
-    transform: translate(-50%, -50%) rotate(var(--viewer-media-rotation, 0deg));
 }
 
 .photo-viewer-media {
@@ -812,16 +804,14 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     height: auto;
     max-width: none;
     max-height: none;
-    image-rendering: auto;
     user-select: none;
     transition: none;
 }
 
 .photo-viewer-image { image-rendering: auto; }
 
-.photo-viewer-media-frame.photo-viewer-image-rotating::after,
-.photo-viewer-media.photo-viewer-image-rotating {
-    transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+@media (prefers-reduced-motion: reduce) {
+    .photo-viewer .photo-viewer-control { transition: none; translate: none; }
 }
 
 .video-viewer-video {

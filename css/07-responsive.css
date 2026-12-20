@@ -638,8 +638,8 @@
     .video-viewer-big-play { width: 60px; height: 60px; }
 
     .photo-viewer-caption {
-        max-width: 92%;
-        padding-inline: 12px;
+        max-width: 100%;
+        padding-inline: 5px;
         font-size: 12px;
     }
 
@@ -654,6 +654,17 @@
 
 /* 320px 左右的设备没有足够空间容纳桌面端标签的最小宽度，保持三项完整可见。 */
 @media (max-width: 360px) {
+    .photo-viewer-image-controls { padding-inline: 4px; }
+    .photo-viewer-image-secondary-controls,
+    .photo-viewer-image-tail-controls,
+    .photo-viewer-zoom-group { gap: 4px; }
+    .photo-viewer-image-secondary-controls .photo-viewer-control { padding-inline: 4px; font-size: 14px; }
+    .photo-viewer-image-tail-controls { padding: 0; }
+    .photo-viewer-image-tail-controls::before { display: none; }
+    .photo-viewer-zoom { min-width: 40px; padding-inline: 2px; }
+    .photo-viewer-caption { gap: 3px; }
+    .photo-viewer-caption-title { flex-shrink: 1; }
+
     .journal-spine {
         grid-template-columns: 32px minmax(0, 1fr);
         gap: 5px;

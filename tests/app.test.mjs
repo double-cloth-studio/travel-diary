@@ -10,7 +10,7 @@ export { getRecordMedia, parseRoute, deriveTravelModel, normalizePhotoIndex, has
     applySearchRouteUpdate, syncPhotoSleevePreviewRows, syncProfilePictureImages, isMobileContextPanelDismissTarget, isolateTransitionIds, createCoverMotion, settleBookRibbon, getEntryTitleSize,
     deleteTravelRecord, renderEmptyArchiveState, matchesMediaFilter, formatMediaReferenceError, trapPanelFocus, handleDocumentClick,
     restoreFocus, handleDocumentKeydown, updateLedgerRoute, serializeRoute, getRememberedLedgerView, rememberLedgerView, getTripRoutePlaces,
-    getInitialPhotoScale, getPhotoViewerBounds, constrainPhotoViewerTransform, getPhotoViewerBackgroundColor, updatePhotoViewerBackground, toggleViewerFullscreen, syncViewerFullscreenButton };
+    fitPhotoToStage, updatePhotoViewerTransform, stopPhotoRotation, getInitialPhotoScale, getPhotoViewerBounds, constrainPhotoViewerTransform, getPhotoViewerBackgroundColor, updatePhotoViewerBackground, toggleViewerFullscreen, syncViewerFullscreenButton };
 export function stubSearchNavigation(route) {
     const originals = { navigateTo, activeRoute };
     const calls = [];
@@ -1185,7 +1185,7 @@ test('媒体适配与拖动使用边框内的可见尺寸，旋转后仍能在�
             const state = { scale: 1, rotation, translateX: 10000, translateY: -10000 };
             const viewer = app.stubViewerNavigation(state);
             try {
-                assert.equal(app.getInitialPhotoScale(stage, media), 350 / 1200);
+                assert.equal(app.getInitialPhotoScale(stage, media), rotation ? 350 / 800 : 350 / 1200);
                 const bounds = app.getPhotoViewerBounds();
                 assert.equal(bounds.stageWidth, 350);
                 assert.equal(bounds.stageHeight, 600);
@@ -1196,6 +1196,69 @@ test('媒体适配与拖动使用边框内的可见尺寸，旋转后仍能在�
                 assert.ok(Math.abs(state.translateY + ((imageHeight - 600) / 2 + 32)) < 1e-9);
             } finally { viewer.restore(); }
         }
+    }
+});
+
+test('查看器缓存舞台边界，重复拖动只写平移，旋转中途反向沿用当帧倍率与角度', t => {
+    const previous = { document: globalThis.document, window: globalThis.window };
+    t.after(() => Object.assign(globalThis, previous));
+    globalThis.document = { fullscreenElement: null };
+    globalThis.window = { matchMedia: () => ({ matches: false }) };
+    const writes = [], animations = [];
+    let reads = 0;
+    const style = new Proxy({}, { set(target, name, value) { writes.push(name); target[name] = value; return true; } });
+    const stage = {
+        get clientWidth() { reads++; return 900; },
+        get clientHeight() { reads++; return 600; },
+        getBoundingClientRect() { reads++; return { left: 0, top: 0, width: 910, height: 610 }; }
+    };
+    const frame = {
+        style,
+        animate(frames, options) {
+            const motion = { frames, options, cancelled: false, cancel() { this.cancelled = true; },
+                effect: { getComputedTiming: () => ({ progress: .5 }) } };
+            animations.push(motion);
+            return motion;
+        }
+    };
+    const media = { naturalWidth: 1800, naturalHeight: 1200, matches: () => false, style };
+    const state = { rotation: 0, scale: 1, translateX: 0, translateY: 0, view: { stage, frame, media } };
+    const viewer = app.stubViewerNavigation(state);
+    try {
+        app.fitPhotoToStage();
+        assert.equal(state.scale, .5);
+        assert.equal(reads, 3);
+        writes.length = 0;
+        for (let i = 0; i < 120; i++) {
+            state.translateX = i % 10;
+            app.updatePhotoViewerTransform();
+        }
+        assert.equal(reads, 3);
+        assert.equal(writes.length, 119);
+        assert.ok(writes.every(name => name === 'translate'));
+        state.translateX = 0;
+        viewer.action('rotate-right');
+        assert.equal(state.scale, 1 / 3);
+        assert.equal(animations[0].options.duration, 220);
+        assert.equal(animations[0].frames[0].transform, 'rotate(0deg) scale(1.5)');
+        viewer.action('rotate-left');
+        assert.ok(animations[0].cancelled);
+        assert.equal(state.scale, .5);
+        assert.match(animations[1].frames[0].transform, /^rotate\(45deg\) scale\(0\.8333/);
+        assert.equal(style.transform, 'rotate(0deg)');
+        assert.equal(reads, 3);
+        state.scale = 1.25;
+        app.updatePhotoViewerTransform();
+        assert.ok(animations[1].cancelled);
+        globalThis.window.matchMedia = () => ({ matches: true });
+        viewer.action('rotate-right');
+        assert.equal(state.scale, 1.25);
+        assert.equal(style.width, '2250px');
+        assert.equal(animations.length, 2);
+        assert.equal(style.transform, 'rotate(90deg)');
+    } finally {
+        app.stopPhotoRotation();
+        viewer.restore();
     }
 });
 

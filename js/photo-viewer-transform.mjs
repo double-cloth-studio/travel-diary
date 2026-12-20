@@ -3,11 +3,13 @@ const PHOTO_VIEWER_MIN_SCALE_RATIO = 0.5;
 const PHOTO_VIEWER_MAX_SCALE_BASE = 5;
 const PHOTO_VIEWER_MAX_SCALE_RATIO = 5;
 
-export function getInitialPhotoScale({ stageWidth, stageHeight, naturalWidth, naturalHeight, allowUpscale = false }) {
+export function getInitialPhotoScale({ stageWidth, stageHeight, naturalWidth, naturalHeight, rotation = 0, allowUpscale = false }) {
     if (!naturalWidth || !naturalHeight || !stageWidth || !stageHeight) {
         return 1;
     }
 
+    // 查看器只按四分之一圈转动。横竖互换时，基于落位后的方向适配。
+    if (Math.abs(rotation % 180) === 90) [naturalWidth, naturalHeight] = [naturalHeight, naturalWidth];
     const fitScale = Math.min(stageWidth / naturalWidth, stageHeight / naturalHeight);
     return allowUpscale ? fitScale : Math.min(1, fitScale);
 }

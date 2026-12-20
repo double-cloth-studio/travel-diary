@@ -986,7 +986,10 @@ test('照片全集页打开照片查看器时不会挂载到隐藏的笔记弹�
 test('移动端照片缩略图保持双列且旋转角度连续递增', () => {
     assert.match(journalCss, /@media \(max-width: 760px\)[\s\S]*\.photo-sleeve\s*{[\s\S]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
     assert.doesNotMatch(journalCss, /\.photo-sleeve\s*\{[^}]*grid-template-columns: 1fr;/);
-    assert.match(journalCss, /\.photo-viewer-image-rotating\s*{[\s\S]*transition: transform 0\.22s/);
+    assert.match(appJs, /const animation = frame\.animate\(\[[\s\S]*?duration: PHOTO_ROTATION_ANIMATION_MS, easing: 'cubic-bezier\(0\.2, 0\.8, 0\.2, 1\)'/);
+    assert.match(appJs, /options\.animateRotation && previousScale && frame\.animate && !prefersReducedMotion\(\)/);
+    assert.doesNotMatch(appJs, /void image\.offsetWidth/);
+    assert.match(journalCss, /\.photo-viewer-media-frame::after\s*\{[^}]*inset: 0;[^}]*box-shadow:/);
     assert.match(appJs, /const PHOTO_ROTATION_ANIMATION_MS = 220;/);
     assert.match(appJs, /photoViewerState\.rotation \+= delta;/);
     assert.doesNotMatch(appJs, /photoViewerState\.rotation = normalizeRotation\(photoViewerState\.rotation \+ delta\);/);

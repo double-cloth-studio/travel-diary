@@ -36,6 +36,20 @@ test('超宽的图片也按舞台宽度完整显示', () => {
     assert.equal(result, 0.05);
 });
 
+test('横竖屏连续旋转后的适配结果与边界一致，不裁切画面或放大小照片', () => {
+    for (const rotation of [-450, -90, 0, 90, 180, 270, 360, 720]) {
+        for (const [stageWidth, stageHeight] of [[298, 486], [802, 218], [1070, 579]]) {
+            const common = { stageWidth, stageHeight, rotation };
+            const scale = getInitialPhotoScale({ ...common, naturalWidth: 2304, naturalHeight: 1536 });
+            const box = getPhotoViewerBounds({ ...common, sourceWidth: 2304, sourceHeight: 1536, scale });
+            assert.ok(box.imageWidth <= stageWidth + 1e-6 && box.imageHeight <= stageHeight + 1e-6);
+            assert.ok(Math.abs(box.imageWidth - stageWidth) < 1e-6 || Math.abs(box.imageHeight - stageHeight) < 1e-6);
+            assert.equal(getInitialPhotoScale({ ...common, naturalWidth: 120, naturalHeight: 60 }), 1);
+            assert.ok(getInitialPhotoScale({ ...common, naturalWidth: 120, naturalHeight: 60, allowUpscale: true }) > 1);
+        }
+    }
+});
+
 test('小于舞台的照片仍允许少量拖动，且不会被拖离视野', () => {
     const result = constrainPhotoViewerTranslate({
         translateX: 420,
