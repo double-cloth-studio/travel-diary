@@ -652,6 +652,45 @@
     }
 }
 
+/* 窄双页与横屏仍保留全部桌面控件，给“退出全屏”和长时长留足空间。 */
+@media (min-width: 761px) and (max-width: 920px) {
+    .video-viewer-controls { gap: 6px; padding-inline: 4px; }
+    .video-viewer-controls .photo-viewer-control { padding-inline: 5px; }
+    .video-viewer-controls .photo-viewer-zoom { min-width: 48px; }
+    .video-viewer-transform-controls { gap: 5px; }
+    .video-viewer-volume { width: 66px; }
+    .video-viewer-rate-label .custom-select { width: 86px; flex-basis: 86px; }
+}
+
+/* 展开控件时利用横向空间，避免短屏上五行按钮压没视频。 */
+@media (min-width: 480px) and (max-width: 760px) {
+    .video-viewer-controls.is-more-open { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+    .video-viewer-more-toggle { grid-column: -2; }
+    .video-viewer-time { grid-column: 3; grid-row: 1; padding-top: 5px; }
+    .video-viewer-transform-controls { grid-row: 2; }
+    .video-viewer-secondary-controls {
+        grid-row: 3;
+        display: flex;
+        width: 100%;
+    }
+    .video-viewer-volume-label { flex: 1; }
+}
+@media (min-width: 650px) and (max-width: 760px) {
+    .video-viewer-controls { gap: 6px; }
+    .video-viewer-controls.is-more-open {
+        grid-template-columns: auto minmax(244px, 1.8fr) minmax(0, 1fr) auto auto;
+    }
+    .video-viewer-controls.is-more-open .video-viewer-seek-label { grid-column-end: 4; }
+    .video-viewer-time { grid-column: 4; }
+    .video-viewer-transform-controls { grid-column: 1 / 3; gap: 4px; }
+    .video-viewer-transform-controls .photo-viewer-zoom { min-width: 40px; padding-inline: 2px; }
+    .video-viewer-secondary-controls { grid-column: 3 / -1; grid-row: 2; gap: 5px; }
+    .video-viewer-volume-label { gap: 5px; }
+    .video-viewer-controls .photo-viewer-control { padding-inline: 5px; }
+    .video-viewer-rate-label .custom-select { width: 86px; flex-basis: 86px; }
+    .photo-viewer:fullscreen .video-viewer-rate-label > span:first-child { display: none; }
+}
+
 /* 320px 左右的设备没有足够空间容纳桌面端标签的最小宽度，保持三项完整可见。 */
 @media (max-width: 360px) {
     .photo-viewer-image-controls { padding-inline: 4px; }
@@ -662,6 +701,10 @@
     .photo-viewer-image-tail-controls { padding: 0; }
     .photo-viewer-image-tail-controls::before { display: none; }
     .photo-viewer-zoom { min-width: 40px; padding-inline: 2px; }
+    .video-viewer-controls { padding-inline: 4px; }
+    .video-viewer-transform-controls { gap: 4px; }
+    .video-viewer-transform-controls .photo-viewer-control-divider { display: none; }
+    .video-viewer-transform-controls .photo-viewer-reset { padding-inline: 4px; }
     .photo-viewer-caption { gap: 3px; }
     .photo-viewer-caption-title { flex-shrink: 1; }
 

@@ -130,3 +130,45 @@ test('快速切换与关闭后，延迟返回的原图不改写新图片或已�
     assert.equal(removed.src, undefined);
     await tick();
 });
+
+test('释放最后一个查看节点才中止原图，旧响应不污染立即重开的同名文件', async t => {
+    const pending = [];
+    const original = await originalModule(t, (_, { signal }) => new Promise(resolve => pending.push({ signal, resolve })));
+    const first = { isConnected: true }, second = { isConnected: true }, current = { isConnected: true };
+    const old = [first, second].map(image => original.loadOriginalImage(image, '/shared.jpg'));
+    assert.equal(pending.length, 1);
+    original.releaseOriginalImage(first);
+    assert.equal(pending[0].signal.aborted, false);
+    original.releaseOriginalImage(second);
+    assert.equal(pending[0].signal.aborted, true);
+    const fresh = original.loadOriginalImage(current, '/shared.jpg');
+    assert.equal(pending.length, 2);
+    pending[1].resolve(imageResponse());
+    await fresh;
+    pending[0].resolve(imageResponse());
+    await Promise.all(old);
+    assert.equal(first.src, undefined);
+    assert.equal(second.src, undefined);
+    assert.match(current.src, /^blob:/);
+    const again = { isConnected: true };
+    await original.loadOriginalImage(again, '/shared.jpg');
+    assert.equal(again.src, current.src);
+    assert.equal(pending.length, 2);
+});
+
+test('解码出错只释放对应的缓存，迟到的错误不撤销新原图', async t => {
+    let calls = 0;
+    const original = await originalModule(t, async () => { calls++; return imageResponse(); });
+    const first = { isConnected: true }, late = { isConnected: true }, next = { isConnected: true };
+    await original.loadOriginalImage(first, '/broken.jpg');
+    await original.loadOriginalImage(late, '/broken.jpg');
+    original.releaseOriginalImage(first, { discard: true });
+    await assert.rejects(fetchBlob(first.src));
+    await original.loadOriginalImage(next, '/broken.jpg');
+    assert.notEqual(next.src, first.src);
+    original.releaseOriginalImage(late, { discard: true });
+    assert.equal(await (await fetchBlob(next.src)).text(), 'original');
+    await original.loadOriginalImage(first, '/broken.jpg');
+    assert.equal(first.src, next.src);
+    assert.equal(calls, 2);
+});

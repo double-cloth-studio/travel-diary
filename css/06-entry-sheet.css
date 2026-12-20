@@ -811,7 +811,8 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 .photo-viewer-image { image-rendering: auto; }
 
 @media (prefers-reduced-motion: reduce) {
-    .photo-viewer .photo-viewer-control { transition: none; translate: none; }
+    .photo-viewer .photo-viewer-control:enabled { transition: none; translate: none; }
+    .photo-viewer .video-viewer-more-icon { transition: none; }
 }
 
 .video-viewer-video {
@@ -837,7 +838,9 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     transition: filter 150ms ease;
 }
 
-.video-viewer-big-play:hover,
+@media (hover: hover) and (pointer: fine) {
+    .video-viewer-big-play:hover { filter: brightness(1.06); }
+}
 .video-viewer-big-play:focus-visible {
     filter: brightness(1.06);
     outline: 2px solid var(--paper-50);
@@ -922,7 +925,8 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 
 .video-viewer-controls {
     display: grid;
-    grid-template-columns: auto minmax(240px, 1fr) auto;
+    /* 播放、进度和读数同排，下一排给变换和声音各留一组完整宽度。 */
+    grid-template-columns: auto 1fr 1.4fr auto;
     gap: 8px 12px;
 }
 
@@ -942,30 +946,33 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 }
 
 .video-viewer-transform-controls {
-    grid-column: 2;
+    grid-column: 1 / 3;
     grid-row: 2;
-    justify-content: center;
+    justify-content: flex-start;
 }
 
 .video-viewer-primary-controls {
     grid-column: 1;
-    grid-row: 2;
-}
-
-.video-viewer-seek-label {
-    grid-column: 1 / 3;
     grid-row: 1;
 }
 
+.video-viewer-seek-label {
+    grid-column: 2 / 4;
+    grid-row: 1;
+    display: flex;
+    min-width: 0;
+}
+
 .video-viewer-time {
-    grid-column: 3;
+    grid-column: 4;
     grid-row: 1;
 }
 
 .video-viewer-secondary-controls {
-    grid-column: 3;
+    grid-column: 3 / -1;
     grid-row: 2;
     justify-content: flex-end;
+    white-space: nowrap;
 }
 
 .video-viewer-primary-controls,
@@ -993,8 +1000,6 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     width: 32px;
     height: 32px;
 }
-.video-viewer-seek-label { min-width: 0; }
-
 .video-viewer-range {
     width: 100%;
     margin: 0;
@@ -1020,9 +1025,11 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     box-shadow: inset 0 1px 2px #644b2933, 0 1px #fff8e6;
 }
 
-.video-viewer-range:not(:disabled):hover {
-    --video-range-thumb-face: var(--brass-100);
-    --video-range-thumb-shadow: inset 0 1px #fffbed, 0 3px 5px #51351c59;
+@media (hover: hover) and (pointer: fine) {
+    .video-viewer-range:not(:disabled):hover {
+        --video-range-thumb-face: var(--brass-100);
+        --video-range-thumb-shadow: inset 0 1px #fffbed, 0 3px 5px #51351c59;
+    }
 }
 
 .video-viewer-range:not(:disabled):active {

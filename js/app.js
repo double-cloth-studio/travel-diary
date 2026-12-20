@@ -16,7 +16,7 @@ import { buildLedgerIndex, compareLedgerRecords, legacyRecordIds, resolveLedgerL
 import { buildRecordSetSnapshot, deriveOverviewAnalytics } from './analytics.mjs?v=2.1.157';
 import { buildFallbackTitle, escapeHtml } from './utils.js?v=2.1.157';
 import { createMediaPreview, getMediaPreviewUrl, loadMediaPreview, releaseMediaPreview, saveMediaPreview, clearMediaPreviewCache, observeMediaVisibility, isMediaPreviewVisible, prefetchMediaPreview } from './media-preview.mjs?v=2.1.157';
-import { loadOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=2.1.157';
+import { loadOriginalImage, releaseOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=2.1.157';
 import { createMobilePageCurlFrames, createPageCurlFrames, getCurlDimensions } from './page-curl.mjs?v=2.1.157';
 import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=2.1.157';
 import { enhanceCustomSelects } from './custom-select.js?v=2.1.157';
@@ -119,6 +119,7 @@ let photoRotationMotion = null;
 let photoViewerFitFrame = null;
 let photoViewerStageResizeObserver = null;
 let photoViewerLoadingTimer = null;
+let photoViewerRevealFrame = null;
 const mediaFileSizeCache = new Map();
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -2091,6 +2092,8 @@ function openPhotoViewer(photos, index = 0, trigger = document.activeElement) {
             document.body.append(photoViewerDialog);
             photoViewerDialog.showModal();
         }
+    } else {
+        releasePhotoViewerMedia();
     }
     if (refs.shell) refs.shell.inert = true;
     document.body.classList.add('media-viewer-open');
@@ -2111,16 +2114,14 @@ function openPhotoViewer(photos, index = 0, trigger = document.activeElement) {
 }
 
 function renderPhotoViewer(previewImage) {
-    clearPhotoViewerLoading();
-    stopObservingPhotoViewerStage();
-    stopPhotoRotation();
+    releasePhotoViewerMedia();
+    const previousPreview = document.querySelector('.photo-viewer-preview');
     const previousImage = document.querySelector('[data-photo-viewer-image]');
+    const frame = previousImage?.closest('[data-photo-viewer-frame]');
     // 连续切换时复用最后实际显示的节点，保留已解码的图片和适配结果。
     const previousFrame = document.querySelector('[data-photo-viewer-previous]')
         || (previousImage?.complete && previousImage.naturalWidth
-            && previousImage.closest('[data-photo-viewer-frame]').style.visibility !== 'hidden'
-            ? previousImage.closest('[data-photo-viewer-frame]') : null);
-    releaseViewerVideo();
+            && frame && !frame.hidden && frame.style.visibility !== 'hidden' ? frame : null);
     const root = getPhotoViewerRoot();
     if (!photoViewerState || !root) {
         return;
@@ -2183,15 +2184,18 @@ function renderPhotoViewer(previewImage) {
     // 只有查看器舞台需要阻止原生滚动，附件页的滚轮交给浏览器合成线程。
     if (!viewer) root.querySelector('[data-photo-viewer-stage]').addEventListener('wheel', handlePhotoWheel, { passive: false });
     const panel = root.querySelector('.photo-viewer-panel');
-    photoViewerState.view = {
+    const view = {
+        controller: new AbortController(),
         stage: panel.querySelector('[data-photo-viewer-stage]'),
         frame: panel.querySelector('[data-photo-viewer-frame]'),
         media: panel.querySelector('[data-photo-viewer-media]'),
         zoom: panel.querySelector('[data-photo-viewer-zoom]')
     };
+    photoViewerState.view = view;
+    const { signal } = view.controller;
     if (!panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
     syncViewerFullscreenButton();
-    void updatePhotoViewerFileSize(photo, root.querySelector('[data-photo-viewer-size]'));
+    void updatePhotoViewerFileSize(photo, root.querySelector('[data-photo-viewer-size]'), signal);
     observePhotoViewerStage();
 
     if (isVideo) {
@@ -2202,29 +2206,30 @@ function renderPhotoViewer(previewImage) {
             video.muted = photoViewerState.videoMuted;
             video.playbackRate = photoViewerState.videoRate;
             for (const eventName of ['durationchange', 'timeupdate', 'play', 'pause', 'ended', 'volumechange', 'ratechange']) {
-                video.addEventListener(eventName, syncVideoViewerControls);
+                video.addEventListener(eventName, syncVideoViewerControls, { signal });
             }
-            video.addEventListener('click', handleViewerVideoClick);
-            video.addEventListener('seeked', handleViewerVideoSeeked);
+            video.addEventListener('click', handleViewerVideoClick, { signal });
+            video.addEventListener('seeked', handleViewerVideoSeeked, { signal });
             // 等首帧实际呈现后再取色，避免 loadeddata 时读到透明像素；播放期间不再改变背景。
             let backgroundAttempts = 0;
             const updateBackground = () => {
+                if (signal.aborted) return;
                 if (updatePhotoViewerBackground(video) === false && ++backgroundAttempts < 6) {
-                    window.setTimeout(updateBackground, 80);
+                    view.colorTimer = window.setTimeout(updateBackground, 80);
                 }
             };
             if (typeof video.requestVideoFrameCallback === 'function') {
-                video.requestVideoFrameCallback(updateBackground);
+                view.videoFrame = video.requestVideoFrameCallback(updateBackground);
             } else {
-                video.addEventListener('loadeddata', updateBackground, { once: true });
                 if (video.readyState >= 2) updateBackground();
+                else video.addEventListener('loadeddata', updateBackground, { once: true, signal });
             }
             video.addEventListener('loadedmetadata', () => {
                 if (video !== getViewerVideo()) return;
                 fitPhotoToStage();
                 syncVideoViewerControls();
-            });
-            video.addEventListener('error', showVideoPlaybackError, { once: true });
+            }, { signal });
+            video.addEventListener('error', showVideoPlaybackError, { once: true, signal });
             if (video.readyState >= 1) fitPhotoToStage();
             else updatePhotoViewerTransform();
             syncVideoViewerControls();
@@ -2234,7 +2239,10 @@ function renderPhotoViewer(previewImage) {
 
     syncPhotoMoreControlsLayout();
     const image = getPhotoViewerRoot()?.querySelector('[data-photo-viewer-image]');
-    if (!previousFrame && previewImage?.complete && previewImage.naturalWidth && image) {
+    if (!previousFrame && previousPreview) {
+        // 第一张原图尚未解码就切换时，仍有已经显示的缩略图可用。
+        view.stage.append(previousPreview);
+    } else if (!previousFrame && previewImage?.complete && previewImage.naturalWidth && image) {
         // 点击后先复用已经解码的缩略图，原图仍独立读取，避免大文件让舞台长时间空白。
         const preview = previewImage.cloneNode(false);
         preview.className = 'photo-viewer-preview';
@@ -2242,7 +2250,7 @@ function renderPhotoViewer(previewImage) {
         preview.loading = 'eager';
         preview.alt = '';
         preview.setAttribute('aria-hidden', 'true');
-        image.closest('[data-photo-viewer-stage]').prepend(preview);
+        view.stage.append(preview);
     }
     if (previousFrame && image) {
         // 新图加载、适配完成前保留旧图，避免切换大照片时露出空白舞台。
@@ -2253,7 +2261,7 @@ function renderPhotoViewer(previewImage) {
         previousFrame.setAttribute('aria-hidden', 'true');
         previousFrame.inert = true;
         previousFrame.style.pointerEvents = 'none';
-        image.closest('[data-photo-viewer-stage]').append(previousFrame);
+        view.stage.append(previousFrame);
     }
     if (image) {
         photoViewerLoadingTimer = window.setTimeout(() => {
@@ -2261,7 +2269,7 @@ function renderPhotoViewer(previewImage) {
             const notice = getPhotoViewerRoot()?.querySelector('[data-photo-viewer-loading]');
             if (notice) notice.hidden = false;
         }, PHOTO_VIEWER_LOADING_DELAY_MS);
-        image.addEventListener('load', () => { void revealPhotoViewerImage(image); }, { once: true });
+        image.addEventListener('load', () => { void revealPhotoViewerImage(image); }, { once: true, signal });
         void loadOriginalImage(image, photo.src);
     }
 }
@@ -2274,19 +2282,38 @@ async function revealPhotoViewerImage(image) {
         return;
     }
     if (image !== getViewerMedia()) return;
-    requestAnimationFrame(() => {
+    photoViewerRevealFrame = requestAnimationFrame(() => {
+        photoViewerRevealFrame = null;
         // 解码及下一帧等待期间可能已经切图或关闭，旧任务不能更新当前舞台。
         if (image !== getViewerMedia()) return;
         fitPhotoToStage();
         updatePhotoViewerBackground(image);
         image.closest('[data-photo-viewer-frame]').style.visibility = '';
         clearPhotoViewerLoading();
-        getPhotoViewerRoot()?.querySelector('.photo-viewer-preview')?.remove();
-        getPhotoViewerRoot()?.querySelector('[data-photo-viewer-previous]')?.remove();
+        for (const selector of ['.photo-viewer-preview', '[data-photo-viewer-previous]']) {
+            const layer = getPhotoViewerRoot()?.querySelector(selector);
+            if (!layer) continue;
+            // 新图已完全不透明，只淡出上方旧图，不让底色透过两层相纸。
+            const view = photoViewerState?.view;
+            if (!view || !layer.animate || prefersReducedMotion()) {
+                layer.remove();
+                continue;
+            }
+            const animation = layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 135, easing: 'ease-out' });
+            view.handoff = { layer, animation };
+            animation.onfinish = () => {
+                layer.remove();
+                view.handoff = null;
+            };
+        }
     });
 }
 
 function clearPhotoViewerLoading() {
+    if (photoViewerRevealFrame !== null) {
+        cancelAnimationFrame(photoViewerRevealFrame);
+        photoViewerRevealFrame = null;
+    }
     window.clearTimeout(photoViewerLoadingTimer);
     photoViewerLoadingTimer = null;
     const notice = getPhotoViewerRoot()?.querySelector('[data-photo-viewer-loading]');
@@ -2344,25 +2371,38 @@ function getPhotoViewerBackgroundColor(pixels, width, height) {
     return palette[scores.indexOf(Math.min(...scores))][0];
 }
 
-function releaseViewerVideo() {
-    const video = document.querySelector('[data-video-viewer-video]');
-    if (!video) return;
-    video.pause();
-    video.removeAttribute('src');
-    video.load();
+function releasePhotoViewerMedia() {
+    clearPhotoViewerLoading();
+    stopObservingPhotoViewerStage();
+    stopPhotoRotation();
+    const view = photoViewerState?.view;
+    if (!view) return;
+    view.controller.abort();
+    if (view.handoff) {
+        view.handoff.animation.cancel();
+        view.handoff.layer.remove();
+    }
+    const media = view.media;
+    if (media.matches('video')) {
+        if (view.videoFrame !== undefined) media.cancelVideoFrameCallback?.(view.videoFrame);
+        window.clearTimeout(view.colorTimer);
+        media.pause();
+        media.removeAttribute('src');
+        media.load();
+    } else {
+        releaseOriginalImage(media);
+        if (view.frame.style.visibility === 'hidden') media.removeAttribute('src');
+    }
 }
 
 function closePhotoViewerDialog() {
-    clearPhotoViewerLoading();
-    stopObservingPhotoViewerStage();
-    releaseViewerVideo();
+    releasePhotoViewerMedia();
     document.querySelector('[data-photo-viewer]')?.remove();
     photoViewerState = null;
     photoViewerDialog?.close();
     photoViewerDialog?.remove();
     photoViewerDialog = null;
     photoGestureState = createPhotoGestureState();
-    stopPhotoRotation();
     if (refs.shell) refs.shell.inert = photoViewerShellWasInert;
     document.body.classList.remove('media-viewer-open');
     if (photoViewerTrigger?.isConnected) photoViewerTrigger.focus({ preventScroll: true });
@@ -2560,8 +2600,13 @@ function handleVideoViewerAction(action) {
     if (!video) return;
     switch (action) {
         case 'toggle-play':
-            if (video.paused || video.ended) void video.play().catch(showVideoPlaybackError);
-            else video.pause();
+            if (video.paused || video.ended) {
+                void video.play().catch(error => {
+                    // 首帧前立即暂停会让 play() 被浏览器取消，不能误报解码失败。
+                    if (video !== getViewerVideo() || (error?.name === 'AbortError' && !video.error)) return;
+                    showVideoPlaybackError();
+                });
+            } else video.pause();
             break;
         case 'rewind':
             video.currentTime = clamp(video.currentTime - 10, 0, Number.isFinite(video.duration) ? video.duration : video.currentTime);
@@ -2627,11 +2672,12 @@ function formatMediaFileSize(bytes) {
     return `${Number((bytes / (1024 ** index)).toFixed(index ? 2 : 0))} ${units[index]}`;
 }
 
-async function fetchMediaFileSize(src) {
+async function fetchMediaFileSize(src, signal) {
+    const timeout = AbortSignal.timeout(10000);
     const response = await fetch(src, {
         method: 'HEAD',
         credentials: 'same-origin',
-        signal: AbortSignal.timeout(10000)
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout
     });
     const length = response.headers.get('Content-Length');
     if (!response.ok || !/^\d+$/.test(length || '') || !Number.isSafeInteger(Number(length))) {
@@ -2640,24 +2686,30 @@ async function fetchMediaFileSize(src) {
     return Number(length);
 }
 
-async function updatePhotoViewerFileSize(photo, sizeLabel) {
-    if (!sizeLabel) return;
+async function updatePhotoViewerFileSize(photo, sizeLabel, signal) {
+    if (!sizeLabel || signal?.aborted) return;
     let request;
+    const discard = () => {
+        if (mediaFileSizeCache.get(photo.src) === request) mediaFileSizeCache.delete(photo.src);
+    };
     try {
         let bytes = photo.blob?.size;
         if (bytes === undefined) {
             request = mediaFileSizeCache.get(photo.src);
             if (!request) {
-                request = fetchMediaFileSize(photo.src);
+                request = fetchMediaFileSize(photo.src, signal);
                 mediaFileSizeCache.set(photo.src, request);
+                signal?.addEventListener('abort', discard, { once: true });
+                if (mediaFileSizeCache.size > 256) mediaFileSizeCache.delete(mediaFileSizeCache.keys().next().value);
             }
             bytes = await request;
         }
-        // 仅更新本次渲染的节点，避免快速切换时将旧文件大小写入新文件。
-        if (sizeLabel.isConnected) sizeLabel.textContent = formatMediaFileSize(bytes);
+        if (!signal?.aborted && sizeLabel.isConnected) sizeLabel.textContent = formatMediaFileSize(bytes);
     } catch {
-        if (mediaFileSizeCache.get(photo.src) === request) mediaFileSizeCache.delete(photo.src);
-        if (sizeLabel.isConnected) sizeLabel.textContent = '大小未知';
+        discard();
+        if (!signal?.aborted && sizeLabel.isConnected) sizeLabel.textContent = '大小未知';
+    } finally {
+        signal?.removeEventListener('abort', discard);
     }
 }
 
@@ -2676,7 +2728,7 @@ function handleViewerVideoClick(event) {
     handleVideoViewerAction('toggle-play');
 }
 
-function syncVideoViewerControls() {
+function syncVideoViewerControls(event) {
     const video = getViewerVideo();
     const root = getPhotoViewerRoot();
     if (!video || !root) return;
@@ -2684,12 +2736,22 @@ function syncVideoViewerControls() {
     const seek = root.querySelector('[data-video-seek]');
     if (seek) {
         // 原生滑块拖动和媒体定位期间不回写范围或数值，避免真机触摸位置被重置。
-        if (photoGestureState.videoSeekPointerId === null && photoGestureState.videoSeekTarget === null && !video.seeking) {
-            if (duration > 0 && seek.max !== String(duration)) seek.max = String(duration);
-            if (duration > 0) seek.value = String(clamp(video.currentTime || 0, 0, duration));
+        if (duration > 0 && !video.seeking && photoGestureState.videoSeekPointerId === null && photoGestureState.videoSeekTarget === null) {
+            if (seek.max !== String(duration)) seek.max = String(duration);
+            const position = String(clamp(video.currentTime || 0, 0, duration));
+            if (seek.value !== position) seek.value = position;
         }
     }
     syncVideoRangeProgress(seek);
+    const time = root.querySelector('[data-video-time]');
+    if (time) {
+        const displayedTime = photoGestureState.videoSeekPointerId !== null || photoGestureState.videoSeekTarget !== null
+            ? Number(seek?.value) : video.currentTime;
+        const clock = `${formatVideoTime(displayedTime)} / ${duration ? formatVideoTime(duration) : '--:--'}`;
+        if (time.textContent !== clock) time.textContent = clock;
+    }
+    // 高频进度事件不重建播放图标、音量及倍速。对应状态事件会立即更新它们。
+    if (event?.type === 'timeupdate' || event?.target === seek) return;
     const volume = root.querySelector('[data-video-volume]');
     if (volume) volume.value = String(video.volume);
     syncVideoRangeProgress(volume);
@@ -2698,7 +2760,7 @@ function syncVideoViewerControls() {
     const play = root.querySelector('[data-video-play]');
     const bigPlay = root.querySelector('.video-viewer-big-play');
     const isPlaying = !video.paused && !video.ended;
-    if (play) {
+    if (play && play.getAttribute('aria-pressed') !== String(isPlaying)) {
         play.querySelector('[data-video-play-icon]')?.setAttribute('d', isPlaying ? VIDEO_PAUSE_ICON_PATH : VIDEO_PLAY_ICON_PATH);
         play.setAttribute('aria-label', isPlaying ? '暂停视频' : '播放视频');
         play.setAttribute('aria-pressed', String(isPlaying));
@@ -2709,15 +2771,12 @@ function syncVideoViewerControls() {
     }
     const mute = root.querySelector('[data-video-mute]');
     const isMuted = video.muted || video.volume === 0;
-    if (mute) {
+    if (mute && mute.getAttribute('aria-pressed') !== String(isMuted)) {
         mute.textContent = isMuted ? '静音' : '声音';
         mute.setAttribute('aria-label', isMuted ? '恢复声音' : '静音');
         mute.setAttribute('aria-pressed', String(isMuted));
     }
-    const time = root.querySelector('[data-video-time]');
-    const displayedTime = photoGestureState.videoSeekPointerId !== null || photoGestureState.videoSeekTarget !== null
-        ? Number(seek?.value) : video.currentTime;
-    if (time) time.textContent = `${formatVideoTime(displayedTime)} / ${duration ? formatVideoTime(duration) : '--:--'}`;
+
     if (photoViewerState) {
         photoViewerState.videoVolume = video.volume;
         photoViewerState.videoMuted = video.muted;
@@ -2749,7 +2808,10 @@ function syncVideoRangeProgress(range) {
     const max = Number(range.max) || 0;
     const value = Number(range.value) || 0;
     const progress = max > min ? clamp((value - min) / (max - min), 0, 1) * 100 : 0;
-    range.style.setProperty('--video-range-progress', `${progress}%`);
+    const percent = `${progress}%`;
+    if (range.style.getPropertyValue('--video-range-progress') !== percent) {
+        range.style.setProperty('--video-range-progress', percent);
+    }
 }
 
 function formatVideoTime(value) {
@@ -2794,10 +2856,12 @@ function showViewerMediaError(media) {
     clearPhotoViewerLoading();
     const current = photoViewerState?.photos?.[photoViewerState.index] || {};
     const kind = media?.matches?.('video') ? 'video' : 'image';
+    if (kind === 'image') releaseOriginalImage(media, { discard: true });
     const message = formatMediaReferenceError({
         kind,
         name: media?.dataset?.mediaName || current.name,
-        src: media?.currentSrc || media?.src || current.src
+        // 缓存命中时 currentSrc 是临时 Blob 地址，诊断应指向日记中的原路径。
+        src: current.src || media?.currentSrc || media?.src
     });
     const root = getPhotoViewerRoot();
     root?.querySelector('.photo-viewer-preview')?.remove();
@@ -2828,6 +2892,7 @@ function formatMediaReferenceError({ kind = 'image', name = '', src = '' } = {})
     const [folderField, listField] = isVideo ? ['video_folder', 'videos'] : ['photo_folder', 'photos'];
     const fileName = String(name || '').trim() || getMediaFileName(src) || '未命名文件';
     const path = getDisplayMediaPath(src);
+    if (/^(blob:|data:)/i.test(src)) return `${label}文件“${fileName}”无法读取，请检查文件是否完整或重新选择。`;
     const reason = isVideo ? '不存在、无法读取或编码不受支持' : '不存在或无法读取';
     return `${label}文件“${fileName}”${reason}。请检查 travel_data.json 中 ${folderField} 与 ${listField} 的引用${path ? `（当前路径：${path}）` : ''}。`;
 }
@@ -2841,7 +2906,7 @@ function getMediaFileName(src) {
 
 function getDisplayMediaPath(src) {
     const value = String(src || '').trim();
-    if (!value) return '';
+    if (!value || /^(blob:|data:)/i.test(value)) return '';
     try {
         const url = new URL(value, window.location.href);
         return decodeURIComponent(url.pathname.replace(/^\//, ''));
@@ -4704,7 +4769,7 @@ function handleDocumentInput(event) {
     if (video && event.target.matches('[data-video-seek]')) {
         // 拖动只预览进度，松手后统一定位；键盘和辅助技术输入仍立即生效。
         if (photoGestureState.videoSeekPointerId === null) commitVideoSeek(event.target);
-        syncVideoViewerControls();
+        syncVideoViewerControls(event);
         return;
     }
     if (video && event.target.matches('[data-video-volume]')) {

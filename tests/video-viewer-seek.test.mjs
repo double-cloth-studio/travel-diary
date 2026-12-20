@@ -5,7 +5,7 @@ import { loadBrowserModule } from './helpers/browser-modules.mjs';
 globalThis.document = { addEventListener() {} };
 const app = await loadBrowserModule(new URL('../js/app.js', import.meta.url), `
 export { handlePhotoPointerDown, handlePhotoPointerEnd, handleDocumentInput,
-    handleDocumentChange, syncVideoViewerControls, handleViewerVideoSeeked, resetPhotoGestures };
+    handleDocumentChange, syncVideoViewerControls, handleVideoViewerAction, handleViewerVideoSeeked, resetPhotoGestures };
 export function resetTestVideoGesture() { photoGestureState = createPhotoGestureState(); }
 `);
 delete globalThis.document;
@@ -26,7 +26,12 @@ function createPlayer(t) {
     let max = '120';
     let maxWrites = 0;
     const seek = {
-        min: '0', style: { setProperty() {} },
+        min: '0',
+        style: {
+            writes: 0,
+            getPropertyValue(name) { return this[name]; },
+            setProperty(name, value) { this.writes++; this[name] = value; }
+        },
         get max() { return max; },
         set max(next) { maxWrites += 1; max = next; value = String(Math.min(Number(value), Number(max))); },
         get value() { return value; },
@@ -183,4 +188,47 @@ test('尚未加载元数据时不跳转，同一时长不会重复写入 range.m
     assert.equal(player.maxWrites, 1);
     app.syncVideoViewerControls();
     assert.equal(player.maxWrites, 1);
+});
+
+test('重复进度事件不重绘滑块或改写同秒读数，触摸提交后仍更新进度', t => {
+    const player = createPlayer(t);
+    let changes = 0, text = '';
+    Object.defineProperty(player.time, 'textContent', {
+        get: () => text, set(value) { changes++; text = value; }
+    });
+    for (let i = 0; i < 120; i++) app.syncVideoViewerControls({ type: 'timeupdate' });
+    assert.equal(player.seek.style.writes, 1);
+    assert.equal(changes, 1);
+    player.begin();
+    player.input(60);
+    assert.equal(player.seek.style['--video-range-progress'], '50%');
+    assert.equal(changes, 2);
+    player.end();
+    player.complete(60.1);
+    assert.equal(player.seek.style.writes, 3);
+    assert.equal(changes, 2);
+});
+
+test('首帧前暂停或切换媒体后的播放失败不覆盖新说明，实际播放失败仍有反馈', async t => {
+    const { video } = createPlayer(t);
+    const caption = { textContent: '文件名' };
+    const lookup = document.body.querySelector;
+    let current = video;
+    document.body.querySelector = selector => {
+        if (selector === '.photo-viewer-caption') return caption;
+        if (selector === '[data-video-viewer-video]') return current;
+        return lookup(selector);
+    };
+    let fail;
+    video.paused = true;
+    video.play = () => new Promise((_, reject) => { fail = reject; });
+    for (const [name, changed] of [['AbortError', false], ['NotSupportedError', true], ['NotSupportedError', false]]) {
+        current = video;
+        app.handleVideoViewerAction('toggle-play');
+        if (changed) current = null;
+        fail(new DOMException('播放停止', name));
+        await Promise.resolve();
+        if (changed || name === 'AbortError') assert.equal(caption.textContent, '文件名');
+        else assert.match(caption.textContent, /暂时无法播放/);
+    }
 });

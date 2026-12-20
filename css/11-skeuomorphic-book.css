@@ -1739,12 +1739,21 @@ body.media-viewer-open { overflow: hidden; }
         min-height: 44px;
     }
     .photo-viewer-control { min-width: 44px; }
+    .video-viewer-range,
+    .video-viewer-rate-label .custom-select-trigger { min-height: 44px; }
     .journal-shell input,
     .profile-owner-dialog-input { font-size: 16px; }
 }
 
 @media (max-height: 540px) {
     .photo-viewer { padding-block: 10px; }
-    .photo-viewer-panel { max-height: calc(100dvh - 20px); gap: 6px; }
+    .photo-viewer-panel {
+        max-height: calc(100dvh - 20px);
+        grid-template-rows: auto minmax(0, 1fr) auto;
+        gap: 5px;
+    }
+    .photo-viewer-toolbar { min-height: 50px; padding-block: 3px; }
+    .photo-viewer-close { top: 3px; }
+    .photo-viewer-controls { padding-block: 4px; row-gap: 5px; }
     .photo-viewer-caption { display: none; }
 }

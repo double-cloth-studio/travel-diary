@@ -1037,6 +1037,11 @@ test('媒体引用错误指出文件、索引字段与实际路径', () => {
         app.formatMediaReferenceError({ kind: 'video', name: 'missing.mp4', src: 'data/videos/test/missing.mp4' }),
         /视频文件“missing\.mp4”不存在、无法读取或编码不受支持.*video_folder 与 videos/
     );
+    for (const src of ['blob:https://diary.example/abc', 'data:image/jpeg;base64,AAAA']) {
+        const error = app.formatMediaReferenceError({ name: '未上传.jpg', src });
+        assert.match(error, /未上传\.jpg.*重新选择/);
+        assert.doesNotMatch(error, /diary\.example|AAAA|travel_data\.json/);
+    }
     delete globalThis.window;
 });
 

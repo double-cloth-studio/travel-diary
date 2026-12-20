@@ -120,3 +120,26 @@ test('关闭或切换后，延迟返回的大小不会改写已移除节点或�
     assert.equal(oldLabel.textContent, '读取大小中…');
     assert.equal(currentLabel.textContent, '新文件');
 });
+
+test('切图取消大小查询后可以立即重开，迟到的失败不改写旧标签或清除新结果', async t => {
+    const pending = [];
+    t.mock.method(globalThis, 'fetch', (_, { signal }) => new Promise((resolve, reject) => pending.push({ signal, resolve, reject })));
+    const photo = { src: '/reopen.jpg' };
+    const old = { isConnected: true, textContent: '旧标签' }, current = { isConnected: true };
+    const controller = new AbortController();
+    const previous = app.updatePhotoViewerFileSize(photo, old, controller.signal);
+    controller.abort();
+    assert.equal(pending[0].signal.aborted, true);
+    const fresh = app.updatePhotoViewerFileSize(photo, current, new AbortController().signal);
+    assert.equal(pending.length, 2);
+    pending[1].resolve(new Response(null, { headers: { 'Content-Length': '2048' } }));
+    await fresh;
+    pending[0].reject(pending[0].signal.reason);
+    await previous;
+    assert.equal(old.textContent, '旧标签');
+    assert.equal(current.textContent, '2 KB');
+    const cached = { isConnected: true };
+    await app.updatePhotoViewerFileSize(photo, cached);
+    assert.equal(cached.textContent, '2 KB');
+    assert.equal(pending.length, 2);
+});

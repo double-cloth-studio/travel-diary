@@ -944,7 +944,9 @@ test('视频共用媒体入口并提供完整播放控制与键盘操作', () =>
     assert.match(appJs, /data-video-rate/);
     assert.match(appJs, /data-video-action="fullscreen"/);
     assert.match(appJs, /void toggleViewerFullscreen\(\)\.catch\(showViewerFullscreenError\);/);
-    assert.match(appJs, /video\.addEventListener\('click', handleViewerVideoClick\)/);
+    assert.match(appJs, /video\.addEventListener\('click', handleViewerVideoClick, \{ signal \}\)/);
+    assert.match(appJs, /view\.controller\.abort\(\);[\s\S]*media\.cancelVideoFrameCallback\?\.\(view\.videoFrame\)/);
+    assert.match(appJs, /window\.clearTimeout\(view\.colorTimer\);[\s\S]*media\.pause\(\);[\s\S]*media\.removeAttribute\('src'\);[\s\S]*media\.load\(\);/);
     assert.match(appJs, /function handleViewerVideoClick\(event\)[\s\S]*handleVideoViewerAction\('toggle-play'\);/);
     assert.match(appJs, /photoGestureState\.videoTapPointerId = event\.target\.closest\?\.\('\[data-video-viewer-video\]'\)/);
     assert.match(appJs, /const shouldToggleVideo = event\.type === 'pointerup'[\s\S]*photoGestureState\.videoTapPointerId === event\.pointerId[\s\S]*handleVideoViewerAction\('toggle-play'\);/);
@@ -1095,7 +1097,10 @@ test('图片与视频初始居中适配舞台且平移不会完全移出屏幕',
     assert.match(appJs, /function getPhotoViewerBounds\(\)/);
     assert.match(photoViewerTransformJs, /function getPhotoViewerAxisTranslateLimit/);
     assert.match(photoViewerTransformJs, /function getPhotoViewerRenderMetrics/);
-    assert.match(appJs, /image\.addEventListener\('load', \(\) => \{ void revealPhotoViewerImage\(image\); \}, \{ once: true \}\)/);
+    assert.match(appJs, /image\.addEventListener\('load', \(\) => \{ void revealPhotoViewerImage\(image\); \}, \{ once: true, signal \}\)/);
+    assert.match(appJs, /await image\.decode\(\);[\s\S]*photoViewerRevealFrame = requestAnimationFrame\(\(\) => \{[\s\S]*if \(image !== getViewerMedia\(\)\) return;[\s\S]*fitPhotoToStage\(\);[\s\S]*layer\.animate/);
+    assert.match(appJs, /cancelAnimationFrame\(photoViewerRevealFrame\);/);
+    assert.match(appJs, /view\.handoff\.animation\.cancel\(\);/);
     assert.match(photoViewerTransformJs, /const fitScale = Math\.min\(stageWidth \/ naturalWidth, stageHeight \/ naturalHeight\);/);
     assert.match(photoViewerTransformJs, /return allowUpscale \? fitScale : Math\.min\(1, fitScale\);/);
     assert.match(appJs, /allowUpscale: media\.matches\('\[data-video-viewer-video\]'\)/);
