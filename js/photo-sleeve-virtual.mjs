@@ -29,6 +29,8 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
     let disposed = false;
     let windowFrom = Infinity;
     let windowTo = -Infinity;
+    let previousView;
+    let headerHeight = 0;
     let displayFrame;
     let displayTimer;
     let lastScrollPosition;
@@ -141,45 +143,68 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
 
     function update() {
         frame = undefined;
-        if (disposed || !sleeve.isConnected || !sleeve.clientWidth) return;
+        if (disposed || !sleeve.isConnected) return;
+        const nextWidth = sleeve.clientWidth;
+        if (!nextWidth) return;
         // 桌面右页独立滚动，手机纸页 display: contents 时由窗口滚动。
         const page = sleeve.closest('.paper-page');
         const pageBounds = page?.getBoundingClientRect();
         const clipped = pageBounds?.height > 0 && /(auto|scroll)/.test(getComputedStyle(page).overflowY);
-        const top = clipped ? Math.max(0, pageBounds.top) : 0;
+        const changedContainer = previousView && clipped !== previousView.clipped;
+        const resized = nextWidth !== width || changedContainer;
+        if (needsLayout || resized) {
+            headerHeight = clipped ? 0 : parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+        }
+        const top = clipped ? Math.max(0, pageBounds.top) : headerHeight;
         const bottom = clipped ? Math.min(innerHeight, pageBounds.bottom) : innerHeight;
         let contentTop = content.getBoundingClientRect().top;
-        if (needsLayout || width !== sleeve.clientWidth) {
+        if (needsLayout || resized) {
             windowFrom = Infinity;
             windowTo = -Infinity;
-            width = sleeve.clientWidth;
+            width = nextWidth;
             needsLayout = false;
-            const offset = top - contentTop;
+            // 换列或切换滚动容器后，新容器的 scrollTop 无法反映原来的阅读位置。
+            const shrank = previousView && bottom - top < previousView.to - previousView.from - 1;
+            const old = resized || shrank ? previousView : null;
+            const offset = old ? old.from : top - contentTop;
             const visibleRow = offset > 0 ? rows[findRow(offset)] : null;
             const focusIndex = Number(document.activeElement?.closest('.photo-sleeve-button')?.dataset.mediaIndex);
-            const restoreFocus = content.contains(document.activeElement);
+            const restoreFocus = Number.isInteger(focusIndex) && content.contains(document.activeElement);
+            const hasFocus = row => !row.heading && focusIndex >= row.start && focusIndex < row.end;
+            const wasVisible = old && restoreFocus && rows.some(row => hasFocus(row)
+                && row.top < old.to && row.top + row.height > old.from);
             layout();
             contentTop = content.getBoundingClientRect().top;
-            if (visibleRow) {
+            const focused = restoreFocus ? rows.findIndex(hasFocus) : -1;
+            // 只让原来可见的焦点居中。主动滚离的照片仍保留焦点，不抢回视口。
+            let delta = 0;
+            if (wasVisible && focused >= 0) {
+                const row = rows[focused];
+                const rowTop = contentTop + row.top;
+                if (resized || rowTop < top || rowTop + row.height > bottom) {
+                    delta = rowTop + row.height / 2 - (top + bottom) / 2;
+                }
+            } else if (visibleRow) {
                 const anchor = rows.find(row => row.heading === visibleRow.heading && (row.heading
                     ? row.start === visibleRow.start : row.start <= visibleRow.start && row.end > visibleRow.start));
-                if (anchor) {
-                    const delta = contentTop - top + anchor.top + Math.min(offset - visibleRow.top, anchor.height);
-                    if (Math.abs(delta) >= 1) {
-                        if (clipped) page.scrollTop += delta;
-                        else window.scrollBy({ top: delta, behavior: 'instant' });
-                        contentTop = content.getBoundingClientRect().top;
-                    }
-                }
+                if (anchor) delta = contentTop - top + anchor.top + Math.min(offset - visibleRow.top, anchor.height);
+            } else if (changedContainer && offset <= 0) {
+                // 相册开头没有可用的行锚点，清除另一滚动容器残留的深滚动位置。
+                delta = -(clipped ? page.scrollTop : window.scrollY);
             }
-            if (restoreFocus && Number.isInteger(focusIndex)) {
-                const index = rows.findIndex(row => !row.heading && focusIndex >= row.start && focusIndex < row.end);
-                if (index >= 0) mountRow(index).querySelector(`[data-media-index="${focusIndex}"]`).focus({ preventScroll: true });
+            if (Math.abs(delta) >= 1) {
+                if (clipped) page.scrollTop += delta;
+                else window.scrollBy({ top: delta, behavior: 'instant' });
+                contentTop = content.getBoundingClientRect().top;
+            }
+            if (focused >= 0) {
+                mountRow(focused).querySelector(`[data-media-index="${focusIndex}"]`).focus({ preventScroll: true });
             }
         }
         const viewport = Math.max(300, bottom - top);
         const visibleFrom = top - contentTop;
         const visibleTo = bottom - contentTop;
+        previousView = { from: visibleFrom, to: visibleTo, clipped };
         // 保留已挂载的窗口，接近其边缘才批量移动；逐行滑动不再反复创建/销毁合成层。
         if (visibleFrom >= windowFrom + viewport / 2 && visibleTo <= windowTo - viewport / 2) return;
         const overscan = viewport * 2;

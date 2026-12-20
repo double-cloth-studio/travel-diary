@@ -46,10 +46,21 @@ function virtualSleeveFixture(t) {
             this.children.splice(next ? this.children.indexOf(next) : this.children.length, 0, node);
         }
         remove() { this.parent?.children.splice(this.parent.children.indexOf(this), 1); }
-        set innerHTML(html) { this.images = [...html.matchAll(/data-index="(\d+)"/g)].map(match => ({ index: Number(match[1]) })); }
+        set innerHTML(html) {
+            this.images = [...html.matchAll(/data-index="(\d+)"/g)].map(match => ({
+                index: Number(match[1]),
+                dataset: { mediaIndex: match[1] },
+                closest() { return this; },
+                focus(options) {
+                    assert.equal(options.preventScroll, true);
+                    document.activeElement = this;
+                }
+            }));
+        }
+        querySelector(query) { return this.images.find(image => query === `[data-media-index="${image.index}"]`); }
         querySelectorAll() { return this.images; }
-        contains(node) { return node && (node === this || this.children.some(child => child.contains(node))); }
-        getBoundingClientRect() { return { top: -page.scrollTop }; }
+        contains(node) { return node && (node === this || this.images.includes(node) || this.children.some(child => child.contains(node))); }
+        getBoundingClientRect() { return { top: page.mobile ? 620 - window.scrollY : -page.scrollTop }; }
         addEventListener() {}
         removeEventListener() {}
     }
@@ -59,10 +70,20 @@ function virtualSleeveFixture(t) {
     sleeve.closest = () => page;
     page.contains = node => node === sleeve;
     const overrides = {
-        document: { createElement: () => new Element(), activeElement: null },
+        document: { createElement: () => new Element(), activeElement: null, documentElement: {} },
+        window: {
+            scrollY: 0,
+            scrollBy({ top, behavior }) {
+                assert.equal(behavior, 'instant');
+                this.scrollY += top;
+            }
+        },
         innerHeight: 600,
-        getComputedStyle: node => node === sleeve ? { gridTemplateColumns: '190px 190px', rowGap: '10px' }
-            : node === page ? { overflowY: 'auto' } : { height: '100px' },
+        getComputedStyle: node => {
+            if (node === sleeve) return { gridTemplateColumns: page.mobile ? '190px' : '190px 190px', rowGap: '10px' };
+            if (node === page) return { overflowY: page.mobile ? 'visible' : 'auto' };
+            return node === document.documentElement ? { scrollPaddingTop: '112px' } : { height: '100px' };
+        },
         requestAnimationFrame: callback => { frames.set(++frameId, callback); return frameId; },
         cancelAnimationFrame: id => frames.delete(id),
         addEventListener: (name, callback) => listeners.set(name, callback),
@@ -109,6 +130,60 @@ test('万项附件连续快速滚动仍在下一帧覆盖视口，挂载数量�
     dispose();
     assert.equal(mounted, released);
     assert.equal(content.children.length, 0);
+    assert.equal(listeners.size, 0);
+});
+
+test('虚拟相册跨滚动容器换列时跟随可见焦点，滚离后保留阅读行及行内偏移', t => {
+    const { sleeve, page, listeners, tick } = virtualSleeveFixture(t);
+    const dispose = mountVirtualPhotoSleeve(sleeve, {
+        media: Array.from({ length: 290 }, () => ({})), grouped: false,
+        renderItem: (_item, index) => `<img data-index="${index}">`,
+        mountMedia() {}, releaseMedia() {}
+    });
+    const content = sleeve.children[0];
+    const resize = mobile => {
+        page.mobile = mobile;
+        sleeve.clientWidth = mobile ? 210 : 400;
+        listeners.get('resize')();
+        tick();
+    };
+    page.scrollTop = 2250;
+    listeners.get('scroll')({ target: page });
+    tick();
+    const original = content.children.flatMap(row => row.images).find(image => image.index === 45);
+    assert.ok(original);
+    document.activeElement = original;
+
+    resize(true);
+    assert.notEqual(document.activeElement, original);
+    assert.equal(document.activeElement.index, 45);
+    assert.equal(620 + 45 * 110 + 50 - window.scrollY, (112 + 600) / 2, '居中范围扣除粘性页眉');
+    globalThis.innerHeight = 280;
+    resize(true);
+    assert.equal(620 + 45 * 110 + 50 - window.scrollY, (112 + 280) / 2, '仅缩短视口也要保持焦点可见');
+    const scrolled = window.scrollY;
+    globalThis.innerHeight = 600;
+    resize(true);
+    assert.equal(window.scrollY, scrolled, '增高视口不必重新居中');
+
+    window.scrollY = 620 + 189 * 110 + 20 - 112;
+    listeners.get('scroll')({ target: document });
+    tick();
+    resize(false);
+    assert.equal(page.scrollTop, Math.floor(189 / 2) * 110 + 20, '焦点已经滚离，保留首行和行内偏移');
+    assert.equal(document.activeElement.index, 45);
+    assert.ok(content.contains(document.activeElement));
+
+    document.activeElement = null;
+    window.scrollY = 0;
+    resize(true);
+    assert.equal(window.scrollY, 620 + 188 * 110 + 20 - 112, '无焦点时也按原来浏览的媒体定位');
+    window.scrollY = 0;
+    listeners.get('scroll')({ target: document });
+    tick();
+    resize(false);
+    assert.equal(page.scrollTop, 0, '手机回到顶部再旋转，不能还原桌面原来的深滚动行');
+    dispose();
     assert.equal(listeners.size, 0);
 });
 
