@@ -2201,8 +2201,20 @@ test('日记和附件标题按照汉字与拉丁文本的字宽选档', () => {
     assert.equal(app.getEntryTitleSize('1234567890'.repeat(9)), 'compact');
 });
 
+function mockHardwareConcurrency(t, hardwareConcurrency) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    const device = { hardwareConcurrency };
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: device });
+    t.after(() => {
+        if (previous) Object.defineProperty(globalThis, 'navigator', previous);
+        else delete globalThis.navigator;
+    });
+    return device;
+}
+
 test('书芯丝带只在桌面落页后短暂回摆，新扰动替换上一次，减少动态效果时静止', t => {
-    const previous = { window: globalThis.window, navigator: Object.getOwnPropertyDescriptor(globalThis, 'navigator') };
+    const previous = globalThis.window;
+    const device = mockHardwareConcurrency(t, 8);
     let mobile = false;
     let reduced = false;
     const played = [];
@@ -2213,12 +2225,7 @@ test('书芯丝带只在桌面落页后短暂回摆，新扰动替换上一次�
         }
     };
     globalThis.window = { matchMedia: query => ({ matches: query.includes('reduced-motion') ? reduced : mobile }) };
-    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { hardwareConcurrency: 8 } });
-    t.after(() => {
-        globalThis.window = previous.window;
-        if (previous.navigator) Object.defineProperty(globalThis, 'navigator', previous.navigator);
-        else delete globalThis.navigator;
-    });
+    t.after(() => { globalThis.window = previous; });
     app.setTestState({ spread: { parentElement: { querySelector: selector => selector === '.book-ribbon' && ribbon } } });
     app.settleBookRibbon();
     const { frames, options } = played[0];
@@ -2233,7 +2240,7 @@ test('书芯丝带只在桌面落页后短暂回摆，新扰动替换上一次�
     reduced = true;
     app.settleBookRibbon();
     reduced = false;
-    globalThis.navigator.hardwareConcurrency = 4;
+    device.hardwareConcurrency = 4;
     app.settleBookRibbon();
     assert.equal(played.length, 2);
 });
@@ -2643,7 +2650,8 @@ test('合并连续导航时以实际显示的页面计算翻页方向', t => {
     assert.equal(scenario.calls.at(-1), 'entry:b', '只渲染合并后的目标');
 });
 
-test('手机翻页保留当前曲面加速落稳，过期回调不清理新动画，取消与完成恢复交互', async t => {
+async function checkMobilePageTurn(t, cores, expectedStrips) {
+    mockHardwareConcurrency(t, cores);
     const previous = { window: globalThis.window, document: globalThis.document, getComputedStyle: globalThis.getComputedStyle, requestAnimationFrame: globalThis.requestAnimationFrame, cancelAnimationFrame: globalThis.cancelAnimationFrame };
     t.after(() => { app.clearPageTurn(); Object.assign(globalThis, previous); });
     const nodes = new Set();
@@ -2692,10 +2700,10 @@ test('手机翻页保留当前曲面加速落稳，过期回调不清理新动�
     const viewport = [...nodes].find(node => node.className === 'mobile-page-transition');
     assert.equal(viewport.style.perspective, '1400px');
     const offsets = [...nodes].filter(node => node.style.transform?.startsWith('translateX('));
-    assert.equal(offsets.length, 18);
+    assert.equal(offsets.length, expectedStrips);
     for (const [i, node] of offsets.entries()) {
         const left = Number(node.style.transform.slice(11, -3));
-        assert.ok(Math.abs(left * 2.625 + Math.round(i * 390 * 2.625 / 18)) < 1e-8);
+        assert.ok(Math.abs(left * 2.625 + Math.round(i * 390 * 2.625 / expectedStrips)) < 1e-8);
     }
     assert.equal(controls.length, 1, '固定页角只需一份，不随各段纸面复制');
     assert.equal(controls[0].inert, true);
@@ -2768,8 +2776,11 @@ test('手机翻页保留当前曲面加速落稳，过期回调不清理新动�
     assert.equal(rendered, '直接切换', '显式取消丢弃排队目标，过期完成回调不重放');
     assert.equal(spread.inert, false);
     assert.equal([...nodes].filter(node => node.className === 'mobile-page-transition').length, 0);
-});
+}
 
+test('手机翻页保留当前曲面加速落稳，过期回调不清理新动画，取消与完成恢复交互', t => checkMobilePageTurn(t, 8, 18));
+
+test('四核设备使用 12 条纸带，手机正反翻页保持像素对齐和中断清理', t => checkMobilePageTurn(t, 4, 12));
 
 test('相册与查看器读取统一图片视频顺序，旧记录保留原有顺序', () => {
     const record = { title: '沿河散步', photo_folder: 'data/photos/trip', photos: ['early.jpg', 'late.jpg'],
