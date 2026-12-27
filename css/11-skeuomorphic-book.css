@@ -1346,7 +1346,77 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
 .entry-book-media .photo-sleeve { margin-top: 0; }
 .entry-book-article .markdown-content img { border: 6px solid #fff8e7; box-shadow: 0 3px 9px #5f432c24; }
 
+/* 三色布签共用纹理和线色。合书时只绘制夹在书口外的燕尾，不复制链接。 */
+.closed-book-tabs > i,
+.chapter-tab {
+    --bookmark-cloth: #445f50;
+    --bookmark-cloth-light: #788a73;
+    --bookmark-cloth-dark: #2f4537;
+    --bookmark-thread: #ead9b2;
+}
+.closed-book-tabs > i:nth-child(2),
+.chapter-tab:nth-child(2) {
+    --bookmark-cloth: #864534;
+    --bookmark-cloth-light: #b36b58;
+    --bookmark-cloth-dark: #63362f;
+    --bookmark-thread: #f1d6ad;
+}
+.closed-book-tabs > i:nth-child(3),
+.chapter-tab:nth-child(3) {
+    --bookmark-cloth: #69563e;
+    --bookmark-cloth-light: #95815b;
+    --bookmark-cloth-dark: #4b402f;
+    --bookmark-thread: #ead7a9;
+}
+.closed-book-tabs > i,
+.chapter-cloth {
+    background:
+        linear-gradient(97deg, transparent 68%, #180c0a24 78%, #fff1ce17 86%, #180a0759 100%),
+        var(--bookmark-weave),
+        linear-gradient(180deg, var(--bookmark-cloth-light), var(--bookmark-cloth) 34%, var(--bookmark-cloth-dark) 100%);
+    box-shadow: inset 0 1px #fff5c958, inset 0 3px #2e160e38, inset 0 -2px #1e0b0961, inset 0 -3px #fff3c330;
+}
+
+.closed-book-tabs {
+    position: absolute;
+    z-index: -1;
+    left: 100%;
+    top: var(--tab-head);
+    width: var(--tab-reach);
+    height: var(--tab-span);
+    display: grid;
+    grid-template-rows: repeat(3, 1fr);
+    row-gap: 6.9%;
+    pointer-events: none;
+    filter: drop-shadow(2px 4px 3px #180d0970);
+}
+.closed-book-tabs > i {
+    position: relative;
+    clip-path: polygon(0 0, 100% 0, 72% 50%, 100% 100%, 0 100%);
+}
+.closed-book-tabs > i::before {
+    content: '';
+    position: absolute;
+    inset: 10% 32% 10% 0;
+    border-block: 1px dashed color-mix(in srgb, var(--bookmark-thread) 70%, transparent);
+}
+.closed-book-tabs > i::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    right: 37.5%;
+    width: 20%;
+    aspect-ratio: 1;
+    border: 1px solid #3f2b18;
+    border-radius: 50%;
+    background: var(--brass-rivet);
+    box-shadow: 0 1px 2px 1px #230f0a7a;
+    transform: translateY(-50%);
+}
+
 @media (min-width: 761px) {
+    .book-transition-moving .closed-book-tabs { display: none; }
+    .book-transition-tabs .chapter-tabs { transform-origin: right top; }
     .brand-lockup {
         left: -27px;
         border: 1px solid #281810;
@@ -1366,10 +1436,6 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
     }
     .chapter-tab {
         --fold-x: 0px;
-        --bookmark-cloth: #445f50;
-        --bookmark-cloth-light: #788a73;
-        --bookmark-cloth-dark: #2f4537;
-        --bookmark-thread: #ead9b2;
         display: grid;
         grid-template-columns: 25px minmax(0, 1fr) 10px;
         column-gap: 6px;
@@ -1419,11 +1485,6 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
         padding-left: 9px;
         pointer-events: auto;
         translate: calc(-1 * var(--fold-x));
-        background:
-            linear-gradient(97deg, transparent 68%, #180c0a24 78%, #fff1ce17 86%, #180a0759 100%),
-            var(--bookmark-weave),
-            linear-gradient(180deg, var(--bookmark-cloth-light), var(--bookmark-cloth) 34%, var(--bookmark-cloth-dark) 100%);
-        box-shadow: inset 0 1px #fff5c958, inset 0 3px #2e160e38, inset 0 -2px #1e0b0961, inset 0 -3px #fff3c330;
     }
     .chapter-contact,
     .chapter-cloth { transition: translate 220ms var(--ease-settle); }
@@ -1437,17 +1498,9 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
         color: #ffefd4;
     }
     .chapter-tab:nth-child(2) {
-        --bookmark-cloth: #864534;
-        --bookmark-cloth-light: #b36b58;
-        --bookmark-cloth-dark: #63362f;
-        --bookmark-thread: #f1d6ad;
         transform: translateX(0) rotate(-.45deg);
     }
     .chapter-tab:nth-child(3) {
-        --bookmark-cloth: #69563e;
-        --bookmark-cloth-light: #95815b;
-        --bookmark-cloth-dark: #4b402f;
-        --bookmark-thread: #ead7a9;
         transform: translateX(0) rotate(.18deg);
     }
     .chapter-cloth::before {

@@ -414,7 +414,7 @@
 @media (max-width: 760px) {
     .closed-book-depth,
     .closed-book-cover {
-        --cover-width: min(clamp(342px, 74vw, 510px), calc(100vw - 44px), calc(min(100dvh - 64px, 86dvh) * var(--case-ratio)));
+        --cover-width: min(clamp(342px, 74vw, 510px), calc(100vw - 76px), calc(min(100dvh - 64px, 86dvh) * var(--case-ratio)));
     }
     .closed-book-stitching { border-color: #edc28b61; }
 }

@@ -2721,7 +2721,9 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     assert.equal(renders, 4, '开书时立即在静态封面下绘制新页');
     const mobileOverlay = [...nodes].find(node => node.className === 'book-transition-overlay');
     assert.ok(mobileOverlay);
-    assert.equal([...nodes].findLast(node => node.className === 'book-transition-scene').style.width, '342px');
+    const mobileCase = [...nodes].findLast(node => node.className === 'book-transition-scene').style;
+    assert.equal(mobileCase.width, '314px', '无法测量时仍为合书布签和书背预留足够空间');
+    assert.ok(Math.abs(parseFloat(mobileCase.height) * .71 - 314) < .01, '保持原始山景比例');
     frames.shift()(performance.now() + 1000);
     present();
     assert.equal(swaps.length, 0, '连续纸面不拆开内容');
@@ -2743,7 +2745,7 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     assert.equal([...nodes].some(node => node.className === 'book-transition-overlay'), false);
 
     app.renderWithBookCover(() => { renders += 1; }, 'closing');
-    assert.equal([...nodes].findLast(node => node.className === 'book-transition-scene').style.width, '342px');
+    assert.equal([...nodes].findLast(node => node.className === 'book-transition-scene').style.width, '314px', '合书回到相同的开本');
     frames.shift()();
     present();
     assert.equal(moving('scene').timing.duration, 920, '手机合书速度应保持利落');

@@ -4071,7 +4071,7 @@ function measureBookCover(mobile, closing) {
     const bounds = cover.getBoundingClientRect();
     const ratio = BOOK.width / BOOK.height;
     const width = parseFloat(style.width) || bounds.width || Math.max(1,
-        Math.min(342, window.innerWidth - 44, (window.innerHeight - 64) * ratio));
+        Math.min(342, window.innerWidth - 76, (window.innerHeight - 64) * ratio));
     const height = parseFloat(style.height) || bounds.height || width / ratio;
     const strapLine = style.getPropertyValue?.('--strap-line');
     const transform = closing ? 'none' : style.transform || 'none';
@@ -4119,7 +4119,7 @@ function renderWithBookCover(renderFn, mode, position = bookPosition('preface'),
     if (closing) overlay.style.visibility = 'hidden';
     const cover = prepareTransitionClone(refs.closedBookCover, 'book-transition-cover');
     cover.removeAttribute('data-action');
-    const parts = createCoverScene(cover, coverBounds);
+    const parts = createCoverScene(cover, coverBounds, refs.spread.parentElement.querySelector?.('.closed-book-tabs'));
     const { scene } = parts;
     ribbonBinding?.begin(scene, coverBounds);
     backdrop.append(scene);

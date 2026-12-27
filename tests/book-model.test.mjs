@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
     BOOK, BOOK_STEP, bookPosition, bookSection, createCoverBody, coverHinge, coverPoint,
     coverState, claspPose, advanceCover, coverGravity, solveCover, sampleCover, spinePoint, spineOpening, halfJoint,
-    coverCamera, projectBookPoint, coverLighting, bindingLayout
+    coverCamera, projectBookPoint, coverLighting, bindingLayout, coverTabs, tabRelease
 } from '../js/book-model.mjs';
 import { createCoverMotion } from '../js/book-cover.mjs';
 
@@ -238,6 +238,38 @@ test('无尺寸、时钟失常、退化投影及不可收敛的控制输入不�
     assert.ok(Object.values(point).every(Number.isFinite));
     assert.ok(coverLighting(PI).leather > coverLighting(0).leather);
     assert.ok(coverLighting(0).lining > coverLighting(PI).lining);
+});
+
+test('三枚布签从合书燕尾连续接到章节入口，取景包含书签最外端', () => {
+    for (const [w, h, width, height] of [[761, 900, 291.5, 800], [820, 1180, 321, 820],
+        [844, 390, 333, 344], [1024, 540, 423, 476], [1360, 850, 591, 750]]) {
+        const { tab, gap, ceiling } = bindingLayout(width, height);
+        const tabs = coverTabs(width, height);
+        const spread = width - halfJoint(width);
+        near((tabs.x + 82) / spread, BOOK.tabReach / BOOK.width);
+        near(tabs.scaleX * 40 / spread, BOOK.tabReach / BOOK.width);
+        near(tabs.scaleY * (tab * 3 + gap * 2) / height, BOOK.tabSpan / BOOK.height);
+        near((tabs.y + Math.max(8, Math.min(height - 254, ceiling, 132))) / height, BOOK.tabHead / BOOK.height);
+        const center = w / 2 - 11;
+        const size = Math.min(height, h * .86);
+        const scale = size / BOOK.height;
+        const cover = { left: center - BOOK.width * scale / 2, top: (h - size) / 2, height: size, width: BOOK.width * scale };
+        const target = { left: center, top: (h - height) / 2, width, height, viewportWidth: w, viewportHeight: h };
+        const body = createCoverBody(2);
+        for (const closing of [false, true]) {
+            let previous = closing ? 1 : 0;
+            for (const { angle, flap } of solveCover(body, closing, 1180).poses) {
+                const camera = coverCamera(cover, target, angle, claspPose(body, angle, flap));
+                const release = tabRelease(angle);
+                assert.ok(closing ? release <= previous : release >= previous);
+                previous = release;
+                const x = BOOK.width * (1 + (82 + (1 - release) * tabs.x) / spread);
+                const edge = projectBookPoint({ x, y: 0, z: (.2 - 8 * (1 - release)) / scale }, camera, scale);
+                assert.ok(edge.x < w, '书背侧立时，三枚布签的燕尾仍留在取景内');
+            }
+            near(previous, closing ? 0 : 1);
+        }
+    }
 });
 
 test('窄双页与手机揭扣时让出整条扣带，短横屏不裁掉书尾', () => {

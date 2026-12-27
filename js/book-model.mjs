@@ -10,6 +10,7 @@ export const BOOK = Object.freeze({
     paper: .1 * mm, paperDensity: 720, paperModulus: 1.9e9, sheets: 160, clearance: .35 * mm,
     card: .32 * mm, wire: .56 * mm, clip: 5.6 * mm, endband: 7.2 * mm,
     edgeX: .17, edgeY: .28, ribbonTail: .009,
+    tabHead: 34 * mm, tabReach: 13 * mm, tabSpan: 48.72 * mm,
     mass: .082, claspMass: .007, gravity: 9.81,
     strap: 25.347 * mm, catchRadius: 15.462 * mm, strapGap: 1.6 * mm,
     claspSeat: 4.622 * mm, strapWidth: 16.38 * mm,
@@ -326,6 +327,24 @@ export function solveCover(body, closing, duration, initial) {
     }
 }
 
+// 82px 是展开时用于阅读和命中的外露长度。合书时取布签最外侧 40px 映射到实际燕尾。
+const tabOutside = 82;
+export function tabRelease(angle) {
+    return smooth(ratio((angle / PI - .45) / .52));
+}
+
+// 闭合时只露出三枚燕尾。按封板离开书口的角度释放夹持，摊平后接到可点击的布签。
+// 布面上的印字按阅读排版取样，和纸面一样先从实物比例映射至双页，再交给取景镜头。
+export function coverTabs(width, height) {
+    const { tab, gap, ceiling } = bindingLayout(width, height);
+    const top = Math.max(8, Math.min(height - 254, ceiling, 132));
+    const reach = (width - halfJoint(width)) * BOOK.tabReach / BOOK.width;
+    return {
+        x: reach - tabOutside, y: height * BOOK.tabHead / BOOK.height - top,
+        scaleX: reach / 40, scaleY: height * BOOK.tabSpan / BOOK.height / (3 * tab + 2 * gap)
+    };
+}
+
 // 点按反向与拖动共用同一个时钟。任意时刻从相邻固定步插值，速度也随姿态交接。
 export function sampleCover(track, time) {
     const { poses } = track;
@@ -386,7 +405,11 @@ export function coverCamera(cover, target, angle, clasp, mobile = false) {
     const sweep = smooth(ratio(clasp.flap / (PI * .72))) * (1 - smooth(ratio(turn / .38)));
     const reserve = clasp.x + sweep * (clasp.stem * .3 + BOOK.strap);
     const extent = BOOK.strapWidth * sin(clasp.swivel) / 2;
-    const edge = Math.max(right(clasp.jointX + extent, clasp.jointY, clasp.jointZ),
+    // 窄双页侧看时，伸出的布签会比已经放下的扣头更靠外。预留两者的投影并集。
+    const tab = mobile ? BOOK.tabReach
+        : mix(BOOK.tabReach, tabOutside * BOOK.width / (target.width - joint), tabRelease(angle));
+    const edge = Math.max(right(BOOK.width + tab, .2 * BOOK.height, clasp.height),
+        right(clasp.jointX + extent, clasp.jointY, clasp.jointZ),
         right(clasp.tipX + extent, clasp.tipY, clasp.tipZ), right(reserve, 0, clasp.height));
     // 先利用空白，左边碰到圆脊才让整书等比退远。屏幕变化不会给封板或织带施力。
     const reach = edge - camera.x;

@@ -1,4 +1,4 @@
-import { BOOK, bookSection, createCoverBody, solveCover, advanceCover, advanceClasp, coverState, claspPose, spinePoint, coverHinge, coverCamera, coverPlane, coverGrip, coverLighting, bindingLayout, halfJoint } from './book-model.mjs?v=2.1.159';
+import { BOOK, bookSection, createCoverBody, solveCover, advanceCover, advanceClasp, coverState, claspPose, spinePoint, coverHinge, coverCamera, coverPlane, coverGrip, coverLighting, bindingLayout, coverTabs, tabRelease, halfJoint } from './book-model.mjs?v=2.1.159';
 import { completesSwipe, createHandClock, fallsOpen, followHand } from './book-drag.mjs?v=2.1.159';
 import { endbandTransform } from './page-curl.mjs?v=2.1.159';
 
@@ -98,6 +98,9 @@ export function installBookDimensions(root, book, spine) {
     root.style.setProperty('--band-foot', percent(BOOK.endband / width));
     root.style.setProperty('--case-round', percent(BOOK.spineRadius / width));
     root.style.setProperty('--case-shoulder', percent(BOOK.shoulder / width));
+    root.style.setProperty('--tab-head', percent(BOOK.tabHead / height));
+    root.style.setProperty('--tab-reach', percent(BOOK.tabReach / width));
+    root.style.setProperty('--tab-span', percent(BOOK.tabSpan / height));
     root.style.setProperty('--case-board', percent(board / closed));
     root.style.setProperty('--case-inset', percent(overhang / height));
     root.style.setProperty('--case-ratio', width / height);
@@ -144,23 +147,22 @@ export function createCoverView(cover, target, position, mobile) {
     const frames = { scene: [], leaf: [], light: [], shade: [], cast: [], clasp: [], stem: [], rear: [], fore: [], foot: [], navigation: [] };
     return {
         cover, target, mobile, scale, frames, body, position,
+        tabs: mobile ? null : coverTabs(target.width, target.height),
         thickness: body.section.board * scale, stack: body.section.left * scale,
         stem: claspPose(body, 0, 0).stem * scale, strap: body.material.strapGap * scale
     };
 }
 
 // 同一角度的手持画面和自动播放帧使用同一个投影，交还浏览器时无需换面或重测布局。
-function projectCover({ cover, target, mobile, scale, frames, body }, { angle, flap }, offset) {
+function projectCover({ cover, target, mobile, scale, frames, body, tabs }, { angle, flap }, offset) {
     const latch = claspPose(body, angle, flap);
     const camera = coverCamera(cover, target, angle, latch, mobile);
     if (!(camera.zoom > 0) || !Object.values(camera).every(Number.isFinite)) return;
     const pivot = coverHinge(body, angle);
     const light = coverLighting(angle);
     const lift = sin(angle);
-    const open = angle / PI;
     const z = coverPlane(body, angle);
-    const dock = Math.min(1, Math.max(0, (open - .45) / .52));
-    const eased = dock * dock * (3 - 2 * dock);
+    const eased = tabRelease(angle);
     const x = camera.x - cover.left;
     const y = camera.y - cover.top - cover.height / 2;
     frames.scene.push({ offset, transform: `${shift(x, y, 0)} ${cameraTransform(camera)}` });
@@ -180,10 +182,12 @@ function projectCover({ cover, target, mobile, scale, frames, body }, { angle, f
     frames.rear.push({ offset, transform: shift(depth * BOOK.edgeX, depth * BOOK.edgeY, 0) });
     frames.fore.push({ offset, transform: `skewY(${foreAngle}) scaleX(${edge})` });
     frames.foot.push({ offset, transform: `skewX(${footAngle}) scaleY(${edge})` });
-    // 手机导航滑入安全区，桌面布签从纸芯下伸出，品牌签固定在左面内衬。
-    frames.navigation.push({ offset, transform: mobile
-        ? `translateY(${round((eased - 1) * 112)}%)`
-        : `translate3d(${px((eased - 1) * 96)}, 0, ${px((eased - .975) * 8)})` });
+    // 桌面夹持点随纸芯回转，合书时燕尾仍从书口伸出。手机的实物签随书口出画，导航留在安全区。
+    const held = 1 - eased;
+    const navigation = mobile ? `translateY(${round(-held * 112)}%)`
+        : `${shift(tabs.x * held, tabs.y * held, .2 - 8 * held)} `
+            + `scale(${round(1 + (tabs.scaleX - 1) * held)}, ${round(1 + (tabs.scaleY - 1) * held)})`;
+    frames.navigation.push({ offset, transform: navigation });
     return true;
 }
 
@@ -290,7 +294,7 @@ export function createCoverMotion(cover, target, { position = 0, closing = false
 }
 
 // 各面只在动画开始时创建。过渡 DOM 由调用方统一移除，所有点按与键盘命中仍由真实书页承担。
-export function createCoverScene(cover, bounds) {
+export function createCoverScene(cover, bounds, tabs) {
     const scene = layer('scene');
     Object.assign(scene.style, {
         top: px(bounds.top), left: px(bounds.left), width: px(bounds.width), height: px(bounds.height)
@@ -311,6 +315,7 @@ export function createCoverScene(cover, bounds) {
     const fore = layer('fore');
     const foot = layer('foot');
     volume.append(rear, round, fore, foot);
+    if (tabs) volume.append(tabs.cloneNode(true));
     const { mount, stem, clasp } = fastener(cover.querySelector('.closed-book-clasp'));
     if (clasp) clasp.style.transform = bounds.claspTransform || 'none';
     cover.append(light);
