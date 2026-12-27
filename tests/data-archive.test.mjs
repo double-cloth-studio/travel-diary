@@ -128,6 +128,101 @@ test('扉页署名文件随全部数据导出并可导入恢复', async t => {
     assert.equal(await fs.readFile(path.join(root, 'data/profile/owner-name.txt'), 'utf8'), '山川过客');
 });
 
+test('导入切换认证失败且回滚短暂占用，两个原目录都还原且不重放导入', async t => {
+    const root = await fixture(t);
+    await fs.writeFile(path.join(root, 'data/local.txt'), '原站内容');
+    await fs.writeFile(path.join(root, '.secrets/local.txt'), '原目录标志');
+    const archive = createZip([
+        { name: 'data/travel_data.json', data: '[]' },
+        { name: '.secrets/auth.json', data: JSON.stringify(AUTH_CONFIG) }
+    ]);
+    const rename = fs.rename;
+    let attempts = 0;
+    let blocked = false;
+    t.mock.method(fs, 'rename', async (from, to) => {
+        if (to === path.join(root, '.secrets')) {
+            if (path.basename(from) === '.secrets') {
+                attempts++;
+                throw Object.assign(new Error('模拟认证目录安装失败'), { code: 'EIO' });
+            }
+            if (!blocked) {
+                blocked = true;
+                throw Object.assign(new Error('模拟目录短暂占用'), { code: 'EBUSY' });
+            }
+        }
+        return rename(from, to);
+    });
+    await assert.rejects(importDataArchive(root, archive, { backupPassword: AUTH_PASSWORD }), { code: 'EIO' });
+    assert.equal(blocked, true);
+    assert.equal(attempts, 1);
+    assert.equal(await fs.readFile(path.join(root, 'data/local.txt'), 'utf8'), '原站内容');
+    assert.equal(await fs.readFile(path.join(root, '.secrets/local.txt'), 'utf8'), '原目录标志');
+    assert.equal((await fs.readdir(root)).some(name => name.startsWith('.travel-')), false);
+    assert.deepEqual(await fs.readdir(path.join(root, '.cache/recycle-bin')), []);
+});
+
+test('导入回滚持续失败时保留可恢复副本，报告独立错误且释放锁', async t => {
+    const root = await fixture(t);
+    await fs.writeFile(path.join(root, 'data/local.txt'), '原站内容');
+    const archive = createZip([{ name: 'data/travel_data.json', data: '[]' }]);
+    const rename = fs.rename;
+    t.mock.method(fs, 'rename', async (from, to) => {
+        if (to === path.join(root, 'data')) throw Object.assign(new Error('模拟无法安装和回滚'), { code: 'EIO' });
+        return rename(from, to);
+    });
+    await assert.rejects(importDataArchive(root, archive), { code: 'DATA_ROLLBACK_INCOMPLETE', status: 500 });
+    const backup = (await fs.readdir(root)).find(name => name.startsWith('.travel-data-backup-'));
+    assert.ok(backup);
+    assert.equal(await fs.readFile(path.join(root, backup, 'local.txt'), 'utf8'), '原站内容');
+    const recycle = path.join(root, '.cache/recycle-bin');
+    const entries = await fs.readdir(recycle);
+    assert.equal(entries.length, 1);
+    assert.equal(await fs.readFile(path.join(recycle, entries[0], 'data/local.txt'), 'utf8'), '原站内容');
+    await assert.rejects(fs.stat(path.join(root, '.travel-data.lock')), { code: 'ENOENT' });
+});
+
+test('认证目录持续无法还原时仍单独恢复原站内容', async t => {
+    const root = await fixture(t);
+    await fs.writeFile(path.join(root, 'data/local.txt'), '原站内容');
+    await fs.writeFile(path.join(root, '.secrets/local.txt'), '原目录标志');
+    const archive = createZip([
+        { name: 'data/travel_data.json', data: '[]' },
+        { name: '.secrets/auth.json', data: JSON.stringify(AUTH_CONFIG) }
+    ]);
+    const rename = fs.rename;
+    t.mock.method(fs, 'rename', async (from, to) => {
+        if (to === path.join(root, '.secrets')) throw Object.assign(new Error('模拟无法写入'), { code: 'EIO' });
+        return rename(from, to);
+    });
+    await assert.rejects(importDataArchive(root, archive, { backupPassword: AUTH_PASSWORD }), { code: 'DATA_ROLLBACK_INCOMPLETE' });
+    assert.equal(await fs.readFile(path.join(root, 'data/local.txt'), 'utf8'), '原站内容');
+    const backup = (await fs.readdir(root)).find(name => name.startsWith('.travel-secrets-backup-'));
+    assert.ok(backup);
+    assert.equal(await fs.readFile(path.join(root, backup, 'local.txt'), 'utf8'), '原目录标志');
+    await assert.rejects(fs.stat(path.join(root, '.travel-data.lock')), { code: 'ENOENT' });
+});
+
+test('Windows 逐文件清空失败会撤回已落盘的新内容并还原原目录', { skip: process.platform !== 'win32' }, async t => {
+    const root = await fixture(t);
+    const data = path.join(root, 'data');
+    await fs.writeFile(path.join(data, 'local.txt'), '原站内容');
+    const rename = fs.rename;
+    let moved = 0;
+    t.mock.method(fs, 'rename', async (from, to) => {
+        if (from === data) throw Object.assign(new Error('模拟占用'), { code: 'EBUSY' });
+        if (from.includes('.travel-data-clear-') && to.startsWith(data + path.sep) && ++moved === 2) {
+            throw Object.assign(new Error('清空中断'), { code: 'EIO' });
+        }
+        return rename(from, to);
+    });
+    await assert.rejects(clearTravelData(root), { code: 'EIO' });
+    assert.equal(moved, 2);
+    assert.equal(await fs.readFile(path.join(data, 'local.txt'), 'utf8'), '原站内容');
+    assert.equal(await fs.readFile(path.join(data, 'travel_data.json'), 'utf8'), '[]');
+    assert.deepEqual(await fs.readdir(path.join(root, '.cache/recycle-bin')), []);
+    assert.equal((await fs.readdir(root)).some(name => name.startsWith('.travel-')), false);
+});
+
 test('解包后再次核对导入授权，失效时保留原数据并清理暂存文件', async t => {
     const root = await fixture(t);
     await fs.mkdir(path.join(root, 'data/profile'), { recursive: true });

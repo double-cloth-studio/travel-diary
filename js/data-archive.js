@@ -6,6 +6,7 @@ const { captureRecycle, discardRecycle, migrateLegacyTrash } = require('./recycl
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomBytes } = require('node:crypto');
+const { setTimeout } = require('node:timers/promises');
 const { ordinaryPath } = require('./data-path.js');
 const { fileSource, fileVersion, writeSource } = require('./file-stream.js');
 const { digestSource } = require('./media-index.js');
@@ -387,10 +388,7 @@ async function importDataArchive(root, archive, options = {}) {
     const stageData = path.join(stageRoot, 'data');
     const currentData = path.join(root, 'data');
     const backupData = path.join(root, `.travel-data-backup-${id}`);
-    let movedData = false;
-    let installedData = false;
     let recycleId;
-    let recycledCommitted = false;
     try {
         await options.authorize?.();
         const { readZipSource, readSourceText } = await import('./zip-stream.mjs');
@@ -490,8 +488,6 @@ async function importDataArchive(root, archive, options = {}) {
                 throw failure(403, '.secrets 必须是项目内的普通目录。');
             }
         }
-        let movedSecrets = false;
-        let installedSecrets = false;
         if (mergeResult?.replacedRecords.length) {
             const { recordFilePaths } = await import('./record-backup.mjs');
             recycleId = await captureRecycle(root, { kind: 'record', title: '导入部分记录前的日记', records: identifyRecords(mergeResult.replacedRecords),
@@ -500,37 +496,18 @@ async function importDataArchive(root, archive, options = {}) {
         // 完整留存可能需要长时间复制媒体，在目录发生变化前再次核对数据和会话。
         await checkDataVersions(root, versions);
         await options.authorize?.();
-        await fs.rename(currentData, backupData);
-        movedData = true;
-        try {
-            await fs.rename(stageData, currentData);
-            installedData = true;
-            if (authEntry) {
-                await fs.rename(currentSecrets, backupSecrets);
-                movedSecrets = true;
-                await fs.rename(stageSecrets, currentSecrets);
-                installedSecrets = true;
-            }
-            await migrateLegacyTrash(root);
-        } catch (error) {
-            if (installedSecrets) await fs.rm(currentSecrets, { recursive: true, force: true });
-            if (movedSecrets) await fs.rename(backupSecrets, currentSecrets).catch(() => {});
-            if (installedData) await fs.rm(currentData, { recursive: true, force: true });
-            await fs.rename(backupData, currentData);
-            movedData = false;
-            throw error;
-        }
-        movedData = false;
-        recycledCommitted = true;
-        movedSecrets = false;
+        const directories = [{ current: currentData, backup: backupData, stage: stageData }];
+        if (authEntry) directories.push({ current: currentSecrets, backup: backupSecrets, stage: stageSecrets });
+        await installDirectories(directories, () => migrateLegacyTrash(root));
         await fs.rm(backupData, { recursive: true, force: true }).catch(() => {});
         await fs.rm(backupSecrets, { recursive: true, force: true }).catch(() => {});
         return { files: entries.length, authPreserved: !authEntry, ...validation,
             ...(mergeResult ? { merged: true, addedRecords: mergeResult.addedRecords, updatedRecords: mergeResult.updatedRecords } : {}) };
+    } catch (error) {
+        if (recycleId && error.code !== 'DATA_ROLLBACK_INCOMPLETE') await discardRecycle(root, recycleId);
+        throw error;
     } finally {
         try {
-            if (recycleId && !recycledCommitted) await discardRecycle(root, recycleId);
-            if (movedData) await fs.rename(backupData, currentData).catch(() => {});
             await fs.rm(stageRoot, { recursive: true, force: true }).catch(() => {});
         } finally { await release(); }
     }
@@ -571,10 +548,14 @@ async function moveDirectoryContents(sourceRoot, targetRoot) {
             await fs.rmdir(path.join(sourceRoot, directory));
         }
     } catch (error) {
+        const failures = [];
         for (const leaf of movedLeaves.reverse()) {
-            await fs.mkdir(path.dirname(path.join(sourceRoot, leaf)), { recursive: true }).catch(() => {});
-            await fs.rename(path.join(targetRoot, leaf), path.join(sourceRoot, leaf)).catch(() => {});
+            try {
+                await fs.mkdir(path.dirname(path.join(sourceRoot, leaf)), { recursive: true });
+                await restoreMove(path.join(targetRoot, leaf), path.join(sourceRoot, leaf));
+            } catch (rollbackError) { failures.push(rollbackError); }
         }
+        if (failures.length) throw rollbackFailure(error, failures);
         for (const directory of [...directories].sort((a, b) => b.length - a.length)) {
             await fs.rmdir(path.join(targetRoot, directory)).catch(() => {});
         }
@@ -586,12 +567,56 @@ function isWindowsRenameContention(error) {
     return process.platform === 'win32' && ['EACCES', 'EBUSY', 'EPERM'].includes(error?.code);
 }
 
-async function pathExists(target) {
+function rollbackFailure(cause, errors) {
+    const error = new AggregateError(errors, '未能完全还原原目录。', { cause });
+    return Object.assign(error, { code: 'DATA_ROLLBACK_INCOMPLETE', status: 500 });
+}
+
+async function restoreMove(source, target) {
+    try { await fs.rename(source, target); }
+    catch (error) {
+        if (error.code !== 'EBUSY' && !isWindowsRenameContention(error)) throw error;
+        // 只为还原原件留一次短暂的文件句柄释放时间，不重复安装新数据。
+        await setTimeout(25);
+        await fs.rename(source, target);
+    }
+}
+
+async function installDirectories(directories, finalize) {
+    const moved = [];
     try {
-        await fs.stat(target);
-        return true;
+        for (const { current, backup, stage, allowFiles } of directories) {
+            let byFile = false;
+            try { await fs.rename(current, backup); }
+            catch (error) {
+                if (!allowFiles || !isWindowsRenameContention(error)) throw error;
+                // Windows 读取媒体时可能拒绝移动父目录，清空操作可回退到逐文件搬移。
+                await moveDirectoryContents(current, backup);
+                byFile = true;
+            }
+            const entry = { current, backup, stage, byFile, installed: false };
+            moved.push(entry);
+            if (byFile) await moveDirectoryContents(stage, current);
+            else await fs.rename(stage, current);
+            entry.installed = true;
+        }
+        await finalize?.();
     } catch (error) {
-        if (error.code === 'ENOENT') return false;
+        // 认证和数据分别撤回。一侧失败也继续还原另一侧，绝不先删除当前目录。
+        const failures = [];
+        for (const { current, backup, stage, byFile, installed } of moved.reverse()) {
+            try {
+                if (byFile) {
+                    if (installed) await moveDirectoryContents(current, stage);
+                    await moveDirectoryContents(backup, current);
+                    await fs.rmdir(backup);
+                } else {
+                    if (installed) await restoreMove(current, stage);
+                    await restoreMove(backup, current);
+                }
+            } catch (rollbackError) { failures.push(rollbackError); }
+        }
+        if (failures.length) throw rollbackFailure(error, failures);
         throw error;
     }
 }
@@ -603,9 +628,7 @@ async function clearTravelData(root, authorize) {
     const stageData = path.join(stageRoot, 'data');
     const currentData = path.join(root, 'data');
     const backupData = path.join(root, `.travel-data-backup-${id}`);
-    let movedData = false;
     let recycleId;
-    let recycledCommitted = false;
     try {
         await authorize?.();
         const currentStat = await fs.lstat(currentData);
@@ -629,40 +652,14 @@ async function clearTravelData(root, authorize) {
         recycleId = await captureRecycle(root, { kind: 'snapshot', title: '清空前的全部数据' });
         await checkDataVersions(root, versions);
         await authorize?.();
-        try {
-            await fs.rename(currentData, backupData);
-            movedData = true;
-        } catch (error) {
-            if (!isWindowsRenameContention(error)) throw error;
-            // Windows 会在图片或视频仍被浏览器读取时拒绝重命名父目录；逐文件搬移可保留回滚能力。
-            await moveDirectoryContents(currentData, backupData);
-            movedData = true;
-        }
-        try {
-            if (await pathExists(currentData)) {
-                await moveDirectoryContents(stageData, currentData);
-            } else {
-                await fs.rename(stageData, currentData);
-            }
-        } catch (error) {
-            const currentExists = await pathExists(currentData);
-            if (currentExists) await moveDirectoryContents(backupData, currentData);
-            else await fs.rename(backupData, currentData);
-            movedData = false;
-            throw error;
-        }
-        movedData = false;
-        recycledCommitted = true;
+        await installDirectories([{ current: currentData, backup: backupData, stage: stageData, allowFiles: true }]);
         await fs.rm(backupData, { recursive: true, force: true }).catch(() => {});
         return { authPreserved: true };
+    } catch (error) {
+        if (recycleId && error.code !== 'DATA_ROLLBACK_INCOMPLETE') await discardRecycle(root, recycleId);
+        throw error;
     } finally {
         try {
-            if (recycleId && !recycledCommitted) await discardRecycle(root, recycleId);
-            if (movedData) {
-                const currentExists = await pathExists(currentData);
-                if (currentExists) await moveDirectoryContents(backupData, currentData).catch(() => {});
-                else await fs.rename(backupData, currentData).catch(() => {});
-            }
             await fs.rm(stageRoot, { recursive: true, force: true }).catch(() => {});
         } finally { await release(); }
     }

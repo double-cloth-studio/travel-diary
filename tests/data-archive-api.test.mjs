@@ -229,3 +229,29 @@ test('清空全部数据要求会话与写入令牌，并保留访问密码', as
     await assert.rejects(fs.access(path.join(root, 'data/photos/temporary/photo.png')));
     assert.deepEqual(await fs.readFile(path.join(root, '.secrets/auth.json')), authBefore);
 });
+
+test('清空时无法还原原目录会告知停止写入，保留副本且不返回磁盘路径', async t => {
+    const { cookie, token } = await login(base);
+    const recycle = path.join(root, '.cache/recycle-bin');
+    await fs.mkdir(recycle, { recursive: true });
+    const previous = (await fs.readdir(recycle)).length;
+    const rename = fs.rename;
+    t.mock.method(fs, 'rename', async (from, to) => {
+        if (to === path.join(root, 'data')) throw Object.assign(new Error('模拟故障 ' + root), { code: 'EIO' });
+        return rename(from, to);
+    });
+    const response = await fetch(`${base}/api/travel-data`, {
+        method: 'DELETE', headers: { Cookie: cookie, Origin: base, 'X-Travel-Token': token }
+    });
+    const result = await response.json();
+    assert.equal(response.status, 500);
+    assert.equal(result.code, 'DATA_ROLLBACK_INCOMPLETE');
+    assert.match(result.error, /停止写入/);
+    assert.equal(result.error.includes(root), false);
+    const names = await fs.readdir(root);
+    const backup = names.find(name => name.startsWith('.travel-data-backup-'));
+    assert.ok(backup);
+    assert.ok(!names.includes('.travel-data.lock'));
+    assert.equal((await fs.readdir(recycle)).length, previous + 1);
+    await rename(path.join(root, backup), path.join(root, 'data'));
+});
