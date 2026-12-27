@@ -173,3 +173,34 @@ test('回形针的安装轴始终等长正交，前后纸面的法线与卡纸�
         }
     }
 });
+
+test('从扉页翻到相册，堵头布留在书槽之内并随两侧压紧高度连续转向', () => {
+    const endbands = { style: {} };
+    const book = { querySelector(selector) { assert.equal(selector, '.book-endbands'); return endbands; } };
+    const rest = position => {
+        setBookSection(book, position);
+        return endbands.style.transform;
+    };
+    const decode = transform => {
+        const parts = transform.match(/^translateX\(([^%]+)%\) skewY\(([^r]+)rad\)$/);
+        assert.ok(parts);
+        return parts.slice(1).map(Number);
+    };
+    assert.deepEqual(decode(rest(BOOK.sheets / 2)), [0, 0]);
+    for (const [from, to] of [[2, 158], [158, 2], [10, 24], [0, 160]]) {
+        const paper = createPaper({ from, to, backwards: to < from });
+        const frames = createStackFrames(solvePaper(paper), paper, 'endbands');
+        assert.equal(frames[0].transform, rest(from));
+        assert.equal(frames.at(-1).transform, rest(to));
+        const [start] = decode(rest(from)), [end] = decode(rest(to));
+        let previous = start;
+        for (const { transform } of frames) {
+            const [shift, angle] = decode(transform);
+            assert.ok(Math.abs(shift) < 15 && Math.abs(angle) < .19);
+            assert.equal(Math.sign(shift), Math.sign(angle));
+            assert.ok((shift - previous) * (end - start) >= 0);
+            previous = shift;
+        }
+        if (from + to === BOOK.sheets) near(start, -end);
+    }
+});

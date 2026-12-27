@@ -1,4 +1,5 @@
 import { BOOK, bookSection, createCoverBody, solveCover, coverState, claspPose, spinePoint, coverHinge, coverCamera, coverLighting, bindingLayout } from './book-model.mjs?v=2.1.159';
+import { endbandTransform } from './page-curl.mjs?v=2.1.159';
 
 const { PI, sin } = Math;
 const spineTones = ['#26150d', '#32190e', '#422414', '#2d1710', '#59311a', '#754124', '#99643f'];
@@ -84,6 +85,8 @@ export function installBookDimensions(root, book, spine) {
     root.style.setProperty('--case-fore', percent(closed * BOOK.edgeX / width));
     root.style.setProperty('--case-foot', percent(closed * BOOK.edgeY / height));
     root.style.setProperty('--block-gauge', (rightSide.edge - board) / height);
+    root.style.setProperty('--band-width', BOOK.endband / height);
+    root.style.setProperty('--band-foot', percent(BOOK.endband / width));
     root.style.setProperty('--case-round', percent(BOOK.spineRadius / width));
     root.style.setProperty('--case-board', percent(board / closed));
     root.style.setProperty('--case-inset', percent(overhang / height));
@@ -97,7 +100,10 @@ export function installBookDimensions(root, book, spine) {
 
 // 厚度只属于两侧截面。变量写在纸叠本身，避免整棵正文与数千个翻页副本继承新值。
 export function setBookSection(book, position) {
-    const { total, left } = bookSection(position);
+    const section = bookSection(position);
+    const { total, left } = section;
+    const bands = book?.querySelector?.('.book-endbands');
+    if (bands) bands.style.transform = endbandTransform(section);
     const ratio = left / total;
     book?.querySelectorAll?.('.book-page-stack').forEach(stack => {
         const value = stack.classList.contains('book-page-stack-left') ? ratio : 1 - ratio;

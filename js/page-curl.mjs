@@ -1,8 +1,17 @@
-import { BOOK } from './book-model.mjs?v=2.1.159';
+import { BOOK, bookSection } from './book-model.mjs?v=2.1.159';
 import { createPaper, solvePaper, samplePaper } from './paper-model.mjs?v=2.1.159';
 
 const validSurface = (width, height, count) => Number.isFinite(width + height) && Math.min(width, height) > 0
     && Number.isInteger(count) && count > 0 && count <= 48;
+
+// 堵头布缝在两叠纸的装订端。书沟将书口的斜投影压缩到约三成，布边轻微剪切。
+// 只对织物投影，不改变纸张或封板的高度。
+export function endbandTransform({ leftSide, rightSide }, material = BOOK) {
+    const rise = (rightSide.groove - leftSide.groove) / material.endband;
+    const shift = 100 * rise * material.edgeX * .3;
+    const tilt = Math.atan(rise * material.edgeY * .27);
+    return `translateX(${shift}%) skewY(${tilt}rad)`;
+}
 
 // 活动纸叠在书口的投影由折线两侧的法线分量分配，真实材料量在落稳时才归还。
 // 只移动两条边，沿用静止截面的投影比例，正文和滚动条不参与重排。
@@ -11,6 +20,9 @@ export function createStackFrames(track, paper, side) {
     return Array.from({ length: 25 }, (_, i) => {
         const offset = i / 24;
         const portion = (1 - Math.cos(samplePaper(track, offset).angle)) / 2;
+        if (side === 'endbands') {
+            return { offset, transform: endbandTransform(bookSection(from, to, portion, material), material) };
+        }
         const left = (from + (to - from) * portion) / material.sheets;
         const fill = side === 'left' ? left : 1 - left;
         return { offset, transform: `translate(calc(var(--stack-x) * ${fill}), calc(var(--stack-y) * ${fill})) rotate(calc(var(--stack-roll) * ${fill}))` };

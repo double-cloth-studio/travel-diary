@@ -48,6 +48,7 @@
     background:
         linear-gradient(var(--section-edge), #3c1b0f, #895235 var(--case-board), transparent var(--case-board),
             transparent calc(100% - var(--case-board)), #805032 calc(100% - var(--case-board)), #35160c),
+        var(--foot-stitch, none),
         repeating-linear-gradient(var(--section-edge), #bd9f71 0 .65px, #efddba 1px 1.7px, #dbc397 2.4px 3px);
     border: 1px solid #4c2d19;
     box-shadow: inset 0 0 4px #45281680;
@@ -66,6 +67,7 @@
 .closed-book-depth::after,
 .book-transition-foot {
     --section-edge: to bottom;
+    --foot-stitch: var(--headband-weave) left center / var(--band-foot) 100% no-repeat;
     top: calc(100% - 2px);
     left: 1.7%;
     width: 98.3%;

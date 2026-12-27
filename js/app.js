@@ -4744,6 +4744,8 @@ function renderWithPageTurn(renderFn, options = {}) {
         surfaces.forEach(({ copy, scroll }) => { copy.scrollTop = scroll; });
         restoreYearBookmarks(leaf, yearScroll);
         if (paper.from !== paper.to) {
+            const bands = book?.querySelector?.('.book-endbands');
+            if (bands) animations.push(bands.animate(createStackFrames(track, paper, 'endbands'), timing));
             book?.querySelectorAll?.('.book-page-stack').forEach(stack => {
                 const side = stack.classList.contains('book-page-stack-left') ? 'left' : 'right';
                 animations.push(stack.animate(createStackFrames(track, paper, side), timing));

@@ -39,6 +39,7 @@
     --plaque-face: linear-gradient(122deg, #e6c58c, #c9a468 18%, #f7e2b5 33%, #dfc085 51%, #d3b47d 74%, #b18a51 94%, #dabb82);
     --plaque-edge: #79552e;
     --cloth-red: #983e32;
+    --headband-weave: repeating-linear-gradient(98deg, #731d17, #ab4932 3px, #4b1410 5px, #f3c571 6px, #aa632f 8px);
     --stitch: #e9c38c99;
     --shadow-contact: 1px 2px 3px #39200e38;
     --shadow-lift: 2px 4px 4px #42261029, 4px 8px 13px #3e210e21;

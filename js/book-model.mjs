@@ -7,7 +7,7 @@ export const BOOK = Object.freeze({
     width: 149.1 * mm, height: 210 * mm, overhang: 3 * mm,
     core: 2.5 * mm, leather: .7 * mm, lining: .15 * mm, spineRadius: 3.9 * mm,
     paper: .1 * mm, paperDensity: 720, paperModulus: 1.9e9, sheets: 160, clearance: .35 * mm,
-    card: .32 * mm, wire: .56 * mm, clip: 5.6 * mm,
+    card: .32 * mm, wire: .56 * mm, clip: 5.6 * mm, endband: 7.2 * mm,
     edgeX: .17, edgeY: .28, ribbonTail: .009,
     mass: .082, claspMass: .007, gravity: 9.81,
     strap: 25.347 * mm, catchRadius: 15.462 * mm, strapGap: 1.6 * mm,
