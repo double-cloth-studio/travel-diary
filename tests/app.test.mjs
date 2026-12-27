@@ -2460,7 +2460,7 @@ test('不同宽高比的封板和纸芯共用转轴，正面保持山景比例�
         for (const part of Object.values(frames)) assert.deepEqual(part.map(k => k.offset), movement.map(k => k.offset));
         movement.forEach((frame, index) => {
             const { angle } = sampleCover(track, frame.offset * track.duration);
-            const { zoom, x, y, pitch, yaw } = coverCamera(cover, target, angle);
+            const { zoom, x, y, pitch, yaw } = coverCamera(cover, target, angle, undefined, mobile);
             const [sx, sy, sz] = frame.transform.match(/scale3d\(([^)]+)\)/)[1].split(',').map(Number);
             assert.ok(sx > 0 && sy > 0 && sz > 0);
             close(sx, zoom);
@@ -2473,6 +2473,11 @@ test('不同宽高比的封板和纸芯共用转轴，正面保持山景比例�
             const hinge = coverHinge(body, angle);
             const { left, right, board: depth } = body.section;
             const reference = depth + right + (left - right) * angle / Math.PI;
+            const [rearX, rearY, rearZ] = coordinates(frames.rear[index]);
+            const projectedDepth = body.section.closed * (.5 + .5 * Math.cos(angle)) * width / BOOK.width;
+            close(rearX, BOOK.edgeX * projectedDepth, 1e-6);
+            close(rearY, BOOK.edgeY * projectedDepth, 1e-6);
+            close(rearZ, 0);
             close(ax, hinge.x * width / BOOK.width, 1e-6);
             close(ay, 0);
             close(az, (hinge.z - reference) * width / BOOK.width, 1e-6);
@@ -2480,13 +2485,20 @@ test('不同宽高比的封板和纸芯共用转轴，正面保持山景比例�
             assert.doesNotMatch(board[index].transform, /scale/);
             if (!index || frame.offset === 1) {
                 const bounds = index ? target : cover;
-                close(x, bounds.left);
+                const lip = index && !mobile ? bounds.width * BOOK.joint / (2 * BOOK.width + BOOK.joint) : 0;
+                close(x, bounds.left + lip);
                 close(y, bounds.top + bounds.height / 2);
-                close(zoom * Math.cos(yaw) * width, bounds.width);
+                close(zoom * Math.cos(yaw) * width, bounds.width - lip);
                 close(zoom * Math.cos(pitch) * height, bounds.height);
-                const camera = coverCamera(cover, target, angle);
+                const camera = coverCamera(cover, target, angle, undefined, mobile);
                 const edge = projectBookPoint({ x: BOOK.width, y: 0, z: 0 }, camera, width / BOOK.width);
                 close(edge.x, bounds.left + bounds.width, .001);
+                if (index && !mobile) {
+                    const project = x => projectBookPoint({ x, y: 0, z: 0 }, camera, width / BOOK.width).x;
+                    close(project(-BOOK.joint / 2), bounds.left, .001);
+                    close(project(-BOOK.joint), bounds.left - lip, .001);
+                    close(project(-BOOK.joint - BOOK.width), bounds.left - bounds.width, .001);
+                }
                 if (index) close(az + (depth / 2 + left) * width / BOOK.width, 0, 1e-6);
             }
         });
@@ -2648,7 +2660,12 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
         assert.ok(current.every(a => a.state === 'running'));
     };
     present();
-    assert.equal(parts, 15);
+    const rear = animations.filter(a => a.target.className === 'book-backboard');
+    assert.equal(parts - rear.length, 15);
+    assert.equal(rear.length, 1);
+    assert.deepEqual(rear[0].keyframes.map(k => k.offset), moving('scene').keyframes.map(k => k.offset));
+    assert.ok(rear[0].keyframes.every(k => /^translate3d\([^)]+\)$/.test(k.transform)), '后板只平移投影');
+    assert.deepEqual(rear[0].keyframes[0].transform.slice(12, -1).split(',').map(parseFloat), [0, 0, 0]);
     assert.equal(animations.filter(a => a.target.className === 'book-transition-spine').length, 6);
     assert.equal(animations.every(a => a.timing.duration === 1180 && a.timing.direction !== 'reverse'), true);
     assert.equal(swaps.length, 4);

@@ -5,7 +5,8 @@ const { PI, cos, sin } = Math;
 export const BOOK_STEP = 1 / 120;
 export const BOOK = Object.freeze({
     width: 149.1 * mm, height: 210 * mm, overhang: 3 * mm,
-    core: 2.5 * mm, leather: .7 * mm, lining: .15 * mm, spineRadius: 3.9 * mm,
+    core: 2.5 * mm, leather: .7 * mm, lining: .15 * mm,
+    spineRadius: 6.1 * mm, joint: 7.2 * mm, shoulder: 14.2 * mm,
     paper: .1 * mm, paperDensity: 720, paperModulus: 1.9e9, sheets: 160, clearance: .35 * mm,
     card: .32 * mm, wire: .56 * mm, clip: 5.6 * mm, endband: 7.2 * mm,
     edgeX: .17, edgeY: .28, ribbonTail: .009,
@@ -99,13 +100,24 @@ export function createCoverBody(position, material = BOOK) {
     };
 }
 
+// 抬过直角后两侧折槽逐渐摊开，中间留出真实的装订宽度。右肩固定，左肩随铰轴退让。
+export function spineOpening(angle, material = BOOK) {
+    return material.joint * smooth(ratio(2 * angle / PI - 1));
+}
+
+// 桌面半本书包含半条书脊。纸面和五金都从对应书肩向外量，窄屏单页让左书肩离开视口。
+export function halfJoint(width) {
+    return width * BOOK.joint / (2 * BOOK.width + BOOK.joint);
+}
+
 // 两书肩通过包皮连接。竖起前轴心保持在合书高度，过中线后弯折的包皮将轴心移向左侧桌面。
-// 活动页叠的内角与右纸芯在 x=0 相切，厚的一叠需要更大的退让半径。
+// 活动页叠的内角始终贴住左书肩。厚的一叠需要更大的退让半径。
 export function coverHinge(body, angle) {
     const { board, left, closed } = body.section;
-    const fold = smooth(ratio(2 * angle / PI - 1));
+    const gap = spineOpening(angle, body.material);
+    const fold = gap / body.material.joint;
     return {
-        x: -(board / 2 + left) * sin(angle),
+        x: -(board / 2 + left) * sin(angle) - gap,
         z: board / 2 + (closed - board) * (1 - fold)
     };
 }
@@ -115,18 +127,21 @@ export function coverPoint(body, angle, x, y, z) {
     return { x: pivot.x + x * cos(angle) - z * sin(angle), y, z: pivot.z + x * sin(angle) + z * cos(angle) };
 }
 
-// 包皮靠书肩的两端贴板。脊背截面沿椭圆取样，展开时圆脊收进两道书槽之间，
-// 内侧留给折入的纸层。收拢只改变拱高，左右两肩仍各有一片随板固定的包皮。
+// 圆脊从后板底面绕到前板，展开后两侧肩头让出一道宽槽，包皮在槽内拱起。
+// 正中留下缝合的织带，不能在两块板都接触桌面时把整个截面压成零宽。
 export function spinePoint(body, angle, along) {
-    const { section: { board, closed }, material: { spineRadius } } = body;
+    const { section: { board, closed }, material } = body;
     const end = coverPoint(body, angle, 0, 0, board / 2);
     const t = ratio(along);
-    if (angle >= PI) return { x: 0, z: 0 };
     if (!t) return { x: 0, z: 0 };
     if (t === 1) return { x: end.x, z: end.z };
-    const radius = spineRadius * Math.sqrt(ratio(end.z / closed));
-    const x = end.x * Math.min(1, 2 * t) - radius * sin(PI * t);
-    return { x, z: end.z * (1 - cos(t * PI)) / 2 };
+    const gap = spineOpening(angle, material);
+    const arc = sin(PI * t);
+    const radius = material.spineRadius * Math.sqrt(ratio(end.z / closed));
+    const x = (end.x + gap) * Math.min(1, 2 * t) - gap * t - radius * arc;
+    // 收弧后才允许内衬拱起。按末端切线预留铰轴净距，避免在将要平放时穿出前板外皮。
+    const rise = Math.min(material.leather, Math.max(0, gap / PI - radius) * .42);
+    return { x, z: end.z * (1 - cos(t * PI)) / 2 + rise * arc };
 }
 
 export function coverGravity(body, angle, gx = 0, gz = -body.material.gravity) {
@@ -322,14 +337,18 @@ const closedFoot = bookSection(0).closed * BOOK.edgeY;
 export function coverCamera(cover, target, angle, clasp, mobile = false) {
     const turn = ratio(angle / PI);
     const travel = smooth(turn);
+    // 窄双页要在封板侧立前把转轴送近画面中线，否则短拖已被镜头位移放大成越过重心。
+    const narrow = mobile ? 0 : ratio(1 - target.width / cover.width);
+    const pan = smooth(ratio(turn / (1 - .63 * narrow)));
     const framing = smooth(ratio((turn - .42) / .58));
-    const rx = target.width / cover.width, ry = target.height / cover.height;
+    const joint = mobile ? 0 : halfJoint(target.width);
+    const rx = (target.width - joint) / cover.width, ry = target.height / cover.height;
     const distance = Math.max(1800, 6 * Math.max(cover.height, target.height));
     const lift = sin(angle);
     const pitch = Math.acos(ratio(ry / Math.max(rx, ry))) * framing;
     const yaw = Math.acos(ratio(rx / Math.max(rx, ry))) * framing;
     // 镜头随俯角调整距离，尽量把举起的自由边留在取景框内。
-    const focus = (1 - .105 * lift ** 2) * mix(1, Math.max(rx, ry), framing);
+    const focus = (1 - (.105 + .38 * narrow) * lift ** 2) * mix(1, Math.max(rx, ry), framing);
     const rise = lift * cover.width;
     const shift = sin(pitch) * rise / 2;
     const room = mix(cover.height / 2, target.height / 2, travel) + Math.min(18, cover.top, target.top);
@@ -337,7 +356,7 @@ export function coverCamera(cover, target, angle, clasp, mobile = false) {
     const half = cover.height / 2 * cos(pitch) + shift;
     const zoom = Math.min(focus, room / (half + room * (rise + sin(pitch) * cover.height / 2) / eye));
     const camera = {
-        x: mix(cover.left, target.left, travel),
+        x: mix(cover.left, target.left, pan) + framing * joint,
         y: mix(cover.top + cover.height / 2, target.top + target.height / 2, travel) + shift * zoom,
         zoom, pitch, yaw, perspective: eye
     };

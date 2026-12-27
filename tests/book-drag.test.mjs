@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    advanceCover, claspPose, coverCamera, coverGrip, coverPlane, coverPoint,
+    BOOK, advanceCover, claspPose, coverCamera, coverGrip, coverPlane, coverPoint,
     coverState, createCoverBody, projectBookPoint, sampleCover
 } from '../js/book-model.mjs';
 import { createCoverMotion, createCoverView, liftClasp, paintCover } from '../js/book-cover.mjs';
@@ -284,6 +284,30 @@ test('按住页角只有一个时钟，重复换向不再建层，最后释放�
             assert.equal(layers, 1);
             assert.equal(hand.wake, null);
             assert.deepEqual(done, [{ accept: !cancelled, angle: far }]);
+        }
+    }
+});
+
+test('窄双页的短拖不因镜头避让扣头而合书，长拖仍能越过重心', () => {
+    for (const [w, h, height] of [[761, 900, 800], [820, 1180, 820]]) {
+        const center = w / 2 - 11;
+        const coverHeight = Math.min(height, .86 * h);
+        const width = coverHeight * BOOK.width / BOOK.height;
+        const box = { left: center - width / 2, top: (h - coverHeight) / 2, width, height: coverHeight };
+        const end = { left: center, width: w - 100 - center, top: (h - height) / 2, height,
+            viewportWidth: w, viewportHeight: h };
+        const page = { left: 97, width: center - 97, top: end.top + 15, height: height - 42 };
+        const startX = 63;
+        const hand = { ...gripPoint(page, startX, h * .47, 1, w), startX };
+        for (const position of [2, 80, 143]) {
+            const view = createCoverView(box, end, position, false);
+            const reach = coverGrip(view, hand, true);
+            for (const portion of [.32, .88]) {
+                const travel = Math.min(w - startX - 28, w * .86) * portion;
+                const angle = reach(Math.min(1, travel / hand.span));
+                const released = { ...coverState(view.body, true), angle };
+                assert.equal(fallsOpen(view.body, released, advanceCover), portion === .32);
+            }
         }
     }
 });

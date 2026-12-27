@@ -27,6 +27,11 @@
 /* 边框绘在副本的外框上，不随正文滚动，也不被滚动条槽挤向页内。 */
 .paper-page-left.book-page-copy { border-image-width: 12px 0 12px 12px; }
 .paper-page-right.book-page-copy { border-image-width: 12px 12px 12px 0; }
+/* 左页滚动槽靠纸侧，装订布不能压住滚动条。保留两面完整的取样宽度与对称装订轴。 */
+@media (min-width: 761px) {
+    .paper-page.paper-page-left { border-right: var(--joint-half, 0px) solid transparent; }
+    .paper-page.paper-page-right { border-left: var(--joint-half, 0px) solid transparent; }
+}
 /* 平放的两张旧页沿用跨页的破边，避免同一层纤维重复压暗。 */
 .page-spread > .book-turn-starting,
 .page-spread > .book-turn-resting { border-image-source: none; }
@@ -122,7 +127,7 @@
 
 .book-transition-sleeve {
     position: absolute;
-    inset: 0;
+    inset: 0 calc(-1 * var(--joint-lip, 0px)) 0 0;
     overflow: hidden;
     border-radius: inherit;
 }

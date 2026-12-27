@@ -4080,7 +4080,7 @@ function measureBookCover(mobile, closing) {
     if (closing) cover.style.display = display;
     return {
         width, height, transform, claspTransform, strapLine,
-        left: mobile ? (window.innerWidth - width) / 2 : book.left + (book.width - width) / 2,
+        left: book.left + (book.width - width) / 2,
         top: mobile ? (window.innerHeight - height) / 2 : book.top + (book.height - height) / 2
     };
 }

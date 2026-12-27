@@ -1,4 +1,4 @@
-import { BOOK, bookSection, createCoverBody, solveCover, advanceCover, advanceClasp, coverState, claspPose, spinePoint, coverHinge, coverCamera, coverPlane, coverGrip, coverLighting, bindingLayout } from './book-model.mjs?v=2.1.159';
+import { BOOK, bookSection, createCoverBody, solveCover, advanceCover, advanceClasp, coverState, claspPose, spinePoint, coverHinge, coverCamera, coverPlane, coverGrip, coverLighting, bindingLayout, halfJoint } from './book-model.mjs?v=2.1.159';
 import { completesSwipe, createHandClock, fallsOpen, followHand } from './book-drag.mjs?v=2.1.159';
 import { endbandTransform } from './page-curl.mjs?v=2.1.159';
 
@@ -8,6 +8,8 @@ const SPINE_PANELS = spineTones.length - 1;
 const round = value => Math.round(value * 1e6) / 1e6;
 const px = value => `${round(value)}px`;
 const radians = angle => `${angle}rad`;
+const foreAngle = radians(Math.atan2(BOOK.edgeY, BOOK.edgeX));
+const footAngle = radians(Math.atan2(BOOK.edgeX, BOOK.edgeY));
 const shift = (x, y, z) => `translate3d(${px(x)}, ${px(y)}, ${px(z)})`;
 
 function layer(name) {
@@ -39,6 +41,7 @@ function fastener(clasp) {
 
 function alignBinding(book, tabs, { width, height }) {
     const { tab, gap, ceiling, center } = bindingLayout(width, height);
+    book.style.setProperty('--joint-half', px(halfJoint(width)));
     book.style.setProperty('--strap-line', `${round(center * 100)}%`);
     if (!tabs) return;
     tabs.style.setProperty('--tab-ceiling', px(ceiling));
@@ -69,6 +72,7 @@ function installOpenFastener(book, spine) {
         const camera = coverCamera({ left: 0, top: 0, width: span, height }, { left: 0, top: 0, width, height }, PI);
         const parts = strapTransform(latch, flap, scale);
         mount.style.width = px(span);
+        mount.style.left = px(camera.x);
         mount.style.transform = cameraTransform(camera);
         mount.style.setProperty('--strap-depth', px(BOOK.strapGap * scale));
         stem.style.width = px(latch.stem * scale);
@@ -83,12 +87,15 @@ export function installBookDimensions(root, book, spine) {
     const { width, height, overhang } = BOOK;
     const { closed, board, rightSide } = bookSection(0);
     const percent = v => `${round(100 * v)}%`;
+    root.style.setProperty('--fore-angle', foreAngle);
+    root.style.setProperty('--foot-angle', footAngle);
     root.style.setProperty('--case-fore', percent(closed * BOOK.edgeX / width));
     root.style.setProperty('--case-foot', percent(closed * BOOK.edgeY / height));
     root.style.setProperty('--block-gauge', (rightSide.edge - board) / height);
     root.style.setProperty('--band-width', BOOK.endband / height);
     root.style.setProperty('--band-foot', percent(BOOK.endband / width));
     root.style.setProperty('--case-round', percent(BOOK.spineRadius / width));
+    root.style.setProperty('--case-shoulder', percent(BOOK.shoulder / width));
     root.style.setProperty('--case-board', percent(board / closed));
     root.style.setProperty('--case-inset', percent(overhang / height));
     root.style.setProperty('--case-ratio', width / height);
@@ -132,7 +139,7 @@ export function createCoverView(cover, target, position, mobile) {
         && box.width > 0 && box.height > 0)) return;
     const body = createCoverBody(position);
     const scale = cover.width / body.material.width;
-    const frames = { scene: [], leaf: [], light: [], shade: [], cast: [], clasp: [], stem: [], fore: [], foot: [], navigation: [] };
+    const frames = { scene: [], leaf: [], light: [], shade: [], cast: [], clasp: [], stem: [], rear: [], fore: [], foot: [], navigation: [] };
     return {
         cover, target, mobile, scale, frames, body, position,
         thickness: body.section.board * scale, stack: body.section.left * scale,
@@ -167,8 +174,10 @@ function projectCover({ cover, target, mobile, scale, frames, body }, { angle, f
     frames.stem.push({ offset, transform: strap.stem });
     // 闭合时的斜投影逐渐转入摊开后的书肩。只有书口与地脚的投影宽度改变，后板固定在桌上。
     const edge = .5 + .5 * Math.cos(angle);
-    frames.fore.push({ offset, transform: `skewY(36deg) scaleX(${edge})` });
-    frames.foot.push({ offset, transform: `skewX(31deg) scaleY(${edge})` });
+    const depth = body.section.closed * edge * scale;
+    frames.rear.push({ offset, transform: shift(depth * BOOK.edgeX, depth * BOOK.edgeY, 0) });
+    frames.fore.push({ offset, transform: `skewY(${foreAngle}) scaleX(${edge})` });
+    frames.foot.push({ offset, transform: `skewX(${footAngle}) scaleY(${edge})` });
     // 手机导航滑入安全区，桌面布签从纸芯下伸出，品牌签固定在左面内衬。
     frames.navigation.push({ offset, transform: mobile
         ? `translateY(${round((eased - 1) * 112)}%)`
@@ -295,9 +304,11 @@ export function createCoverScene(cover, bounds) {
     const volume = layer('volume');
     const round = document.createElement('i');
     round.className = 'closed-book-round';
+    const rear = document.createElement('i');
+    rear.className = 'book-backboard';
     const fore = layer('fore');
     const foot = layer('foot');
-    volume.append(round, fore, foot);
+    volume.append(rear, round, fore, foot);
     const { mount, stem, clasp } = fastener(cover.querySelector('.closed-book-clasp'));
     if (clasp) clasp.style.transform = bounds.claspTransform || 'none';
     cover.append(light);
@@ -307,7 +318,7 @@ export function createCoverScene(cover, bounds) {
     scene.append(volume, cast, leaf, mount);
     leaf.style.transform = 'none';
     board.style.transform = bounds.transform;
-    return { scene, leaf, board, back, edge, light, shade, cast, fore, foot, clasp, stem };
+    return { scene, leaf, board, back, edge, light, shade, cast, rear, fore, foot, clasp, stem };
 }
 
 export function mountCoverPages(parts, motion, cover, target, book, lining, navigation) {
@@ -323,10 +334,14 @@ export function mountCoverPages(parts, motion, cover, target, book, lining, navi
     sizeCover(parts, motion);
 
     // 这里换算的是两张已按阅读区排版的纸面纹理。实物封板、侧面及所有五金只接受同一刚体变换。
-    const sheet = `scale(${cover.width / target.width}, ${cover.height / target.height})`;
+    const joint = motion.mobile ? 0 : halfJoint(target.width);
+    const scale = cover.width / (target.width - joint);
+    const sheet = `scale(${scale}, ${cover.height / target.height})`;
+    // 两侧内衬分别包进半道折槽，外边仍与各自的包角和书口对齐。
+    scene.style.setProperty('--joint-lip', px(joint * scale));
     const aperture = document.createElement('div');
     aperture.className = 'book-transition-window';
-    Object.assign(aperture.style, { width: px(target.width), height: px(target.height), transform: sheet });
+    Object.assign(aperture.style, { left: px(-joint * scale), width: px(target.width), height: px(target.height), transform: sheet });
     aperture.append(book);
     scene.append(aperture);
     if (lining) {
@@ -353,7 +368,7 @@ export function mountCoverPages(parts, motion, cover, target, book, lining, navi
         if (tabs) {
             const holder = document.createElement('div');
             holder.className = 'book-transition-tabs';
-            Object.assign(holder.style, { width: px(target.width), height: px(target.height), transform: sheet });
+            Object.assign(holder.style, { left: px(-joint * scale), width: px(target.width), height: px(target.height), transform: sheet });
             alignBinding(scene, tabs, target);
             holder.append(tabs);
             scene.append(holder);

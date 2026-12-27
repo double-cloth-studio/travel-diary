@@ -24,18 +24,31 @@
     inset: 0;
     pointer-events: none;
     border-radius: var(--cover-radius);
+    isolation: isolate;
     background: var(--leather-dark);
     box-shadow: 6px 12px 11px #13090587, 16px 32px 36px #0f060374;
 }
 
+/* 后板完整托住纸芯，书口、地脚在它的圆角内收拢。两块板沿同一斜投影错开。 */
+.book-backboard {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: var(--cover-radius);
+    transform: translate(var(--case-fore), var(--case-foot));
+    background: var(--leather-grain), #60351e;
+    border: 1px solid #321a0c;
+    box-shadow: inset -1px -2px #2a1007, inset -2px -4px #995729, 2px 5px 4px #14080491;
+}
 .closed-book-round {
     position: absolute;
-    top: .5%;
-    bottom: .5%;
+    top: .35%;
+    bottom: .1%;
     left: calc(-1 * var(--case-round));
     width: calc(var(--case-round) + 1px);
     border-radius: 100% 0 0 100% / 2.9% 0 0 2.9%;
-    background: var(--leather-grain), linear-gradient(90deg, #2d1710, #754124 48%, #99643f);
+    background: var(--leather-grain), linear-gradient(90deg, #2d160c, #53301a 18%, #8b522d 66%, #704025);
+    border-block: 1px solid #371a0e;
     box-shadow: -3px 3px 5px #190a044d;
 }
 
@@ -59,10 +72,10 @@
     top: var(--case-inset);
     left: calc(100% - 2px);
     width: var(--case-fore);
-    height: 100%;
-    border-radius: 0 80% 0 0 / 0 3% 0 0;
+    height: calc(100% - 2 * var(--case-inset));
+    border-radius: 0 80% 45% 0 / 0 1.6% 1% 0;
     transform-origin: left top;
-    transform: skewY(36deg);
+    transform: skewY(var(--fore-angle));
 }
 .closed-book-depth::after,
 .book-transition-foot {
@@ -70,11 +83,11 @@
     --foot-stitch: var(--headband-weave) left center / var(--band-foot) 100% no-repeat;
     top: calc(100% - 2px);
     left: 1.7%;
-    width: 98.3%;
+    width: 96.5%;
     height: var(--case-foot);
     border-radius: 0 0 2.2% 1.7% / 0 0 45% 48%;
     transform-origin: left top;
-    transform: skewX(31deg);
+    transform: skewX(var(--foot-angle));
 }
 
 .closed-book-cover {
@@ -99,7 +112,7 @@
 .closed-book-cover::before {
     content: "";
     position: absolute;
-    inset: 0 auto 0 7.6%;
+    inset: 0 auto 0 calc(var(--case-shoulder) - 1.5%);
     width: 5%;
     background: linear-gradient(90deg, #29110e63, #35180775 27%, #efb07531 38%, transparent);
     pointer-events: none;
@@ -128,8 +141,8 @@
     position: absolute;
     inset: 0 auto 0 -1px;
     z-index: 3;
-    width: 9.1%;
-    border-radius: 20% 9% 11% 16% / .8% 1.1% 1% .72%;
+    width: var(--case-shoulder);
+    border-radius: 12% 8% 8% 12% / .75%;
     background: var(--cover-leather) 26% 10% / auto 276% no-repeat var(--leather-dark);
     box-shadow: 2px 0 2px #170805b3, 4px 0 1px #f6b56440, 8px 1px 9px #2e11084a;
 }
@@ -166,7 +179,39 @@
     box-shadow: inset 0 1px 1px #ffdaa479, inset 0 -3px 3px #27110caa;
 }
 
-/* 两道包皮横筋随圆脊收弧，金箔压在筋脚外侧，脊背与横筋共用同一份皮纹。 */
+/* 脊标压进脊皮，随前书肩运动；上下横筋延伸到六段圆脊的侧面。 */
+.closed-book-spine > span {
+    position: absolute;
+    inset: 31% 15% 31% 5%;
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    writing-mode: vertical-rl;
+    padding-top: .48em;
+    border-block: 1px solid #e5ac615e;
+    border-inline: .52cqw double #efc27ba3;
+    color: #f2d298;
+    font: 700 4.65cqw/1 var(--font-serif);
+    letter-spacing: .48em;
+    text-shadow: 0 1px 1px #120703, 0 -1px #4c1e0e;
+    background: linear-gradient(90deg, #642c1e80, #4f1d15b3 75%, #250708b8);
+    box-shadow: inset 0 0 3px #230c0a80, 0 1px #280d039e;
+}
+.closed-book-spine > span::before,
+.closed-book-spine > span::after {
+    content: "";
+    position: absolute;
+    left: 42%;
+    width: 16%;
+    aspect-ratio: 1;
+    transform: rotate(45deg);
+    background: #d6ab6d;
+    box-shadow: 0 0 0 2px #482013, 0 0 0 3px #ce94558a;
+}
+.closed-book-spine > span::before { top: 8%; }
+.closed-book-spine > span::after { bottom: 8%; }
+
+
 .closed-book-spine::before,
 .closed-book-spine::after {
     content: "";
@@ -190,7 +235,7 @@
 .closed-book-stitching {
     position: absolute;
     z-index: 2;
-    inset: 1.55% 2% 1.55% 11%;
+    inset: 1.55% 2% 1.55% calc(var(--case-shoulder) + 2%);
     border: 1px dashed #edbc8180;
     border-left-color: #d8a26359;
     border-radius: .6cqw 1.5cqw 1.5cqw .6cqw;

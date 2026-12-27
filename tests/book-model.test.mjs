@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
     BOOK, BOOK_STEP, bookPosition, bookSection, createCoverBody, coverHinge, coverPoint,
-    coverState, claspPose, advanceCover, coverGravity, solveCover, sampleCover, spinePoint,
+    coverState, claspPose, advanceCover, coverGravity, solveCover, sampleCover, spinePoint, spineOpening, halfJoint,
     coverCamera, projectBookPoint, coverLighting, bindingLayout
 } from '../js/book-model.mjs';
 import { createCoverMotion } from '../js/book-cover.mjs';
@@ -70,7 +70,10 @@ test('任意装订位置下封板不变形，圆脊的两端贴合，转动时�
             const back = project({ x: 0, y: 0, z: -board / 2 });
             const front = project({ x: 0, y: 0, z: board / 2 });
             near(distance(front, back), board);
-            near(project({ x: 0, y: 0, z: -board / 2 - left }).x, 0);
+            const joint = spineOpening(angle);
+            assert.ok(joint >= 0 && joint <= BOOK.joint);
+            if (angle <= PI / 2) near(joint, 0);
+            near(project({ x: 0, y: 0, z: -board / 2 - left }).x, -joint);
             for (const x of [0, width / 2, width]) for (const z of [board / 2, -board / 2, -board / 2 - left]) {
                 const p = project({ x, y: 0, z });
                 assert.ok(p.z >= -1e-12);
@@ -89,6 +92,10 @@ test('任意装订位置下封板不变形，圆脊的两端贴合，转动时�
             }
         }
         near(spinePoint(body, 0, .5).x, -BOOK.spineRadius);
+        near(spinePoint(body, PI, 1).x, -BOOK.joint);
+        near(spinePoint(body, PI, .5).x, -BOOK.joint / 2);
+        near(spinePoint(body, PI, .5).z, BOOK.leather);
+        assert.ok(halfJoint(291.5) >= 6 && halfJoint(610) <= 15);
     }
 });
 
