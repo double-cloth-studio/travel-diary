@@ -1,5 +1,5 @@
 import { escapeHtml, getMediaFileUrl } from './utils.js?v=2.1.159';
-import { bindManagementSearch } from './management-search.js?v=2.1.159';
+import { bindManagementSearch } from './management-dialog.js?v=2.1.159';
 import { createPasswordGate } from './record-password.js?v=2.1.159';
 import { detectWriterCapability, probeWriterService } from './writer-capability.js?v=2.1.159';
 import { createOperationProgress, downloadWithProgress, uploadWithProgress } from './operation-progress.js?v=2.1.159';

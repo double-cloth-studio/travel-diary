@@ -6,7 +6,7 @@ import { loadBrowserModule } from './helpers/browser-modules.mjs';
 
 const { checkMediaSelection, readSelectedMedia } = await loadBrowserModule(new URL('../js/record-editor.js', import.meta.url),
     'export { checkMediaSelection, readSelectedMedia };');
-const { bindManagementSearch } = await loadBrowserModule(new URL('../js/management-search.js', import.meta.url));
+const { bindManagementSearch, bindManagementList } = await loadBrowserModule(new URL('../js/management-dialog.js', import.meta.url));
 const { createRecordTransfer } = await loadBrowserModule(new URL('../js/record-transfer.js', import.meta.url));
 const readFiles = (files, selection) => readSelectedMedia(files, selection, { update() {}, throwIfCancelled() {} }, () => {});
 const image = new File(['GIF89a1'], 'first.gif');
@@ -261,4 +261,118 @@ test('批量删除按勾选顺序发送原始记录快照，排除页面标题�
     assert.equal(deletions.length, 1);
     assert.deepEqual(JSON.parse(deletions[0].options.body), { paths, expectedRecords });
     assert.equal(dialog.open, false);
+});
+
+function panelButtons(t) {
+    const close = { focus() { document.activeElement = close; } };
+    const refresh = { focus() { document.activeElement = refresh; } };
+    const dialog = {
+        open: true,
+        setAttribute(name, value) { this[name] = value; },
+        querySelector(selector) { return selector.includes('close') ? close : refresh; },
+        querySelectorAll() { return [close, refresh]; }
+    };
+    const original = { fetch: globalThis.fetch, document: globalThis.document, window: globalThis.window };
+    t.after(() => {
+        for (const [key, value] of Object.entries(original)) {
+            if (value === undefined) delete globalThis[key];
+            else globalThis[key] = value;
+        }
+    });
+    globalThis.document = { activeElement: dialog, body: {} };
+    globalThis.window = { location: { href: 'https://example.test/diary/' } };
+    return { dialog, close, refresh };
+}
+
+test('列表读取期间只保留关闭入口，离开后迟到的旧回执不能解锁或抢走新窗口焦点', async t => {
+    const { dialog, close, refresh } = panelButtons(t);
+    const list = bindManagementList(dialog, 'media');
+    let complete;
+    let reading;
+    globalThis.fetch = (url, options) => {
+        assert.equal(url.pathname + url.search, '/diary/api/travel-data?mode=media-health');
+        reading = options.signal;
+        return new Promise(resolve => { complete = resolve; });
+    };
+    document.activeElement = refresh;
+    const first = list.begin(false);
+    list.syncControls();
+    assert.equal(dialog['aria-busy'], 'true');
+    assert.equal(refresh.disabled, true);
+    assert.equal(close.disabled, false);
+    assert.equal(document.activeElement, close);
+    assert.equal(list.canClose, true);
+    const pending = list.load(first, {});
+    list.suspend();
+    assert.ok(first.aborted && reading.aborted && list.interrupted);
+    const second = list.begin(false);
+    document.activeElement = refresh;
+    complete({ ok: true, json: async () => ({ files: [] }) });
+    await assert.rejects(pending, { name: 'AbortError' });
+    assert.equal(list.finish(first), false);
+    assert.ok(!list.interrupted && list.busy && !second.aborted);
+    assert.equal(document.activeElement, refresh);
+    assert.equal(list.finish(second), true);
+    list.syncControls();
+    assert.equal(dialog['aria-busy'], 'false');
+    assert.equal(refresh.disabled, false);
+    assert.equal(list.finish(second), false);
+});
+
+test('确认阶段可以中止，回收写入发出后不能关闭或重复提交，接收一次原回执', async t => {
+    const { dialog, close } = panelButtons(t);
+    const list = bindManagementList(dialog, 'recycle');
+    const payload = { action: 'clear' };
+    const capability = { token: 'local-fixture' };
+    let count = 0;
+    let complete;
+    let sending;
+    globalThis.fetch = (url, options) => {
+        count++;
+        assert.equal(url.search, '?mode=recycle-bin');
+        assert.equal(options.method, 'POST');
+        assert.equal(options.headers['X-Travel-Token'], capability.token);
+        assert.deepEqual(JSON.parse(options.body), { action: 'clear', revision: 'r1' });
+        sending = options.signal;
+        return new Promise(resolve => { complete = resolve; });
+    };
+    const cancelled = list.begin(true);
+    list.suspend();
+    await assert.rejects(list.load(cancelled, capability, payload, 'r1'), { name: 'AbortError' });
+    assert.equal(count, 0);
+    assert.ok(list.finish(cancelled));
+    const signal = list.begin(true);
+    list.syncControls();
+    assert.ok(close.disabled && !list.canClose);
+    const request = list.load(signal, capability, payload, 'r1');
+    list.suspend();
+    assert.ok(!signal.aborted && !sending.aborted && list.busy && !list.interrupted);
+    assert.equal(list.begin(false), null);
+    await assert.rejects(list.load(signal, capability, payload, 'r1'), { name: 'AbortError' });
+    assert.equal(count, 1);
+    complete({ ok: true, json: async () => ({ items: [] }) });
+    assert.deepEqual(await request, { items: [] });
+    assert.ok(list.finish(signal) && list.canClose);
+    assert.equal(count, 1);
+});
+
+test('管理列表保留冲突原因，写入回执损坏时提醒先核实结果且不重发', async t => {
+    const { dialog, refresh } = panelButtons(t);
+    const list = bindManagementList(dialog, 'media');
+    let calls = 0;
+    globalThis.fetch = async () => {
+        calls++;
+        return calls === 1
+            ? new Response(JSON.stringify({ error: '数据已有更改。' }), { status: 409 })
+            : new Response('<html>');
+    };
+    for (const problem of [/数据已有更改/, /未能核实操作结果。请重新检查媒体文件/]) {
+        const signal = list.begin(true);
+        await assert.rejects(list.load(signal, {}, { action: 'trash' }, 'v1'), problem);
+        assert.ok(list.finish(signal));
+        list.syncControls();
+        list.focusAfterLoad(true);
+        assert.equal(document.activeElement, refresh);
+    }
+    assert.equal(calls, 2);
 });

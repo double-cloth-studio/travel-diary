@@ -1,5 +1,5 @@
 import { escapeHtml, getMediaFileUrl, formatFileSize } from './utils.js?v=2.1.159';
-import { bindManagementSearch } from './management-search.js?v=2.1.159';
+import { bindManagementSearch, bindManagementList } from './management-dialog.js?v=2.1.159';
 import { createPasswordGate } from './record-password.js?v=2.1.159';
 import { detectWriterCapability } from './writer-capability.js?v=2.1.159';
 import { createMediaFileLink, showMediaFilePreviewError } from './media-file-link.js?v=2.1.159';
@@ -36,11 +36,9 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
     let report;
     let capability;
     let trigger;
-    let busy = false;
-    let pendingAction;
-    let pendingRead;
+    const requests = bindManagementList(dialog, 'media');
     const search = bindManagementSearch(dialog, {
-        clearButton: '[data-media-reset]', busy: () => busy, update: searchMedia
+        clearButton: '[data-media-reset]', busy: () => requests.busy, update: searchMedia
     });
     let stale = true;
     let suspended = false;
@@ -68,9 +66,8 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
     }
 
     function syncControls() {
-        dialog.setAttribute('aria-busy', String(busy));
-        dialog.querySelectorAll('button, input, select').forEach(element => { element.disabled = busy; });
-        dialog.querySelectorAll('[data-media-path]').forEach(element => { element.disabled = busy || stale || element.dataset.mediaUnavailable === 'true'; });
+        requests.syncControls();
+        dialog.querySelectorAll('[data-media-path]').forEach(element => { element.disabled = requests.busy || stale || element.dataset.mediaUnavailable === 'true'; });
         if (report) count();
         else dialog.querySelectorAll('[data-media-all], [data-media-clear], [data-media-trash]').forEach(element => { element.disabled = true; });
         enhanceCustomSelects(dialog);
@@ -89,10 +86,10 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
         dialog.querySelector('[data-media-count]').textContent = `显示 ${visible.length} 个 · 已选 ${files.length} 个${missing ? '缺失文件' : '文件'}${hidden ? `（含筛选外 ${hidden} 个）` : ''}${missing ? '' : ` · ${formatFileSize(files.reduce((sum, file) => sum + file.size, 0))}`}`;
         const action = dialog.querySelector('[data-media-trash]');
         action.textContent = missing ? '删除所选引用' : '移入回收站';
-        action.disabled = !files.length || busy || stale || (missing && !capability?.mediaReferenceRemoval);
+        action.disabled = !files.length || requests.busy || stale || (missing && !capability?.mediaReferenceRemoval);
         dialog.querySelector('.media-selection-note').textContent = missing ? '从所有关联日记中删除所选缺失文件的引用，保留其他附件及正文。' : '移入后仍占用空间，可在工具箱的回收站恢复或永久删除。';
-        dialog.querySelector('[data-media-clear]').disabled = !(selected.size || selectedMissing.size) || busy;
-        dialog.querySelector('[data-media-all]').disabled = busy || stale || !visible.some(file => selectable(file) && !selection.has(file.path));
+        dialog.querySelector('[data-media-clear]').disabled = !(selected.size || selectedMissing.size) || requests.busy;
+        dialog.querySelector('[data-media-all]').disabled = requests.busy || stale || !visible.some(file => selectable(file) && !selection.has(file.path));
         dialog.querySelectorAll('[data-media-path]').forEach(element => {
             const checked = selection.has(element.value);
             if (element.checked !== checked) element.checked = checked;
@@ -228,10 +225,8 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
     }
 
     async function request(payload) {
-        if (payload) pendingAction = new AbortController();
-        else pendingRead = new AbortController();
-        const { signal } = payload ? pendingAction : pendingRead;
-        busy = true;
+        const signal = requests.begin(Boolean(payload));
+        if (!signal) return;
         error('');
         syncControls();
         dialog.querySelector('[data-media-summary]').textContent = payload ? '正在处理媒体文件…' : '正在检查媒体文件和引用…';
@@ -245,17 +240,8 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
             }
             if (!capability.recordManagement) throw new Error('请重启服务器后再使用媒体整理。');
             if (payload?.action === 'remove-missing' && !capability.mediaReferenceRemoval) throw new Error('请重启日记服务后再删除缺失文件的引用。');
-            pendingAction = null;
-            const timeout = AbortSignal.timeout(120000);
-            const response = await fetch(new URL('api/travel-data?mode=media-health', window.location.href), {
-                credentials: 'same-origin', cache: 'no-store', signal: payload ? timeout : AbortSignal.any([signal, timeout]),
-                ...(payload ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Travel-Token': capability.token }, body: JSON.stringify({ ...payload, revision: report.revision }) } : {})
-            });
-            let result;
-            try { result = await response.json(); }
-            catch { throw new Error('媒体检查返回了无法识别的结果，请重新检查后再试。'); }
+            const result = await requests.load(signal, capability, payload, report?.revision);
             if (signal.aborted) return;
-            if (!response.ok || !Array.isArray(result.files)) throw new Error(result.error || '文件检查失败，请重试。');
             report = result;
             stale = false;
             render();
@@ -273,24 +259,18 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
             }
             stale = true;
             error(failure.name === 'TimeoutError' ? '媒体检查超时，请重新检查后再试。' : failure instanceof TypeError ? '无法连接日记服务，请检查网络后重新检查。' : failure.message);
-            dialog.querySelector('[data-media-summary]').textContent = '操作未完成，请重新检查后再试。';
+            dialog.querySelector('[data-media-summary]').textContent = payload ? '请重新检查媒体文件，核对操作结果。' : '未能加载列表，请重新检查。';
         } finally {
-            // 旧的读取可能在下一次打开后才结束，不能解除新请求的禁用状态或抢焦点。
-            if (payload || !signal.aborted) {
-                pendingRead = null;
-                pendingAction = null;
-                busy = false;
+            if (requests.finish(signal)) {
                 syncControls();
-                const lostFocus = document.activeElement === document.body || document.activeElement === dialog;
-                if (dialog.open && (payload || stale || lostFocus)) {
-                    dialog.querySelector(payload || stale ? '[data-media-refresh]' : '[data-media-close]').focus({ preventScroll: true });
-                }
+                requests.focusAfterLoad(payload || stale);
             }
         }
     }
 
     function close() {
-        if (busy) return;
+        if (!requests.canClose) return;
+        requests.suspend();
         dialog.close();
         suspended = false;
         onClose?.();
@@ -306,7 +286,7 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
         else expandedGroups.delete(details.dataset.mediaDiary);
     }, true);
     dialog.addEventListener('change', event => {
-        if (busy) return;
+        if (requests.busy) return;
         if (event.target.matches('[data-media-filter]') && report) { renderFiles(); syncControls(); }
         if (event.target.matches('[data-media-path]')) {
             const selection = currentSelection();
@@ -325,8 +305,8 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
         }
     }
     dialog.addEventListener('click', async event => {
-        if (busy) return;
         if (event.target.closest('[data-media-close]')) { close(); return; }
+        if (requests.busy) return;
         const recordAnchor = event.target.closest('[data-media-record]');
         if (recordAnchor && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.button === 0) {
             returnFocus = recordAnchor;
@@ -364,8 +344,7 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
     function suspend() {
         authorizeOpen.suspend();
         if (!dialog.open) return;
-        pendingAction?.abort();
-        pendingRead?.abort();
+        requests.suspend();
         suspended = true;
         scrollPosition = dialog.querySelector('[data-media-scroll]').scrollTop;
         dialog.close();
@@ -377,7 +356,7 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
             dialog.showModal();
             returnFocus?.focus({ preventScroll: true });
             dialog.querySelector('[data-media-scroll]').scrollTop = scrollPosition;
-            if (pendingRead?.signal.aborted) await request();
+            if (requests.interrupted) await request();
             return;
         }
         suspended = false;

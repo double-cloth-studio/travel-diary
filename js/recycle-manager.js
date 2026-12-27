@@ -1,5 +1,5 @@
 import { escapeHtml, getMediaFileUrl, formatFileSize } from './utils.js?v=2.1.159';
-import { bindManagementSearch } from './management-search.js?v=2.1.159';
+import { bindManagementSearch, bindManagementList } from './management-dialog.js?v=2.1.159';
 import { createPasswordGate } from './record-password.js?v=2.1.159';
 import { detectWriterCapability } from './writer-capability.js?v=2.1.159';
 import { confirmFeedback } from './feedback-dialog.js?v=2.1.159';
@@ -50,11 +50,9 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
     document.body.append(dialog);
     let report;
     let grouping = { groups: [], recordsByItem: new Map() };
-    let busy = false;
-    let pendingAction;
-    let pendingRead;
+    const requests = bindManagementList(dialog, 'recycle');
     const search = bindManagementSearch(dialog, {
-        clearButton: '[data-recycle-reset]', busy: () => busy, update: () => { if (report) render(); }
+        clearButton: '[data-recycle-reset]', busy: () => requests.busy, update: () => { if (report) render(); }
     });
     let stale = true;
     let clearSupported = false;
@@ -85,11 +83,10 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
             .some(value => String(value || '').toLowerCase().includes(query)));
     }
     function syncControls() {
-        dialog.setAttribute('aria-busy', String(busy));
-        dialog.querySelectorAll('button, input, select').forEach(control => { control.disabled = busy; });
-        dialog.querySelector('[data-recycle-clear]').disabled = busy || stale || !clearSupported || !report?.items.length;
+        requests.syncControls();
+        dialog.querySelector('[data-recycle-clear]').disabled = requests.busy || stale || !clearSupported || !report?.items.length;
         dialog.querySelector('[data-recycle-clear]').title = clearSupported ? '' : '重启日记服务后可用';
-        dialog.querySelectorAll('[data-recycle-target], [data-recycle-select], [data-recycle-retry]').forEach(control => { control.disabled = busy || stale; });
+        dialog.querySelectorAll('[data-recycle-target], [data-recycle-select], [data-recycle-retry]').forEach(control => { control.disabled = requests.busy || stale; });
         dialog.querySelectorAll('[data-recycle-select]').forEach(control => {
             control.disabled ||= !selectionSupported;
             control.checked = selected.has(control.value);
@@ -103,10 +100,10 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
             const scope = state.parts ? `已选${[count ? `${count} 篇日记` : '', state.parts.includes('profile') ? '个人资料' : '', state.parts.includes('index') ? '日记索引' : ''].filter(Boolean).join('及')}` : '已选整项';
             element.textContent = `${scope} · ${state.phase === 'pending' ? '正在生成预览' : state.phase === 'error' ? '预览需处理' : '预览就绪'}`;
         });
-        dialog.querySelector('[data-recycle-all]').disabled = busy || stale || !selectionSupported || !filteredItems().some(item => !selected.has(item.id));
-        dialog.querySelector('[data-recycle-none]').disabled = busy || !selected.size;
+        dialog.querySelector('[data-recycle-all]').disabled = requests.busy || stale || !selectionSupported || !filteredItems().some(item => !selected.has(item.id));
+        dialog.querySelector('[data-recycle-none]').disabled = requests.busy || !selected.size;
         const partial = [...selected.values()].some(state => state.parts !== undefined);
-        dialog.querySelector('[data-recycle-purge-selected]').disabled = busy || stale || !purgeSelectionSupported || !selected.size || partial;
+        dialog.querySelector('[data-recycle-purge-selected]').disabled = requests.busy || stale || !purgeSelectionSupported || !selected.size || partial;
         dialog.querySelector('[data-recycle-purge-selected]').title = purgeSelectionSupported ? '' : '重启日记服务后可用';
         const items = (report?.items || []).filter(item => selected.has(item.id));
         const hidden = items.length - filteredItems().filter(item => selected.has(item.id)).length;
@@ -124,7 +121,7 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
             else checkbox.setAttribute('aria-describedby', element.id);
         });
         dialog.querySelector('[data-recycle-count]').textContent = items.length ? `已选 ${items.length} 个项目${hidden ? `（含筛选外 ${hidden} 个）` : ''} · ${formatFileSize(restoreItems.flatMap(item => item.files).reduce((sum, file) => sum + file.size, 0))}${partial ? ' · 含部分恢复' : ''}${pending ? ` · 正在生成 ${pending} 项预览` : failed ? ` · ${failed} 项需处理` : ''}` : '尚未选择内容';
-        dialog.querySelector('[data-recycle-restore]').disabled = busy || stale || !selectionSupported || !items.length || pending > 0 || failed > 0 || exclusive || conflicts.length > 0;
+        dialog.querySelector('[data-recycle-restore]').disabled = requests.busy || stale || !selectionSupported || !items.length || pending > 0 || failed > 0 || exclusive || conflicts.length > 0;
         const selectionNote = dialog.querySelector('[data-recycle-selection-note]');
         selectionNote.dataset.recycleSelectionIssue = String(exclusive || conflicts.length > 0 || failed > 0);
         selectionNote.textContent = exclusive ? '整站数据或日记索引每次只能恢复一个批次，请调整所选项目。' : conflicts.length ? `同一篇日记每次只能恢复一个版本。请调整「${conflicts.map(group => recycleRecordLabel(group.record)).join('」「')}」的勾选项，保留一个后恢复。` : failed ? '请处理所选项目中的提示，预览全部就绪后才能恢复。' : indexSelected ? '将替换当前整份日记索引，回退全部日记信息和附件引用。正文、附件及个人资料按各自勾选范围恢复，原回收批次完整保留。' : partial ? '仅恢复勾选的日记、归档附件及个人资料，原回收批次完整保留。永久清除需勾选整个回收项目。' : '恢复前可展开预览；清除所选内容后无法找回。';
@@ -250,7 +247,7 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
         dialog.querySelectorAll('[data-recycle-part-select]').forEach(control => {
             const id = control.closest('[data-recycle-item]').dataset.recycleItem;
             control.checked = selected.has(id) && (!partSelections.has(id) || partSelections.get(id).has(control.value));
-            control.disabled = busy || stale || !partsSupported;
+            control.disabled = requests.busy || stale || !partsSupported;
             control.closest('summary').classList.toggle('is-selected', control.checked);
         });
         dialog.querySelectorAll('[data-recycle-select]').forEach(control => {
@@ -478,10 +475,8 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
             if (isCurrent()) { syncPreview(item.id); syncControls(); }
         });
     }
-    async function request(payload) {
-        if (!payload) pendingRead = new AbortController();
-        const { signal } = payload ? pendingAction : pendingRead;
-        busy = true;
+    async function request(payload, signal = requests.begin(false)) {
+        if (!signal) return;
         selected.clear();
         partSelections.clear();
         error('');
@@ -505,18 +500,8 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
             if (payload?.action === 'restore-selected' && !selectionSupported) throw new Error('请重启日记服务以启用选择恢复。');
             if (payload?.action === 'purge-selected' && !purgeSelectionSupported) throw new Error('请重启日记服务以启用清除所选内容。');
             if (payload?.action === 'clear' && !clearSupported) throw new Error('服务尚未更新，请重启日记服务后再清空回收站。');
-            // 过了这条边界就只接收原请求的回执，不再把离开页面解释成撤销。
-            pendingAction = null;
-            const timeout = AbortSignal.timeout(120000);
-            const response = await fetch(new URL('api/travel-data?mode=recycle-bin', window.location.href), {
-                credentials: 'same-origin', cache: 'no-store', signal: payload ? timeout : AbortSignal.any([signal, timeout]),
-                ...(payload ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Travel-Token': capability.token }, body: JSON.stringify({ ...payload, revision: report.revision }) } : {})
-            });
-            let result;
-            try { result = await response.json(); }
-            catch { throw new Error('回收站返回了无法识别的结果，请刷新后重试。'); }
+            const result = await requests.load(signal, capability, payload, report?.revision);
             if (signal.aborted) return;
-            if (!response.ok || !Array.isArray(result.items)) throw new Error(result.error || '无法读取回收站，请刷新后重试。');
             report = result;
             grouping = groupRecycleItems(report.items, report.currentRecords);
             stale = false;
@@ -535,22 +520,17 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
             stale = true;
             if (report) render();
             error(failure.name === 'TimeoutError' ? '读取回收站超时，请刷新后重试。' : failure instanceof TypeError ? '无法连接日记服务，请检查网络后刷新回收站。' : failure.message);
-            notice('操作未完成。刷新回收站后可继续操作。');
+            notice(payload ? '请刷新回收站，核对操作结果。' : '未能加载列表，请刷新回收站。');
         } finally {
-            // 旧的读取可能在下一次打开后才结束，不能解除新请求的禁用状态或抢焦点。
-            if (payload || !signal.aborted) {
-                pendingRead = null;
-                busy = false;
+            if (requests.finish(signal)) {
                 syncControls();
-                const lostFocus = document.activeElement === document.body || document.activeElement === dialog;
-                if (dialog.open && (payload || stale || lostFocus)) {
-                    dialog.querySelector(payload || stale ? '[data-recycle-refresh]' : '[data-recycle-close]').focus({ preventScroll: true });
-                }
+                requests.focusAfterLoad(payload || stale);
             }
         }
     }
     function close() {
-        if (busy) return;
+        if (!requests.canClose) return;
+        requests.suspend();
         dialog.close();
         suspended = false;
         report = undefined;
@@ -563,7 +543,7 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
     dialog.addEventListener('keydown', event => event.stopPropagation());
     dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
     dialog.addEventListener('change', event => {
-        if (busy || stale) return;
+        if (requests.busy || stale) return;
         if (event.target.matches('[data-recycle-select]')) {
             const id = event.target.value;
             partSelections.delete(id);
@@ -593,16 +573,13 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
     });
     async function confirmAction(message, options, payload) {
         const button = document.activeElement;
-        pendingAction = new AbortController();
-        const { signal } = pendingAction;
-        busy = true;
+        const signal = requests.begin(true);
+        if (!signal) return;
         syncControls();
         try {
-            if (await confirmFeedback(message, { ...options, signal }) && !signal.aborted) await request(payload);
+            if (await confirmFeedback(message, { ...options, signal }) && !signal.aborted) await request(payload, signal);
         } finally {
-            pendingAction = null;
-            busy = false;
-            syncControls();
+            if (requests.finish(signal)) syncControls();
             if (dialog.open && !signal.aborted && (document.activeElement === document.body || document.activeElement === dialog)) {
                 button?.focus({ preventScroll: true });
             }
@@ -615,7 +592,8 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
             media.dataset.mediaIndex = String([...media.closest('[data-media-viewer-group]').querySelectorAll('[data-action="open-media-viewer"]:not([hidden])')].indexOf(media));
             return;
         }
-        if (busy) return;
+        if (event.target.closest('[data-recycle-close]')) { close(); return; }
+        if (requests.busy) return;
         const toggle = event.target.closest('[data-recycle-toggle]');
         if (toggle) { setItemExpanded(toggle.dataset.recycleToggle, !expandedItems.has(toggle.dataset.recycleToggle)); return; }
         const recordAnchor = event.target.closest('[data-recycle-record]');
@@ -624,7 +602,6 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
             suspend();
             return;
         }
-        if (event.target.closest('[data-recycle-close]')) { close(); return; }
         if (event.target.closest('[data-recycle-refresh]')) { await request(); return; }
         if (search.clearFrom(event.target)) return;
         if (event.target.closest('[data-recycle-none]')) {
@@ -671,8 +648,7 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
     function suspend() {
         authorizeOpen.suspend();
         if (!dialog.open) return;
-        pendingAction?.abort();
-        pendingRead?.abort();
+        requests.suspend();
         suspended = true;
         scrollPosition = { paper: dialog.scrollTop, list: dialog.querySelector('[data-recycle-list]').scrollTop };
         dialog.close();
@@ -685,7 +661,7 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
             returnFocus?.focus({ preventScroll: true });
             dialog.scrollTop = scrollPosition.paper;
             dialog.querySelector('[data-recycle-list]').scrollTop = scrollPosition.list;
-            if (pendingRead?.signal.aborted) await request();
+            if (requests.interrupted) await request();
             return;
         }
         suspended = false;
