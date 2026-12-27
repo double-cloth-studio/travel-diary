@@ -25,6 +25,7 @@ import {
 } from './book-snapshot.mjs?v=2.1.159';
 import { createPageBudget, createTurnPlayback } from './book-motion.mjs?v=2.1.159';
 import { bindRibbon } from './book-ribbon.mjs?v=2.1.159';
+import { supportsPaperMesh } from './book-mesh.mjs?v=2.1.159';
 import { holdPaper, mountDesktopTurn, mountMobileTurn, readPaperProjection } from './book-pages.mjs?v=2.1.159';
 import { createPaper, samplePaper, solvePaper } from './paper-model.mjs?v=2.1.159';
 import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=2.1.159';
@@ -425,6 +426,10 @@ async function initApp() {
         refs.closedBookCover.removeAttribute('aria-busy');
         // 资料加载期间已按封面时，沿用正常开书路径，并以最新的地址为准。
         syncRouteFromHash({ initial: !onCover || !activeRoute });
+        // 首次获取图形上下文可能阻塞一次绘制。只在首屏就绪且没有交互时预编译程序。
+        window.requestIdleCallback?.(() => {
+            if (!document.hidden && !prefersReducedMotion() && !pageTurnCleanup) supportsPaperMesh();
+        });
     } catch (error) {
         renderFatalError(error);
     }
@@ -4341,14 +4346,14 @@ function renderWithPageTurn(renderFn, options = {}) {
     if (!mobile) ribbonBinding?.begin();
     const budget = mobile ? mobilePageBudget : desktopPageBudget;
     const mount = mobile ? mountMobileTurn : mountDesktopTurn;
-    const surface = mount(refs, renderFn, { paper, backwards, pixelRatio, overlap, held: Boolean(preview),
+    const surface = mount(refs, renderFn, { paper, backwards, pixelRatio, overlap,
         previousYearScroll: getYearBookmarksScrollLeft(), getYearBookmarksScrollLeft,
         stripCount: width => Math.min(budget.limit, getPageCurlStripCount(width)) });
     if (!mobile) setBookSection(refs.spread.parentElement, paper.from);
 
     let playback = createTurnPlayback(clearPageTurn);
     let track, duration, reversed;
-    let preparationMs = 0;
+    let preparationMs = 0, preparationStart;
     let returning = false;
     if (restoreSource) pageFlight = {
         sourceHash, targetHash: options.targetHash, redirect,
@@ -4389,8 +4394,6 @@ function renderWithPageTurn(renderFn, options = {}) {
     }
 
     function play(initial, phase, displayed) {
-        // 只测自动翻页的首次投影，排除等待图片、手持停留和复用曲面的折返。
-        const preparationStart = performance.now();
         // 手机沿同一左侧装订边展开新页。首次返回反放原曲面，接手后按实际角度与速度正向积分。
         reversed = mobile && backwards && !initial;
         const returnToStart = Boolean(initial) && (mobile && backwards ? !returning : returning);
@@ -4413,7 +4416,8 @@ function renderWithPageTurn(renderFn, options = {}) {
             if (!initial) preparationMs = performance.now() - preparationStart;
             startPageTurn(playback, duration);
             surface.reveal();
-        }, Boolean(initial));
+            if (surface.draw) playback.follow(surface.draw, reversed);
+        }, Boolean(initial), Boolean(surface.draw));
     }
 
     function redirect(back) {
@@ -4433,7 +4437,7 @@ function renderWithPageTurn(renderFn, options = {}) {
         playback.run(() => play(initial, phase, displayed));
     }
 
-    playback.wait(ready => waitForPageTurnAssets([refs.leftPage, refs.rightPage], ready), () => {
+    function start() {
         if (!preview) return play();
         holdPaper(surface, paper, preview.hand, playback, {
             chapters, ribbon: mobile ? null : ribbonBinding, abort: clearPageTurn,
@@ -4442,6 +4446,12 @@ function renderWithPageTurn(renderFn, options = {}) {
                 play(state, 0);
             }
         });
+    }
+
+    playback.wait(ready => waitForPageTurnAssets([refs.leftPage, refs.rightPage], ready), () => {
+        // 只测自动翻页的首次投影，排除等待图片、手持停留和复用曲面的折返。
+        preparationStart = performance.now();
+        playback.wait(ready => surface.prepare(ready, clearPageTurn), start);
     });
 }
 

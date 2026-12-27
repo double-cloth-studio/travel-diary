@@ -348,9 +348,9 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     visibility: hidden;
 }
 
-/* 卷动中的虚拟行不另起淡入动画，首屏少量相片在解码后短暂显影。 */
+/* 只有真实页面上的首屏预览显影一次，翻页、开合和滚动副本不重新调低图片亮度。 */
 @media (prefers-reduced-motion: no-preference) {
-    .photo-sleeve-preview .is-media-ready > img { animation: photo-develop 160ms ease-out; }
+    :where(#leftPage, #rightPage) .photo-sleeve-preview .is-media-ready > img { animation: photo-develop 160ms ease-out; }
 }
 
 @keyframes photo-develop {
@@ -1381,6 +1381,32 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     pointer-events: none;
 }
 
+/* 图集只活到一次上传结束。生成纹理时保留纸面、装订阴影和原来的单页布局。 */
+.book-page-mesh,
+.book-page-atlas,
+.book-page-atlas > div {
+    position: absolute;
+    left: 0;
+    top: 0;
+    pointer-events: none;
+}
+.book-page-mesh { display: block; }
+.book-page-atlas {
+    --curl-inset: 0px;
+    --curl-page-width: 100%;
+}
+.book-page-atlas > div {
+    width: 50%;
+    overflow: hidden;
+}
+.book-page-atlas > .book-curl-back {
+    left: 50%;
+    transform: none;
+}
+.book-page-atlas .book-curl-surface { inset: 0; }
+/* 背面在取样后随同一组顶点翻转，先以正向平放进图集。 */
+.book-page-atlas .mobile-page-back { transform: none; }
+
 .book-turn-leaf {
     position: absolute;
     top: 0;
@@ -1453,6 +1479,8 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 /* 两种投影分别围绕纸折与受光高度移动。柔边在渐变内预绘，避免逐层模糊。 */
 .book-curl-contact,
 .book-curl-ambient {
+    /* 图集尚未就绪时不能短暂把整道折影贴在左页边上。 */
+    opacity: 0;
     position: absolute;
     inset: 0 auto auto 0;
     transform-origin: 0 0;

@@ -83,7 +83,7 @@ function foldAngle(distance, radius) {
     return distance <= 0 ? 0 : radius ? Math.min(Math.PI, distance / radius) : Math.PI;
 }
 
-export function createPageCurlFrames(width, height, backwards, count = 18, track = solvePaper(createPaper())) {
+export function createPageCurlFrames(width, height, backwards, count = 18, track = solvePaper(createPaper()), mesh = false) {
     if (!validSurface(width, height, count) || !track) return [];
     const { tilt: initialTilt, extent, padding, stripHeight, lightWidth, lightHeight } = getCurlDimensions(width, height);
     const step = extent / count;
@@ -102,8 +102,9 @@ export function createPageCurlFrames(width, height, backwards, count = 18, track
         const band = (start, scale, sign, x, stretch = 1) => `matrix(${sign * c * scale},${s * scale},${-sign * s * stretch},${c * stretch},${x + sign * (c * start + s * padding)},${s * start - c * padding})`;
         const light = flipped => band(boundary - .56 * radius, Math.max(.001, 4.26 * radius / lightWidth),
             flipped ? -1 : 1, flipped ? width : 0, stripHeight / lightHeight);
-        const frontLight = light(backwards);
-        const backLight = light(!backwards);
+        const frontLight = !mesh && light(backwards);
+        const backLight = !mesh && light(!backwards);
+        const intensity = smooth(Math.min(1, lift * 1.9));
         const crest = boundary + radius - origin.u;
         const heightRatio = Math.max(0, (2 * radius - origin.z) / width);
         const contactScale = .36 + 1.55 * heightRatio;
@@ -121,6 +122,12 @@ export function createPageCurlFrames(width, height, backwards, count = 18, track
             const du = Math.cos(angle);
             const dz = angle === Math.PI ? 0 : Math.sin(angle);
             const last = { u: first.u + step * du, z: first.z + step * dz };
+            // 网格共享相邻端点，用数值坐标代替每条纸带的多套 CSS 变换。
+            if (mesh) {
+                frames[index].push({ offset, contact, ambient, intensity, first, last, tilt, boundary, radius });
+                first = last;
+                continue;
+            }
             const x = c * first.u + s * padding;
             const y = s * first.u - c * padding;
             const transform = `matrix3d(${mirror * c * du},${s * du},${dz},0,${-mirror * s},${c},0,0,${-mirror * c * dz},${-s * dz},${du},0,${backwards ? width - x : x},${y},${first.z + 1},1)`;
@@ -129,7 +136,7 @@ export function createPageCurlFrames(width, height, backwards, count = 18, track
                 return `matrix(${c * sign},${-s * sign},${s},${c},${(flipped ? c * width : 0) - u},${padding - (flipped ? s * width : 0)})`;
             };
             frames[index].push({ offset, transform, front: sample(backwards), back: sample(!backwards),
-                frontLight, backLight, intensity: smooth(Math.min(1, lift * 1.9)), contact, ambient, first, last, tilt });
+                frontLight, backLight, intensity, contact, ambient, first, last, tilt });
             first = last;
         }
     }
@@ -205,7 +212,7 @@ export function paperGrip(paper, surface, { grip, y, span }) {
 
 // 左侧装订边固定在原点，沿纸宽积分连续曲面。返回反放相同几何，投影跟随纸面轮廓。
 export function createMobilePageCurlFrames(width, count = 18, pixelRatio = 1,
-    track = solvePaper(createPaper(), { mobile: true }), cuts) {
+    track = solvePaper(createPaper(), { mobile: true }), cuts, mesh = false) {
     if (!validSurface(width, width, count) || !track || width >= MOBILE_PAGE_PERSPECTIVE
         || !Number.isFinite(width * pixelRatio) || width * pixelRatio < count) return [];
     cuts ??= mobileStripCuts(width, count, pixelRatio);
@@ -237,6 +244,12 @@ export function createMobilePageCurlFrames(width, count = 18, pixelRatio = 1,
             const last = { x, z };
             // 右端固定为该点的明暗值，向左拉伸线性渐变，使交界处与前一段连续。
             const rightShade = shadeAt(end / span);
+            if (mesh) {
+                frames[index].push({ offset, first, last, leftShade, rightShade });
+                first = last;
+                leftShade = rightShade;
+                continue;
+            }
             const scale = Math.min(54, Math.max(1, rightShade / Math.max(.0001, rightShade - leftShade)));
             frames[index].push({ offset,
                 transform: `matrix3d(${c},0,${s},0,0,1,0,0,${-s},0,${c},0,${first.x},0,${first.z},1)`,
@@ -253,7 +266,7 @@ export function createMobilePageCurlFrames(width, count = 18, pixelRatio = 1,
 
 // 回形针只取安装处的一个切平面。纸带可继续向内弯，金属丝保持刚性。
 // 两个端点之间的长度已由曲面约束，手机端还要保留像素取整后的实际分段。
-export function createClipFrames(frames, { width, x, y, wire, mobile = false, backwards = false, back = false }) {
+export function createClipFrames(frames, { width, x, y, wire, mobile = false, backwards = false, back = false }, mesh = false) {
     if (!frames.length || !Number.isFinite(x + y + width + wire) || Math.min(width, wire) <= 0) return [];
     const cuts = [0];
     const along = mobile ? 'x' : 'u';
@@ -296,6 +309,7 @@ export function createClipFrames(frames, { width, x, y, wire, mobile = false, ba
         const py = s * l + c * v;
         const pz = z + (mobile ? 0 : 1);
         const origin = [px + normal[0] * above, py + normal[1] * above, pz + normal[2] * above];
+        if (mesh) return { axisX, axisY, origin };
         const transform = `matrix3d(${axisX},0,${axisY},0,${normal},0,${origin},1)`;
         return { offset, transform };
     });

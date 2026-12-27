@@ -28,6 +28,8 @@
 
 @media (max-width: 760px) {
     :root {
+        /* Windows 窄窗口的长短页切换与弹窗开关共用同一纸宽，叠加式滚动条不占槽。 */
+        scrollbar-gutter: stable;
         /* 手机纸面插画铺满视口，题注和小号红印也要能落在较深的纸纹上。 */
         --ink-soft: #513f32;
         --ink-muted: #5b4736;

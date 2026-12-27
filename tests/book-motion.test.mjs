@@ -99,3 +99,49 @@ test('主动暂停不触发超时落稳，恢复后只提交一次', async t => 
     assert.deepEqual(d.calls, ['落稳', '资源']);
     assert.equal(d.main.cancelled, 1);
 });
+
+test('首幅网格提交后再启动动画，顶点只跟随主时钟，取消后忽略遗留帧', t => {
+    const d = driver(t);
+    const samples = [];
+    d.playback.prepare(() => {
+        d.playback.play(800, () => d.playback.stop());
+        d.playback.follow(phase => samples.push(phase), true);
+    }, false, true);
+    d.frame();
+    d.frame();
+    assert.equal(d.main.playState, 'paused');
+    d.frame();
+    assert.equal(d.main.playState, 'running');
+    d.frame();
+    d.main.currentTime = 200;
+    d.frame();
+    d.frame();
+    d.playback.hurry(100);
+    assert.equal(d.main.playbackRate, 6);
+    d.main.currentTime = 700;
+    d.frame();
+    assert.deepEqual(samples, [.75, .125]);
+    d.playback.stop();
+    d.main.currentTime = 800;
+    d.frame();
+    assert.deepEqual(samples, [.75, .125]);
+    assert.equal(d.frames.length, 0);
+});
+
+test('拖动松手不额外等待合成，最后一次投影限制在纸面终点', t => {
+    const d = driver(t);
+    const samples = [];
+    d.playback.prepare(() => {
+        d.playback.play(800, () => d.playback.stop());
+        d.playback.follow(phase => samples.push(phase), false);
+    }, true, true);
+    assert.equal(d.main.playState, 'running');
+    d.main.currentTime = 400;
+    d.frame();
+    d.main.currentTime = 801;
+    d.main.playState = 'finished';
+    d.frame();
+    assert.deepEqual(samples, [.5, 1]);
+    assert.equal(d.frames.length, 0);
+    d.playback.stop();
+});

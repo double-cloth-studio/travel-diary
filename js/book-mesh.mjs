@@ -1,0 +1,307 @@
+import { createClipFrames } from './page-curl.mjs?v=2.1.159';
+
+// 一次只取正反两个可见面。回形针在图集末尾平放，单独按安装点的刚性切面投影。
+// 每顶点六个浮点数，依次为书页坐标 xyz、图集坐标 uv（CSS 像素）和局部亮度。
+const STRIDE = 6;
+const TILE_WIDTH = 48;
+const TILE_HEIGHT = 56;
+const CLIP_CORNERS = [[-16, -16], [-16, 36], [26, -16], [26, -16], [-16, 36], [26, 36]];
+
+export function meshLayout(geometry, clips) {
+    const { width, height, count, cuts } = geometry;
+    if (!Number.isFinite(width + height) || Math.min(width, height) <= 0 || Math.max(width * 2, height) > 4096
+        || !Number.isInteger(count) || count < 1 || count > 48 || !Number.isInteger(clips) || clips < 0 || clips > 64) return null;
+    const columns = Math.floor(2 * width / TILE_WIDTH);
+    if (!columns) return null;
+    const tiles = Array.from({ length: clips }, (_, i) => ({
+        x: i % columns * TILE_WIDTH + 18, y: height + Math.floor(i / columns) * TILE_HEIGHT + 18
+    }));
+    const vertices = 2 * (count + 1);
+    return { geometry, tiles, vertices, length: (vertices + clips * CLIP_CORNERS.length) * STRIDE,
+        width: width * 2, height: height + Math.ceil(clips / columns) * TILE_HEIGHT,
+        hinge: cuts ? 0 : width };
+}
+
+// 正反面共用相同的顶点。折线外的区域由采样边界剔除，弯曲时也不需要在接缝上覆盖额外的像素。
+export function meshTrack(frames, layout, anchors, reuse) {
+    const { height, count, cuts, dimensions, backwards } = layout.geometry;
+    const mirror = !cuts && backwards ? -1 : 1;
+    const clips = anchors.map(anchor => createClipFrames(frames, anchor, true));
+    const low = cuts ? 0 : -dimensions.padding;
+    const high = cuts ? height : height + 1;
+    return frames[0].map((frame, k) => {
+        const block = reuse?.[k] ?? new Float32Array(layout.length);
+        const { tilt = 0, radius, boundary, intensity } = frame;
+        const c = Math.cos(tilt), s = Math.sin(tilt);
+        let p = 0;
+        for (let i = 0; i <= count; i++) {
+            const edge = i === count;
+            const strip = frames[edge ? i - 1 : i][k];
+            const point = edge ? strip.last : strip.first;
+            const along = cuts ? point.x : point.u;
+            const material = cuts ? cuts[i] : dimensions.extent * i / count;
+            // 光源在左上。折起的纸背靠近峰顶变暗，正面的切线迎光处变亮。
+            const t = radius ? (material - boundary) / radius : 0;
+            const light = cuts ? -(edge ? strip.rightShade : strip.leftShade)
+                : intensity * (.14 * Math.exp(-4 * (t - .26) ** 2) - .27 * Math.exp(-1.35 * (t - 1.72) ** 2));
+            for (let side = 0; side < 2; side++) {
+                const v = side ? high : low;
+                block[p++] = layout.hinge + mirror * (c * along - s * v);
+                block[p++] = s * along + c * v;
+                block[p++] = point.z + (cuts ? 0 : 1);
+                block[p++] = c * material - s * v;
+                block[p++] = s * material + c * v;
+                block[p++] = light;
+            }
+        }
+        for (let j = 0; j < clips.length; j++) {
+            const { axisX, axisY, origin } = clips[j][k];
+            for (const [x, y] of CLIP_CORNERS) {
+                block[p++] = (backwards ? 0 : layout.hinge) + origin[0] + axisX[0] * x + axisY[0] * y;
+                block[p++] = origin[1] + axisX[1] * x + axisY[1] * y;
+                block[p++] = origin[2] + axisX[2] * x + axisY[2] * y;
+                block[p++] = layout.tiles[j].x + x;
+                block[p++] = layout.tiles[j].y + y;
+                block[p++] = 2;
+            }
+        }
+        return block;
+    });
+}
+
+// 显示时钟只在两次求解采样之间插值。拖动时只有当前一帧，松手和中途反转复用同一组缓冲。
+export function sampleMesh(track, phase, target) {
+    const index = Math.min(1, Math.max(0, phase)) * (track.length - 1);
+    const left = Math.floor(index), t = index - left;
+    const a = track[left], b = track[Math.min(left + 1, track.length - 1)];
+    for (let i = 0; i < target.length; i++) target[i] = a[i] + (b[i] - a[i]) * t;
+}
+
+// 与 CSS 投影共用透视中心。深度测试同时处理翻起的背面、平放的纸面和纸夹。
+const VERTEX = `#version 300 es
+layout(location = 0) in vec3 position;
+layout(location = 1) in vec3 material;
+uniform vec4 view;
+uniform vec2 origin;
+out vec3 surface;
+
+void main() {
+    float f = position.z / view.z;
+    vec2 point = (position.xy + vec2(0., view.w) - origin * f) / view.xy;
+    gl_Position = vec4(2. * point.x - (1. - f), (1. - f) - 2. * point.y, -.5 * f, 1. - f);
+    surface = material;
+}`;
+
+const FRAGMENT = `#version 300 es
+precision highp float;
+in vec3 surface;
+uniform vec4 page;
+uniform sampler2D paper;
+out vec4 color;
+
+void main() {
+    if (surface.z > 1.) {
+        if (!gl_FrontFacing) discard;
+        color = texture(paper, surface.xy / page.zw);
+        if (color.a < .004) discard;
+    } else {
+        vec2 uv = surface.xy / vec2(abs(page.x), page.y);
+        if (any(lessThan(uv, vec2(0.))) || any(greaterThan(uv, vec2(1.)))) discard;
+        bool front = gl_FrontFacing == (page.x > 0.);
+        float u = (gl_FrontFacing ? uv.x : 1. - uv.x) + float(!front);
+        color = texture(paper, vec2(u * .5, uv.y * page.y / page.w));
+        color.rgb *= 1. + surface.z;
+    }
+}`;
+
+function linkProgram(gl) {
+    const program = gl.createProgram();
+    if (!program) return;
+    for (const [type, text] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]]) {
+        const shader = gl.createShader(type);
+        if (!shader) {
+            gl.deleteProgram(program);
+            return;
+        }
+        gl.shaderSource(shader, text);
+        gl.compileShader(shader);
+        gl.attachShader(program, shader);
+        gl.deleteShader(shader);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+        gl.deleteProgram(program);
+        return;
+    }
+    gl.useProgram(program);
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    return { view: gl.getUniformLocation(program, 'view'), origin: gl.getUniformLocation(program, 'origin'),
+        page: gl.getUniformLocation(program, 'page') };
+}
+
+// 当前文档只创建一套程序。图集和顶点在退出翻页时删除，同尺寸的空绘制缓冲只短暂保留。
+let device;
+function paperDevice() {
+    if (device !== undefined) return device;
+    if (typeof globalThis.WebGL2RenderingContext?.prototype.texElementSubImage2D !== 'function'
+        || typeof globalThis.HTMLCanvasElement?.prototype.getElementImageDefaultSize !== 'function') return;
+    const canvas = document.createElement('canvas');
+    if (typeof canvas.requestPaint !== 'function') return;
+    canvas.setAttribute('content', 'drawable');
+    canvas.className = 'book-page-mesh';
+    canvas.setAttribute('aria-hidden', 'true');
+    canvas.inert = true;
+    // 企业策略或图形加速被关闭时保留原有纸带实现，避免每次翻页都重试创建上下文。
+    device = null;
+    let gl;
+    try {
+        gl = canvas.getContext('webgl2', { antialias: false, depth: true, failIfMajorPerformanceCaveat: true });
+    } catch (error) {
+        if (!(error instanceof DOMException)) throw error;
+    }
+    if (!gl) return;
+    const state = { gl, canvas, program: linkProgram(gl) };
+    state.release = () => {
+        clearTimeout(state.timer);
+        if (!state.abort && canvas.width !== 1) canvas.width = canvas.height = 1;
+    };
+    window.addEventListener('pagehide', state.release);
+    canvas.addEventListener('webglcontextlost', event => {
+        event.preventDefault();
+        state.program = null;
+        state.abort?.();
+    });
+    canvas.addEventListener('webglcontextrestored', () => { state.program = linkProgram(gl); });
+    device = state;
+    return state;
+}
+
+export function supportsPaperMesh() {
+    return Boolean(paperDevice()?.program);
+}
+
+function upload(gl, source) {
+    const { width, height } = gl.canvas.getElementImageDefaultSize(source);
+    if (!(width > 0 && height > 0) || width * height > 16000000 || Math.max(width, height) > 8192) return false;
+    // 非整数缩放时最后一列也要分配纹理空间，否则上传会被整个拒绝。
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, Math.ceil(width), Math.ceil(height), 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texElementSubImage2D(gl.TEXTURE_2D, 0, 0, 0, source);
+    return true;
+}
+
+// 图集在浏览器交付首份绘制记录时上传一次。真实页面或平放的旧页在此之前始终可见。
+export function createPaperMesh(host, layout, source, anchors, onAbort) {
+    const { gl, canvas, program } = paperDevice();
+    const { width, height, cuts, backwards, perspective } = layout.geometry;
+    const outputWidth = cuts ? width : width * 2;
+    const top = cuts ? 0 : Math.round(host.getBoundingClientRect().top);
+    const outputHeight = cuts ? height : window.innerHeight;
+    const ratio = Math.min(window.devicePixelRatio || 1, 2, 4096 / Math.max(outputWidth, outputHeight),
+        Math.sqrt(2400000 / (outputWidth * outputHeight)));
+    const vertices = new Float32Array(layout.length);
+    const texture = gl.createTexture(), buffer = gl.createBuffer();
+    let track, timer, pending, fence, stopped = false;
+
+    function clear() {
+        if (stopped) return;
+        stopped = true;
+        clearTimeout(timer);
+        if (pending != null) cancelAnimationFrame(pending);
+        if (fence) gl.deleteSync(fence);
+        device.abort = null;
+        canvas.onpaint = null;
+        canvas.remove();
+        canvas.replaceChildren();
+        gl.deleteBuffer(buffer);
+        gl.deleteTexture(texture);
+        // 连续翻页不反复改变绘制缓冲尺寸。清空颜色和深度，离开或停止翻动后回收空缓冲。
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        if (document.hidden) device.release();
+        else device.timer = setTimeout(device.release, 5000);
+    }
+
+    function draw(phase) {
+        if (stopped) return;
+        sampleMesh(track, phase, vertices);
+        gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, layout.vertices);
+        if (anchors.length) gl.drawArrays(gl.TRIANGLES, layout.vertices, anchors.length * CLIP_CORNERS.length);
+    }
+
+    function prepare(ready) {
+        if (!texture || !buffer || gl.isContextLost()) return ready(false);
+        clearTimeout(device.timer);
+        device.abort = onAbort;
+        const w = Math.round(outputWidth * ratio), h = Math.round(outputHeight * ratio);
+        if (canvas.width !== w) canvas.width = w;
+        if (canvas.height !== h) canvas.height = h;
+        Object.assign(canvas.style, { top: `${-top}px`, width: `${outputWidth}px`, height: `${outputHeight}px` });
+        gl.viewport(0, 0, canvas.width, canvas.height);
+        gl.uniform4f(program.view, outputWidth, outputHeight, perspective, top);
+        gl.uniform2f(program.origin, outputWidth / 2, height * (cuts ? .45 : .42) + top);
+        gl.uniform4f(program.page, backwards && !cuts ? -width : width, height, layout.width, layout.height);
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.bufferData(gl.ARRAY_BUFFER, vertices.byteLength, gl.DYNAMIC_DRAW);
+        for (const n of [0, 1]) {
+            gl.enableVertexAttribArray(n);
+            gl.vertexAttribPointer(n, 3, gl.FLOAT, false, STRIDE * 4, n * 12);
+        }
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        source.setAttribute('drawable', '');
+        Object.assign(source.style, { width: `${layout.width}px`, height: `${layout.height}px` });
+        canvas.append(source);
+        host.prepend(canvas);
+        timer = setTimeout(() => { if (!stopped) ready(false); }, 1000);
+        canvas.onpaint = () => {
+            if (stopped) return;
+            canvas.onpaint = null;
+            let success;
+            try {
+                success = upload(gl, source);
+            } catch (error) {
+                onAbort();
+                if (!(error instanceof DOMException)) throw error;
+                return;
+            }
+            source.remove();
+            if (!success) return ready(false);
+            // 不在上传后同步阻塞主线程。等驱动交付纹理再检查分配结果，等待期间旧页仍然可见。
+            fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+            if (!fence) return ready(false);
+            gl.flush();
+            function check() {
+                if (stopped) return;
+                const status = gl.clientWaitSync(fence, 0, 0);
+                if (status === gl.TIMEOUT_EXPIRED) {
+                    pending = requestAnimationFrame(check);
+                    return;
+                }
+                gl.deleteSync(fence);
+                fence = null;
+                clearTimeout(timer);
+                ready(status !== gl.WAIT_FAILED && gl.getError() === gl.NO_ERROR);
+            }
+            pending = requestAnimationFrame(check);
+        };
+        canvas.requestPaint();
+    }
+
+    return {
+        prepare, draw, clear,
+        project(frames, phase) {
+            const resume = track && frames[0].length > 1;
+            track = meshTrack(frames, layout, anchors, track);
+            // 合成时钟可能比上一幅已绘制的网格领先一点。松手和折返都从可见顶点接回。
+            if (resume) track[0].set(vertices);
+            draw(phase);
+        }
+    };
+}

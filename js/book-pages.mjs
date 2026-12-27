@@ -4,6 +4,7 @@ import { createClipFrames, createMobilePageCurlFrames, createPageCurlFrames, cre
     getCurlDimensions, mobileStripCuts, paperGrip, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.1.159';
 import { advancePaper, paperState, releasedPaper } from './paper-model.mjs?v=2.1.159';
 import { fallsOpen, followHand } from './book-drag.mjs?v=2.1.159';
+import { createPaperMesh, meshLayout, supportsPaperMesh } from './book-mesh.mjs?v=2.1.159';
 
 // 手持时沿同一分界线只投影当前姿态。松手交给同一组纸带继续播放，正文不随指针重排。
 export function holdPaper(surface, paper, hand, playback, { chapters, ribbon, release, abort }) {
@@ -55,16 +56,15 @@ export function holdPaper(surface, paper, hand, playback, { chapters, ribbon, re
 
 // 曲面由多条纸带组成。只在已裁剪的内容中分离金属件，卡纸继续作为纸面纹理。
 // 等待首帧时旧页仍可见，活动副本不能从这张旧页上提前拿走回形针。
-function mountTurningClips(source, clips, { leaf, frames, mounts, width, mobile, backwards, back }) {
+function mountTurningClips(source, clips, { leaf, mounts, width, mobile, backwards, back }) {
     if (!clips.length) return source;
-    const template = source.isConnected ? source.cloneNode(true) : source;
+    const template = source.isConnected ? isolateTransitionIds(source.cloneNode(true)) : source;
     const anchors = template.querySelectorAll('.clipped-date');
     if (anchors.length !== clips.length) return source;
     anchors.forEach((slot, i) => {
         const { x, y, wire, height } = clips[i];
         const anchor = { x, y, wire, width, mobile, backwards, back };
-        const keys = createClipFrames(frames, anchor);
-        if (!keys.length) return;
+        if (!(wire > 0) || !Number.isFinite(x + y + wire)) return;
         const date = slot.querySelector('.entry-date-chip');
         slot.replaceWith(date);
         if (y + wire * 1.6 <= 0 || y - wire * .5 >= height) return;
@@ -79,17 +79,58 @@ function mountTurningClips(source, clips, { leaf, frames, mounts, width, mobile,
             slot.style.clipPath = `polygon(-16px ${top}px, 26px ${top}px, 26px ${bottom}px, -16px ${bottom}px)`;
         }
         leaf.append(slot);
-        mounts.push({ slot, anchor, keys });
+        mounts.push({ slot, anchor });
     });
     return template;
 }
 
 // 同一组裁剪后的纸面保留到落页。折返时重算安装点的切平面，不再读取布局或复制正文。
 function projectClips(mounts, frames, apply) {
-    for (const item of mounts) {
-        apply(item.slot, item.keys || createClipFrames(frames, item.anchor));
-        item.keys = null;
+    for (const { slot, anchor } of mounts) apply(slot, createClipFrames(frames, anchor));
+}
+
+// 两条路径共用一份经过裁剪的语义副本。浏览器能直接绘制 HTML 时，只贴一次正反两面，
+// 图集与正文分离，滚动位置在浏览器首次绘制前恢复。长文只占用视口高度。
+function mountMesh(host, geometry, faces, mounts, abort) {
+    const layout = meshLayout(geometry, mounts.length);
+    if (!layout || !Number.isFinite(geometry.perspective) || !supportsPaperMesh()) return;
+    const { width, height, cuts } = geometry;
+    const atlas = document.createElement('div');
+    atlas.className = 'book-page-atlas';
+    for (let side = 0; side < 2; side++) {
+        const part = document.createElement('div');
+        part.className = side ? 'book-curl-back' : 'book-curl-front';
+        part.style.height = `${height}px`;
+        const surface = document.createElement('div');
+        surface.className = cuts ? (side ? 'mobile-page-back' : 'mobile-page-front') : 'book-curl-surface';
+        if (faces[side]) {
+            const { page } = faces[side];
+            const image = page.isConnected ? isolateTransitionIds(page.cloneNode(true)) : page;
+            image.classList.remove('book-turn-starting');
+            if (!cuts) image.style.width = `${width}px`;
+            surface.append(image);
+            faces[side].page = image;
+        }
+        part.append(surface);
+        atlas.append(part);
     }
+    mounts.forEach(({ slot }, i) => {
+        const { x, y } = layout.tiles[i];
+        slot.style.left = `${x}px`;
+        slot.style.top = `${y}px`;
+        atlas.append(slot);
+    });
+    const mesh = createPaperMesh(host, layout, atlas, mounts.map(item => item.anchor), abort);
+    return {
+        ...mesh,
+        prepare(ready) {
+            mesh.prepare(ready);
+            for (const { page, scroll, years } of faces) {
+                if (scroll) page.scrollTop = scroll;
+                restoreYearBookmarks(page, years);
+            }
+        }
+    };
 }
 
 // 浏览器在合成帧间插值矩阵，曲面越脊时和求解器的连续姿态略有差异。
@@ -194,11 +235,29 @@ export function mountMobileTurn(refs, renderFn, { backwards, pixelRatio, overlap
     const fadePage = handoff(.88, 1);
     const controls = [];
 
-    function build(frames) {
+    const geometry = { width: bounds.width, height: Math.max(0, window.innerHeight - top), count, cuts,
+        backwards, perspective: MOBILE_PAGE_PERSPECTIVE };
+    let mesh;
+
+    function prepare(ready, abort) {
         const page = backwards ? capture(true) : oldPage;
         const yearScroll = backwards ? getYearBookmarksScrollLeft() : previousYearScroll;
-        const sample = createPaperSampler(mountTurningClips(page, clips, { leaf, frames, mounts, width: bounds.width, mobile: true }));
-        frames.forEach((_, i) => {
+        const face = mountTurningClips(page, clips, { leaf, mounts, width: bounds.width, mobile: true });
+        mesh = mountMesh(leaf, geometry, [{ page: face, years: yearScroll }], mounts, abort);
+        if (!mesh) buildStrips(face, yearScroll);
+        const newControls = captureControls();
+        if (oldControls) controls.push(pageControls(oldControls, true));
+        if (newControls) {
+            viewport.append(newControls);
+            controls.push(pageControls(newControls, false));
+        }
+        if (mesh) mesh.prepare(ready);
+        else ready(true);
+    }
+
+    function buildStrips(face, yearScroll) {
+        const sample = createPaperSampler(face);
+        for (let i = 0; i < count; i++) {
             const start = cuts[i], stripWidth = cuts[i + 1] - start;
             const strip = document.createElement('div');
             strip.className = 'mobile-page-strip';
@@ -215,26 +274,22 @@ export function mountMobileTurn(refs, renderFn, { backwards, pixelRatio, overlap
             strip.append(front, back);
             leaf.append(strip);
             strips.push({ strip, shade });
-        });
-        restoreYearBookmarks(leaf, yearScroll);
-        const newControls = captureControls();
-        if (oldControls) controls.push(pageControls(oldControls, true));
-        if (newControls) {
-            viewport.append(newControls);
-            controls.push(pageControls(newControls, false));
         }
+        restoreYearBookmarks(leaf, yearScroll);
     }
 
     function project(track, apply, returning, phase) {
-        const frames = createMobilePageCurlFrames(bounds.width, count, pixelRatio, track, cuts);
+        const frames = createMobilePageCurlFrames(bounds.width, count, pixelRatio, track, cuts, Boolean(mesh));
         if (!frames.length) return false;
-        if (!strips.length) build(frames);
-        projectClips(mounts, frames, apply);
-        frames.forEach((keys, index) => {
-            const { strip, shade } = strips[index];
-            apply(strip, keys.map(stripPose));
-            apply(shade, keys.map(frame => frame.light));
-        });
+        if (mesh) mesh.project(frames, backwards && phase == null ? 1 : 0);
+        else {
+            projectClips(mounts, frames, apply);
+            frames.forEach((keys, index) => {
+                const { strip, shade } = strips[index];
+                apply(strip, keys.map(stripPose));
+                apply(shade, keys.map(frame => frame.light));
+            });
+        }
         apply(shadow, frames[0].map(frame => frame.shadow));
         controls.forEach(update => update(apply, returning, phase, track.poses.length === 1));
         if (backwards) fadePage(oldPage, apply, returning, phase);
@@ -242,17 +297,18 @@ export function mountMobileTurn(refs, renderFn, { backwards, pixelRatio, overlap
     }
 
     return {
-        project,
-        geometry: { width: bounds.width, height: bounds.height, count, cuts, backwards, perspective: MOBILE_PAGE_PERSPECTIVE },
+        prepare, project, geometry,
+        get draw() { return mesh?.draw; },
         reveal: () => startingPage.remove(),
         clear() {
+            mesh?.clear();
             viewport.remove();
             refs.spread.inert = wasInert;
         }
     };
 }
 
-export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, previousYearScroll, getYearBookmarksScrollLeft, stripCount, held }) {
+export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, previousYearScroll, getYearBookmarksScrollLeft, stripCount }) {
     const turningPage = backwards ? refs.leftPage : refs.rightPage;
     const restingPage = backwards ? refs.rightPage : refs.leftPage;
     const { width, height } = turningPage.getBoundingClientRect();
@@ -289,31 +345,43 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, pr
     restoreYearBookmarks(front, previousYearScroll);
     restoreYearBookmarks(resting, previousYearScroll);
     refs.spread.classList.add(backwards ? 'turn-back' : 'turn-forward');
-    const perspective = held ? parseFloat(getComputedStyle(refs.spread).perspective) || Infinity : Infinity;
     const count = stripCount(width);
+    const geometry = { width, height, count, backwards, dimensions };
+    let mesh;
     const mounts = [], strips = [], edges = [];
     const fadeRest = handoff(.9, .96);
     const fadePaper = handoff(.92, 1);
     const ambient = document.createElement('div');
     const contact = document.createElement('div');
 
-    function build(frames) {
+    function prepare(ready, abort) {
         const back = cloneTurningPage(reversePage, backClips);
-        const reverseScroll = reversePage.scrollTop;
-        const yearScroll = backwards ? previousYearScroll : getYearBookmarksScrollLeft();
+        geometry.perspective = parseFloat(getComputedStyle(refs.spread).perspective) || Infinity;
+        const binding = { leaf, mounts, width, backwards };
+        const faces = [
+            { page: mountTurningClips(front, frontClips, binding), scroll: frontScroll, years: previousYearScroll },
+            { page: mountTurningClips(back, backClips, { ...binding, back: true }),
+                scroll: reversePage.scrollTop, years: getYearBookmarksScrollLeft() }
+        ];
+        mesh = mountMesh(projection, geometry, faces, mounts, abort);
+        if (!mesh) buildStrips(faces);
+        attachEdges();
+        if (mesh) mesh.prepare(ready);
+        else ready(true);
+    }
+
+    function buildStrips(pages) {
+        const yearScroll = backwards ? previousYearScroll : pages[1].years;
         const { extent, stripHeight, lightWidth, lightHeight, sampleBounds } = dimensions;
-        const stripWidth = extent / frames.length;
+        const stripWidth = extent / count;
         const surfaces = [];
-        const binding = { leaf, frames, mounts, width, backwards };
-        const faces = [mountTurningClips(front, frontClips, binding),
-            mountTurningClips(back, backClips, { ...binding, back: true })].map(createPaperSampler);
+        const faces = pages.map(({ page }) => createPaperSampler(page));
         leaf.style.setProperty('--curl-page-width', `${width}px`);
-        frames.forEach((keyframes, index) => {
+        for (let index = 0; index < count; index++) {
             const strip = document.createElement('div');
             strip.className = 'book-curl-strip';
             strip.style.width = `${stripWidth + overlap}px`;
             strip.style.height = `${stripHeight}px`;
-            strip.style.transform = keyframes[0].transform;
             const sides = [];
             faces.forEach((samplePage, side) => {
                 const face = document.createElement('div');
@@ -337,20 +405,24 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, pr
                 surface.append(copy, shade);
                 face.append(surface);
                 strip.append(face);
-                const scroll = side ? reverseScroll : frontScroll;
+                const scroll = pages[side].scroll;
                 if (scroll) surfaces.push({ copy, scroll });
                 sides.push({ surface, shade });
             });
             leaf.append(strip);
             strips.push({ strip, sides });
-        });
+        }
+        surfaces.forEach(({ copy, scroll }) => { copy.scrollTop = scroll; });
+        restoreYearBookmarks(leaf, yearScroll);
+    }
+
+    function attachEdges() {
+        const { stripHeight } = dimensions;
         contact.className = 'book-curl-contact';
         contact.style.height = `${stripHeight}px`;
         ambient.className = 'book-curl-ambient';
         ambient.style.height = contact.style.height;
         shadow.append(ambient, contact);
-        surfaces.forEach(({ copy, scroll }) => { copy.scrollTop = scroll; });
-        restoreYearBookmarks(leaf, yearScroll);
         if (paper.from !== paper.to) {
             const bands = book?.querySelector?.('.book-endbands');
             if (bands) edges.push([bands, 'endbands']);
@@ -360,11 +432,7 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, pr
         }
     }
 
-    function project(track, apply, returning, phase) {
-        const frames = createPageCurlFrames(width, height, backwards, count, track);
-        if (!frames.length) return false;
-        if (!strips.length) build(frames);
-        fadeRest(resting, apply, returning, phase);
+    function projectStrips(frames, apply) {
         projectClips(mounts, frames, apply);
         frames.forEach((keys, index) => {
             const { strip, sides } = strips[index];
@@ -375,6 +443,14 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, pr
             });
             apply(strip, keys.map(stripPose));
         });
+    }
+
+    function project(track, apply, returning, phase) {
+        const frames = createPageCurlFrames(width, height, backwards, count, track, Boolean(mesh));
+        if (!frames.length) return false;
+        fadeRest(resting, apply, returning, phase);
+        if (mesh) mesh.project(frames, 0);
+        else projectStrips(frames, apply);
         apply(ambient, frames[0].map(frame => frame.ambient));
         apply(contact, frames[0].map(frame => frame.contact));
         fadePaper(projection, apply, returning, phase);
@@ -383,13 +459,14 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, pr
     }
 
     return {
-        project,
-        geometry: { width, height, count, backwards, dimensions, perspective },
+        prepare, project, geometry,
+        get draw() { return mesh?.draw; },
         reveal() {
             refs.spread.classList.remove('book-turn-preparing');
             front.remove();
         },
         clear() {
+            mesh?.clear();
             leaf.remove();
             projection.remove();
             front.remove();

@@ -50,14 +50,15 @@ export function createTurnPlayback(onAbort) {
     }
 
     // 留出一次完整的绘制机会。暂停、首次栅格化、播放中断都走同一条异常路径。
-    function prepare(start, resume = false) {
+    function prepare(start, resume = false, mesh = false) {
         for (const animation of animations) {
             animation.oncancel = abort;
             animation.pause();
             animation.currentTime = 0;
         }
+        // Windows 上绘制缓冲会晚于普通图层提交一帧。在首幅曲面送入合成器后再启动时钟。
         if (resume) start();
-        else next(() => next(start));
+        else next(() => next(mesh ? () => next(start) : start));
     }
 
     function play(milliseconds, finish) {
@@ -76,6 +77,22 @@ export function createTurnPlayback(onAbort) {
         }, duration + 1200);
     }
 
+    // 网格跟随主动画的显示时间。取消、加速与折返不另开计时器，手持时由拖动调度器接管。
+    function follow(draw, reversed) {
+        const main = animations[0];
+        let last = 0;
+        function paint() {
+            const time = Number(main.currentTime);
+            if (Number.isFinite(time) && last !== time) {
+                last = time;
+                const phase = Math.max(0, Math.min(1, time / duration));
+                draw(reversed ? 1 - phase : phase);
+            }
+            if (!stopped && main.playState !== 'finished') next(paint);
+        }
+        next(paint);
+    }
+
     function hurry(budget) {
         if (interrupted || stopped) return;
         interrupted = true;
@@ -91,10 +108,10 @@ export function createTurnPlayback(onAbort) {
         });
     }
 
-    return { animations, run, wait, next, prepare, play, hurry, stop };
+    return { animations, run, wait, next, prepare, play, follow, hurry, stop };
 }
 
-// 单位为毫秒。以资源就绪到首次可播放的耗时为准，包含求解、生成纸带和两次绘制回调。
+// 单位为毫秒。以资源就绪到首次可播放的耗时为准，包含求解、投影和等待首幅绘制。
 // 降档后需明显快于门槛才恢复。每次只变一级，手机连续纸面和桌面双页各自计数。
 export function createPageBudget() {
     let limit = 24;
