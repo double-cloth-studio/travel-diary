@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { BOOK, BOOK_STEP } from '../js/book-model.mjs';
 import { setBookSection } from '../js/book-cover.mjs';
 import { advancePaper, createPaper, paperState, samplePaper, solvePaper } from '../js/paper-model.mjs';
-import { getCurlDimensions, createMobilePageCurlFrames, createPageCurlFrames, createStackFrames } from '../js/page-curl.mjs';
+import { createClipFrames, getCurlDimensions, createMobilePageCurlFrames, createPageCurlFrames, createStackFrames } from '../js/page-curl.mjs';
 
 const near = (actual, expected, tolerance = 1e-12) =>
     assert.ok(Math.abs(actual - expected) < tolerance, `${actual} 与 ${expected} 差距过大`);
@@ -137,4 +137,39 @@ test('纸张中途回落继承形变与速度，退化尺寸与失常时钟安�
     assert.deepEqual(createPageCurlFrames(0, 590, false), []);
     assert.deepEqual(createMobilePageCurlFrames(390, 0), []);
     assert.deepEqual(createMobilePageCurlFrames(NaN), []);
+});
+
+test('回形针的安装轴始终等长正交，前后纸面的法线与卡纸间隙在落点一致', () => {
+    const matrix = key => key.transform.slice('matrix3d('.length, -1).split(',').map(Number);
+    assert.deepEqual(createClipFrames([], { width: 100, x: 1, y: 2, wire: 16 }), []);
+    for (const count of [12, 18, 24]) for (const mobile of [false, true]) {
+        const width = mobile ? 389.5 : 572.25, wire = mobile ? 21 : 16;
+        const gap = wire * (BOOK.card + BOOK.wire / 2) / BOOK.clip;
+        for (const backwards of mobile ? [false] : [false, true]) {
+            const frames = mobile ? createMobilePageCurlFrames(width, count, 1.25)
+                : createPageCurlFrames(width, 711, backwards, count);
+            for (const back of mobile ? [false] : [false, true]) for (const x of [27, 123, width - 23]) {
+                const y = 412;
+                const keys = createClipFrames(frames, { x, y, wire, width, mobile, backwards, back });
+                assert.equal(keys.length, frames[0].length);
+                for (const key of keys) {
+                    const m = matrix(key);
+                    assert.ok(m.every(Number.isFinite));
+                    for (const i of [0, 4, 8]) {
+                        near(Math.hypot(m[i], m[i + 1], m[i + 2]), 1);
+                        const j = (i + 4) % 12;
+                        near(m[i] * m[j] + m[i + 1] * m[j + 1] + m[i + 2] * m[j + 2], 0);
+                    }
+                    near(m[0] * m[5] - m[1] * m[4], m[10]);
+                }
+                const start = matrix(keys[0]), end = matrix(keys.at(-1));
+                near(start[10], back ? -1 : 1);
+                near(end[10], back ? 1 : -1);
+                const face = back ? end : start;
+                near(face[12], x + (back ? (backwards ? width : -width) : 0), 1e-9);
+                near(face[13], y, 1e-9);
+                near(face[14], gap + (mobile ? 0 : 1), 1e-9);
+            }
+        }
+    }
 });

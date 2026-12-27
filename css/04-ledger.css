@@ -432,35 +432,56 @@
     transition: background-color var(--release-duration), transform var(--release-duration) var(--ease-settle);
 }
 
-/* 每组行程只夹住第一张日期牌。针脚下半段从卡纸背后穿过。 */
-.ledger-trip-entry {
-    --clip-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 54'%3E%3Cdefs%3E%3ClinearGradient id='wire' x2='1' y2='.25'%3E%3Cstop stop-color='%2363472b'/%3E%3Cstop offset='.3' stop-color='%23c09856'/%3E%3Cstop offset='.47' stop-color='%23ffedbd'/%3E%3Cstop offset='.62' stop-color='%23a47b44'/%3E%3Cstop offset='1' stop-color='%23604427'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M6 29V12a9 9 0 0 1 18 0v8a5.5 5.5 0 0 1-11 0V11M6 27v15a7.5 7.5 0 0 0 15 0V31' fill='none' stroke='url(%23wire)' stroke-width='3.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+/* 回形针在 SVG 的 (6, 12) 处绕过卡纸上沿，两段同源。定位基准为日期牌，与行高无关。 */
+.clipped-date {
+    position: relative;
+    display: grid;
+    --clip-svg: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 54'%3E%3Cdefs%3E%3ClinearGradient id='wire' x2='1' y2='.25'%3E%3Cstop stop-color='%2363472b'/%3E%3Cstop offset='.3' stop-color='%23c09856'/%3E%3Cstop offset='.47' stop-color='%23ffedbd'/%3E%3Cstop offset='.62' stop-color='%23a47b44'/%3E%3Cstop offset='1' stop-color='%23604427'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M22 36V42a8 8 0 0 1-16 0V12a9 9 0 0 1 18 0v12a6 6 0 0 1-12 0V13' fill='none' stroke='url(%23wire)' stroke-width='3.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
     --clip-shadow: #3520105e;
 }
 
 .record-paperclip {
     position: absolute;
-    left: 5px;
-    top: calc(50% - 33px);
+    left: 1px;
+    top: 0;
     width: 16px;
     height: 29px;
     background: var(--clip-svg) center / contain no-repeat;
     filter: drop-shadow(1px 1px .45px var(--clip-shadow));
     opacity: .91;
     pointer-events: none;
-    transform: rotate(-13deg);
-    transform-origin: center;
+    transform-origin: 20% 22.2222%;
+    transform: translate(-20%, -22.2222%) rotate(13deg);
     transition: opacity var(--release-duration);
 }
 
 .record-paperclip-back {
     z-index: 1;
-    clip-path: inset(50% 0 0 0);
+    clip-path: polygon(0 22%, 32% 22%, 32% 60%, 100% 60%, 100% 100%, 0 100%);
 }
 
 .record-paperclip-front {
     z-index: 4;
-    clip-path: inset(0 0 48% 0);
+    clip-path: polygon(0 0, 100% 0, 100% 60%, 32% 60%, 32% 23%, 0 23%);
+}
+
+.paperclip-seat,
+.paperclip-shank {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 22px;
+    height: 34px;
+    pointer-events: none;
+}
+
+.paperclip-seat {
+    transform-origin: 0 0;
+    backface-visibility: hidden;
+}
+
+.paperclip-shank {
+    clip-path: polygon(-14px -12px, 100% -12px, 100% 0, 0 0, 0 100%, -14px 100%);
 }
 
 .ledger-entry:focus-visible .record-paperclip { opacity: 1; }
@@ -493,7 +514,7 @@
     border: 1px solid #b79566;
     border-radius: 2px;
     color: #78392b;
-    background: linear-gradient(142deg, #fffaf0f7, #f2e1bfea), var(--paper-grain);
+    background: linear-gradient(142deg, #fffaf0f7, #f2e1bfea), var(--paper-grain), #f4e2c3;
     box-shadow: inset 0 1px #fffdf4, 0 1px #be9869, 1px 2px 2px #50311724;
     font: 11px/1.2 var(--font-code);
     font-variant-numeric: tabular-nums;

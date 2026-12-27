@@ -449,8 +449,6 @@
     .archive-country-list { gap: 10px; }
 
     .record-paperclip {
-        left: 1px;
-        top: calc(50% - 34px);
         width: 21px;
         height: 38px;
     }

@@ -277,8 +277,11 @@ test('记录卡片回形针具备前后遮挡关系', () => {
     assert.match(appJs, /class="record-paperclip record-paperclip-front" aria-hidden="true"/);
     assert.match(journalCss, /\.ledger-entry\s*{[\s\S]*--clip-svg: url\("data:image\/svg\+xml,[\s\S]*%3Cpath/);
     assert.match(journalCss, /\.record-paperclip\s*{[\s\S]*background: var\(--clip-svg\) center \/ contain no-repeat;[\s\S]*filter: drop-shadow/);
-    assert.match(journalCss, /\.record-paperclip-back\s*{[\s\S]*z-index: 1;[\s\S]*clip-path: inset\(50% 0 0 0\);/);
-    assert.match(journalCss, /\.record-paperclip-front\s*{[\s\S]*z-index: 4;[\s\S]*clip-path: inset\(0 0 48% 0\);/);
+    assert.match(journalCss, /\.record-paperclip-back\s*{[^}]*z-index: 1;[^}]*clip-path: polygon\(0 22%, 32% 22%, 32% 60%, 100% 60%, 100% 100%, 0 100%\);/);
+    assert.match(journalCss, /\.record-paperclip-front\s*{[^}]*z-index: 4;[^}]*clip-path: polygon\(0 0, 100% 0, 100% 60%, 32% 60%, 32% 23%, 0 23%\);/);
+    assert.match(journalCss, /viewBox='0 0 30 54'[^;]*V12a9 9 0 0 1 18 0/);
+    assert.match(journalCss, /\.record-paperclip\s*{[^}]*transform-origin: 20% 22\.2222%;[^}]*translate\(-20%, -22\.2222%\)/);
+    assert.match(journalCss, /\.clipped-date\s*{[^}]*position: relative;[^}]*display: grid;/);
     assert.match(journalCss, /\.entry-date-chip\s*{[\s\S]*z-index: 2;/);
     assert.doesNotMatch(journalCss, /linear-gradient\(var\(--clip-metal\), var\(--clip-metal\)\)/);
     assert.match(journalCss, /\.ledger-entry:focus-visible \.record-paperclip\s*\{ opacity: 1; \}/);

@@ -614,7 +614,8 @@ test('行程路由可往返序列化、按时间列出日记、导出整趟，�
     assert.equal(matchingTrips[0].tripRecords.length, 2, '筛选命中一篇时仍展示完整行程');
     const tripEntry = app.renderLedgerTripEntry(matchingTrips[0], 0);
     assert.equal((tripEntry.match(/class="record-paperclip /g) || []).length, 2, '按行程浏览时只夹住每组首条的日期牌');
-    assert.doesNotMatch(app.renderLedgerTripEntry(matchingTrips[0], 1), /record-paperclip/);
+    assert.match(tripEntry, /<span class="clipped-date">[\s\S]*?record-paperclip-back[\s\S]*?class="entry-date-chip"[\s\S]*?record-paperclip-front[\s\S]*?<\/span>\s*<\/span>/);
+    assert.doesNotMatch(app.renderLedgerTripEntry(matchingTrips[0], 1), /record-paperclip|clipped-date/);
     assert.match(tripEntry, /<time>2026-11-02<\/time> 至 <time>2026-11-03<\/time>/);
     assert.doesNotMatch(result.right, /record-paperclip/, '明细列表无需为每篇日记复制隐藏装饰');
     const noteStamp = app.renderTripGroupHint(matchingTrips[0]);

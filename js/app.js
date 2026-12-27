@@ -21,7 +21,7 @@ import { createCoverMotion, createCoverScene, installBookDimensions, mountCoverP
 import { createBookmarkPress, prepareChapterTabs, updateChapterTabs } from './bookmarks.mjs?v=2.1.159';
 import { bindRibbon } from './book-ribbon.mjs?v=2.1.159';
 import { createPaper, solvePaper } from './paper-model.mjs?v=2.1.159';
-import { createMobilePageCurlFrames, createStackFrames, createPageCurlFrames, getCurlDimensions, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.1.159';
+import { createClipFrames, createMobilePageCurlFrames, createStackFrames, createPageCurlFrames, getCurlDimensions, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.1.159';
 import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=2.1.159';
 import { enhanceCustomSelects } from './custom-select.js?v=2.1.159';
 import { buildItineraryGroups, countDistinctVisits, getVisitKey } from './visits.mjs?v=2.1.159';
@@ -1218,10 +1218,12 @@ function renderPreface() {
     `, 'dossier-page context-panel preface-tools-panel');
 }
 
-function renderRecordPaperclip() {
-    return `
+function renderRecordPaperclip(dateChip) {
+    return `<span class="clipped-date">
             <span class="record-paperclip record-paperclip-back" aria-hidden="true"></span>
-            <span class="record-paperclip record-paperclip-front" aria-hidden="true"></span>`;
+            ${dateChip}
+            <span class="record-paperclip record-paperclip-front" aria-hidden="true"></span>
+        </span>`;
 }
 
 function getYearBookmarksScrollLeft() {
@@ -3947,7 +3949,7 @@ function findStackBoundary(items, matches) {
     return start;
 }
 
-function cloneTransitionStack(stack, top, bottom) {
+function cloneTransitionStack(stack, top, bottom, attachments) {
     const items = stack.children;
     const first = findStackBoundary(items, rect => rect.bottom >= top);
     const after = findStackBoundary(items, rect => rect.top > bottom);
@@ -3970,8 +3972,14 @@ function cloneTransitionStack(stack, top, bottom) {
     reserve(0, first);
     for (let index = first; index < after; index += 1) {
         const item = items[index];
+        const card = item.firstElementChild;
+        if (attachments && card?.classList?.contains('clipped-date')) {
+            const bounds = card.getBoundingClientRect();
+            const { clips, left, top, height } = attachments;
+            clips.push({ x: bounds.left - left, y: bounds.top - top, height, wire: card.firstElementChild.offsetWidth });
+        }
         copy.appendChild(item.matches('.ledger-year-group, .ledger-year-entries, ul')
-            ? cloneTransitionStack(item, top, bottom) : item.cloneNode(true));
+            ? cloneTransitionStack(item, top, bottom, attachments) : item.cloneNode(true));
     }
     reserve(after, items.length);
     return copy;
@@ -3998,7 +4006,7 @@ function cloneTransitionYears(group) {
 }
 
 // 先裁掉屏外内容并冻结可见媒体，再复制条带，避免为每条纸带创建视频解码器。
-function cloneTransitionContent(node, viewport) {
+function cloneTransitionContent(node, viewport, attachments) {
     const replacements = new Map();
     const branches = new Set();
     const replace = (source, copy) => {
@@ -4016,7 +4024,7 @@ function cloneTransitionContent(node, viewport) {
     const top = viewport.top - 24;
     const bottom = viewport.bottom + 24;
     node.querySelectorAll('.timeline-list, .place-records:not(.entry-photos-page), .entry-book-article .markdown-content, .archive-country-list').forEach(stack => {
-        replace(stack, cloneTransitionStack(stack, top, bottom));
+        replace(stack, cloneTransitionStack(stack, top, bottom, attachments));
     });
     // 选择框的可见值由按钮绘制，屏外原生选项与收起的菜单不参与纸面排版。
     node.querySelectorAll('.custom-select-native, .custom-select-menu[hidden]').forEach(menu => replace(menu, null));
@@ -4113,8 +4121,8 @@ function isolateTransitionIds(clone) {
     return clone;
 }
 
-function prepareTransitionClone(node, className, viewport = { top: 0, bottom: window.innerHeight }) {
-    const clone = isolateTransitionIds(cloneTransitionContent(node, viewport));
+function prepareTransitionClone(node, className, viewport = { top: 0, bottom: window.innerHeight }, attachments) {
+    const clone = isolateTransitionIds(cloneTransitionContent(node, viewport, attachments));
     clone.querySelectorAll('[data-action]').forEach(element => element.removeAttribute('data-action'));
     clone.querySelectorAll('[tabindex]').forEach(element => element.removeAttribute('tabindex'));
     clone.classList.add(className);
@@ -4334,8 +4342,40 @@ function renderWithBookCover(renderFn, mode, position = bookPosition('preface'))
     });
 }
 
-function cloneTurningPage(page) {
-    const clone = prepareTransitionClone(page, 'book-page-copy', page.getBoundingClientRect());
+// 曲面由多条纸带组成。只在已裁剪的内容中分离金属件，卡纸继续作为纸面纹理。
+// 等待首帧时旧页仍可见，活动副本不能从这张旧页上提前拿走回形针。
+function mountTurningClips(source, clips, { leaf, frames, timing, animations, width, mobile, backwards, back }) {
+    if (!clips.length) return source;
+    const template = source.isConnected ? source.cloneNode(true) : source;
+    const anchors = template.querySelectorAll('.clipped-date');
+    if (anchors.length !== clips.length) return source;
+    anchors.forEach((slot, i) => {
+        const { x, y, wire, height } = clips[i];
+        const keys = createClipFrames(frames, { x, y, wire, width, mobile, backwards, back });
+        if (!keys.length) return;
+        const date = slot.querySelector('.entry-date-chip');
+        slot.replaceWith(date);
+        if (y + wire * 1.6 <= 0 || y - wire * .5 >= height) return;
+        // 背面的长脚只露出卡纸之外的一段。保留同一 SVG 的正反片，不再把金属丝切成纸条。
+        const shank = document.createElement('span');
+        shank.className = 'paperclip-shank';
+        shank.append(slot.firstElementChild);
+        slot.prepend(shank);
+        slot.classList.add('paperclip-seat');
+        const top = Math.max(-16, -y), bottom = Math.min(36, height - y);
+        if (top > -16 || bottom < 36) {
+            slot.style.clipPath = `polygon(-16px ${top}px, 26px ${top}px, 26px ${bottom}px, -16px ${bottom}px)`;
+        }
+        leaf.append(slot);
+        animations.push(slot.animate(keys, timing));
+    });
+    return template;
+}
+
+function cloneTurningPage(page, clips) {
+    const rect = page.getBoundingClientRect();
+    const attachments = clips && { clips, left: rect.left, top: rect.top, height: rect.height };
+    const clone = prepareTransitionClone(page, 'book-page-copy', rect, attachments);
     // 固定纸面与内边距，避免切换路由后旧页套用新章节的样式。
     const style = getComputedStyle(page);
     clone.style.background = style.background;
@@ -4461,8 +4501,10 @@ function renderWithPageTurn(renderFn, options = {}) {
     if (mobile) {
         const bounds = refs.spread.getBoundingClientRect();
         const top = Math.max(0, bounds.top, refs.spine?.getBoundingClientRect().bottom || 0);
-        const capture = () => {
-            const snapshot = prepareTransitionClone(refs.spread, 'mobile-page-snapshot');
+        const clips = [];
+        const capture = moving => {
+            const attachments = moving && { clips, left: bounds.left, top, height: window.innerHeight - top };
+            const snapshot = prepareTransitionClone(refs.spread, 'mobile-page-snapshot', undefined, attachments);
             // 固定当前路由的纸面和阅读顺序，尤其是详情页的 display: contents 布局。
             const selector = '.paper-page, .entry-book-index, .entry-book-summary, .entry-book-media, .entry-neighbors, '
                 + '.place-page, .place-summary, .place-records, .place-media, .place-neighbors, '
@@ -4488,7 +4530,7 @@ function renderWithPageTurn(renderFn, options = {}) {
         const captureControls = () => refs.pageTurns && !refs.pageTurns.hidden
             ? prepareTransitionClone(refs.pageTurns, 'mobile-page-controls') : null;
         const oldControls = captureControls();
-        const oldPage = capture();
+        const oldPage = capture(!backwards);
         const wasInert = refs.spread.inert;
         renderFn();
         refs.spread.inert = true;
@@ -4528,10 +4570,11 @@ function renderWithPageTurn(renderFn, options = {}) {
         };
         cancelAssets = waitForPageTurnAssets([refs.leftPage, refs.rightPage], ready => {
             if (!ready) { clearPageTurn(); return; }
-            const snapshot = backwards ? capture() : oldPage;
+            const page = backwards ? capture(true) : oldPage;
             const yearScroll = backwards ? getYearBookmarksScrollLeft() : previousYearScroll;
             const frames = createMobilePageCurlFrames(bounds.width, getPageCurlStripCount(bounds.width), pixelRatio, track);
             if (!frames.length) { clearPageTurn(); return; }
+            const snapshot = mountTurningClips(page, clips, { leaf, frames, timing, animations, width: bounds.width, mobile });
             frames.forEach(keyframes => {
                 const { first, last } = keyframes[0];
                 const stripWidth = last.x - first.x;
@@ -4576,7 +4619,8 @@ function renderWithPageTurn(renderFn, options = {}) {
     const restingPage = backwards ? refs.rightPage : refs.leftPage;
     const { width, height } = turningPage.getBoundingClientRect();
     const pageInert = [refs.leftPage.inert, refs.rightPage.inert];
-    const front = cloneTurningPage(turningPage);
+    const frontClips = [], backClips = [];
+    const front = cloneTurningPage(turningPage, frontClips);
     const resting = cloneTurningPage(restingPage);
     const frontScroll = turningPage.scrollTop;
     const restingScroll = restingPage.scrollTop;
@@ -4590,6 +4634,12 @@ function renderWithPageTurn(renderFn, options = {}) {
     leaf.className = 'book-turn-leaf';
     leaf.setAttribute('aria-hidden', 'true');
     leaf.inert = true;
+    // 透明度会让子层在参与深度排序之前扁平化。等纸带与五金一起投影后才交接真实纸面。
+    const projection = document.createElement('div');
+    projection.className = 'book-turn-projection';
+    projection.inert = true;
+    projection.setAttribute('aria-hidden', 'true');
+    projection.append(leaf);
     resting.classList.add('book-turn-resting');
     const shadow = document.createElement('div');
     shadow.className = 'book-turn-shadow';
@@ -4598,7 +4648,7 @@ function renderWithPageTurn(renderFn, options = {}) {
     let cancelAssets = () => {};
     refs.spread.classList.add('book-turn-preparing');
     front.classList.add('book-turn-starting');
-    refs.spread.append(resting, shadow, leaf, front);
+    refs.spread.append(resting, shadow, projection, front);
     refs.leftPage.inert = true;
     refs.rightPage.inert = true;
     if (restingScroll) resting.scrollTop = restingScroll;
@@ -4613,6 +4663,7 @@ function renderWithPageTurn(renderFn, options = {}) {
         ribbonBinding?.end(landed);
         chapters?.clear();
         leaf.remove();
+        projection.remove();
         front.remove();
         resting.remove();
         shadow.remove();
@@ -4621,7 +4672,7 @@ function renderWithPageTurn(renderFn, options = {}) {
     };
     cancelAssets = waitForPageTurnAssets([refs.leftPage, refs.rightPage], ready => {
         if (!ready) { clearPageTurn(); return; }
-        const back = cloneTurningPage(reversePage);
+        const back = cloneTurningPage(reversePage, backClips);
         const reverseScroll = reversePage.scrollTop;
         const yearScroll = backwards ? previousYearScroll : getYearBookmarksScrollLeft();
         const frames = createPageCurlFrames(width, height, backwards, getPageCurlStripCount(width), track);
@@ -4635,6 +4686,9 @@ function renderWithPageTurn(renderFn, options = {}) {
             { opacity: 1, offset: 0 }, { opacity: 1, offset: .72 }, { opacity: 1, offset: .9 },
             { opacity: 0, offset: .96 }, { opacity: 0, offset: 1 }
         ], timing));
+        const binding = { leaf, frames, timing, animations, width, backwards };
+        const faces = [mountTurningClips(front, frontClips, binding),
+            mountTurningClips(back, backClips, { ...binding, back: true })];
         leaf.style.setProperty('--curl-page-width', `${width}px`);
         frames.forEach((keyframes, index) => {
             const strip = document.createElement('div');
@@ -4642,7 +4696,7 @@ function renderWithPageTurn(renderFn, options = {}) {
             strip.style.width = `${stripWidth + overlap}px`;
             strip.style.height = `${stripHeight}px`;
             strip.style.transform = keyframes[0].transform;
-            [front, back].forEach((source, side) => {
+            faces.forEach((source, side) => {
                 const face = document.createElement('div');
                 face.className = `book-curl-face${side ? ' book-curl-back' : ' book-curl-front'}`;
                 const surface = document.createElement('div');
@@ -4684,7 +4738,7 @@ function renderWithPageTurn(renderFn, options = {}) {
         animations.push(ambient.animate(frames[0].map(frame => frame.ambient), timing));
         animations.push(contact.animate(frames[0].map(frame => frame.contact), timing));
         // 纸面在落稳前交还真实正文，避免分条副本与最终页面之间出现细缝闪动。
-        animations.push(leaf.animate([
+        animations.push(projection.animate([
             { opacity: 1, offset: 0 }, { opacity: 1, offset: .92 }, { opacity: 0, offset: 1 }
         ], timing));
         surfaces.forEach(({ copy, scroll }) => { copy.scrollTop = scroll; });
@@ -5948,9 +6002,9 @@ function renderLedgerTripEntry(record, index) {
     const places = getTripRoutePlaces(records).join(' → ');
     const snapshot = buildRecordSetSnapshot(records);
     const dates = [...new Set([first.date, last.date])].map(date => `<time>${escapeHtml(date)}</time>`).join(' 至 ');
+    const dateChip = `<time datetime="${escapeHtml(record.date)}" class="entry-date-chip"><strong>${escapeHtml(record.date.slice(8, 10))}</strong><span>${escapeHtml(record.date.slice(0, 7))}</span></time>`;
     return `<a class="ledger-entry ledger-trip-entry" href="${serializeRoute({ name: 'trip', params: { id: record.tripKey } })}" aria-label="打开行程 ${escapeHtml(record.tripGroupLabel)}：${escapeHtml(places)}">
-        ${index === 0 ? renderRecordPaperclip() : ''}
-        <time datetime="${escapeHtml(record.date)}" class="entry-date-chip"><strong>${escapeHtml(record.date.slice(8, 10))}</strong><span>${escapeHtml(record.date.slice(0, 7))}</span></time>
+        ${index === 0 ? renderRecordPaperclip(dateChip) : dateChip}
         <div class="entry-note"><h3>${escapeHtml(places)}</h3><span class="entry-location">${dates}</span>
             <div class="entry-tags"><span class="ledger-trip-summary"><span>${records.length} 篇笔记</span><span>${snapshot.photoCount} 张图片</span><span>${snapshot.videoCount} 段视频</span></span>${renderTripGroupHint(record, { linked: false })}</div>
         </div></a>`;

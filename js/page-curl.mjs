@@ -1,3 +1,4 @@
+import { BOOK } from './book-model.mjs?v=2.1.159';
 import { createPaper, solvePaper, samplePaper } from './paper-model.mjs?v=2.1.159';
 
 const validSurface = (width, height, count) => Number.isFinite(width + height) && Math.min(width, height) > 0
@@ -174,4 +175,54 @@ export function createMobilePageCurlFrames(width, count = 18, pixelRatio = 1,
             transform: `translateX(${outer}px) scaleX(${.5 + z / span})` };
     }
     return frames;
+}
+
+// 回形针只取安装处的一个切平面。纸带可继续向内弯，金属丝保持刚性。
+// 两个端点之间的长度已由曲面约束，手机端还要保留像素取整后的实际分段。
+export function createClipFrames(frames, { width, x, y, wire, mobile = false, backwards = false, back = false }) {
+    if (!frames.length || !Number.isFinite(x + y + width + wire) || Math.min(width, wire) <= 0) return [];
+    const cuts = [0];
+    const along = mobile ? 'x' : 'u';
+    for (const [{ first, last }] of frames) {
+        const length = Math.hypot(last[along] - first[along], last.z - first.z);
+        if (!length) return [];
+        cuts.push(cuts.at(-1) + length);
+    }
+    const mirror = backwards && !mobile ? -1 : 1;
+    const sign = back ? -1 : 1;
+    const direction = sign * mirror;
+    const abscissa = direction > 0 ? x : width - x;
+    // 以夹宽 5.6mm 定标。0.32mm 卡纸和 0.56mm 金属丝在夹口处各计一次。
+    const clearance = wire * (BOOK.card + BOOK.wire / 2) / BOOK.clip;
+    return frames[0].map(({ offset, tilt = 0 }, frame) => {
+        const c = Math.cos(tilt), s = Math.sin(tilt);
+        const u = c * abscissa + s * y, v = c * y - s * abscissa;
+        function sample(at) {
+            at = Math.max(0, Math.min(cuts.at(-1), at));
+            let i = 0;
+            while (i + 1 < frames.length && cuts[i + 1] < at) i++;
+            const { first, last } = frames[i][frame];
+            const step = cuts[i + 1] - cuts[i];
+            const du = (last[along] - first[along]) / step;
+            const dz = (last.z - first.z) / step;
+            return { l: first[along] + du * (at - cuts[i]), z: first.z + dz * (at - cuts[i]), du, dz };
+        }
+        const { l, z, du, dz } = sample(u);
+        const axisX = [sign * (c * c * du + s * s), direction * c * s * (du - 1), direction * c * dz];
+        const axisY = [mirror * s * c * (du - 1), s * s * du + c * c, s * dz];
+        const normal = [-direction * c * dz, -sign * s * dz, sign * du];
+        // 在夹脚和夹头的法线投影上求支撑，沿法线抬到最靠外的接触点。
+        function contact(fraction, height) {
+            const edge = sample(u + wire * (c * direction * fraction + s * height));
+            return sign * (du * (edge.z - z) - dz * (edge.l - l));
+        }
+        const lift = Math.max(0, contact(-.36, 1.46), contact(.69, .28), contact(.18, -.38));
+        const above = clearance + lift;
+        const px = (mirror > 0 ? 0 : width) + mirror * (c * l - s * v);
+        const py = s * l + c * v;
+        const pz = z + (mobile ? 0 : 1);
+        const origin = [px + normal[0] * above, py + normal[1] * above, pz + normal[2] * above];
+        const transform = `matrix3d(${axisX},0,${axisY},0,${normal},0,${origin},1)`;
+        return { offset, transform };
+    });
 }

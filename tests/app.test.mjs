@@ -1819,7 +1819,7 @@ test('桌面连续翻页加速落稳后衔接最新目标，取消会清理副�
         children: [],
         getBoundingClientRect: () => ({ width: 600, height: 800 }),
         animate(keyframes, timing) {
-            const animation = { keyframes, timing, cancelled: false, pause() {}, play() {}, cancel() { this.cancelled = true; } };
+            const animation = { owner: this, keyframes, timing, cancelled: false, pause() {}, play() {}, cancel() { this.cancelled = true; } };
             animations.push(animation);
             return animation;
         },
@@ -1845,6 +1845,11 @@ test('桌面连续翻页加速落稳后衔接最新目标，取消会清理副�
     assert.equal(rightPage.inert, true);
     const firstLeaf = [...copies].find(node => node.className === 'book-turn-leaf');
     assert.equal(firstLeaf.inert, true);
+    const projection = [...copies].find(node => node.className === 'book-turn-projection');
+    assert.equal(projection.children[0], firstLeaf);
+    assert.equal(projection.inert, true);
+    assert.equal(animations.find(a => a.owner === projection).keyframes.at(-1).opacity, 0);
+    assert.ok(animations.every(a => a.owner !== firstLeaf), '组透明度只能影响完成投影后的画面');
     const strips = firstLeaf.children;
     assert.ok(strips.length >= 12);
     for (const strip of strips) {
@@ -1871,6 +1876,7 @@ test('桌面连续翻页加速落稳后衔接最新目标，取消会清理副�
     t.mock.timers.tick(1);
     assert.equal(rendered, '最新目标', '连点只渲染最后一次目标');
     assert.equal(copies.has(firstLeaf), false);
+    assert.equal(copies.has(projection), false);
     assert.equal(animations.slice(0, 12).every(animation => animation.cancelled), true);
     assert.equal(spread.classList.values.has('turn-back'), true);
     const secondLeaf = [...copies].find(node => node.className === 'book-turn-leaf');
@@ -2019,7 +2025,16 @@ test('翻页复制前裁掉屏外记录，保持占位且不深拷贝屏外媒�
     const source = { childNodes: [stack], cloneNode,
         querySelectorAll: selector => selector.includes('.place-records') ? [stack] : [] };
     stack.parentNode = source;
-    const copy = app.cloneTransitionContent(source, { top: 100, bottom: 900 }).children[0];
+    visible.firstElementChild = {
+        classList: { contains: name => name === 'clipped-date' }, firstElementChild: { offsetWidth: 16 },
+        getBoundingClientRect: () => ({ left: 118, top: 887 })
+    };
+    Object.defineProperty(outside, 'firstElementChild', {
+        get() { assert.fail('不能访问屏外日期牌'); }
+    });
+    const attachments = { left: 80, top: 100, height: 800, clips: [] };
+    const copy = app.cloneTransitionContent(source, { top: 100, bottom: 900 }, attachments).children[0];
+    assert.deepEqual(attachments.clips, [{ x: 38, y: 787, wire: 16, height: 800 }]);
     assert.equal(copy.children[0].deep, true, '跨越可视边界的记录仍需保留');
     assert.equal(copy.children[1].deep, false, '屏外媒体不得进入深拷贝');
     assert.equal(copy.children[1].style.height, '150px');

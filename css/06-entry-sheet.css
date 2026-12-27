@@ -1369,15 +1369,23 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 /* 准备期由两张平页遮住首帧，静态页肩和书脊仍压在上面。起翻后纸带自带对应的半幅阴影。 */
 .book-turn-resting,
 .book-turn-starting { z-index: 2; }
-.book-turn-preparing > .book-turn-leaf { z-index: 1; }
+.book-turn-preparing > .book-turn-projection { z-index: 1; }
 .turn-forward > .book-turn-starting { left: 50%; }
 .turn-back > .book-turn-starting { left: 0; }
 .turn-forward > .book-turn-resting { left: 0; }
 .turn-back > .book-turn-resting { right: 0; }
 
+.book-turn-projection {
+    position: absolute;
+    inset: 0;
+    z-index: 100;
+    perspective: inherit;
+    perspective-origin: inherit;
+    pointer-events: none;
+}
+
 .book-turn-leaf {
     position: absolute;
-    z-index: 100;
     top: 0;
     width: 50%;
     height: 100%;
@@ -1385,8 +1393,8 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     pointer-events: none;
 }
 
-.turn-forward > .book-turn-leaf { left: 50%; }
-.turn-back > .book-turn-leaf { left: 0; }
+.turn-forward .book-turn-leaf { left: 50%; }
+.turn-back .book-turn-leaf { left: 0; }
 
 .book-curl-strip {
     position: absolute;
