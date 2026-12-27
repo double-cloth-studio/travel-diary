@@ -18,7 +18,7 @@
 | POST `/api/travel-auth/setup` | 本机首次设密，JSON 含字符串 `password`，6 位数字，成功 201。 |
 | POST / PUT / DELETE `/api/travel-auth` | POST 用 `password` 登录。PUT 用新 `password` 换密，需要有效会话与令牌。DELETE 退出并清除 Cookie。认证 JSON 上限 4 KiB。 |
 | POST `/api/travel-records` | 创建日记，推荐草稿 ZIP，兼容直接提交 JSON 草稿。成功 201，同一份已保存内容重试可返回 200 和 `alreadySaved`。 |
-| PUT `/api/travel-records` | 修改 ZIP 或 JSON 含 `originalDescMd` 和 `draft`。传入 `expected: { record, markdown }` 防止覆盖外部修改。`syncMediaFiles` 默认为 true。 |
+| PUT `/api/travel-records` | 修改 ZIP 或 JSON 含 `originalDescMd` 和 `draft`。传入 `expected: { record, markdown }` 防止覆盖外部修改。暂存完成并复核授权后，服务再核对实际移走的正文或原地保留的正文。内容变化时返回 409，保留外部版本与草稿，需重新打开后再保存。数据锁只协调本服务的操作，不能阻止其他程序在文件替换瞬间继续写盘。`syncMediaFiles` 默认为 true。 |
 | DELETE `/api/travel-records` | JSON 单篇用 `desc_md`，批量用不重复的 `paths`，建议同时传选择时的 `expectedRecords`。成功返回 `deleted: true`。 |
 | PUT `/api/travel-profile` | 单次 JSON 只传 `name` 或 `data`。头像使用不带 URL 前缀的 PNG Base64，图片上限 6 MiB，整个请求上限 8 MiB。返回 `saved` 和相对 `path`。 |
 

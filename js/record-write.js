@@ -150,11 +150,12 @@ async function readWriteIndex(root) {
     return { dataDir, indexFile, previous, records };
 }
 
-async function replaceIndex({ dataDir, indexFile, previous }, records, authorize) {
+async function replaceIndex({ dataDir, indexFile, previous }, records, authorize, installMarkdown) {
     let temporaryFile = path.join(dataDir, `.travel-write-${randomBytes(16).toString('hex')}.tmp`);
     try {
         await writeSynced(temporaryFile, serializeRecords(records));
         await authorize?.();
+        await installMarkdown?.();
         await checkedFile(indexFile);
         if (await fs.readFile(indexFile, 'utf8') !== previous) throw failure(409, '旅行索引在保存期间被修改，请重试。');
         await fs.rename(temporaryFile, indexFile);
@@ -648,32 +649,47 @@ async function updateRecord(root, payload, authorize, confirmation) {
         nextRecords[index] = updatedRecord;
         // 先暂存待删除或已搬迁的文件，索引提交失败时恢复原文件。
         if (syncMediaFiles) unusedMediaStage = await stageUnusedMedia(root, existing, referencedMedia(root, nextRecords), updatedRecord);
-        if (newDiaryFile === oldDiaryFile) {
-            if (markdownChanged) {
-                temporaryMarkdown = path.join(path.dirname(newDiaryFile), `.travel-edit-${randomBytes(16).toString('hex')}.tmp`);
-                const backupPath = path.join(path.dirname(oldDiaryFile), `.travel-edit-${randomBytes(16).toString('hex')}.bak`);
-                await writeSynced(temporaryMarkdown, markdown);
-                await fs.rename(oldDiaryFile, backupPath);
-                // 只有原正文已移入备份，回滚时才允许替换目标文件。
-                backupMarkdown = backupPath;
+        if (newDiaryFile === oldDiaryFile && markdownChanged) {
+            temporaryMarkdown = path.join(path.dirname(newDiaryFile), `.travel-edit-${randomBytes(16).toString('hex')}.tmp`);
+            await writeSynced(temporaryMarkdown, markdown);
+        }
+
+        // 复制附件和写临时索引可能很慢。等授权复核后再移走原件，并核对实际移走的版本。
+        await replaceIndex(snapshot, nextRecords, authorize, async () => {
+            if (newDiaryFile !== oldDiaryFile) {
+                // 先独占新路径，避免大小写不敏感的卷把同一文件当成两个回滚目标。
+                await resolveMarkdownFile(root, record.desc_md);
+                try {
+                    await writeSynced(newDiaryFile, markdownChanged ? markdown : oldMarkdown);
+                    createdMarkdown = newDiaryFile;
+                } catch (error) {
+                    if (error.code === 'EEXIST') throw failure(409, '目标日记文件已存在，未覆盖。请调整正文路径后重试。');
+                    throw error;
+                }
+                await authorize?.();
+            }
+            const conflict = () => failure(409, '日记正文在保存期间已变化，未覆盖。请保留草稿，刷新后重新打开记录。');
+            try {
+                await ordinaryPath(root, payload.originalDescMd);
+                if (newDiaryFile !== oldDiaryFile || markdownChanged) {
+                    const backupPath = path.join(path.dirname(oldDiaryFile), `.travel-edit-${randomBytes(16).toString('hex')}.bak`);
+                    await fs.rename(oldDiaryFile, backupPath);
+                    backupMarkdown = backupPath;
+                    await checkedFile(backupMarkdown);
+                }
+                if (await fs.readFile(backupMarkdown || oldDiaryFile, 'utf8') !== oldMarkdown) throw conflict();
+            } catch (error) {
+                if (error.code === 'ENOENT') throw conflict();
+                throw error;
+            }
+            if (temporaryMarkdown) {
                 await fs.rename(temporaryMarkdown, newDiaryFile);
                 temporaryMarkdown = null;
             }
-        } else {
-            try {
-                await writeSynced(newDiaryFile, markdownChanged ? markdown : oldMarkdown);
-                createdMarkdown = newDiaryFile;
-            } catch (error) {
-                if (error.code === 'EEXIST') throw failure(409, '目标日记文件已存在，未覆盖。请调整正文路径后重试。');
-                throw error;
-            }
-        }
-
-        await replaceIndex(snapshot, nextRecords, authorize);
+        });
         committed = true;
         if (backupMarkdown) await fs.unlink(backupMarkdown).catch(() => {});
         backupMarkdown = null;
-        if (oldDiaryFile !== newDiaryFile) await fs.unlink(oldDiaryFile).catch(() => {});
         createdMarkdown = null;
         if (unusedMediaStage) await unusedMediaStage.commit();
         return { record: updatedRecord, alreadySaved: false };

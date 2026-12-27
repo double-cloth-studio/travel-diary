@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { createHandler } from '../js/server.js';
+import { updateRecord } from '../js/record-write.js';
 import { DRAFT_FORMAT, prepareRecord, readDraft, recordMetadataSnapshot } from '../js/record-input.mjs';
 import { createDraftBlob } from '../js/draft-archive.mjs';
 import { sameMediaContent } from '../js/photo-uploads.mjs';
@@ -381,6 +382,65 @@ test('旧窗口修改不会覆盖最新元数据和正文，同内容重试仍�
     assert.equal(await fs.readFile(markdownFile, 'utf8'), '# 外部修改\n');
 });
 
+test('写索引期间原正文被外部修改，同路径、迁移和只改元数据都拒绝覆盖', async t => {
+    const value = draft('c', { locality: '外部编辑检查', date: '2044-06-19' });
+    const record = (await (await post(value)).json()).record;
+    const file = path.join(root, record.desc_md);
+    const index = path.join(root, 'data/travel_data.json');
+    const previous = await fs.readFile(index, 'utf8');
+    const open = fs.open;
+    let external;
+    t.mock.method(fs, 'open', async (target, ...args) => {
+        const handle = await open(target, ...args);
+        if (external && path.basename(target).startsWith('.travel-write-')) await fs.writeFile(file, external);
+        return handle;
+    });
+    for (const fields of [{ body: '新正文' }, { date: '2044-06-20' }, { trip_id: 'june' }]) {
+        const expected = { record, markdown: await fs.readFile(file, 'utf8') };
+        external = expected.markdown + '\n外部编辑器刚刚写入了新段落。\n';
+        const edited = { ...value, input: { ...value.input, ...fields } };
+        const response = await put(record.desc_md, edited, {}, expected);
+        assert.equal(response.status, 409);
+        assert.match((await response.json()).error, /正文/);
+        assert.equal(await fs.readFile(file, 'utf8'), external);
+        assert.equal(await fs.readFile(index, 'utf8'), previous);
+        assert.deepEqual(await fs.readdir(path.dirname(file)), [path.basename(file)]);
+        assert.equal((await fs.readdir(path.dirname(index))).some(name => name.startsWith('.travel-write-')), false);
+    }
+    external = null;
+    const expected = { record, markdown: await fs.readFile(file, 'utf8') };
+    const moved = { ...value, input: { ...value.input, date: '2044-06-21' } };
+    const occupied = path.join(root, prepareRecord(moved, countries).record.desc_md);
+    await fs.writeFile(occupied, '其他日记', { flag: 'wx' });
+    assert.equal((await put(record.desc_md, moved, {}, expected)).status, 409);
+    assert.equal(await fs.readFile(occupied, 'utf8'), '其他日记');
+    assert.equal(await fs.readFile(file, 'utf8'), expected.markdown);
+    assert.equal(await fs.readFile(index, 'utf8'), previous);
+    const retry = { ...value, input: { ...value.input, body: '重新打开后确认保存' } };
+    assert.equal((await put(record.desc_md, retry, {}, expected)).status, 200);
+    assert.match(await fs.readFile(file, 'utf8'), /重新打开后确认保存/);
+});
+
+test('正文迁移写入新文件时会话失效，回滚新路径并可重试', async () => {
+    const value = draft('d', { locality: '迁移再核验', date: '2044-07-01' });
+    const record = (await (await post(value)).json()).record;
+    const file = path.join(root, record.desc_md);
+    const expected = { record, markdown: await fs.readFile(file, 'utf8') };
+    const moved = { ...value, input: { ...value.input, date: '2044-07-02' } };
+    const target = path.join(root, prepareRecord(moved, countries).record.desc_md);
+    const previous = await readIndex();
+    await assert.rejects(updateRecord(root, { originalDescMd: record.desc_md, draft: moved, expected }, async () => {
+        if (await fs.stat(target).catch(error => { if (error.code !== 'ENOENT') throw error; })) {
+            throw Object.assign(new Error('迁移时会话失效'), { status: 401 });
+        }
+    }), { status: 401 });
+    assert.equal(await fs.readFile(file, 'utf8'), expected.markdown);
+    await assert.rejects(fs.stat(target), { code: 'ENOENT' });
+    assert.deepEqual(await readIndex(), previous);
+    assert.equal((await put(record.desc_md, moved, {}, expected)).status, 200);
+    assert.equal(await fs.readFile(target, 'utf8'), expected.markdown);
+});
+
 test('修改记录引用多级媒体目录时按完整路径搬移文件', async () => {
     const sourceFolder = 'data/photos/nested-source';
     await fs.mkdir(path.join(root, sourceFolder), { recursive: true });
@@ -719,6 +779,7 @@ test('索引替换失败会回滚新日记、释放锁并保留索引原文', as
 test('拒绝覆盖已有 Markdown、异常索引和带链接的数据目录', async () => {
     const value = draft('e');
     const diaryFile = path.join(root, prepareRecord(value, countries).record.desc_md);
+    await fs.mkdir(path.dirname(diaryFile), { recursive: true });
     await fs.writeFile(diaryFile, '已有正文');
     assert.equal((await post(value)).status, 409);
     assert.equal(await fs.readFile(diaryFile, 'utf8'), '已有正文');
