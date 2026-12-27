@@ -2110,6 +2110,30 @@ test('翻页时横向年份只复制可见按钮及相邻两枚，保留两端�
     assert.equal(bookSnapshot.cloneTransitionYears(group), undefined, '完整显示或自然换行时沿用原结构');
 });
 
+test('窄屏翻页副本保留年份栏包含原生滚动条的实测高度，下面的目录不跳行', t => {
+    const previous = { getComputedStyle: globalThis.getComputedStyle, document: globalThis.document, window: globalThis.window };
+    t.after(() => Object.assign(globalThis, previous));
+    globalThis.document = { body: {} };
+    globalThis.window = { innerHeight: 844 };
+    globalThis.getComputedStyle = () => ({});
+    const empty = () => [];
+    for (const height of [51.25, 57.25, 102]) {
+        const bar = { style: {}, getBoundingClientRect: () => ({ height }) };
+        const copy = { style: {} };
+        const snapshot = {
+            style: {}, classList: { add() {} }, setAttribute() {}, removeAttribute() {},
+            querySelectorAll: empty, querySelector: key => key === '.year-bookmarks' ? copy : null
+        };
+        const spread = {
+            querySelectorAll: empty, querySelector: key => key === '.year-bookmarks' ? bar : null,
+            getBoundingClientRect: () => ({ top: 116, height: 1200 }), cloneNode: () => snapshot
+        };
+        bookSnapshot.captureMobilePage(spread, { width: 380 }, 116);
+        assert.equal(copy.style.height, `${height}px`);
+        assert.deepEqual(bar.style, {}, '真实年份栏留给浏览器重新排版');
+    }
+});
+
 test('翻页复制前裁掉屏外记录，保持占位且不深拷贝屏外媒体', t => {
     const previous = globalThis.getComputedStyle;
     t.after(() => { globalThis.getComputedStyle = previous; });
@@ -3262,7 +3286,7 @@ async function checkMobilePageTurn(t, cores, expectedStrips) {
         inert: false,
         style: {},
         classList: { add() {}, remove() {}, contains() { return false; } },
-        setAttribute() {}, removeAttribute() {}, querySelectorAll() { return []; },
+        setAttribute() {}, removeAttribute() {}, querySelectorAll() { return []; }, querySelector() { return null; },
         getBoundingClientRect() { return { left: 0, top: -120, width: 390, height: 4000 }; },
         cloneNode: createNode,
         append(...children) { children.forEach(child => nodes.add(child)); },
@@ -3499,7 +3523,7 @@ test('纸带分配失败、播放失败、主时钟和子动画被取消，都�
         const makeNode = () => ({
             inert: false, classList: { add() {}, remove() {}, contains: () => false }, style: { setProperty() {} },
             getBoundingClientRect: () => ({ width: 390, height: 700, top: 0, left: 0, bottom: 700 }),
-            setAttribute() {}, removeAttribute() {}, querySelectorAll: () => [], cloneNode: makeNode,
+            setAttribute() {}, removeAttribute() {}, querySelectorAll: () => [], querySelector: () => null, cloneNode: makeNode,
             append(...children) { children.forEach(child => nodes.add(child)); },
             remove() { nodes.delete(this); },
             animate() {

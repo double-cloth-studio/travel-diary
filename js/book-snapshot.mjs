@@ -293,6 +293,9 @@ export function cloneTurningPage(page, clips) {
 export function captureMobilePage(spread, bounds, top, clips) {
     const attachments = clips && { clips, left: bounds.left, top, height: window.innerHeight - top };
     const snapshot = prepareTransitionClone(spread, 'mobile-page-snapshot', { attachments });
+    // 副本隐藏横向滚动条时也要保留它占用的高度，否则整栏记录会在起翻时上跳。
+    const years = snapshot.querySelector('.year-bookmarks');
+    if (years) years.style.height = `${spread.querySelector('.year-bookmarks').getBoundingClientRect().height}px`;
     // 固定当前路由的纸面和阅读顺序，尤其是详情页的 display: contents 布局。
     const selector = '.paper-page, .entry-book-index, .entry-book-summary, .entry-book-media, .entry-neighbors, '
         + '.place-page, .place-summary, .place-records, .place-media, .place-neighbors, '
