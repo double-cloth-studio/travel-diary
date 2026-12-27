@@ -1,10 +1,10 @@
 import { captureMobilePage, cloneTurningPage, createPaperSampler, isolateTransitionIds,
-    prepareTransitionClone, restoreYearBookmarks } from './book-snapshot.mjs?v=2.1.159';
+    prepareTransitionClone, restoreYearBookmarks } from './book-snapshot.mjs?v=2.1.160';
 import { createClipFrames, createMobilePageCurlFrames, createPageCurlFrames, createStackFrames,
-    getCurlDimensions, mobileStripCuts, paperGrip, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.1.159';
-import { advancePaper, paperState, releasedPaper } from './paper-model.mjs?v=2.1.159';
-import { fallsOpen, followHand } from './book-drag.mjs?v=2.1.159';
-import { createPaperMesh, meshLayout, supportsPaperMesh } from './book-mesh.mjs?v=2.1.159';
+    getCurlDimensions, mobileStripCuts, paperGrip, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.1.160';
+import { advancePaper, paperState, releasedPaper } from './paper-model.mjs?v=2.1.160';
+import { fallsOpen, followHand } from './book-drag.mjs?v=2.1.160';
+import { createPaperMesh, meshLayout, supportsPaperMesh } from './book-mesh.mjs?v=2.1.160';
 
 // 手持时沿同一分界线只投影当前姿态。松手交给同一组纸带继续播放，正文不随指针重排。
 export function holdPaper(surface, paper, hand, playback, { chapters, ribbon, release, abort }) {

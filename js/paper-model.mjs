@@ -1,4 +1,4 @@
-import { BOOK, BOOK_STEP, bookSection, gripWork, handAcceleration, motionSample } from './book-model.mjs?v=2.1.159';
+import { BOOK, BOOK_STEP, bookSection, gripWork, handAcceleration, motionSample } from './book-model.mjs?v=2.1.160';
 
 // 纸叠中各层可滑动。单位宽度抗弯刚度按单页厚度的三次方计，层间摩擦只轻微增加等效刚度。
 // 薄片只保留翻转和第一弯曲模态，材料坐标中的边长与剪切由投影前的切向积分约束。

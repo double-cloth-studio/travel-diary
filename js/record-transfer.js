@@ -1,18 +1,18 @@
-import { escapeHtml, getMediaFileUrl } from './utils.js?v=2.1.159';
-import { bindManagementSearch } from './management-dialog.js?v=2.1.159';
-import { createPasswordGate } from './record-password.js?v=2.1.159';
-import { detectWriterCapability, probeWriterService } from './writer-capability.js?v=2.1.159';
-import { createOperationProgress, downloadWithProgress, uploadWithProgress } from './operation-progress.js?v=2.1.159';
+import { escapeHtml, getMediaFileUrl } from './utils.js?v=2.1.160';
+import { bindManagementSearch } from './management-dialog.js?v=2.1.160';
+import { createPasswordGate } from './record-password.js?v=2.1.160';
+import { detectWriterCapability, probeWriterService } from './writer-capability.js?v=2.1.160';
+import { createOperationProgress, downloadWithProgress, uploadWithProgress } from './operation-progress.js?v=2.1.160';
 import { readZipSource, createZipBlob, readSourceText, sourceOf } from './zip-stream.mjs';
-import { readBackupRecords, selectBackupRecords, recordBackupEntries, sortBackupRecords } from './record-backup.mjs?v=2.1.159';
-import { verifyBackupPassword } from './backup-password.js?v=2.1.159';
-import { MAXIMUM_ARCHIVE_BYTES, MAXIMUM_RECORDS } from './file-limits.mjs?v=2.1.159';
-import { compareBackup, fileSignature } from './record-diff.mjs?v=2.1.159';
-import { recordIdentity } from './record-identity.mjs?v=2.1.159';
-import { createContentPreviewScope } from './content-preview.js?v=2.1.159';
-import { confirmFeedback } from './feedback-dialog.js?v=2.1.159';
+import { readBackupRecords, selectBackupRecords, recordBackupEntries, sortBackupRecords } from './record-backup.mjs?v=2.1.160';
+import { verifyBackupPassword } from './backup-password.js?v=2.1.160';
+import { MAXIMUM_ARCHIVE_BYTES, MAXIMUM_RECORDS } from './file-limits.mjs?v=2.1.160';
+import { compareBackup, fileSignature } from './record-diff.mjs?v=2.1.160';
+import { recordIdentity } from './record-identity.mjs?v=2.1.160';
+import { createContentPreviewScope } from './content-preview.js?v=2.1.160';
+import { confirmFeedback } from './feedback-dialog.js?v=2.1.160';
 
-import { renderRecordDifference, loadDifferenceMedia } from './record-diff-view.js?v=2.1.159';
+import { renderRecordDifference, loadDifferenceMedia } from './record-diff-view.js?v=2.1.160';
 
 
 export function createRecordTransfer(onImported, getRecords, { isDeleteActive = () => true, onDeleteClose = () => {}, onExportClose = () => {} } = {}) {
