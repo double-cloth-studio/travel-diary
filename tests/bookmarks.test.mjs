@@ -97,15 +97,18 @@ test('合书折返的布签继承摆角、角速度和夹持点速度，贴住�
 function makeSpine() {
     const links = names.map(routeLink => {
         const stamp = { style: {}, animate };
+        const contact = { style: {}, animate };
+        const cloth = { style: {}, animate };
         const flags = new Set();
         function animate(frames) { return { frames, owner: this }; }
         return {
-            dataset: { routeLink }, flags, stamp, animate,
+            dataset: { routeLink }, flags, stamp, contact, cloth, animate,
             setAttribute(key, value) { this[key] = value; },
             style: { setProperty(key, value) { this[key] = value; } },
             classList: { add: key => flags.add(key), remove: key => flags.delete(key),
                 toggle: (key, value) => value ? flags.add(key) : flags.delete(key) },
-            matches: () => false, querySelector: () => stamp
+            matches: () => false,
+            querySelector: selector => ({ '.chapter-contact': contact, '.chapter-cloth': cloth, '.chapter-icon': stamp })[selector]
         };
     });
     return { links, querySelectorAll: () => links };
@@ -131,25 +134,36 @@ test('等待时保持原页遮挡，翻阅时夹缝与压印跟随同一坐标�
     const spine = makeSpine(), [, ledger, archive] = spine.links;
     const motion = prepareChapterTabs(spine, 2, 10);
     updateChapterTabs(spine, { name: 'ledger' }, 10);
-    assert.match(ledger.style.clipPath, /^polygon\(26px/);
+    assert.equal(ledger.cloth.style.translate, '-26px');
+    assert.equal(ledger.contact.style.translate, '26px');
     assert.equal(ledger.stamp.style.opacity, 0);
     const animations = [];
     motion.join(solvePaper(createPaper({ from: 2, to: 10 })), {}, animations);
-    assert.ok(!animations.some(a => a.owner === archive || a.owner === archive.stamp));
+    assert.ok(!animations.some(a => a.owner === archive || a.owner === archive.stamp || a.owner === archive.contact || a.owner === archive.cloth));
     const { frames } = animations.find(a => a.owner === ledger);
     const stampFrames = animations.find(a => a.owner === ledger.stamp).frames;
+    const contact = animations.find(a => a.owner === ledger.contact).frames;
+    const cloth = animations.find(a => a.owner === ledger.cloth).frames;
+    assert.equal(contact.length, frames.length);
+    assert.equal(cloth.length, frames.length);
     assert.equal(stampFrames.at(-1).opacity, 1);
     for (const [i, frame] of frames.entries()) {
         assert.equal(frame.offset, stampFrames[i].offset);
-        const edge = Number.parseFloat(frame.backgroundPosition);
-        assert.ok(frame.clipPath.startsWith(`polygon(${edge}px`));
+        assert.equal(frame.offset, contact[i].offset);
+        assert.equal('backgroundPosition' in frame, false);
+        const edge = Number.parseFloat(contact[i].translate);
+        assert.equal('clipPath' in frame, false);
+        assert.equal(frame.offset, cloth[i].offset);
+        assert.equal(edge + Number.parseFloat(cloth[i].translate), 0);
         assert.ok(Math.abs(edge - (1 - stampFrames[i].opacity) * 26) < .0001);
     }
     motion.clear();
     motion.clear();
-    assert.equal(ledger.style.backgroundPosition, '');
+    assert.equal(ledger.contact.style.translate, '');
+    assert.equal('backgroundPosition' in ledger.style, false);
     assert.equal(ledger.style.translate, '');
-    assert.equal(ledger.style.clipPath, '');
+    assert.equal(ledger.cloth.style.translate, '');
+    assert.equal('clipPath' in ledger.style, false);
     assert.equal(ledger.stamp.style.opacity, '');
     assert.equal(ledger['aria-current'], 'page');
     assert.ok(spine.links.every(l => !l.flags.has('chapter-tab-moving')));
@@ -220,6 +234,17 @@ test('合成器只接收必要采样，逐物理步还原夹缝、布边和铆�
             const keys = animations.find(a => a.owner === link)?.frames;
             if (!keys) continue;
             const poses = followChapter(names[i], { from, to, track });
+            const contact = animations.find(a => a.owner === link.contact)?.frames;
+            const cloth = animations.find(a => a.owner === link.cloth)?.frames;
+            const crosses = chapterSeat(names[i], from).reveal !== chapterSeat(names[i], to).reveal;
+            if (crosses) {
+                assert.deepEqual(contact.map(f => f.offset), keys.map(f => f.offset));
+                assert.deepEqual(cloth.map(f => f.offset), keys.map(f => f.offset));
+                keys.forEach((frame, j) => assert.equal(parseFloat(contact[j].translate) + parseFloat(cloth[j].translate), 0));
+            } else {
+                assert.equal(contact, undefined);
+                assert.equal(cloth, undefined);
+            }
             count += keys.length;
             total += poses.length;
             assert.equal(keys[0].offset, 0);
@@ -230,7 +255,8 @@ test('合成器只接收必要采样，逐物理步还原夹缝、布边和铆�
                 const a = keys[right - 1], b = keys[right];
                 const t = (p.offset - a.offset) / (b.offset - a.offset);
                 const project = read => (1 - t) * read(a) + t * read(b);
-                const gap = a.clipPath ? Math.abs(project(k => parseFloat(k.backgroundPosition)) - 26 * (1 - p.reveal)) : 0;
+                const edge = contact && (1 - t) * parseFloat(contact[right - 1].translate) + t * parseFloat(contact[right].translate);
+                const gap = crosses ? Math.abs(edge - 26 * (1 - p.reveal)) : 0;
                 const rotation = Math.abs(project(k => parseFloat(k.rotate)) - p.bend) * 126;
                 const shift = Math.abs(project(k => parseFloat(k.translate)) + 2 * (1 - p.height / (BOOK.sheets * BOOK.paper)));
                 // 位移百分比同时影响横纵坐标，宽 126px、高 50px，纵向份额为横向的两倍。
@@ -241,4 +267,33 @@ test('合成器只接收必要采样，逐物理步还原夹缝、布边和铆�
     assert.ok(count < total / 3);
     // 合成前误差 0.06px，另计角度写入 CSS 时四位小数的舍入。
     assert.ok(worst < .067, `布签最大投影偏差 ${worst}px`);
+});
+
+test('悬停或键盘聚焦时只遮住二十像素，拖动与松手沿用夹缝和布面相反的位移', () => {
+    const spine = makeSpine();
+    const link = spine.links[1];
+    link.matches = selector => selector === ':hover, :focus-visible';
+    const motion = prepareChapterTabs(spine, 2, 10);
+    assert.equal(link.contact.style.translate, '20px');
+    assert.equal(link.cloth.style.translate, '-20px');
+    const paper = createPaper({ from: 2, to: 10 });
+    const track = solvePaper(paper);
+    const held = track.poses.slice(0, Math.ceil(track.poses.length * .62));
+    for (const pose of held) {
+        motion.step(pose);
+        motion.paint();
+        const edge = parseFloat(link.contact.style.translate);
+        assert.ok(edge >= 0 && edge <= 20);
+        assert.equal(edge + parseFloat(link.cloth.style.translate), 0);
+        assert.ok(Math.abs(edge - 20 * (1 - link.stamp.style.opacity)) < .0001);
+    }
+    const animations = [];
+    motion.join(solvePaper(paper, { initial: held.at(-1) }), {}, animations, 0);
+    for (const part of [link.contact, link.cloth]) {
+        const keys = animations.find(a => a.owner === part).frames;
+        assert.equal(keys[0].translate, part.style.translate);
+        assert.equal(keys.at(-1).translate, '0px');
+    }
+    motion.clear();
+    for (const part of [link.contact, link.cloth, link]) assert.equal(part.style.translate, '');
 });

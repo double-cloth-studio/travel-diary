@@ -775,10 +775,14 @@ test('手机导航、页高与聚焦偏移共享安全区，短横屏的章节�
 });
 
 test('桌面章节书签按已翻开和未翻开状态分处书页前后', () => {
-    assert.match(journalCss, /\.chapter-tab-unturned\s*\{[\s\S]*?clip-path:\s*polygon\(26px 0,/);
-    assert.match(journalCss, /\.chapter-tab-unturned:hover,[\s\S]*?clip-path:\s*polygon\(20px 0,/);
+    assert.match(journalCss, /\.chapter-tab-unturned\s*\{[^}]*--fold-x:\s*26px;/);
+    assert.match(journalCss, /\.chapter-contact\s*\{[^}]*overflow:\s*hidden;[^}]*translate:\s*var\(--fold-x\);/);
+    assert.match(journalCss, /\.chapter-tab\s*\{[^}]*clip-path:\s*polygon\(0 0, 100% 0, 91% 50%, 100% 100%, 0 100%\);/);
+    assert.match(journalCss, /\.chapter-tab-unturned:hover,\s*\.chapter-tab-unturned:focus-visible\s*\{[^}]*--fold-x:\s*20px;/);
     assert.match(journalCss, /\.chapter-tabs\s*\{[\s\S]*?pointer-events:\s*none;/);
-    assert.match(journalCss, /\.chapter-tab\s*\{[\s\S]*?pointer-events:\s*auto;/);
+    assert.match(journalCss, /\.chapter-tab\s*\{[^}]*pointer-events:\s*none;/);
+    assert.match(journalCss, /\.chapter-cloth\s*\{[^}]*pointer-events:\s*auto;[^}]*translate:\s*calc\(-1 \* var\(--fold-x\)\);/);
+    assert.equal([...indexHtml.matchAll(/<a [^>]*class="chapter-tab"[^>]*>\s*<span class="chapter-contact" aria-hidden="true">\s*<span class="chapter-cloth"><span class="chapter-icon">/g)].length, 3);
     assert.deepEqual(Array.from(indexHtml.matchAll(/data-route-link="([^"]+)"/g), match => match[1]), ['preface', 'ledger', 'archive']);
     assert.match(appJs, /updateChapterTabs\(refs\.spine, route, position\);/);
     assert.match(bookmarksJs, /const isTurned = seat\.page <= position;/);
@@ -794,7 +798,7 @@ test('桌面章节书签按已翻开和未翻开状态分处书页前后', () =>
 
 test('章节书签选中态用高亮细节表达且不产生位置缩进', () => {
     assert.match(journalCss, /\.chapter-tab\.chapter-tab-active,[\s\S]*?transform:\s*translateX\(0\) rotate\(\.35deg\);/);
-    assert.match(journalCss, /\.chapter-tab-active::before\s*\{[\s\S]*?border-style:\s*solid;/);
+    assert.match(journalCss, /\.chapter-tab-active \.chapter-cloth::before\s*\{[^}]*border-style:\s*solid;/);
     assert.match(journalCss, /\.chapter-tab-active \.chapter-icon\s*\{[\s\S]*?radial-gradient/);
     assert.match(journalCss, /\.chapter-tab-active:nth-child\(3\)\s*\{[\s\S]*?transform:\s*none;/);
     assert.doesNotMatch(journalCss, /\.chapter-tab\.chapter-tab-active,[^{]*\{[^}]*transform:\s*translateX\((?!0\))/);
@@ -877,13 +881,15 @@ test('扉页头像不显示操作提示小字，章节入口使用实体书签�
     assert.match(journalCss, /--bookmark-cloth-dark:\s*#2f4537;/);
     assert.match(journalCss, /linear-gradient\(180deg, var\(--bookmark-cloth-light\), var\(--bookmark-cloth\) 34%, var\(--bookmark-cloth-dark\) 100%\)/);
     assert.match(journalCss, /\.chapter-icon\s*{[\s\S]*display:\s*grid;/);
-    assert.match(journalCss, /\.chapter-tab::before\s*{[\s\S]*border:\s*1px dashed/);
+    assert.match(journalCss, /\.chapter-cloth::before\s*{[^}]*border:\s*1px dashed/);
     assert.match(journalCss, /--bookmark-weave:\s*repeating-linear-gradient\(0deg,[^;]*repeating-linear-gradient\(90deg,/);
     assert.match(journalCss, /\.chapter-tab-unturned \.chapter-icon\s*\{\s*opacity: 0;/);
     assert.match(journalCss, /\.chapter-tab:focus-visible > span:last-child\s*\{[^}]*outline: 2px solid/);
     assert.match(journalCss, /\.chapter-tab-active:focus-visible > span:last-child \{ outline-color: #3f260f; \}/);
     assert.match(journalCss, /@media \(forced-colors: active\)[^{]*\{[^}]*\.chapter-tab\[aria-current="page"\][^{]*\{[^}]*text-decoration: underline/);
-    assert.match(journalCss, /transform-origin: var\(--fold-x\) center;\s*transition: scale [^;]*clip-path [^;]*filter [^;]*color/);
+    assert.match(journalCss, /transform-origin: var\(--fold-x\) center;\s*transition: scale 230ms var\(--ease-settle\), rotate 230ms var\(--ease-settle\),\s*filter var\(--release-duration\), color 180ms;/);
+    assert.match(journalCss, /\.chapter-contact,\s*\.chapter-cloth\s*\{ transition: translate 220ms var\(--ease-settle\); \}/);
+    assert.match(journalCss, /\.chapter-tab-moving,\s*\.chapter-tab-moving \.chapter-contact,\s*\.chapter-tab-moving \.chapter-cloth,\s*\.chapter-tab-moving \.chapter-icon \{ transition: none; \}/);
     assert.doesNotMatch(journalCss, /\.chapter-tab:hover\s*\{[^}]*translateX\(/);
     assert.doesNotMatch(journalCss, /\.preface-(?:portrait|owner-plaque):hover/);
     assert.match(journalCss, /@container \(max-width: 245px\)[^@]*\.preface-inscription\s*\{\s*grid-template-columns: minmax\(0, 1fr\);/);

@@ -102,11 +102,11 @@ function seatTransform(height) {
     return `${round(-2 * portion)}% ${round(4 * portion)}%`;
 }
 
-// 第一层是随遮挡线移动的窄接触影。其余四层留在布面局部坐标，防止纹理滑动。
-function fold(style, reveal, inset) {
-    const edge = `${round(inset * (1 - reveal))}px`;
-    style.clipPath = `polygon(${edge} 0, 100% 0, 91% 50%, 100% 100%, ${edge} 100%)`;
-    style.backgroundPosition = `${edge} center, 0 0, 0 0, 0 0, 0 0`;
+// 夹缝边和布面只做反向平移，裁剪线与接触影始终在一起。
+function fold(contact, cloth, reveal, inset) {
+    const edge = round(inset * (1 - reveal));
+    contact.translate = `${edge}px`;
+    cloth.translate = `${-edge}px`;
 }
 
 export function updateChapterTabs(spine, route, position) {
@@ -144,14 +144,16 @@ export function prepareChapterTabs(spine, from, to, cover = false) {
         const crossing = !cover && source.reveal !== target.reveal;
         const inset = link.matches(':hover, :focus-visible') ? 20 : 26;
         const still = !cover && !crossing && source.z === target.z;
-        return { link, name, source, crossing, inset, still, stamp: link.querySelector('.chapter-icon') };
+        const contact = crossing && link.querySelector('.chapter-contact');
+        const cloth = crossing && link.querySelector('.chapter-cloth');
+        return { link, name, source, crossing: Boolean(contact && cloth), inset, still, stamp: link.querySelector('.chapter-icon'), contact, cloth };
     });
     if (!links.length) return;
-    if (!cover) for (const { link, stamp, source, crossing, inset } of links) {
+    if (!cover) for (const { link, stamp, contact, cloth, source, crossing, inset } of links) {
         link.classList.add('chapter-tab-moving');
         link.style.translate = seatTransform(source.z);
         if (crossing) {
-            fold(link.style, source.reveal, inset);
+            fold(contact.style, cloth.style, source.reveal, inset);
             if (stamp) stamp.style.opacity = source.reveal;
         }
     }
@@ -169,12 +171,12 @@ export function prepareChapterTabs(spine, from, to, cover = false) {
     }
 
     function paint() {
-        for (const { link, stamp, sample, crossing, inset } of links) {
+        for (const { link, stamp, contact, cloth, sample, crossing, inset } of links) {
             if (!sample) continue;
             link.style.translate = seatTransform(sample.height);
             link.style.rotate = rad(sample.bend);
             if (crossing) {
-                fold(link.style, sample.reveal, inset);
+                fold(contact.style, cloth.style, sample.reveal, inset);
                 if (stamp) stamp.style.opacity = sample.reveal;
             }
         }
@@ -182,33 +184,37 @@ export function prepareChapterTabs(spine, from, to, cover = false) {
 
     function join(track, timing, animations, phase) {
         for (const item of links) {
-            const { link, stamp, name, crossing, inset, still } = item;
+            const { link, stamp, contact, cloth, name, crossing, inset, still } = item;
             if (still) continue;
             const initial = item.poses ? chapterAt(item.poses, phase) : item.sample && chapterAt([item.sample], 0);
             const poses = followChapter(name, { ...motion, track, initial });
             item.poses = poses;
-            const frames = [], icons = [];
+            const frames = [], icons = [], edges = [], fabrics = [];
             for (const i of keySamples(poses, .06, tabError)) {
                 const { offset, height, reveal, bend } = poses[i];
                 const frame = { offset, translate: seatTransform(height), rotate: rad(bend) };
                 if (crossing) {
-                    fold(frame, reveal, inset);
+                    const edge = { offset }, fabric = { offset };
+                    fold(edge, fabric, reveal, inset);
+                    edges.push(edge);
+                    fabrics.push(fabric);
                     icons.push({ offset, opacity: reveal });
                 }
                 frames.push(frame);
             }
             animations.push(link.animate(frames, timing));
             if (crossing && stamp) animations.push(stamp.animate(icons, timing));
+            if (crossing) animations.push(contact.animate(edges, timing), cloth.animate(fabrics, timing));
         }
     }
 
     function clear() {
-        for (const { link, stamp, crossing } of links) {
+        for (const { link, stamp, contact, cloth, crossing } of links) {
             link.style.translate = '';
             link.style.rotate = '';
             if (crossing) {
-                link.style.clipPath = '';
-                link.style.backgroundPosition = '';
+                contact.style.translate = '';
+                cloth.style.translate = '';
                 if (stamp) stamp.style.opacity = '';
             }
             link.classList.remove('chapter-tab-moving');
