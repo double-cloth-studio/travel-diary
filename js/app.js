@@ -23,7 +23,7 @@ import { createBookDrag, completesSwipe } from './book-drag.mjs?v=2.1.159';
 import {
     createTransitionBook, findStackBoundary, prepareTransitionClone, restoreYearBookmarks, waitForVisibleAssets
 } from './book-snapshot.mjs?v=2.1.159';
-import { createTurnPlayback } from './book-motion.mjs?v=2.1.159';
+import { createPageBudget, createTurnPlayback } from './book-motion.mjs?v=2.1.159';
 import { bindRibbon } from './book-ribbon.mjs?v=2.1.159';
 import { holdPaper, mountDesktopTurn, mountMobileTurn, readPaperProjection } from './book-pages.mjs?v=2.1.159';
 import { createPaper, samplePaper, solvePaper } from './paper-model.mjs?v=2.1.159';
@@ -106,6 +106,8 @@ let ribbonBinding;
 const bookDrag = createBookDrag();
 let coverTurn = null;
 let pageFlight = null;
+const desktopPageBudget = createPageBudget();
+const mobilePageBudget = createPageBudget();
 let pageTurnCleanup = null;
 let pageTurnInterrupt = null;
 let pendingPageTurn = null;
@@ -4335,13 +4337,16 @@ function renderWithPageTurn(renderFn, options = {}) {
     const restoreSource = sourcePosition && rememberTurningPage(sourcePosition);
     const chapters = !mobile ? prepareChapterTabs(refs.spine, paper.from, paper.to) : null;
     if (!mobile) ribbonBinding?.begin();
+    const budget = mobile ? mobilePageBudget : desktopPageBudget;
     const mount = mobile ? mountMobileTurn : mountDesktopTurn;
     const surface = mount(refs, renderFn, { paper, backwards, pixelRatio, overlap, held: Boolean(preview),
-        previousYearScroll: getYearBookmarksScrollLeft(), getYearBookmarksScrollLeft, stripCount: getPageCurlStripCount });
+        previousYearScroll: getYearBookmarksScrollLeft(), getYearBookmarksScrollLeft,
+        stripCount: width => Math.min(budget.limit, getPageCurlStripCount(width)) });
     if (!mobile) setBookSection(refs.spread.parentElement, paper.from);
 
     let playback = createTurnPlayback(clearPageTurn);
     let track, duration, reversed;
+    let preparationMs = 0;
     let returning = false;
     if (restoreSource) pageFlight = {
         sourceHash, targetHash: options.targetHash, redirect,
@@ -4350,6 +4355,7 @@ function renderWithPageTurn(renderFn, options = {}) {
     };
     pageTurnCleanup = landed => {
         pageFlight = null;
+        if (landed && !returning && preparationMs) budget.record(surface.geometry.count, preparationMs);
         if (preview) {
             decide(false);
             bookDrag.cancel();
@@ -4381,6 +4387,8 @@ function renderWithPageTurn(renderFn, options = {}) {
     }
 
     function play(initial, phase, displayed) {
+        // 只测自动翻页的首次投影，排除等待图片、手持停留和复用曲面的折返。
+        const preparationStart = performance.now();
         // 手机沿同一左侧装订边展开新页。首次返回反放原曲面，接手后按实际角度与速度正向积分。
         reversed = mobile && backwards && !initial;
         const returnToStart = Boolean(initial) && (mobile && backwards ? !returning : returning);
@@ -4400,6 +4408,7 @@ function renderWithPageTurn(renderFn, options = {}) {
             ribbonBinding?.join({ track, from: paper.from, to: paper.to, backwards }, timing, animations, phase);
         }
         playback.prepare(() => {
+            if (!initial) preparationMs = performance.now() - preparationStart;
             startPageTurn(playback, duration);
             surface.reveal();
         }, Boolean(initial));

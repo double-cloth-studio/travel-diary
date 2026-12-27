@@ -93,3 +93,23 @@ export function createTurnPlayback(onAbort) {
 
     return { animations, run, wait, next, prepare, play, hurry, stop };
 }
+
+// 单位为毫秒。以资源就绪到首次可播放的耗时为准，包含求解、生成纸带和两次绘制回调。
+// 降档后需明显快于门槛才恢复。每次只变一级，手机连续纸面和桌面双页各自计数。
+export function createPageBudget() {
+    let limit = 24;
+    let slow = 0, fast = 0;
+    return {
+        get limit() { return limit; },
+        record(count, elapsed) {
+            if (![12, 18, 24].includes(count) || !Number.isFinite(elapsed) || elapsed <= 0) return;
+            slow = elapsed >= 85 && count > 12 ? slow + 1 : 0;
+            // 12 升到 18 条时条带数增加一半。按条数估算，55ms 升档后仍略低于 85ms。
+            fast = elapsed <= 55 && count === limit && count < 24 ? fast + 1 : 0;
+            if (slow >= 2 || fast >= 5) {
+                limit = slow ? count - 6 : count + 6;
+                slow = fast = 0;
+            }
+        }
+    };
+}

@@ -1,6 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTurnPlayback } from '../js/book-motion.mjs';
+import { createPageBudget, createTurnPlayback } from '../js/book-motion.mjs';
+
+test('纸带精度按连续采样调整，慢两次降一级，恢复必须连续五次满足更快的门槛', () => {
+    const desktop = createPageBudget();
+    const phone = createPageBudget();
+    const sample = (...times) => times.forEach(ms => desktop.record(desktop.limit, ms));
+    desktop.record(13, 150);
+    desktop.record(13, 150);
+    sample(85, 84, 98);
+    assert.equal(desktop.limit, 24, '偶发慢帧保持精度');
+    sample(85);
+    assert.equal(desktop.limit, 18);
+    sample(142, 100);
+    assert.equal(desktop.limit, 12);
+    sample(130, 97, 150, Infinity, NaN, 0, -1);
+    assert.equal(desktop.limit, 12, '退化时钟与极慢样本不突破下界');
+    sample(55, 40, 36, 41, 56, 54, 50, 42, 38);
+    assert.equal(desktop.limit, 12, '靠近恢复阈值来回波动时保持原档');
+    sample(55);
+    assert.equal(desktop.limit, 18);
+    sample(30, 24, 20, 40, 42);
+    assert.equal(desktop.limit, 24);
+    phone.record(18, 140);
+    phone.record(18, 172);
+    assert.equal(phone.limit, 12, '窄屏从实际采用的十八条开始降档');
+    assert.equal(desktop.limit, 24, '两种布局的测量互不干扰');
+});
 
 function driver(t) {
     t.mock.timers.enable({ apis: ['setTimeout'] });
