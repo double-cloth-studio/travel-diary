@@ -54,6 +54,7 @@ function rememberPreview(key, blob) {
 
 export function clearMediaPreviewCache() {
     cacheGeneration++;
+    for (const request of pending.values()) request.controller?.abort();
     pending.clear();
     pendingReads.clear();
     for (const blob of previews.values()) {
@@ -327,32 +328,34 @@ function requirePreview(isNeeded) {
     if (!isNeeded()) throw new DOMException('预览已离开可见区域', 'AbortError');
 }
 
-async function browserPreview(source, kind, isNeeded) {
+async function browserPreview(source, kind, isNeeded, signal) {
     let cache;
-    try { if (globalThis.caches) cache = await caches.open(CACHE_NAME); }
-    catch { /* 缓存禁用时仍显示本次生成的缩略图。 */ }
+    // Cache API 不接受取消信号。窗口关闭后立即腾出生成名额，迟到的读取不再触发原件解码。
+    try { if (globalThis.caches) cache = await waitForPreview(caches.open(CACHE_NAME), signal); }
+    catch { signal?.throwIfAborted(); /* 缓存禁用时仍显示本次生成的缩略图。 */ }
     const cacheKey = new URL(`.cache/media-previews/recycle/${encodeURIComponent(source)}.jpg`, document.baseURI);
     requirePreview(isNeeded);
     // 回收站 URL 含不可变的项目 ID 与归档路径，无需读取原文件验证版本。
     try {
-        const cached = await cache?.match(cacheKey.href);
-        if (cached) return await cached.blob();
-    } catch { /* 缓存被清理或读取失败时，从原件恢复预览。 */ }
+        const cached = cache && await waitForPreview(cache.match(cacheKey.href), signal);
+        if (cached) return await waitForPreview(cached.blob(), signal);
+    } catch { signal?.throwIfAborted(); /* 缓存被清理或读取失败时，从原件恢复预览。 */ }
     // 回收站尚未缓存时，才读取原文件生成缩略图。
     requirePreview(isNeeded);
-    const blob = await createMediaPreview(source, kind);
-    try { await cache?.put(cacheKey.href, new Response(blob, { headers: { 'Content-Type': 'image/jpeg' } })); }
-    catch { /* 浏览器配额不足时不阻断阅读。 */ }
+    const blob = await createMediaPreview(source, kind, { signal });
+    try {
+        if (cache) await waitForPreview(cache.put(cacheKey.href, new Response(blob, { headers: { 'Content-Type': 'image/jpeg' } })), signal);
+    } catch { signal?.throwIfAborted(); /* 浏览器配额不足时不阻断阅读。 */ }
     return blob;
 }
 
-async function getPreview(source, kind, isNeeded) {
+async function getPreview(source, kind, isNeeded, signal) {
     const url = getMediaPreviewUrl(source);
     if (!url) {
         const target = new URL(source, document.baseURI);
         if (target.origin !== new URL(document.baseURI).origin || !target.pathname.endsWith('/api/travel-data')
             || target.searchParams.get('mode') !== 'recycle-file' || !target.searchParams.get('id') || !target.searchParams.get('path')) throw new Error('无效的媒体路径。');
-        return generatePreview(() => browserPreview(source, kind, isNeeded));
+        return generatePreview(() => browserPreview(source, kind, isNeeded, signal));
     }
     requirePreview(isNeeded);
     const cached = await readCachedPreview(source, kind, isNeeded);
@@ -360,12 +363,13 @@ async function getPreview(source, kind, isNeeded) {
     return generatePreview(async () => {
         requirePreview(isNeeded);
         // 仅真正可见且缓存缺失的媒体进入后台生成或原图解码队列。
-        const response = await fetch(url, { cache: 'no-cache', signal: AbortSignal.timeout(20000) });
+        const timeout = AbortSignal.timeout(20000);
+        const response = await fetch(url, { cache: 'no-cache', signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
         if (response.status === 200 && response.headers.get('content-type')?.startsWith('image/jpeg')) return response.blob();
         await response.body?.cancel();
         if (response.status !== 204) throw new Error('无法读取预览缓存。');
         requirePreview(isNeeded);
-        const blob = await createMediaPreview(source, kind);
+        const blob = await createMediaPreview(source, kind, { signal });
         try { await putPreview(url, blob, response.headers.get('etag')); }
         catch (error) {
             if (error.status === 409) throw error;
@@ -375,7 +379,8 @@ async function getPreview(source, kind, isNeeded) {
     });
 }
 
-export async function getMediaPreviewBlob(source, kind, isNeeded = () => true) {
+export async function getMediaPreviewBlob(source, kind, isNeeded = () => true, signal) {
+    signal?.throwIfAborted();
     const key = `${kind}:${source}`;
     if (previews.has(key)) {
         const blob = previews.get(key);
@@ -386,19 +391,33 @@ export async function getMediaPreviewBlob(source, kind, isNeeded = () => true) {
     let request = pending.get(key);
     if (!request) {
         const generation = cacheGeneration;
-        request = { consumers: new Set([isNeeded]) };
+        request = { consumers: new Set(), controller: signal && new AbortController() };
         pending.set(key, request);
         request.promise = (async () => {
             // 同一轮挂载的重复附件先登记使用者，再决定是否仍需读取。
             await Promise.resolve();
-            const isNeeded = () => generation === cacheGeneration && [...request.consumers].some(needed => needed());
-            requirePreview(isNeeded);
-            const blob = await getPreview(source, kind, isNeeded);
+            const needed = () => generation === cacheGeneration && [...request.consumers].some(check => check());
+            requirePreview(needed);
+            const blob = await getPreview(source, kind, needed, request.controller?.signal);
             if (pending.get(key) === request) return rememberPreview(key, blob);
             return previews.get(key) ?? blob;
         })().finally(() => { if (pending.get(key) === request) pending.delete(key); });
-    } else request.consumers.add(isNeeded);
-    return request.promise;
+    }
+    // 虚拟行离屏后仍可共享正在读取的缓存。对话框销毁则明确退出，每个窗口独立计数。
+    const consumer = signal ? () => !signal.aborted && isNeeded() : isNeeded;
+    request.consumers.add(consumer);
+    if (!signal) return request.promise;
+    const release = () => {
+        if (!request.consumers.delete(consumer) || request.consumers.size || pending.get(key) !== request) return;
+        pending.delete(key);
+        request.controller?.abort();
+    };
+    signal.addEventListener('abort', release, { once: true });
+    try { return await waitForPreview(request.promise, signal); }
+    finally {
+        signal.removeEventListener('abort', release);
+        release();
+    }
 }
 
 // 已在本机压缩的待上传文件可直接补齐服务器缓存，不重新读取远端原文件。

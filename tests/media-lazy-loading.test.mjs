@@ -587,3 +587,73 @@ test('大量慢预读不会占满可见图片的缓存读取名额', async t => 
     finish.forEach(done => done());
     await Promise.all(warming);
 });
+
+test('共享回收预览仅在最后一位使用者离开时停止解码，重开不复用已取消任务', async t => {
+    const readers = [];
+    const preview = await previewModule(t, {
+        caches: undefined,
+        document: {
+            baseURI: 'https://example.test/',
+            createElement(tag) {
+                if (tag === 'canvas') return {
+                    getContext() { return { drawImage() {}, fillRect() {} }; },
+                    toBlob(ready) { ready(new Blob(['预览'])); }
+                };
+                const image = { naturalWidth: 640, naturalHeight: 480, removeAttribute() { this.released = true; } };
+                readers.push(image);
+                return image;
+            }
+        }
+    });
+    const src = 'api/travel-data?mode=recycle-file&id=sample&path=data%2Fphotos%2Fexample.jpg';
+    const first = new AbortController();
+    const second = new AbortController();
+    const visible = () => true;
+    const request = signal => preview.getMediaPreviewBlob(src, 'image', visible, signal);
+    const a = request(first.signal).catch(error => error.name);
+    const b = request(second.signal).catch(error => error.name);
+    await tick();
+    assert.equal(readers.length, 1);
+    first.abort();
+    await tick();
+    assert.ok(!readers[0].released);
+    second.abort();
+    await tick();
+    const stopped = readers[0].released;
+    if (!stopped) readers[0].onload();
+    assert.equal(stopped, true);
+    assert.deepEqual(await Promise.all([a, b]), ['AbortError', 'AbortError']);
+    await assert.rejects(request(first.signal), { name: 'AbortError' });
+    const retry = request();
+    await tick();
+    assert.equal(readers.length, 2);
+    readers[1].onload();
+    const blob = await retry;
+    assert.equal(await blob.text(), '预览');
+    assert.equal(await request(), blob);
+    assert.equal(readers.length, 2);
+});
+
+test('关闭卡在浏览器缓存读取的回收预览后，两条生成队列立刻可用', async t => {
+    const blocked = [];
+    let stalled = true;
+    const preview = await previewModule(t, {
+        caches: { open() {
+            if (stalled) return new Promise(resolve => blocked.push(resolve));
+            return Promise.resolve({ match: async () => ({ blob: async () => new Blob(['thumbnail']) }) });
+        } },
+        document: { baseURI: 'https://example.test/' }
+    });
+    const controller = new AbortController();
+    const request = id => preview.getMediaPreviewBlob(`api/travel-data?mode=recycle-file&id=${id}&path=image.jpg`, 'image', undefined, controller.signal);
+    const cancelled = Promise.all([request(1), request(2)].map(task => task.catch(error => error.name)));
+    await tick();
+    assert.equal(blocked.length, 2);
+    controller.abort();
+    stalled = false;
+    const next = preview.getMediaPreviewBlob('api/travel-data?mode=recycle-file&id=3&path=image.jpg', 'image');
+    const ready = await Promise.race([next, tick().then(() => null)]);
+    for (const resolve of blocked) resolve({ match: async () => imageResponse() });
+    assert.deepEqual(await cancelled, ['AbortError', 'AbortError']);
+    assert.equal(ready?.size, 9);
+});

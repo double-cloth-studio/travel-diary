@@ -114,7 +114,7 @@ export function createContentPreviewScope() {
                         // 本地文件直接压缩，远端预览复用统一缓存，缺失时只生成一次。
                         const preview = blob
                             ? await createMediaPreview(blob, kind, { signal: controller.signal })
-                            : await getMediaPreviewBlob(src, kind, () => !disposed && isMediaPreviewVisible(link));
+                            : await getMediaPreviewBlob(src, kind, () => isMediaPreviewVisible(link), controller.signal);
                         if (disposed || !link.isConnected) return;
                         const image = document.createElement('img');
                         image.alt = '';
