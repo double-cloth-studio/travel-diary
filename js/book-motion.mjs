@@ -49,8 +49,30 @@ export function createTurnPlayback(onAbort) {
         frame = requestAnimationFrame(time => run(() => work(time)));
     }
 
+    // 图层在挂好首帧之后才开始栅格化。高刷新率下前几次回调可能都排在同一次提交之前。
+    // 同时检查实际间隔和回调迟到量，避免图形线程刚恢复时用积压的时间戳误判为已稳定。
+    function waitForCover(start, mobile) {
+        const begin = performance.now();
+        const limit = mobile ? 240 : 900;
+        let last, stable = 0, span = 0;
+        function check(time) {
+            const now = Math.max(time, performance.now());
+            const gap = now - last;
+            if (gap > 0 && gap < 34 && now - time < 34) {
+                stable++;
+                span += gap;
+            } else {
+                stable = span = 0;
+            }
+            last = now;
+            if (stable >= 5 || (stable >= 2 && (mobile || span >= 30)) || now - begin >= limit) start();
+            else next(check);
+        }
+        next(check);
+    }
+
     // 留出一次完整的绘制机会。暂停、首次栅格化、播放中断都走同一条异常路径。
-    function prepare(start, resume = false, mesh = false) {
+    function prepare(start, resume = false, surface = 'paper') {
         for (const animation of animations) {
             animation.oncancel = abort;
             animation.pause();
@@ -58,7 +80,8 @@ export function createTurnPlayback(onAbort) {
         }
         // Windows 上绘制缓冲会晚于普通图层提交一帧。在首幅曲面送入合成器后再启动时钟。
         if (resume) start();
-        else next(() => next(mesh ? () => next(start) : start));
+        else if (surface === 'cover' || surface === 'mobile-cover') waitForCover(start, surface === 'mobile-cover');
+        else next(() => next(surface === 'mesh' ? () => next(start) : start));
     }
 
     function play(milliseconds, finish) {

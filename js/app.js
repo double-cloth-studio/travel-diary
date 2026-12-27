@@ -67,7 +67,6 @@ const PAGE_TURN_INTERRUPT_MS = 160;
 const BOOK_COVER_TURN_MS = 1180;
 const MOBILE_BOOK_COVER_OPEN_MS = 1040;
 const MOBILE_BOOK_COVER_CLOSE_MS = 920;
-const MOBILE_BOOK_COVER_PAINT_WAIT_MS = 240;
 const SEARCH_UPDATE_DELAY_MS = 180;
 const LEDGER_BLOCK_SIZE = 64;
 const ledgerRowsByList = new WeakMap();
@@ -4110,8 +4109,8 @@ function renderWithBookCover(renderFn, mode, position = bookPosition('preface'),
     overlay.setAttribute('aria-hidden', 'true');
     const backdrop = document.createElement('div');
     backdrop.className = 'book-transition-backdrop';
-    const backdropBackground = mobile
-        ? (closing ? null : getComputedStyle(refs.spread.parentElement)) : getComputedStyle(document.body);
+    // 桌面背景从头到尾由 body 绘制。只有手机会从木桌切换到铺满视口的纸面。
+    const backdropBackground = mobile && !closing ? getComputedStyle(refs.spread.parentElement) : null;
     if (backdropBackground?.background) {
         backdrop.style.background = backdropBackground.background;
         backdrop.style.backgroundBlendMode = backdropBackground.backgroundBlendMode;
@@ -4132,6 +4131,12 @@ function renderWithBookCover(renderFn, mode, position = bookPosition('preface'),
     // 动画期间会隐藏封面并锁定书本，先释放内部焦点，落页后再聚焦目标页面。
     if (refs.shell.contains?.(document.activeElement)) document.activeElement?.blur();
     refs.shell.inert = true;
+    // 两份纸面只显示一份。合书要等到内衬可见才让出阅读区，准备期间仍保留原画面。
+    function showCoverScene() {
+        if (!mobile) refs.shell.classList.add('book-under-cover');
+        overlay.style.visibility = '';
+    }
+    if (!closing) showCoverScene();
     coverTurn = {
         readingHash, redirect,
         get held() { return Boolean(preview); },
@@ -4150,6 +4155,7 @@ function renderWithBookCover(renderFn, mode, position = bookPosition('preface'),
         if (closing) renderFn();
         ribbonBinding?.end(landed);
         overlay.remove();
+        refs.shell.classList.remove('book-under-cover');
         refs.shell.inert = shellWasInert;
         refs.closedBookCover?.removeAttribute('aria-hidden');
         focusTarget();
@@ -4225,7 +4231,7 @@ function renderWithBookCover(renderFn, mode, position = bookPosition('preface'),
                     play(solve(state), 0);
                 }
             });
-            overlay.style.visibility = '';
+            showCoverScene();
         } else play(motion);
     }
 
@@ -4239,8 +4245,9 @@ function renderWithBookCover(renderFn, mode, position = bookPosition('preface'),
         }
         chapters?.join(track, timing, animations, phase);
         ribbonBinding?.join({ track, cover: true, from: 0, to: position }, timing, animations, phase);
-        playback.prepare(() => playback.play(track.duration, () => clearPageTurn({ landed: true })), phase !== undefined);
-        overlay.style.visibility = '';
+        playback.prepare(() => playback.play(track.duration, () => clearPageTurn({ landed: true })),
+            phase !== undefined, mobile ? 'mobile-cover' : 'cover');
+        showCoverScene();
     }
 
     // 开书先铺好真实正文，合书最后才收起。折返时保留这一份正文和全部已绘制的表面。
@@ -4260,25 +4267,10 @@ function renderWithBookCover(renderFn, mode, position = bookPosition('preface'),
         playback.run(() => play(solve(initial), phase));
     }
 
-    // 新书页先在封面后完成首帧绘制，深链接合书也需等到封皮和桌面完成解码。
-    let lastFrame = 0;
-    let stableFrames = 0;
-    const started = performance.now();
-    const awaitPaint = time => {
-        stableFrames = lastFrame && time - lastFrame < 34 ? stableFrames + 1 : 0;
-        lastFrame = time;
-        const maximumPaintWait = mobile ? MOBILE_BOOK_COVER_PAINT_WAIT_MS : 900;
-        const requiredStableFrames = mobile ? 2 : 3;
-        // 资源就绪且连续几帧稳定即可抬起，避免高刷新率设备重复打开时仍要空等。
-        if (stableFrames >= requiredStableFrames || time - started >= maximumPaintWait) {
-            startTurn();
-        } else {
-            playback.next(awaitPaint);
-        }
-    };
+    // 资源齐备后先挂好整本书。首帧等待集中在播放控制器，合书和开书共用。
     const unclasp = preview && !closing && liftClasp(parts, coverBounds, position, mobile, playback, startTurn);
     playback.wait(ready => waitForPageTurnAssets([refs.leftPage, refs.rightPage, cover, backdrop], ready),
-        unclasp || (() => playback.next(closing ? () => startTurn() : awaitPaint)));
+        unclasp || (() => playback.next(() => startTurn())));
 }
 
 // 普通链接、页角快捷键和历史导航共用页面里的排列顺序。行程键本身没有时间含义。
@@ -4417,7 +4409,7 @@ function renderWithPageTurn(renderFn, options = {}) {
             startPageTurn(playback, duration);
             surface.reveal();
             if (surface.draw) playback.follow(surface.draw, reversed);
-        }, Boolean(initial), Boolean(surface.draw));
+        }, Boolean(initial), surface.draw ? 'mesh' : 'paper');
     }
 
     function redirect(back) {

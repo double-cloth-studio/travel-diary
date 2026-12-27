@@ -2648,15 +2648,22 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     assert.equal(renders, 0, '合书开始时不能清空当前正文');
     assert.equal([...nodes].some(node => node.className === 'book-transition-overlay'), true);
     assert.equal(animations.length, 0, '书页仍可见时尚未开始合书');
+    assert.equal(shell.classList.values.has('book-under-cover'), false, '等待资源时仍保留阅读画面');
+    assert.equal([...nodes].findLast(node => node.className === 'book-transition-backdrop').style.background,
+        undefined, '桌面端共用 body 的桌面，不再拷贝整屏背景');
     frames.shift()();
     const moving = name => animations.findLast(a => a.target.className === 'book-transition-' + name);
+    assert.ok(shell.classList.values.has('book-under-cover'), '内衬准备好才交接');
     const parts = animations.length;
     const present = () => {
         const current = animations.slice(-parts);
         assert.ok(current.every(a => a.state === 'paused' && a.currentTime === 0));
-        frames.shift()();
-        assert.ok(current.every(a => a.state === 'paused'), '保留首帧的绘制机会');
-        frames.shift()();
+        const start = performance.now();
+        for (const step of mobile ? [0, 6] : [0, 6, 12, 18, 24]) {
+            frames.shift()(start + step);
+            assert.ok(current.every(a => a.state === 'paused'), '等待完整书壳的首帧');
+        }
+        frames.shift()(start + (mobile ? 12 : 30));
         assert.ok(current.every(a => a.state === 'running'));
     };
     present();
@@ -2692,6 +2699,7 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     assert.equal(renders, 1);
     assert.equal(closedBookCover.focused, true);
     assert.equal(closedBookCover.attributes.has('aria-hidden'), false);
+    assert.equal(shell.classList.values.has('book-under-cover'), false, '交还真实封面');
     assert.equal([...nodes].some(node => node.className === 'book-transition-overlay'), false);
 
     app.renderWithBookCover(() => { renders += 1; }, 'closing');
@@ -2699,6 +2707,7 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     frames.shift()();
     t.mock.timers.tick(1200);
     assert.equal(renders, 2, '取消首帧或调整视口不得重复提交目标画面');
+    assert.equal(shell.classList.values.has('book-under-cover'), false, '取消首帧仍能看到正文');
     assert.equal(animations.every(animation => animation.cancelled), true);
 
     reduced = true;
@@ -2721,6 +2730,7 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     assert.equal(renders, 4, '开书时立即在静态封面下绘制新页');
     const mobileOverlay = [...nodes].find(node => node.className === 'book-transition-overlay');
     assert.ok(mobileOverlay);
+    assert.equal(shell.classList.values.has('book-under-cover'), false, '手机沿用独立画布');
     const mobileCase = [...nodes].findLast(node => node.className === 'book-transition-scene').style;
     assert.equal(mobileCase.width, '314px', '无法测量时仍为合书布签和书背预留足够空间');
     assert.ok(Math.abs(parseFloat(mobileCase.height) * .71 - 314) < .01, '保持原始山景比例');
@@ -2736,7 +2746,7 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     assert.ok(opened.every((a, i) => !i || a >= opened[i - 1]));
     assert.ok(opened.findIndex(a => a > 0) > 4, '先揭扣再抬起封板');
     assert.ok(!moving('backdrop') && !moving('overlay'), '背景贯穿全过程，不依靠整屏淡出交接');
-    const mobileBackdrop = [...nodes].find(node => node.className === 'book-transition-backdrop');
+    const mobileBackdrop = [...nodes].findLast(node => node.className === 'book-transition-backdrop');
     assert.equal(mobileBackdrop.style.background, '#eee', '手机动画应复用封面画布背景');
     t.mock.timers.tick(1039);
     assert.equal([...nodes].some(node => node.className === 'book-transition-overlay'), true);
@@ -2770,12 +2780,16 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
 
     globalThis.document.fonts = undefined;
     app.renderWithBookCover(() => {}, 'opening');
+    frames.shift()();
+    assert.equal(animations.length, animationCount + 2 * parts, '先将全套书壳和内衬放在初始位置');
     const start = performance.now();
-    for (const time of [0, 35, 39]) frames.shift()(start + time);
-    assert.equal(animations.length, animationCount + parts, '慢帧后需重新累计稳定帧');
-    frames.shift()(start + 43);
-    assert.equal(animations.length, animationCount + 2 * parts, '资源齐全且手机连续两帧稳定即开始');
-    present();
+    const firstFrame = animations.slice(-parts);
+    for (const time of [0, 4, 39, 43]) {
+        frames.shift()(start + time);
+        assert.ok(firstFrame.every(a => a.state === 'paused' && a.currentTime === 0), '慢帧后需重新累计稳定帧');
+    }
+    frames.shift()(start + 47);
+    assert.ok(firstFrame.every(a => a.state === 'running'), '资源齐全且手机连续两帧稳定即开始');
     app.clearPageTurn();
 
     globalThis.document.fonts = { ready: new Promise(resolve => { finishFonts = resolve; }) };
@@ -2854,13 +2868,14 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     app.renderWithBookCover(() => { renders++; }, 'closing');
     frames.shift()();
     animations[startCount + 2].play = () => { throw new DOMException('播放被拒绝', 'NotSupportedError'); };
-    frames.shift()();
-    frames.shift()();
+    const failedAt = performance.now();
+    for (const time of [0, 6, 12]) frames.shift()(failedAt + time);
     assert.equal(renders, beforeClose + 2);
     assert.equal(shell.inert, false);
     assert.ok(animations.slice(startCount).every(a => a.cancelled));
     assert.ok(![...nodes].some(node => node.className === 'book-transition-overlay'));
     assert.equal(closedBookCover.attributes.has('aria-hidden'), false);
+    assert.equal(shell.classList.values.has('book-under-cover'), false, '交还真实封面');
     t.mock.timers.tick(5000);
     assert.equal(renders, beforeClose + 2, '播放失败后不能再次提交');
 });

@@ -63,7 +63,11 @@
 .book-transition-backdrop {
     position: absolute;
     inset: 0;
-    background: var(--desk);
+}
+/* 在同一帧交接，真实书页保留布局与图片解码资格，不参与绘制或淡出。 */
+.journal-shell.book-under-cover { opacity: 0; }
+@media (max-width: 760px) {
+    .book-transition-backdrop { background: var(--desk); }
 }
 
 .book-transition-scene,
