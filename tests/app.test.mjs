@@ -125,7 +125,8 @@ export function stubReadingRoutes() {
     const originals = { renderLedger, renderCover, renderPreface, renderEntryRoute, renderEntryPhotosRoute,
         renderWithPageTurn, clearPageTurn, restoreFocus,
         restoreReadingScrollPosition, travelModel, activeRoute, renderedPageHash, lastReadingHash,
-        shell: refs.shell, spine: refs.spine, lastLedgerView, pageTurnCleanup, pendingPageTurn, pendingPageFocus };
+        shell: refs.shell, spine: refs.spine, lastLedgerView, pageTurnCleanup, pendingPageTurn, pendingPageFocus,
+        closedBookReadingContext };
     const calls = [];
     const turns = [];
     let deferred = false;
@@ -165,12 +166,15 @@ export function stubReadingRoutes() {
         moving: () => { pageTurnCleanup = () => {}; },
         queue: () => { pendingPageTurn = { renderFn: () => calls.push('queued') }; },
         queued: () => Boolean(pendingPageTurn),
+        turnDirection: () => pendingPageTurn?.options.direction,
+        closed: () => closedBookReadingContext,
         invalidate: () => { renderedPageHash = ''; },
         restore() {
             ({ renderLedger, renderCover, renderPreface, renderEntryRoute, renderEntryPhotosRoute,
                 renderWithPageTurn, clearPageTurn, restoreFocus,
                 restoreReadingScrollPosition, travelModel, activeRoute, renderedPageHash,
-                lastReadingHash, lastLedgerView, pageTurnCleanup, pendingPageTurn, pendingPageFocus } = originals);
+                lastReadingHash, lastLedgerView, pageTurnCleanup, pendingPageTurn, pendingPageFocus,
+                closedBookReadingContext } = originals);
             refs.shell = originals.shell;
             refs.spine = originals.spine;
         }
@@ -1872,6 +1876,24 @@ async function checkPageReversal({ animations, spread, mobile, tick }) {
         assert.equal(globalThis.window.scrollY, 1209);
         assert.ok(animations.slice(start).every(item => item.cancelled));
         assert.equal(spread.inert === true, false);
+
+        // 折返未落地时合书，底层 DOM 仍是刚才撤销的页面。合书和再开都应以原页为准。
+        const next = animations.length;
+        scenario.render(app.parseRoute('#entry?id=a'));
+        animations[next].currentTime = animations[next].timing.duration * .42;
+        globalThis.window.scrollY = 0;
+        scenario.render(source);
+        scenario.render(app.parseRoute('#archive'));
+        assert.equal(scenario.turnDirection(), 'forward', '归档在原页之后，被撤销的日记之前');
+        scenario.render(app.parseRoute('#cover'), { animate: false });
+        assert.equal(scenario.queued(), false);
+        assert.equal(scenario.closed().hash, app.serializeRoute(source), '合书保存折返目标');
+        assert.equal(scenario.closed().windowY, 1209);
+        assert.ok(animations.slice(next).every(item => item.cancelled));
+        globalThis.window.scrollY = 0;
+        scenario.render(source, { animate: false });
+        assert.equal(globalThis.window.scrollY, 1209);
+        assert.equal(scenario.calls.at(-1), source.name);
     } finally {
         app.clearPageTurn();
         scenario.restore();

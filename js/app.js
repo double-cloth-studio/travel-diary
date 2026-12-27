@@ -955,7 +955,6 @@ function renderRoute(route, options = {}) {
     pendingEntryRetry?.abort();
     pendingEntryRetry = null;
     if (photoViewerState) closePhotoViewerDialog();
-    const previousRoute = activeRoute;
     const targetHash = serializeRoute(route);
     // 同一叠纸可直接折返。显示在下面的语义页保留到落稳，只有第三个目标才需要排队。
     if (pageFlight && options.animate !== false && !prefersReducedMotion()
@@ -975,25 +974,29 @@ function renderRoute(route, options = {}) {
         if (pendingPageFocus) pendingPageFocus.route = route;
         return;
     }
+    // 折返落稳前，真实 DOM 仍铺着被撤销的那一页。合书、跳章或进入详情必须从落点出发。
+    const landing = pageFlight?.returnPosition;
+    const fromHash = landing?.hash || renderedPageHash;
+    const previousRoute = pageFlight && pendingPageTurn ? parseRoute(fromHash) : activeRoute;
     const fromIndex = ['ledger', 'archive'].includes(previousRoute?.name);
     const fromDetail = ['trip', 'place'].includes(previousRoute?.name);
     const toDetail = ['trip', 'place'].includes(route.name);
     if (fromIndex && toDetail) {
-        indexPosition = captureReadingPosition();
+        indexPosition = landing || captureReadingPosition();
     } else if (toDetail && !fromDetail && previousRoute?.name !== 'cover'
         && targetHash !== lastReadingHash && targetHash !== albumPosition?.hash) {
         indexPosition = null;
     }
     if (route.name === 'photos' && previousRoute && previousRoute.name !== 'cover' && previousRoute.name !== 'photos') {
-        albumPosition = captureReadingPosition();
+        albumPosition = landing || captureReadingPosition();
     }
     const returnPosition = fromDetail && targetHash === indexPosition?.hash ? indexPosition
         : previousRoute?.name === 'photos' && targetHash === albumPosition?.hash ? albumPosition : null;
     const shouldRestoreReadingScroll = isReturningToReadingBackground(previousRoute, route);
     if (route.name === 'cover' && previousRoute?.name !== 'cover'
-        && renderedPageHash && renderedPageHash !== '#cover') {
+        && fromHash && fromHash !== '#cover') {
         // 合书位置独立于详情页的返回目录，避免覆盖原有阅读上下文。
-        closedBookReadingContext = captureReadingPosition();
+        closedBookReadingContext = landing || captureReadingPosition();
     }
     const reopeningPosition = previousRoute?.name === 'cover'
         && targetHash === closedBookReadingContext?.hash
@@ -1042,7 +1045,7 @@ function renderRoute(route, options = {}) {
     const shouldAnimate = options.animate !== false && !options.initial && !isSameChapter;
     if (crossesCover && shouldAnimate) {
         const closing = route.name === 'cover';
-        const readingHash = closing ? renderedPageHash : targetHash;
+        const readingHash = closing ? fromHash : targetHash;
         renderWithBookCover(render, closing ? 'closing' : 'opening',
             closing ? physicalPosition(parseRoute(readingHash)) : position, readingHash, options.preview);
         return;
@@ -1052,7 +1055,7 @@ function renderRoute(route, options = {}) {
         preview: options.preview,
         targetHash,
         position,
-        direction: options.direction || getTurnDirection(renderedPageHash ? parseRoute(renderedPageHash) : previousRoute, route)
+        direction: options.direction || getTurnDirection(fromHash ? parseRoute(fromHash) : previousRoute, route)
     });
 }
 
@@ -1099,8 +1102,7 @@ function activeSearchState(input) {
 }
 
 // 反向时仍使用原来的两面纸。落回起点才恢复真实正文，不额外压入历史或启动一次新的翻页。
-function rememberTurningPage() {
-    const position = captureReadingPosition();
+function rememberTurningPage(position) {
     const route = parseRoute(position.hash);
     const opened = ['preface', 'photos'].includes(route.name)
         ? Array.from(refs.spread.querySelectorAll('details'), item => item.open) : null;
@@ -4329,7 +4331,8 @@ function renderWithPageTurn(renderFn, options = {}) {
     let preview = options.preview;
     const paper = createPaper({ grip: preview?.hand.grip, from: sourceHash ? physicalPosition(parseRoute(sourceHash)) : 0,
         to: options.position, backwards });
-    const restoreSource = options.targetHash && sourceHash && rememberTurningPage();
+    const sourcePosition = options.targetHash && sourceHash && captureReadingPosition();
+    const restoreSource = sourcePosition && rememberTurningPage(sourcePosition);
     const chapters = !mobile ? prepareChapterTabs(refs.spine, paper.from, paper.to) : null;
     if (!mobile) ribbonBinding?.begin();
     const mount = mobile ? mountMobileTurn : mountDesktopTurn;
@@ -4342,6 +4345,7 @@ function renderWithPageTurn(renderFn, options = {}) {
     let returning = false;
     if (restoreSource) pageFlight = {
         sourceHash, targetHash: options.targetHash, redirect,
+        get returnPosition() { return returning ? sourcePosition : null; },
         get held() { return Boolean(preview); }
     };
     pageTurnCleanup = landed => {
