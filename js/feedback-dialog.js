@@ -2,8 +2,7 @@ import { getMediaFileUrl } from './utils.js?v=2.1.159';
 import { createMediaFileLink } from './media-file-link.js?v=2.1.159';
 
 let feedbackDialog;
-let feedbackResolver;
-let feedbackTrigger;
+let finishFeedback;
 
 function getFeedbackDialog() {
     if (feedbackDialog) return feedbackDialog;
@@ -36,24 +35,18 @@ function getFeedbackDialog() {
         </div>`;
     document.body.append(feedbackDialog);
 
-    const finish = confirmed => {
-        if (!feedbackResolver) return;
-        const resolve = feedbackResolver;
-        feedbackResolver = null;
-        feedbackDialog.close();
-        if (feedbackTrigger?.isConnected) feedbackTrigger.focus({ preventScroll: true });
-        feedbackTrigger = null;
-        resolve(confirmed);
-    };
-
+    feedbackDialog.addEventListener('close', () => {
+        // 原生 close 事件可能晚于下一次打开，不能结算后来者。
+        if (!feedbackDialog.open) finishFeedback?.(false);
+    });
     feedbackDialog.addEventListener('cancel', event => {
         event.preventDefault();
-        finish(false);
+        finishFeedback?.(false);
     });
 
     feedbackDialog.addEventListener('click', event => {
-        if (event.target.closest('[data-feedback-cancel]')) finish(false);
-        if (event.target.closest('[data-feedback-confirm]')) finish(true);
+        if (event.target.closest('[data-feedback-cancel]')) finishFeedback?.(false);
+        if (event.target.closest('[data-feedback-confirm]')) finishFeedback?.(true);
     });
 
     feedbackDialog.addEventListener('keydown', event => {
@@ -65,10 +58,11 @@ function getFeedbackDialog() {
 
 function openFeedback(message, options = {}) {
     const dialog = getFeedbackDialog();
-    if (dialog.open || feedbackResolver) return Promise.resolve(false);
+    const { signal } = options;
+    if (dialog.open || finishFeedback || signal?.aborted) return Promise.resolve(false);
 
     const isConfirmation = Boolean(options.confirm);
-    feedbackTrigger = document.activeElement;
+    const trigger = document.activeElement;
     dialog.querySelector('[data-feedback-label]').textContent = options.label || '旅行档案';
     dialog.querySelector('[data-feedback-title]').textContent = options.title || (isConfirmation ? '请确认操作' : '操作提示');
     dialog.querySelector('[data-feedback-message]').textContent = message || '';
@@ -141,9 +135,26 @@ function openFeedback(message, options = {}) {
     dialog.classList.toggle('feedback-dialog-confirmation', isConfirmation);
     dialog.classList.toggle('feedback-dialog-danger', isConfirmation && options.danger !== false);
 
-    return new Promise(resolve => {
-        feedbackResolver = resolve;
-        dialog.showModal();
+    return new Promise((resolve, reject) => {
+        const cancel = () => finish(false);
+        function finish(confirmed) {
+            if (finishFeedback !== finish) return;
+            finishFeedback = null;
+            signal?.removeEventListener('abort', cancel);
+            fileList.textContent = '';
+            guide.textContent = '';
+            if (dialog.open) dialog.close();
+            if (!signal?.aborted && trigger?.isConnected) trigger.focus({ preventScroll: true });
+            resolve(confirmed && !signal?.aborted);
+        }
+        finishFeedback = finish;
+        signal?.addEventListener('abort', cancel, { once: true });
+        try { dialog.showModal(); }
+        catch (error) {
+            reject(error);
+            cancel();
+            return;
+        }
         if (hasSteps) {
             const title = dialog.querySelector('[data-feedback-title]');
             title.tabIndex = -1;

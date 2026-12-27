@@ -58,7 +58,7 @@ function transferFixture(t, records) {
             events: {}, value: '', classList: { toggle() {} }, setAttribute() {}, focus() {},
             showModal() { this.open = true; }, close() { this.open = false; },
             addEventListener(type, callback) { this.events[type] = callback; },
-            click(selector) { this.events.click({ target: { closest: key => key === selector } }); },
+            click(selector) { this.events.click({ preventDefault() {}, target: { closest: key => key === selector } }); },
             querySelectorAll() { return []; },
             querySelector(selector) {
                 if (!controls.has(selector)) controls.set(selector, element());
@@ -217,7 +217,45 @@ test('批量删除按勾选顺序发送原始记录快照，排除页面标题�
     dialog.click('[data-record-transfer-submit]');
     const confirmation = dialogs.at(-1);
     assert.equal(confirmation.open, true);
+    transfer.suspendDelete();
+    assert.equal(confirmation.open, false, '浏览器后退时撤销附属确认');
     confirmation.click('[data-feedback-confirm]');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(requests.every(request => request.options.method !== 'DELETE'));
+
+    await transfer.chooseDelete();
+    dialog.click('[data-record-transfer-submit]');
+    const fetch = globalThis.fetch;
+    let finish;
+    globalThis.fetch = async (...args) => {
+        const result = await fetch(...args);
+        await new Promise(resolve => { finish = resolve; });
+        return result;
+    };
+    confirmation.click('[data-feedback-confirm]');
+    await new Promise(resolve => setImmediate(resolve));
+    transfer.suspendDelete();
+    globalThis.fetch = fetch;
+    finish();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(requests.every(request => request.options.method !== 'DELETE'), '权限检查晚于后退时不能提交');
+
+    await transfer.chooseDelete();
+    dialog.click('[data-record-transfer-submit]');
+    assert.equal(confirmation.open, true);
+    globalThis.fetch = async (...args) => {
+        const result = await fetch(...args);
+        if (args[1].method === 'DELETE') await new Promise(resolve => { finish = resolve; });
+        return result;
+    };
+    confirmation.click('[data-feedback-confirm]');
+    await new Promise(resolve => setImmediate(resolve));
+    transfer.suspendDelete();
+    await transfer.chooseDelete();
+    assert.equal(dialog.open, true, '已提交时返回原页可查看回执');
+    assert.equal(dialog.querySelector('[data-record-transfer-submit]').disabled, true);
+    dialog.click('[data-record-transfer-submit]');
+    finish();
     await new Promise(resolve => setImmediate(resolve));
     const deletions = requests.filter(request => request.options.method === 'DELETE');
     assert.equal(deletions.length, 1);

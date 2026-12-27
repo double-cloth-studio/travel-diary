@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { loadBrowserModule } from './helpers/browser-modules.mjs';
 import { listenOnFetchSafePort } from './helpers/http.mjs';
 
-const { authenticateWriter, changeWriterPassword, initializeWriterPassword, probeWriterService } = await loadBrowserModule(new URL('../js/writer-capability.js', import.meta.url));
+const { authenticateWriter, changeWriterPassword, detectWriterCapability, initializeWriterPassword, probeWriterService } = await loadBrowserModule(new URL('../js/writer-capability.js', import.meta.url));
 const { verifyBackupPassword } = await loadBrowserModule(new URL('../js/backup-password.js', import.meta.url));
 
 test('清空回收站仅接受服务明确声明的支持状态', async t => {
@@ -235,4 +235,24 @@ test('认证响应体停滞同样受请求超时限制，服务恢复后可重�
     await assert.rejects(authenticateWriter('483920', 100), { code: 'WRITER_UNREACHABLE' });
     stalled = false;
     assert.equal((await authenticateWriter('483920')).token, 'restored');
+});
+
+test('离开管理窗口取消权限复核，迟到的有效响应也不签发本次写入能力', async t => {
+    const previous = { window: globalThis.window, fetch: globalThis.fetch };
+    t.after(() => Object.assign(globalThis, previous));
+    globalThis.window = { location: { href: 'http://localhost/' } };
+    const cancel = new AbortController();
+    let complete, signal;
+    globalThis.fetch = async (_url, options) => {
+        signal = options.signal;
+        return new Promise(resolve => { complete = resolve; });
+    };
+    const checking = detectWriterCapability(4000, cancel.signal);
+    assert.equal(signal.aborted, false);
+    cancel.abort();
+    assert.equal(signal.aborted, true);
+    complete(Response.json({ service: 'travel-diary-writer-v1', authenticated: true, token: 'fixture' }));
+    await assert.rejects(checking, { name: 'AbortError' });
+    globalThis.fetch = () => assert.fail('已取消的操作不探测服务');
+    await assert.rejects(probeWriterService(4000, cancel.signal), { name: 'AbortError' });
 });

@@ -38,10 +38,12 @@ function capabilityFrom(endpoint, result) {
     };
 }
 
-export async function probeWriterService(timeout = 4000) {
+export async function probeWriterService(timeout = 4000, signal) {
+    signal?.throwIfAborted();
+    const deadline = AbortSignal.timeout(timeout);
     const endpoint = new URL('api/travel-records', window.location.href);
     const { response, result } = await requestWriterJson(endpoint, {
-        cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(timeout)
+        cache: 'no-store', credentials: 'same-origin', signal: signal ? AbortSignal.any([signal, deadline]) : deadline
     }, '服务器写入服务暂时无法连接，请检查网络后重试。');
     if (result?.service !== WRITER_SERVICE) {
         throw writerError(
@@ -58,8 +60,9 @@ export async function probeWriterService(timeout = 4000) {
     return { ...capabilityFrom(endpoint, result), status: response.status };
 }
 
-export async function detectWriterCapability(timeout = 4000) {
-    const capability = await probeWriterService(timeout);
+export async function detectWriterCapability(timeout = 4000, signal) {
+    const capability = await probeWriterService(timeout, signal);
+    signal?.throwIfAborted();
     if (!capability.authenticated || !capability.token) {
         throw writerError('请输入访问口令后继续。', 'AUTH_REQUIRED');
     }

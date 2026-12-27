@@ -61,6 +61,7 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
     let importAuthorization;
     let importProgress;
     let deleteRecords = new Map();
+    let pendingDelete;
     let selectionSuspended = false;
     let returnFocus;
     let listScrollTop = 0;
@@ -418,6 +419,7 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
 
     function suspendSelection(expectedMode) {
         if (mode !== expectedMode || !dialog.open) return;
+        pendingDelete?.abort();
         selectionSuspended = true;
         listScrollTop = dialog.querySelector('[data-record-transfer-list]').scrollTop;
         dialogScrollTop = dialog.scrollTop;
@@ -425,14 +427,19 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
     }
 
     async function removeSelected() {
+        pendingDelete = new AbortController();
+        const { signal } = pendingDelete;
         setBusy(true);
         error('');
         try {
             const paths = [...selected];
             const hidden = paths.length - filteredRecords().filter(record => selected.has(record.desc_md)).length;
-            if (!await confirmFeedback(`将删除所选 ${paths.length} 篇日记${hidden ? `（含筛选外 ${hidden} 篇）` : ''}，正文与独有附件会存入回收站。`, { title: '删除所选日记？', confirmLabel: '移入回收站' })) return;
-            const capability = await detectWriterCapability();
+            if (!await confirmFeedback(`将删除所选 ${paths.length} 篇日记${hidden ? `（含筛选外 ${hidden} 篇）` : ''}，正文与独有附件会存入回收站。`, { title: '删除所选日记？', confirmLabel: '移入回收站', signal })) return;
+            const capability = await detectWriterCapability(undefined, signal);
+            if (signal.aborted || !dialog.open || !isDeleteActive()) return;
             if (!capability.batchDelete) throw new Error('请重启日记服务后使用批量删除。');
+            // 只撤销尚未提交的确认和复核。请求发出后保留原超时，继续接收真实结果。
+            pendingDelete = null;
             const response = await fetch(capability.endpoint, {
                 method: 'DELETE', credentials: 'same-origin', signal: AbortSignal.timeout(120000),
                 headers: { 'Content-Type': 'application/json', 'X-Travel-Token': capability.token },
@@ -445,8 +452,12 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
             status(`已将 ${paths.length} 篇日记移入回收站。`);
             try { await onImported(); }
             catch { status('日记已删除，页面刷新失败，请手动刷新。'); }
-        } catch (failure) { error(failure.message); }
-        finally { setBusy(false); }
+        } catch (failure) {
+            if (!signal.aborted) error(failure.message);
+        } finally {
+            pendingDelete = null;
+            setBusy(false);
+        }
     }
 
     function searchRecords() {
@@ -548,7 +559,8 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
         suspendDelete: () => suspendSelection('delete'),
         suspendExport: () => suspendSelection('export'),
         chooseDelete() {
-            if (busy || dialog.open) return;
+            // 已发送的删除仍在等回执。重新验证后只恢复同一份禁用列表，不再次提交。
+            if (dialog.open || busy && !(selectionSuspended && mode === 'delete')) return;
             return authorizeDelete();
         },
         chooseExport(paths) {

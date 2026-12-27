@@ -51,6 +51,7 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
     let report;
     let grouping = { groups: [], recordsByItem: new Map() };
     let busy = false;
+    let pendingAction;
     const search = bindManagementSearch(dialog, {
         clearButton: '[data-recycle-reset]', busy: () => busy, update: () => { if (report) render(); }
     });
@@ -476,7 +477,7 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
             if (isCurrent()) { syncPreview(item.id); syncControls(); }
         });
     }
-    async function request(payload) {
+    async function request(payload, signal) {
         busy = true;
         selected.clear();
         partSelections.clear();
@@ -487,7 +488,11 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
         try {
             // 等待已发送的只读预览结束，再执行写入或刷新。
             await previewQueue;
-            const capability = await detectWriterCapability();
+            const capability = await detectWriterCapability(undefined, signal);
+            if (payload && (signal.aborted || !dialog.open || !isActive())) {
+                notice('操作已取消，未提交回收站更改。');
+                return;
+            }
             clearSupported = capability.recycleClear;
             selectionSupported = capability.recycleSelection;
             purgeSelectionSupported = capability.recyclePurgeSelection;
@@ -496,6 +501,8 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
             if (payload?.action === 'restore-selected' && !selectionSupported) throw new Error('请重启日记服务以启用选择恢复。');
             if (payload?.action === 'purge-selected' && !purgeSelectionSupported) throw new Error('请重启日记服务以启用清除所选内容。');
             if (payload?.action === 'clear' && !clearSupported) throw new Error('服务尚未更新，请重启日记服务后再清空回收站。');
+            // 过了这条边界就只接收原请求的回执，不再把离开页面解释成撤销。
+            pendingAction = null;
             const response = await fetch(new URL('api/travel-data?mode=recycle-bin', window.location.href), {
                 credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(120000),
                 ...(payload ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Travel-Token': capability.token }, body: JSON.stringify({ ...payload, revision: report.revision }) } : {})
@@ -514,6 +521,10 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
                 catch { error('内容已恢复，页面刷新失败，请手动刷新。'); }
             }
         } catch (failure) {
+            if (signal?.aborted) {
+                notice('操作已取消，未提交回收站更改。');
+                return;
+            }
             stale = true;
             if (report) render();
             error(failure.name === 'TimeoutError' ? '读取回收站超时，请刷新后重试。' : failure instanceof TypeError ? '无法连接日记服务，请检查网络后刷新回收站。' : failure.message);
@@ -571,10 +582,21 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
         }
     });
     async function confirmAction(message, options, payload) {
+        const button = document.activeElement;
+        pendingAction = new AbortController();
+        const { signal } = pendingAction;
         busy = true;
         syncControls();
-        try { if (await confirmFeedback(message, options)) await request(payload); }
-        finally { busy = false; syncControls(); }
+        try {
+            if (await confirmFeedback(message, { ...options, signal }) && !signal.aborted) await request(payload, signal);
+        } finally {
+            pendingAction = null;
+            busy = false;
+            syncControls();
+            if (dialog.open && !signal.aborted && (document.activeElement === document.body || document.activeElement === dialog)) {
+                button?.focus({ preventScroll: true });
+            }
+        }
     }
     dialog.addEventListener('click', async event => {
         const media = event.target.closest('.recycle-contents [data-action="open-media-viewer"]');
@@ -638,6 +660,7 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
     // 跳转阅读时保留当前纸面的内容与位置，返回后重新验证会话再继续。
     function suspend() {
         if (!dialog.open) return;
+        pendingAction?.abort();
         suspended = true;
         scrollPosition = { paper: dialog.scrollTop, list: dialog.querySelector('[data-recycle-list]').scrollTop };
         dialog.close();

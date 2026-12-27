@@ -287,3 +287,41 @@ test('首次设密与无效服务处理都在危险确认之后', async t => {
         }
     }
 });
+
+test('确认弹窗只随本轮操作取消，迟到的关闭事件不能终止新确认，原生关闭等同撤销', async t => {
+    installDialogEnvironment(t);
+    const { getFeedbackDialog, confirmFeedback } = await loadBrowserModule(
+        new URL('../js/feedback-dialog.js', import.meta.url), 'export { getFeedbackDialog };');
+    const dialog = getFeedbackDialog();
+    let focused = 0;
+    document.activeElement = { isConnected: true, focus() { focused++; } };
+    const first = new AbortController();
+    const old = confirmFeedback('取消本次操作', { signal: first.signal });
+    assert.equal(dialog.open, true);
+    assert.equal(await confirmFeedback('不可替换已有确认'), false);
+    first.abort();
+    assert.equal(await old, false);
+    assert.equal(focused, 0, '离开页面不应抢夺新焦点');
+    assert.equal(await confirmFeedback('已撤销的操作', { signal: first.signal }), false);
+    assert.equal(dialog.open, false);
+
+    const current = confirmFeedback('再次确认');
+    dialog.events.close();
+    assert.equal(dialog.open, true);
+    dialog.events.click({ target: { closest: key => key === '[data-feedback-confirm]' } });
+    assert.equal(await current, true);
+    assert.equal(focused, 1);
+    const closing = confirmFeedback('直接关闭');
+    dialog.close();
+    dialog.events.close();
+    assert.equal(await closing, false);
+
+    const show = dialog.showModal;
+    dialog.showModal = () => { throw new Error('无法显示'); };
+    await assert.rejects(confirmFeedback('失败时释放占用'), /无法显示/);
+    dialog.showModal = show;
+    const retry = confirmFeedback('重试');
+    assert.equal(dialog.open, true);
+    dialog.events.cancel({ preventDefault() {} });
+    assert.equal(await retry, false);
+});
