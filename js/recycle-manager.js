@@ -34,6 +34,43 @@ function fileDisplayName(name) {
     return ({ 'data/travel_data.json': '日记索引', 'data/profile/owner-name.txt': '个人署名', 'data/profile/profile-picture.png': '个人头像' })[name] || name.split('/').pop();
 }
 
+// 只串行比较仍选中的项目。取消当前项时让 fetch 退出，下一项不必等待原有的两分钟超时。
+function createRestorePreviewQueue() {
+    const waiting = new Map();
+    let current;
+    let complete = Promise.resolve();
+
+    async function run() {
+        while (waiting.size) {
+            const [id, compare] = waiting.entries().next().value;
+            waiting.delete(id);
+            const controller = new AbortController();
+            current = { id, controller };
+            try { await compare(controller.signal); }
+            finally { current = undefined; }
+        }
+    }
+
+    function cancel(id) {
+        waiting.delete(id);
+        if (current?.id === id) current.controller.abort();
+    }
+
+    return {
+        add(id, compare) {
+            cancel(id);
+            waiting.set(id, compare);
+            if (!current) complete = run();
+        },
+        cancel,
+        clear() {
+            waiting.clear();
+            current?.controller.abort();
+        },
+        idle: () => complete
+    };
+}
+
 export function createRecycleManager(onRestored, { onClose, isActive = () => true } = {}) {
     const dialog = document.createElement('dialog');
     dialog.className = 'record-transfer recycle-manager management-dialog entry-sheet';
@@ -61,7 +98,7 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
     let partsSupported = false;
     let trigger;
     let previews = createContentPreviewScope();
-    let previewQueue = Promise.resolve();
+    const previewQueue = createRestorePreviewQueue();
     const selected = new Map();
     const targets = new Map();
     const expandedItems = new Set();
@@ -95,7 +132,7 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
         dialog.querySelectorAll('[data-recycle-item-status]').forEach(element => {
             const state = selected.get(element.dataset.recycleItemStatus);
             element.hidden = !state;
-            if (!state) return;
+            if (!state) { element.textContent = ''; return; }
             const count = state.parts?.filter(key => key.startsWith('diary:')).length;
             const scope = state.parts ? `已选${[count ? `${count} 篇日记` : '', state.parts.includes('profile') ? '个人资料' : '', state.parts.includes('index') ? '日记索引' : ''].filter(Boolean).join('及')}` : '已选整项';
             element.textContent = `${scope} · ${state.phase === 'pending' ? '正在生成预览' : state.phase === 'error' ? '预览需处理' : '预览就绪'}`;
@@ -441,22 +478,31 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
             return;
         }
     }, true);
+    function unselectItem(id) {
+        previewQueue.cancel(id);
+        selected.delete(id);
+        syncPreview(id);
+    }
+    function clearSelection() {
+        previewQueue.clear();
+        selected.clear();
+    }
     function selectItem(item) {
         const state = { id: item.id, targetDescMd: targets.get(item.id) || '', phase: 'pending',
             ...(partSelections.has(item.id) ? { parts: [...partSelections.get(item.id)] } : {}) };
         selected.set(item.id, state);
         syncPreview(item.id);
-        // 串行比较避免全选时同时争用服务端数据锁；过时的任务与响应直接丢弃。
-        previewQueue = previewQueue.then(async () => {
-            const isCurrent = () => (dialog.open || suspended) && selected.get(item.id) === state;
+        previewQueue.add(item.id, async signal => {
+            const isCurrent = () => !signal.aborted && dialog.open && selected.get(item.id) === state;
             if (!isCurrent()) return;
             try {
                 if (item.kind === 'files' && item.title === '编辑日记时移除的媒体' && !item.mediaReferences?.length && !state.targetDescMd) throw new Error('请先选择要恢复到的原日记，选择后自动生成预览。');
-                const capability = await detectWriterCapability();
+                const capability = await detectWriterCapability(undefined, signal);
                 if (!capability.recycleDiff) throw new Error('请重启日记服务后再预览恢复差异。');
                 if (!isCurrent()) return;
                 const response = await fetch(new URL('api/travel-data?mode=recycle-bin', window.location.href), {
-                    method: 'POST', credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(120000),
+                    method: 'POST', credentials: 'same-origin', cache: 'no-store',
+                    signal: AbortSignal.any([signal, AbortSignal.timeout(120000)]),
                     headers: { 'Content-Type': 'application/json', 'X-Travel-Token': capability.token },
                     body: JSON.stringify({ action: 'preview', id: item.id, targetDescMd: state.targetDescMd, parts: state.parts, revision: report.revision })
                 });
@@ -477,15 +523,15 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
     }
     async function request(payload, signal = requests.begin(false)) {
         if (!signal) return;
-        selected.clear();
+        clearSelection();
         partSelections.clear();
         error('');
         syncControls();
         const actions = { 'restore-selected': '正在恢复所选内容，请稍候…', 'purge-selected': '正在清除所选内容，请稍候…', clear: '正在清空回收站，请稍候…' };
         notice(payload ? actions[payload.action] : '正在读取回收站…');
         try {
-            // 等待已发送的只读预览结束，再执行写入或刷新。
-            await previewQueue;
+            await previewQueue.idle();
+            if (signal.aborted) return;
             const capability = await detectWriterCapability(undefined, signal);
             if (signal.aborted) return;
             if (payload && (!dialog.open || !isActive())) {
@@ -534,7 +580,7 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
         dialog.close();
         suspended = false;
         report = undefined;
-        selected.clear();
+        clearSelection();
         previews.dispose();
         onClose?.();
         if (trigger?.isConnected) trigger.focus();
@@ -548,7 +594,7 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
             const id = event.target.value;
             partSelections.delete(id);
             if (event.target.checked) selectItem(report.items.find(item => item.id === id));
-            else { selected.delete(id); syncPreview(id); }
+            else unselectItem(id);
             syncControls();
         }
         if (event.target.matches('[data-recycle-part-select]')) {
@@ -561,7 +607,7 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
             else keys.delete(control.value);
             partSelections.set(id, keys);
             if (keys.size) selectItem(item);
-            else { selected.delete(id); syncPreview(id); }
+            else unselectItem(id);
             syncControls();
         }
         if (event.target.matches('[data-recycle-target]')) {
@@ -605,7 +651,7 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
         if (event.target.closest('[data-recycle-refresh]')) { await request(); return; }
         if (search.clearFrom(event.target)) return;
         if (event.target.closest('[data-recycle-none]')) {
-            selected.clear();
+            clearSelection();
             partSelections.clear();
             render();
             const all = dialog.querySelector('[data-recycle-all]');
@@ -649,6 +695,7 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
         authorizeOpen.suspend();
         if (!dialog.open) return;
         requests.suspend();
+        previewQueue.clear();
         suspended = true;
         scrollPosition = { paper: dialog.scrollTop, list: dialog.querySelector('[data-recycle-list]').scrollTop };
         dialog.close();
@@ -662,12 +709,18 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
             dialog.scrollTop = scrollPosition.paper;
             dialog.querySelector('[data-recycle-list]').scrollTop = scrollPosition.list;
             if (requests.interrupted) await request();
+            else if (selected.size) {
+                // 返回时复用已完成的预览，只恢复尚未得出结果的比较。
+                for (const item of report.items) {
+                    if (selected.get(item.id)?.phase === 'pending') selectItem(item);
+                }
+            }
             return;
         }
         suspended = false;
         trigger = document.activeElement;
         report = undefined;
-        selected.clear();
+        clearSelection();
         targets.clear();
         expandedItems.clear();
         expandedGroups.clear();
