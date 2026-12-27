@@ -535,6 +535,37 @@ test('虚拟行卸载后旧请求不会回填，再挂载可以共享尚未完�
     next.dispatchEvent(new Event('load'));
 });
 
+test('切页取消预览时不打断浏览器已接手的 Blob 解码，迟到结果不覆盖新图片', async t => {
+    const preview = await previewModule(t, { fetch: async () => imageResponse() });
+    let enter, finish;
+    const decoding = new Promise(resolve => { enter = resolve; });
+    const image = Object.assign(new EventTarget(), {
+        isConnected: true,
+        removeAttribute(name) { delete this[name]; },
+        decode() {
+            enter();
+            return new Promise(resolve => { finish = resolve; });
+        }
+    });
+    const pending = preview.loadMediaPreview(image, 'data/photos/first.jpg', 'image');
+    const cancelled = assert.rejects(pending, { name: 'AbortError' });
+    await decoding;
+    const first = image.src;
+    assert.match(first, /^blob:/);
+    preview.releaseMediaPreview(image);
+    await cancelled;
+    assert.equal(image.src, first, '原生解码结束前移除 src 会让 Chromium 保留整张旧书页');
+    image.decode = async () => {};
+    await preview.loadMediaPreview(image, 'data/photos/next.jpg', 'image');
+    const current = image.src;
+    assert.notEqual(current, first);
+    finish();
+    await tick();
+    assert.equal(image.src, current);
+    image.dispatchEvent(new Event('load'));
+    preview.releaseMediaPreview(image);
+});
+
 test('卸载卡住的解码会立即释放显示名额，旧排队图片不再等待动画帧', async t => {
     const preview = await previewModule(t, { fetch: async () => imageResponse() });
     let started = 0, frames = 0;

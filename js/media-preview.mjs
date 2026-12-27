@@ -487,15 +487,12 @@ export function loadMediaPreview(image, source, kind, isNeeded = () => image.isC
                 image.loading = 'eager';
                 image.src = entry.url;
                 // 虚拟列表在双项队列内解码，普通附件独立解码；两者都可取消且有超时保护。
-                request.decoding = true;
                 try {
                     await waitForPreview(image.decode?.(), signal);
                 } catch (error) {
                     // decode() 可能比原生 error 事件更早失败。下次可见重试需要重新读取字节。
                     if (error.name !== 'AbortError' && !signal.aborted) discardPreview(`${kind}:${source}`, blob);
                     throw error;
-                } finally {
-                    request.decoding = false;
                 }
             };
             if (beforeDisplay) await displayPreview(display);
@@ -516,7 +513,8 @@ export function releaseMediaPreview(image) {
     const request = imageRequests.get(image);
     imageRequests.delete(image);
     request?.controller.abort();
-    if (request?.decoding) image.removeAttribute?.('src');
+    // 此时图片只会引用本地 Blob。解码中拔掉 src 会让 Chromium 持有整棵旧页面。
+    // 立即中止等待并释放 URL 引用，让原生解码自行结束，旧请求已不能更新页面。
     request?.release?.();
 }
 
