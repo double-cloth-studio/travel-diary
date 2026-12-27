@@ -259,20 +259,54 @@
 
 .book-ribbon {
     position: absolute;
-    bottom: -18px;
-    left: calc(50% + 36px);
-    width: 18px;
-    height: 51px;
+    top: 100%;
+    left: 0;
+    pointer-events: none;
+    transform-style: preserve-3d;
+}
+
+/* 织带本体可以越出书壳。只有最后一段独立裁口，其余各段靠织纹搭接。 */
+.book-ribbon > i {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform-origin: 0 0;
+}
+
+.ribbon-fold,
+.ribbon-weave::before {
     background:
-        linear-gradient(#36170f 0 22%, #43190eb5 32%, transparent 57%, #ffcfab18 86%, #2b090721),
-        repeating-linear-gradient(90deg, #ffcfbc26 0 1px, transparent 1px 2px),
-        repeating-linear-gradient(4deg, transparent 0 2px, #26050426 2px 3px),
+        linear-gradient(rgb(42 10 4 / var(--weave-shade, .32)) 0 100%),
+        repeating-linear-gradient(90deg, #ffcfbc26 0 .023em, transparent .023em .055em),
+        repeating-linear-gradient(4deg, transparent 0 .047em, #26050426 .047em .071em) 0 var(--thread, 0),
         linear-gradient(90deg, #61251e, #b05243 16%, var(--cloth-red) 39%, #812e26 74%, #541f19);
     box-shadow: inset 1px 0 #ffd3a660, inset 3px 0 #3b0c0a57, inset -1px 0 #2d100d75, inset -3px 0 #ffae9b3b;
-    clip-path: polygon(0 0, 100% 0, 95% 44%, 100% 100%, 52% 86%, 4% 98%, 0 53%);
-    transform: rotate(-7deg);
-    transform-origin: 50% 0;
-    pointer-events: none;
+}
+
+.ribbon-fold::before {
+    content: "";
+    position: absolute;
+    top: -.024em;
+    left: -9%;
+    width: 118%;
+    height: .061em;
+    border-radius: 48%;
+    background: #39190ee6;
+    box-shadow: 0 .028em .038em #240a07bd, 0 -.017em #ffecbd80;
+}
+
+.ribbon-weave::before {
+    content: "";
+    position: absolute;
+    inset: -.029em 0;
+}
+
+.ribbon-weave:last-child::before { bottom: 0; }
+.ribbon-weave:last-child { clip-path: polygon(0 -20%, 100% -20%, 100% 100%, 50% 46%, 0 100%); }
+.ribbon-cast {
+    background: #190a05a6;
+    box-shadow: .024em .023em .058em #190a0566;
+    border-radius: 16%;
 }
 
 .page-spread {

@@ -69,6 +69,11 @@
     transform-style: preserve-3d;
 }
 .book-transition-scene { z-index: 3; }
+.closed-book-depth > .book-ribbon,
+.book-transition-scene > .book-ribbon {
+    display: block;
+    z-index: 2;
+}
 /* 只有外部镜头负责透视，静止副本不再建立第二个三维上下文。 */
 .notebook.book-transition-book,
 .book-transition-book .page-spread { perspective: none; }

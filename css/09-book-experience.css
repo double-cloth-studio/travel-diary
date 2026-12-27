@@ -3,7 +3,7 @@
 .closed-book-depth,
 .book-transition-overlay {
     --cover-radius: 2.4% 3% 3% 2% / 3.4% 2% 2% 3%;
-    --cover-width: min(calc(var(--book-height) * var(--case-ratio)), calc(100vw - 116px));
+    --cover-width: min(calc(min(var(--book-height), 86dvh) * var(--case-ratio)), calc(100vw - 116px));
 }
 
 .closed-book-cover,
@@ -379,7 +379,7 @@
 @media (max-width: 760px) {
     .closed-book-depth,
     .closed-book-cover {
-        --cover-width: min(clamp(342px, 74vw, 510px), calc(100vw - 44px), calc((100dvh - 64px) * var(--case-ratio)));
+        --cover-width: min(clamp(342px, 74vw, 510px), calc(100vw - 44px), calc(min(100dvh - 64px, 86dvh) * var(--case-ratio)));
     }
     .closed-book-stitching { border-color: #edc28b61; }
 }
@@ -420,8 +420,7 @@ body[data-route="cover"] .notebook::before,
 body[data-route="cover"] .notebook::after,
 body[data-route="cover"] .book-page-stack,
 body[data-route="cover"] .book-endbands,
-body[data-route="cover"] .book-corner-hardware,
-body[data-route="cover"] .book-ribbon { visibility: hidden; }
+body[data-route="cover"] .book-corner-hardware { visibility: hidden; }
 
 /* 日记详情现在是书内页：左页负责索引信息，右页承担连续正文。 */
 .entry-book-index {

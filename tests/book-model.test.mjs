@@ -223,3 +223,28 @@ test('无尺寸、时钟失常、退化投影及不可收敛的控制输入不�
     assert.ok(coverLighting(PI).leather > coverLighting(0).leather);
     assert.ok(coverLighting(0).lining > coverLighting(PI).lining);
 });
+
+test('窄双页与手机揭扣时让出整条扣带，短横屏不裁掉书尾', () => {
+    for (const [w, h, height, top, right] of [[761, 900, 774, 50, 661], [820, 1180, 820, 180, 720],
+        [844, 390, 335, 23, 744], [1024, 540, 464, 32, 924], [390, 844, 342 / .71, 112, 390],
+        [320, 568, 276 / .71, 112, 320]]) {
+        const mobile = w <= 760;
+        const width = height * BOOK.width / BOOK.height;
+        const center = w / 2 - (mobile ? 0 : 11);
+        const cover = { left: center - width / 2, top: (h - height) / 2, width, height };
+        const target = { left: mobile ? 0 : center, top, width: mobile ? w : right - center,
+            height: h - (mobile ? top : 2 * top), viewportWidth: w, viewportHeight: h };
+        const body = createCoverBody(2);
+        for (const { angle, flap } of solveCover(body, false, mobile ? 1040 : 1180).poses) {
+            if (mobile && angle > Math.PI * .28) continue;
+            const latch = claspPose(body, angle, flap);
+            const camera = coverCamera(cover, target, angle, latch, mobile);
+            const project = (x, y, z) => projectBookPoint({ x, y, z }, camera, height / BOOK.height);
+            assert.ok(project(latch.jointX, BOOK.strapWidth, latch.jointZ - latch.height).x < w);
+            assert.ok(project(latch.tipX, BOOK.strapWidth, latch.tipZ - latch.height).x < w);
+            assert.ok(project(-BOOK.spineRadius, 0, 0).x >= 0);
+            const tail = BOOK.ribbonTail + body.section.closed * BOOK.edgeY * (1 - angle / Math.PI);
+            assert.ok(project(0, BOOK.height / 2 + tail, 0).y <= h);
+        }
+    }
+});

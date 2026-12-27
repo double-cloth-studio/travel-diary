@@ -7,6 +7,7 @@ export const BOOK = Object.freeze({
     width: 149.1 * mm, height: 210 * mm, overhang: 3 * mm,
     core: 2.5 * mm, leather: .7 * mm, lining: .15 * mm, spineRadius: 3.9 * mm,
     paper: .1 * mm, paperDensity: 720, paperModulus: 1.9e9, sheets: 160, clearance: .35 * mm,
+    edgeX: .17, edgeY: .28, ribbonTail: .009,
     mass: .082, claspMass: .007, gravity: 9.81,
     strap: 25.347 * mm, catchRadius: 15.462 * mm, strapGap: 1.6 * mm,
     claspSeat: 4.622 * mm, strapWidth: 16.38 * mm,
@@ -128,7 +129,7 @@ export function claspPose(body, angle, flap) {
     const gap = Math.hypot(dx, dz);
     const tipX = jointX - strap * cos(flap);
     return {
-        x, height, stem, tilt, jointX, jointZ, tipX, tipZ: jointZ + strap * sin(flap), gap,
+        x, height, stem, tilt, jointX, jointZ, flap, tipX, tipZ: jointZ + strap * sin(flap), gap,
         latched: !angle && gap < .15 * mm && cos(flap) > .999,
         free: tipX >= width + strapGap && gap > strapGap
     };
@@ -256,9 +257,11 @@ export function sampleCover(track, time) {
     };
 }
 
+const closedFoot = bookSection(0).closed * BOOK.edgeY;
+
 // 纸面宽高比随视口变化。镜头等比推进，宽屏只改变俯角，窄屏只改变偏航角。
 // 透视集中在抬板阶段，两端为平行投影。装订缝合到屏幕上的同一条线。
-export function coverCamera(cover, target, angle) {
+export function coverCamera(cover, target, angle, clasp, mobile = false) {
     const turn = ratio(angle / PI);
     const travel = smooth(turn);
     const framing = smooth(ratio((turn - .42) / .58));
@@ -275,11 +278,36 @@ export function coverCamera(cover, target, angle) {
     const eye = distance / Math.max(.00001, lift ** 2);
     const half = cover.height / 2 * cos(pitch) + shift;
     const zoom = Math.min(focus, room / (half + room * (rise + sin(pitch) * cover.height / 2) / eye));
-    return {
+    const camera = {
         x: mix(cover.left, target.left, travel),
         y: mix(cover.top + cover.height / 2, target.top + target.height / 2, travel) + shift * zoom,
         zoom, pitch, yaw, perspective: eye
     };
+    const { viewportWidth, viewportHeight } = target;
+    if (!clasp || !viewportWidth || !viewportHeight) return camera;
+    // 展开的手机连续纸面铺满屏幕，书外的扣带与书尾会随装订边一起离开取景区。
+    const keep = mobile ? 1 - smooth(ratio((turn - .28) / .32)) : 1;
+    const scale = cover.width / BOOK.width;
+    const tail = BOOK.ribbonTail + closedFoot * (1 - turn);
+    const end = projectBookPoint({ x: 0, y: BOOK.height / 2 + tail, z: 0 }, camera, scale);
+    if (end.y > viewportHeight - 2 && camera.y < viewportHeight - 2) {
+        const fit = (viewportHeight - 2 - camera.y) / (end.y - camera.y);
+        camera.zoom *= mix(1, fit, keep);
+    }
+    // 偏航后最靠外的可能是折缝。揭扣阶段提前让出皮带的扫掠范围，避免跟随扣头来回抽动。
+    const right = (x, z) => projectBookPoint({ x, y: BOOK.strapWidth, z: z - clasp.height }, camera, scale).x;
+    const sweep = smooth(ratio(clasp.flap / (PI * .83))) * (1 - smooth(ratio(turn / .38)));
+    const reserve = clasp.x + sweep * (clasp.stem * sin(strapBend) + BOOK.strap);
+    const edge = Math.max(right(clasp.jointX, clasp.jointZ), right(clasp.tipX, clasp.tipZ),
+        right(reserve, clasp.height));
+    // 先利用空白，左边碰到圆脊才让整书等比退远。屏幕变化不会给封板或织带施力。
+    const reach = edge - camera.x;
+    const spine = BOOK.spineRadius * scale * camera.zoom;
+    const factor = mix(1, ratio((viewportWidth - 12) / (reach + spine)), keep);
+    camera.zoom *= factor;
+    const excess = Math.max(0, camera.x + factor * reach + 6 - viewportWidth);
+    camera.x -= Math.min(Math.max(0, camera.x - spine * factor - 5), excess) * keep;
+    return camera;
 }
 
 export function projectBookPoint(point, camera, scale) {

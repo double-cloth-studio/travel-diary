@@ -2,13 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadBrowserModule } from './helpers/browser-modules.mjs';
 import { normalizeTravelLocation } from '../js/location.mjs';
+import { bindRibbon } from '../js/book-ribbon.mjs';
+import { createPaper, solvePaper } from '../js/paper-model.mjs';
 import { BOOK, coverCamera, coverHinge, projectBookPoint, sampleCover } from '../js/book-model.mjs';
 
 globalThis.document = { addEventListener() {} };
 const app = await loadBrowserModule(new URL('../js/app.js', import.meta.url), `
 export { getRecordMedia, buildMediaGallery, renderPhotoSleeveItem, parseRoute, deriveTravelModel, normalizePhotoIndex, hasRecordNoteContent, renderMediaOverview,
     renderLedgerGroups, restoreYearBookmarks, bindGlobalEvents, scheduleSheetViewport, beginTouchPress, loadJournalFonts, renderWithPageTurn, renderWithBookCover, clearPageTurn, waitForPageTurnAssets, freezeMobilePaperBackground, cloneTurningPage, cloneTransitionContent, cloneTransitionYears, createTransitionMediaImage, observePhotoSleeveMedia, createPageCurlFrames, createMobilePageCurlFrames, getTurnDirection, scheduleSearchRouteUpdate, syncRouteFromHash,
-    applySearchRouteUpdate, syncPhotoSleevePreviewRows, syncProfilePictureImages, isMobileContextPanelDismissTarget, isolateTransitionIds, createCoverMotion, settleBookRibbon, getEntryTitleSize,
+    applySearchRouteUpdate, syncPhotoSleevePreviewRows, syncProfilePictureImages, isMobileContextPanelDismissTarget, isolateTransitionIds, createCoverMotion, getEntryTitleSize,
     deleteTravelRecord, renderEmptyArchiveState, matchesMediaFilter, formatMediaReferenceError, trapPanelFocus, handleDocumentClick,
     restoreFocus, handleDocumentKeydown, updateLedgerRoute, serializeRoute, getRememberedLedgerView, rememberLedgerView, getTripRoutePlaces,
     fitPhotoToStage, updatePhotoViewerTransform, stopPhotoRotation, getInitialPhotoScale, getPhotoViewerBounds, constrainPhotoViewerTransform, getPhotoViewerBackgroundColor, updatePhotoViewerBackground, toggleViewerFullscreen, syncViewerFullscreenButton };
@@ -2335,36 +2337,71 @@ function mockHardwareConcurrency(t, hardwareConcurrency) {
 }
 
 test('书芯丝带只在桌面落页后短暂回摆，新扰动替换上一次，减少动态效果时静止', t => {
-    const previous = globalThis.window;
     const device = mockHardwareConcurrency(t, 8);
     let mobile = false;
     let reduced = false;
     const played = [];
-    const ribbon = {
-        getAnimations: () => played,
+    const createNode = () => ({
+        style: { setProperty() {} },
+        append(...nodes) { nodes.forEach(node => { node.parentElement = this; }); },
         animate(frames, options) {
-            played.push({ frames, options, cancel() { this.cancelled = true; } });
+            const animation = { part: this, frames, options, currentTime: 0, cancel() { this.cancelled = true; } };
+            played.push(animation);
+            return animation;
         }
-    };
-    globalThis.window = { matchMedia: query => ({ matches: query.includes('reduced-motion') ? reduced : mobile }) };
-    t.after(() => { globalThis.window = previous; });
-    app.setTestState({ spread: { parentElement: { querySelector: selector => selector === '.book-ribbon' && ribbon } } });
-    app.settleBookRibbon();
-    const { frames, options } = played[0];
-    assert.equal(frames[0].rotate, '0deg');
-    assert.equal(frames.at(-1).rotate, '0deg');
-    assert.ok(options.delay > 0 && options.duration < 500 && (options.iterations ?? 1) === 1);
-    app.settleBookRibbon();
-    assert.equal(played[0].cancelled, true);
+    });
+    const saved = globalThis.document;
+    globalThis.document = { createElement: createNode };
+    t.after(() => { globalThis.document = saved; });
+    const ribbon = createNode(), depth = createNode(), mount = createNode();
+    const nodes = { '.book-ribbon': ribbon, '.closed-book-depth': depth, '.book-open-fastener .book-transition-mount': mount };
+    const binding = bindRibbon({ querySelector: name => nodes[name] }, {
+        mobile: () => mobile, reduced: () => reduced, compact: () => device.hardwareConcurrency <= 4
+    });
+    assert.equal(ribbon.parentElement, depth);
+    binding.show(2, true);
+    assert.equal(ribbon.parentElement, mount);
+
+    function turn(from, to, landed = true) {
+        const launch = [];
+        binding.begin();
+        binding.show(to, true);
+        const paper = createPaper({ from, to });
+        binding.join({ from, to, backwards: from > to, track: solvePaper(paper) }, { duration: 920 }, launch);
+        const start = played.length;
+        binding.end(landed);
+        return { launch, release: played.slice(start) };
+    }
+
+    const first = turn(2, 10);
+    assert.ok(first.release.length > 0);
+    for (const a of first.release) {
+        const moving = first.launch.find(b => b.part === a.part);
+        assert.equal(moving.frames.at(-1).transform, a.frames[0].transform, '从落页的真实状态续算');
+        assert.equal(a.frames.at(-1).transform, a.part.style.transform, '回到静止姿态');
+        assert.ok(a.frames.some(k => k.offset > 0 && k.transform !== a.frames[0].transform));
+        assert.ok(a.options.duration > 0 && a.options.duration < 500 && (a.options.iterations ?? 1) === 1);
+        assert.notEqual(a.part.className, 'ribbon-fold', '自由端受力不会拖走夹持点');
+        a.currentTime = a.frames[1].offset * a.options.duration;
+    }
+    const second = turn(10, 24);
+    assert.ok(first.release.every(a => a.cancelled));
+    const previous = first.release.at(-1);
+    assert.equal(second.launch.find(a => a.part === previous.part).frames[0].transform,
+        previous.frames[1].transform, '再次扰动继承当前姿态');
+    assert.ok(second.release.length > 0);
+    binding.stop();
+    assert.ok(second.release.every(a => a.cancelled));
     mobile = true;
-    app.settleBookRibbon();
+    assert.equal(turn(24, 10).release.length, 0);
     mobile = false;
     reduced = true;
-    app.settleBookRibbon();
+    assert.equal(turn(10, 24).release.length, 0);
     reduced = false;
     device.hardwareConcurrency = 4;
-    app.settleBookRibbon();
-    assert.equal(played.length, 2);
+    assert.equal(turn(24, 10).release.length, 0);
+    device.hardwareConcurrency = 8;
+    assert.equal(turn(10, 2, false).release.length, 0, '取消后不补播');
 });
 
 test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', async t => {

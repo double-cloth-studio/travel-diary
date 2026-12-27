@@ -81,8 +81,8 @@ export function installBookDimensions(root, book, spine) {
     const { width, height, overhang } = BOOK;
     const { closed, board, rightSide } = bookSection(0);
     const percent = v => `${round(100 * v)}%`;
-    root.style.setProperty('--case-fore', percent(closed * .17 / width));
-    root.style.setProperty('--case-foot', percent(closed * .28 / height));
+    root.style.setProperty('--case-fore', percent(closed * BOOK.edgeX / width));
+    root.style.setProperty('--case-foot', percent(closed * BOOK.edgeY / height));
     root.style.setProperty('--block-gauge', (rightSide.edge - board) / height);
     root.style.setProperty('--case-round', percent(BOOK.spineRadius / width));
     root.style.setProperty('--case-board', percent(board / closed));
@@ -136,11 +136,11 @@ export function createCoverMotion(cover, target, { position = 0, closing = false
         const { time, angle, flap, impulse, flapSpeed } = poses[i];
         if (i % 2 && !flapSpeed && !impulse && Math.abs(angle - PI / 2) > .1 && i < poses.length - 1) continue;
         const offset = time / track.duration;
-        const camera = coverCamera(cover, target, angle);
+        const latch = claspPose(body, angle, flap);
+        const camera = coverCamera(cover, target, angle, latch, mobile);
         if (!(camera.zoom > 0) || !Object.values(camera).every(Number.isFinite)) return;
         const pivot = coverHinge(body, angle);
         const light = coverLighting(angle);
-        const latch = claspPose(body, angle, flap);
         const lift = sin(angle);
         const open = angle / PI;
         const z = board + right + (left - right) * open;

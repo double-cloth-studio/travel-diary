@@ -18,6 +18,7 @@ import { createMediaPreview, getMediaPreviewUrl, loadMediaPreview, releaseMediaP
 import { loadOriginalImage, releaseOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=2.1.159';
 import { BOOK, bookPosition } from './book-model.mjs?v=2.1.159';
 import { createCoverMotion, createCoverScene, installBookDimensions, mountCoverPages, setBookSection } from './book-cover.mjs?v=2.1.159';
+import { bindRibbon } from './book-ribbon.mjs?v=2.1.159';
 import { createPaper, solvePaper } from './paper-model.mjs?v=2.1.159';
 import { createMobilePageCurlFrames, createStackFrames, createPageCurlFrames, getCurlDimensions, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.1.159';
 import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=2.1.159';
@@ -96,6 +97,7 @@ let lastLedgerView = 'notes';
 let cancelTouchPress = null;
 let mousePressPoint = null;
 let pageTurnTimer = null;
+let ribbonBinding;
 let pageTurnCleanup = null;
 let pageTurnInterrupt = null;
 let pendingPageTurn = null;
@@ -204,6 +206,9 @@ async function initApp() {
     loadJournalFonts(new URL('../.cache/fonts/diary-kai-core.css?v=2.1.159', import.meta.url));
     cacheRefs();
     installBookDimensions(document.documentElement, refs.spread?.parentElement, refs.spine);
+    ribbonBinding = bindRibbon(refs.spread?.parentElement, {
+        mobile: isMobileLayout, reduced: prefersReducedMotion, compact: isConstrainedDevice
+    });
     bindGlobalEvents();
     syncProfilePictureImages(refs.spine);
     const recordDeleteDialog = createRecordDeleteDialog();
@@ -639,11 +644,9 @@ function finishReadingMotion() {
     cancelTouchPress?.();
     // 保留已选中的路由与旋转角度。只清理阅读动效，不打断编辑、播放或进度反馈。
     if (pageTurnCleanup || pendingPageTurn) clearPageTurn();
-    const ribbon = refs.spread?.parentElement?.querySelector?.('.book-ribbon');
+    ribbonBinding?.stop();
     const thumb = refs.leftPage?.querySelector?.('.ledger-view-thumb');
-    for (const element of [ribbon, thumb]) {
-        element?.getAnimations?.().forEach(animation => animation.cancel());
-    }
+    thumb?.getAnimations?.().forEach(animation => animation.cancel());
     stopPhotoRotation();
     cancelPhotoHandoff(photoViewerState?.view);
 }
@@ -902,7 +905,9 @@ function renderRoute(route, options = {}) {
         document.body.dataset.route = route.name;
         readingAnchor = null;
         updateChapterTabs(route.name);
-        setBookSection(refs.spread?.parentElement, physicalPosition(route));
+        const position = physicalPosition(route);
+        setBookSection(refs.spread?.parentElement, position);
+        ribbonBinding?.show(position, route.name !== 'cover');
         switch (route.name) {
             case 'cover':
                 renderCover();
@@ -3848,13 +3853,13 @@ function clamp(value, min, max) {
     return Math.min(max, Math.max(min, value));
 }
 
-function clearPageTurn({ renderPending = true } = {}) {
+function clearPageTurn({ renderPending = true, landed = false } = {}) {
     const pending = pendingPageTurn;
     pendingPageTurn = null;
     pageTurnInterrupt = null;
     clearTimeout(pageTurnTimer);
     pageTurnTimer = null;
-    pageTurnCleanup?.();
+    pageTurnCleanup?.(landed);
     pageTurnCleanup = null;
     refs.closedBookCover?.removeAttribute('aria-hidden');
     refs.spread?.classList.remove('turn-forward', 'turn-back', 'book-turn-preparing');
@@ -3875,17 +3880,6 @@ function focusReadingPage() {
     const scope = (row && document.getElementById(row)) || refs.spread;
     const link = href && scope?.querySelector(`a[href="${CSS.escape(href)}"]`);
     (link || refs.stage)?.focus({ preventScroll: true });
-}
-
-function settleBookRibbon() {
-    const ribbon = refs.spread?.parentElement?.querySelector?.('.book-ribbon');
-    if (!ribbon?.animate || isMobileLayout() || prefersReducedMotion() || isConstrainedDevice()) return;
-    // 夹紧的一端不动，独立的 rotate 叠在原有垂落角度上，结束后交还样式表。
-    ribbon.getAnimations?.().forEach(animation => animation.cancel());
-    ribbon.animate([
-        { rotate: '0deg' }, { rotate: '2.2deg', offset: .3 },
-        { rotate: '-.85deg', offset: .68 }, { rotate: '0deg' }
-    ], { delay: 35, duration: 360, easing: 'ease-in-out' });
 }
 
 // 封板、双页和手机纸带先提交静止的第一帧，把首次栅格化留在准备期。
@@ -3910,9 +3904,8 @@ function startPageTurn(animations, duration) {
     const finish = () => {
         if (pageTurnInterrupt !== interrupt) return;
         const pending = pendingPageTurn;
-        clearPageTurn({ renderPending: false });
+        clearPageTurn({ renderPending: false, landed: true });
         if (pending) renderWithPageTurn(pending.renderFn, pending.options);
-        else settleBookRibbon();
     };
     let interrupted = false;
     const interrupt = () => {
@@ -4217,6 +4210,7 @@ function renderWithBookCover(renderFn, mode, position = bookPosition('preface'))
     cover.removeAttribute('data-action');
     const parts = createCoverScene(cover, coverBounds);
     const { scene } = parts;
+    ribbonBinding?.begin(scene, coverBounds);
     backdrop.append(scene);
     overlay.append(backdrop);
     document.body.append(overlay);
@@ -4231,7 +4225,7 @@ function renderWithBookCover(renderFn, mode, position = bookPosition('preface'))
     // 动画期间会隐藏封面并锁定书本，先释放内部焦点，落页后再聚焦目标页面。
     if (refs.shell.contains?.(document.activeElement)) document.activeElement?.blur();
     refs.shell.inert = true;
-    pageTurnCleanup = () => {
+    pageTurnCleanup = landed => {
         if (finished) return;
         finished = true;
         cancelAssets();
@@ -4240,6 +4234,7 @@ function renderWithBookCover(renderFn, mode, position = bookPosition('preface'))
         clearTimeout(finishTimer);
         animations.forEach(animation => animation.cancel());
         if (closing) renderFn();
+        ribbonBinding?.end(landed);
         overlay.remove();
         refs.shell.inert = shellWasInert;
         refs.closedBookCover?.removeAttribute('aria-hidden');
@@ -4258,6 +4253,7 @@ function renderWithBookCover(renderFn, mode, position = bookPosition('preface'))
         // 手机深滚动时书本顶部可能远在视口之外，只让导航下方的可见纸芯参与三维变换。
         const top = mobile ? Math.max(0, bookBounds.top, refs.spine?.getBoundingClientRect().bottom || 0) : bookBounds.top;
         const target = {
+            viewportWidth: window.innerWidth, viewportHeight: window.innerHeight,
             left: bookBounds.left + (mobile ? 0 : bookBounds.width / 2),
             top,
             width: bookBounds.width / (mobile ? 1 : 2),
@@ -4287,18 +4283,19 @@ function renderWithBookCover(renderFn, mode, position = bookPosition('preface'))
             for (const [part, frames] of Object.entries(motion.frames)) {
                 if (parts[part]) animations.push(parts[part].animate(frames, timing));
             }
+            ribbonBinding?.join({ track: motion.track, cover: true, from: closing ? position : 0,
+                to: closing ? 0 : position }, timing, animations);
             cancelReady = prepareTurn(animations, () => {
                 animations.forEach(animation => animation.play());
                 if (animations[0].finished) {
                     animations[0].finished.then(() => {
                         if (finished) return;
-                        clearPageTurn();
-                        if (!closing) settleBookRibbon();
+                        clearPageTurn({ landed: true });
                     }, () => {
                         if (!finished) clearPageTurn();
                     });
                 } else {
-                    finishTimer = setTimeout(clearPageTurn, turnDuration);
+                    finishTimer = setTimeout(() => clearPageTurn({ landed: true }), turnDuration);
                 }
             });
             overlay.style.visibility = '';
@@ -4579,6 +4576,7 @@ function renderWithPageTurn(renderFn, options = {}) {
     const frontScroll = turningPage.scrollTop;
     const restingScroll = restingPage.scrollTop;
     const book = refs.spread.parentElement;
+    ribbonBinding?.begin();
     renderFn();
     setBookSection(book, paper.from);
     const reversePage = backwards ? refs.rightPage : refs.leftPage;
@@ -4602,10 +4600,11 @@ function renderWithPageTurn(renderFn, options = {}) {
     restoreYearBookmarks(front, previousYearScroll);
     restoreYearBookmarks(resting, previousYearScroll);
     refs.spread.classList.add(backwards ? 'turn-back' : 'turn-forward');
-    pageTurnCleanup = () => {
+    pageTurnCleanup = landed => {
         cancelAssets();
         cancelReady();
         animations.forEach(animation => animation.cancel());
+        ribbonBinding?.end(landed);
         leaf.remove();
         front.remove();
         resting.remove();
@@ -4689,6 +4688,7 @@ function renderWithPageTurn(renderFn, options = {}) {
                 animations.push(stack.animate(createStackFrames(track, paper, side), timing));
             });
         }
+        ribbonBinding?.join({ track, from: paper.from, to: paper.to, backwards }, timing, animations);
         cancelReady = prepareTurn(animations, () => {
             refs.spread.classList.remove('book-turn-preparing');
             startPageTurn(animations, PAGE_TURN_MS);
