@@ -1,6 +1,6 @@
 import { BOOK, BOOK_STEP, interpolationError, keySamples, motionSample } from './book-model.mjs?v=2.1.159';
 import {
-    RIBBON_PANELS, createRibbon, ribbonAnchor, ribbonShape, ribbonState, ribbonProjection, followRibbon, releaseRibbon
+    RIBBON_PANELS, createRibbon, ribbonAnchor, ribbonShape, ribbonState, ribbonProjection, driveRibbon, followRibbon, releaseRibbon
 } from './ribbon-model.mjs?v=2.1.159';
 
 // 各片沿材料宽、长方向采样。1em 对应 10mm，开合和静止分别继承同一镜头下的书高。
@@ -90,7 +90,7 @@ export function bindRibbon(book, { mobile, reduced, compact }) {
     if (!ribbon || !depth || !mount) return;
     const parts = mountPanels(ribbon);
     let open = false, position = 0;
-    let holding = false, initial, poses, tail;
+    let holding = false, initial, heldAnchor, poses, tail;
 
     function paint(anchor, state) {
         const transforms = project({ anchor, state });
@@ -132,7 +132,13 @@ export function bindRibbon(book, { mobile, reduced, compact }) {
             scene.append(ribbon);
             ribbon.style.fontSize = `${cover.height * .01 / BOOK.height}px`;
         }
-        paint(ribbonAnchor(body, Number(open), position), initial);
+        heldAnchor = ribbonAnchor(body, Number(open), position);
+        paint(heldAnchor, initial);
+    }
+
+    function step(pose, motion) {
+        heldAnchor = driveRibbon(body, initial, heldAnchor, pose, motion);
+        return initial.quiet >= 3;
     }
 
     function join(motion, timing, animations, phase) {
@@ -146,7 +152,7 @@ export function bindRibbon(book, { mobile, reduced, compact }) {
         holding = false;
         const anchor = rest();
         const final = poses?.at(-1).state;
-        poses = initial = null;
+        poses = initial = heldAnchor = null;
         if (!landed || !final || final.quiet === 3 || mobile() || reduced() || compact()) return;
         const release = releaseRibbon(body, anchor, final);
         const duration = (release.length - 1) * BOOK_STEP * 1000;
@@ -168,5 +174,5 @@ export function bindRibbon(book, { mobile, reduced, compact }) {
     }
 
     show(0, false);
-    return { show, begin, join, end, stop };
+    return { show, begin, step, paint: () => paint(heldAnchor, initial), join, end, stop };
 }

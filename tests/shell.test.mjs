@@ -584,7 +584,9 @@ test('首页封面使用轻量过渡，日记详情与篇章导航仍进入整�
     assert.match(bookModelJs, /const goal = closing \? 0 : PI;/);
     assert.match(journalCss, /@media \(max-width: 760px\)[\s\S]*\.entry-book-index/);
     assert.match(journalCss, /@media \(hover: none\) and \(pointer: coarse\)\s*\{[\s\S]*body\[data-route='cover'\] \.closed-book-cover:hover[\s\S]*body\[data-route='cover'\] \.closed-book-cover:is\(:active, \[data-touch-press\]\)/);
-    assert.match(journalCss, /\.closed-book-cover\s*\{[\s\S]*touch-action: manipulation;/);
+    assert.match(journalCss, /\.closed-book-cover\s*\{[^}]*touch-action: pan-y pinch-zoom;[^}]*user-select: none;/);
+    assert.match(journalCss, /\.brand-lockup\s*\{[^}]*touch-action: pan-y pinch-zoom;/);
+    assert.match(indexHtml, /class="brand-lockup" href="#cover" draggable="false"/);
 });
 
 test('个人主页可验证当前密码并在新密码确认满六位后自动提交换密', () => {

@@ -20,6 +20,8 @@
 
 .brand-lockup {
     display: block;
+    touch-action: pan-y pinch-zoom;
+    user-select: none;
     width: fit-content;
     padding: 0;
     color: #f0dfb9;

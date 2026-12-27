@@ -81,31 +81,36 @@ export function chapterSeat(name, position, open = 1) {
 
 // 根部被纸层夹住，沿装订深度迁移。滑过包边时发生短暂弯折，力撤去后外端滞后。
 // 用同一物理步的基座速度差求惯性，铆钉与缝边不再播放独立的延时动画。
-export function followChapter(name, { track, from, to, cover = false, initial }) {
-    const state = initial ? { angle: initial.angle, velocity: initial.velocity, quiet: 0 } : bookmarkState();
+export function driveChapter(name, state, { angle, velocity }, { from, to, cover }) {
+    const portion = .5 - .5 * Math.cos(angle);
+    const position = cover ? from || to : from + (to - from) * portion;
+    const seat = chapterSeat(name, position, cover ? portion : 1);
+    const { z, contact, reveal } = seat;
+    const over = cover ? 1 - portion : 4 * reveal * (1 - reveal);
+    // 越过书口时随实际滑动方向偏转。末几张纸只允许用剩余间隙，避免压进后板。
+    const glide = Math.sin(angle) * Math.tanh(velocity / 4) * (cover ? 1 : over * Math.sign(to - from));
+    const compression = cover ? Math.min(.0009, z * .08) * over : 0;
+    const travel = glide < 0 ? Math.min(.0018, z * .8) : .0018;
+    const height = z + glide * travel - compression;
+    if (state.height !== undefined) {
+        const speed = (height - state.height) / BOOK_STEP;
+        advanceBookmark(CHAPTER, state, { baseDelta: speed - state.speed, contact });
+        state.speed = speed;
+    }
+    state.height = height;
+    return { ...seat, height, speed: state.speed, bend: state.angle, velocity: state.velocity };
+}
+
+export function followChapter(name, motion) {
+    const { track, initial, cover } = motion;
+    const state = { ...bookmarkState(), speed: 0, ...initial };
     const path = [];
-    let previous, speed = initial?.speed ?? 0;
-    const order = Math.sign(to - from);
     const stop = cover ? Math.round(track.duration / (BOOK_STEP * 1000)) : track.poses.length - 1;
     for (let i = 0; i <= stop; i++) {
-        const { angle, velocity } = track.poses[Math.min(i, track.poses.length - 1)];
-        const portion = .5 - .5 * Math.cos(angle);
-        const position = cover ? from || to : from + (to - from) * portion;
-        const seat = chapterSeat(name, position, cover ? portion : 1);
-        const { z, contact, reveal } = seat;
-        const over = cover ? 1 - portion : 4 * reveal * (1 - reveal);
-        // 越过书口时随实际滑动方向偏转。末几张纸只允许用剩余间隙，避免压进后板。
-        const glide = Math.sin(angle) * Math.tanh(velocity / 4) * (cover ? 1 : over * order);
-        const compression = cover ? Math.min(.0009, z * .08) * over : 0;
-        const travel = glide < 0 ? Math.min(.0018, z * .8) : .0018;
-        const height = z + glide * travel - compression;
-        if (i) {
-            const next = (height - previous) / BOOK_STEP;
-            advanceBookmark(CHAPTER, state, { baseDelta: next - speed, contact });
-            speed = next;
-        }
-        previous = height;
-        path.push({ ...seat, height, speed, bend: state.angle, velocity: state.velocity, offset: i / stop });
+        const pose = track.poses[Math.min(i, track.poses.length - 1)];
+        const sample = driveChapter(name, state, pose, motion);
+        sample.offset = i / stop;
+        path.push(sample);
     }
     return path;
 }

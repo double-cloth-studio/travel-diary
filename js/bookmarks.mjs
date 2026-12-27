@@ -1,6 +1,6 @@
 import { BOOK, BOOK_STEP, interpolationError, keySamples } from './book-model.mjs?v=2.1.159';
 import {
-    CHAPTER, MOBILE_TAB, YEAR_TAB, bookmarkState, chapterAt, chapterSeat, followChapter, pressAt, solvePress
+    CHAPTER, MOBILE_TAB, YEAR_TAB, bookmarkState, chapterAt, chapterSeat, driveChapter, followChapter, pressAt, solvePress
 } from './bookmark-model.mjs?v=2.1.159';
 
 const round = n => Math.round(n * 1e4) / 1e4;
@@ -156,12 +156,36 @@ export function prepareChapterTabs(spine, from, to, cover = false) {
         }
     }
 
+    const motion = { from, to, cover };
+    function step(pose) {
+        let quiet = true;
+        for (const item of links) {
+            if (item.still) continue;
+            item.state ??= { ...bookmarkState(), speed: 0 };
+            item.sample = driveChapter(item.name, item.state, pose, motion);
+            if (item.state.quiet < 3) quiet = false;
+        }
+        return quiet;
+    }
+
+    function paint() {
+        for (const { link, stamp, sample, crossing, inset } of links) {
+            if (!sample) continue;
+            link.style.translate = seatTransform(sample.height);
+            link.style.rotate = rad(sample.bend);
+            if (crossing) {
+                fold(link.style, sample.reveal, inset);
+                if (stamp) stamp.style.opacity = sample.reveal;
+            }
+        }
+    }
+
     function join(track, timing, animations, phase) {
         for (const item of links) {
             const { link, stamp, name, crossing, inset, still } = item;
             if (still) continue;
-            const initial = item.poses && chapterAt(item.poses, phase);
-            const poses = followChapter(name, { track, from, to, cover, initial });
+            const initial = item.poses ? chapterAt(item.poses, phase) : item.sample && chapterAt([item.sample], 0);
+            const poses = followChapter(name, { ...motion, track, initial });
             item.poses = poses;
             const frames = [], icons = [];
             for (const i of keySamples(poses, .06, tabError)) {
@@ -181,6 +205,7 @@ export function prepareChapterTabs(spine, from, to, cover = false) {
     function clear() {
         for (const { link, stamp, crossing } of links) {
             link.style.translate = '';
+            link.style.rotate = '';
             if (crossing) {
                 link.style.clipPath = '';
                 link.style.backgroundPosition = '';
@@ -189,5 +214,5 @@ export function prepareChapterTabs(spine, from, to, cover = false) {
             link.classList.remove('chapter-tab-moving');
         }
     }
-    return { join, clear };
+    return { step, paint, join, clear };
 }

@@ -191,7 +191,7 @@ export function coverState(body, open = false) {
 }
 
 // 手对扣头的作用力有上限。以折缝为轴，短边受包皮张力约束，扣头质量集中在铆钉处。
-function advanceClasp(body, state, release, dt) {
+export function advanceClasp(body, state, release, dt = BOOK_STEP) {
     const { claspMass, catchRadius, gravity } = body.material;
     const { limitAngle } = claspGeometry(body);
     const error = (release ? limitAngle : 0) - state.flap;
@@ -204,10 +204,17 @@ function advanceClasp(body, state, release, dt) {
     if (state.flap === 0 || state.flap === limitAngle) state.flapSpeed = 0;
 }
 
+// 有限速度和加速度的手持约束。角误差用弧度，角速度为 rad/s，最终外力由各材料单独限幅。
+export function handAcceleration(error, velocity) {
+    const brake = Math.sqrt(1.46 * 160 * Math.abs(error));
+    const target = Math.sign(error) * Math.min(13, Math.abs(error) * 29, brake);
+    return limit((target - velocity) * 74, -160, 160);
+}
+
 // 半隐式积分。驱动器在正常重力下托住板重，手力、阻尼和摩擦都在同一个角动量方程内。
 // goal 为 null 时松手，外加力矩为零。反向只改变目标，不重置位置和速度。
 export function advanceCover(body, state, goal, { dt = BOOK_STEP, speed = 1, torque = 0, gx = 0,
-    gz = -body.material.gravity, forceLimit = body.material.torqueLimit } = {}) {
+    gz = -body.material.gravity, forceLimit = body.material.torqueLimit, grip } = {}) {
     const { inertia, material } = body;
     if (!Number.isFinite(dt) || dt <= 0) return;
     dt = Math.min(BOOK_STEP, dt);
@@ -224,7 +231,12 @@ export function advanceCover(body, state, goal, { dt = BOOK_STEP, speed = 1, tor
         const spring = material.jointStiffness * (PI / 2 - state.angle);
         const friction = material.friction * Math.tanh(state.velocity * 20);
         const damping = material.damping * state.velocity;
-        if (goal !== null) {
+        if (grip !== undefined) {
+            // 按点到铰轴越近，手指同样的力能施加的力矩越小。支承和制动都受外力上限约束。
+            forceLimit *= limit(grip, .15, 1);
+            torque += body.inertia * handAcceleration(goal - state.angle, state.velocity)
+                + damping + friction - gravity - spring;
+        } else if (goal !== null) {
             const error = goal - state.angle;
             // 限制手的速度和力矩。按剩余角距计算制动速度，留出手指离开后最后的接触冲量。
             const accelerationLimit = 20 * speed ** 2;
@@ -237,10 +249,16 @@ export function advanceCover(body, state, goal, { dt = BOOK_STEP, speed = 1, tor
         const applied = limit(torque, -forceLimit, forceLimit);
         const acceleration = (applied + gravity + spring - damping - friction) / inertia;
         state.velocity += acceleration * dt;
-        const next = state.angle + dt * state.velocity;
+        const previous = state.angle;
+        const next = previous + dt * state.velocity;
         state.angle = limit(next, 0, PI);
         if (next <= 0 || next >= PI) {
-            state.impulse = state.velocity * inertia / material.width;
+            // 接触约束抵消持续的静载。只有从空中落到支承面时才向织带传递冲量。
+            if (previous !== state.angle) state.impulse = state.velocity * inertia / material.width;
+            state.velocity = 0;
+        } else if (grip !== undefined && Math.abs(goal - state.angle) < .00008
+            && Math.abs(state.velocity) < .003 && Math.abs(torque) < forceLimit) {
+            state.angle = goal;
             state.velocity = 0;
         }
     }
@@ -349,6 +367,50 @@ export function projectBookPoint(point, camera, scale) {
     const z = cos(pitch) * depth + sin(pitch) * point.y;
     const factor = zoom * scale / Math.max(.1, 1 - z * zoom * scale / perspective);
     return { x: camera.x + factor * x, y: camera.y + factor * y, z };
+}
+
+export function coverPlane({ section: { board, left, right } }, angle) {
+    return board + right + (left - right) * (angle / PI);
+}
+
+// 一次抓握只建一条投影反查表。实际封板上选中的点绕铰轴走圆弧，透视和镜头位移只影响取样坐标。
+export function coverGrip({ body, cover, target, mobile, scale }, { grip, y, span, startX }, closing) {
+    const count = 48;
+    const positions = new Float64Array(count + 1);
+    const { width, height } = body.material;
+    const depth = closing ? -body.section.board / 2 - body.section.left : body.section.board / 2;
+    const { flap } = coverState(body, true);
+    for (let i = 0; i <= count; i++) {
+        const angle = PI * i / count;
+        const camera = coverCamera(cover, target, angle, claspPose(body, angle, flap), mobile);
+        const point = coverPoint(body, angle, width * grip, height * (y - .5), depth);
+        point.z -= coverPlane(body, angle);
+        const x = projectBookPoint(point, camera, scale).x;
+        // 侧视时可能有局部回折，连续取先到达的接触点。
+        positions[i] = i ? Math.min(positions[i - 1], x) : x;
+    }
+    const upright = positions[count / 2];
+    return progress => {
+        if (!progress) return closing ? PI : 0;
+        let x = startX + (closing ? 1 : -1) * span * progress;
+        // 手机打开后左板在视口外。靠近屏边时给手指留出越过重心的余量，反向先把内衬带回画面。
+        if (closing && positions[count] < 0) {
+            const enter = .36;
+            x = progress < enter ? mix(positions[count], upright, progress / enter)
+                : x - (startX + span * enter - upright) * (1 - smooth(ratio((progress - enter) / .34)));
+        } else if (!closing) {
+            x -= Math.max(0, startX - span * .81 - upright) * smooth(ratio((progress - .54) / .27));
+        }
+        if (x >= positions[0]) return closing ? 0 : .001;
+        if (x <= positions[count]) return PI;
+        let a = 0, b = count;
+        while (b - a > 1) {
+            const i = (a + b) >> 1;
+            if (positions[i] > x) a = i;
+            else b = i;
+        }
+        return PI * (a + (positions[a] - x) / (positions[a] - positions[b])) / count;
+    };
 }
 
 // 光线由左上方斜射向桌面。内衬与封板两面按法线取光，不用贯穿整本书的染色。

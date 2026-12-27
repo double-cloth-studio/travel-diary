@@ -96,27 +96,32 @@ export function ribbonShape(body, anchor, state) {
 
 // 读取与纸面或铰轴同一组物理步。镜头的比例、透视和位移不进入锚点速度。
 // 揭扣后、落板后和落页后的静止间隔也按固定步长积分，下一次输入可从中间接续。
-export function followRibbon(body, initial, { track, cover = false, from, to, backwards = false }) {
+export function driveRibbon(body, state, previous, pose, { cover, from, to, backwards }) {
+    const direction = backwards ? -1 : 1;
+    const open = cover ? pose.angle / PI : 1;
+    const portion = .5 - .5 * cos(pose.angle);
+    const position = cover ? (from || to) : from + (to - from) * portion;
+    const slide = cover ? 0 : direction * .00054 * sin(pose.angle);
+    const anchor = ribbonAnchor(body, open, position, slide);
+    if (previous) {
+        const anchorSpeed = (anchor.lip.x - previous.lip.x) / BOOK_STEP;
+        const impulse = pose.impulse * direction;
+        advanceRibbon(body, state, { pressure: anchor.pressure, anchorSpeed, impulse });
+    }
+    return anchor;
+}
+
+export function followRibbon(body, initial, motion) {
     const state = { ...initial };
+    const { track, cover } = motion;
     const poses = [];
-    let previous;
+    let anchor;
     const duration = cover ? track.duration / 1000 : track.duration;
     const last = track.poses.length - 1;
-    const direction = backwards ? -1 : 1;
     const steps = Math.round(duration / BOOK_STEP);
     for (let i = 0; i <= steps; i++) {
-        const pose = track.poses[Math.min(i, last)];
-        const open = cover ? pose.angle / PI : 1;
-        const portion = .5 - .5 * cos(pose.angle);
-        const position = cover ? (from || to) : from + (to - from) * portion;
-        const slide = cover ? 0 : direction * .00054 * sin(pose.angle);
-        const anchor = ribbonAnchor(body, open, position, slide);
-        if (previous) {
-            const anchorSpeed = (anchor.lip.x - previous.lip.x) / BOOK_STEP;
-            const impulse = i > last ? 0 : pose.impulse * direction;
-            advanceRibbon(body, state, { pressure: anchor.pressure, anchorSpeed, impulse });
-        }
-        previous = anchor;
+        const pose = i <= last ? track.poses[i] : { angle: track.poses[last].angle, impulse: 0 };
+        anchor = driveRibbon(body, state, anchor, pose, motion);
         poses.push({ anchor, state: { ...state } });
     }
     return poses;

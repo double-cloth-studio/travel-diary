@@ -1,4 +1,5 @@
-import { BOOK, bookSection, createCoverBody, solveCover, coverState, claspPose, spinePoint, coverHinge, coverCamera, coverLighting, bindingLayout } from './book-model.mjs?v=2.1.159';
+import { BOOK, bookSection, createCoverBody, solveCover, advanceCover, advanceClasp, coverState, claspPose, spinePoint, coverHinge, coverCamera, coverPlane, coverGrip, coverLighting, bindingLayout } from './book-model.mjs?v=2.1.159';
+import { completesSwipe, createHandClock, fallsOpen, followHand } from './book-drag.mjs?v=2.1.159';
 import { endbandTransform } from './page-curl.mjs?v=2.1.159';
 
 const { PI, sin } = Math;
@@ -126,58 +127,155 @@ function addSpineFrame(frames, body, angle, z, scale, offset) {
     }
 }
 
-export function createCoverMotion(cover, target, { position = 0, closing = false, duration = 1180, initial, mobile = false } = {}) {
+export function createCoverView(cover, target, position, mobile) {
     if (![cover, target].every(box => box && [box.left, box.top, box.width, box.height].every(Number.isFinite)
         && box.width > 0 && box.height > 0)) return;
     const body = createCoverBody(position);
-    const track = solveCover(body, closing, duration, initial);
-    if (!track) return;
-    const { width, strapGap } = body.material;
-    const { board, left, right } = body.section;
-    const scale = cover.width / width;
+    const scale = cover.width / body.material.width;
     const frames = { scene: [], leaf: [], light: [], shade: [], cast: [], clasp: [], stem: [], fore: [], foot: [], navigation: [] };
+    return {
+        cover, target, mobile, scale, frames, body, position,
+        thickness: body.section.board * scale, stack: body.section.left * scale,
+        stem: claspPose(body, 0, 0).stem * scale, strap: body.material.strapGap * scale
+    };
+}
+
+// 同一角度的手持画面和自动播放帧使用同一个投影，交还浏览器时无需换面或重测布局。
+function projectCover({ cover, target, mobile, scale, frames, body }, { angle, flap }, offset) {
+    const latch = claspPose(body, angle, flap);
+    const camera = coverCamera(cover, target, angle, latch, mobile);
+    if (!(camera.zoom > 0) || !Object.values(camera).every(Number.isFinite)) return;
+    const pivot = coverHinge(body, angle);
+    const light = coverLighting(angle);
+    const lift = sin(angle);
+    const open = angle / PI;
+    const z = coverPlane(body, angle);
+    const dock = Math.min(1, Math.max(0, (open - .45) / .52));
+    const eased = dock * dock * (3 - 2 * dock);
+    const x = camera.x - cover.left;
+    const y = camera.y - cover.top - cover.height / 2;
+    frames.scene.push({ offset, transform: `${shift(x, y, 0)} ${cameraTransform(camera)}` });
+    const axle = shift(pivot.x * scale, 0, (pivot.z - z) * scale);
+    frames.leaf.push({ offset, transform: `${axle} rotateY(${radians(-angle)})` });
+    frames.light.push({ offset, opacity: light.leather });
+    frames.shade.push({ offset, opacity: light.lining });
+    addSpineFrame(frames, body, angle, z, scale, offset);
+    frames.cast.push({ offset, opacity: .55 * lift ** .8,
+        transform: `scaleX(${light.cast}) skewY(${radians(Math.atan(light.reach))})` });
+    const strap = strapTransform(latch, flap, scale);
+    frames.clasp.push({ offset, transform: strap.clasp });
+    frames.stem.push({ offset, transform: strap.stem });
+    // 闭合时的斜投影逐渐转入摊开后的书肩。只有书口与地脚的投影宽度改变，后板固定在桌上。
+    const edge = .5 + .5 * Math.cos(angle);
+    frames.fore.push({ offset, transform: `skewY(36deg) scaleX(${edge})` });
+    frames.foot.push({ offset, transform: `skewX(31deg) scaleY(${edge})` });
+    // 手机导航滑入安全区，桌面布签从纸芯下伸出，品牌签固定在左面内衬。
+    frames.navigation.push({ offset, transform: mobile
+        ? `translateY(${round((eased - 1) * 112)}%)`
+        : `translate3d(${px((eased - 1) * 96)}, 0, ${px((eased - .975) * 8)})` });
+    return true;
+}
+
+export function paintCover(view, parts, pose) {
+    for (const frames of Object.values(view.frames)) frames.length = 0;
+    if (!projectCover(view, pose, 0)) return false;
+    for (const [name, [frame]] of Object.entries(view.frames)) {
+        if (!parts[name]) continue;
+        const { style } = parts[name];
+        if (frame.transform) style.transform = frame.transform;
+        if (frame.opacity !== undefined) style.opacity = frame.opacity;
+    }
+    return true;
+}
+
+function sizeCover({ scene, board, stem }, motion) {
+    const { cover } = motion;
+    scene.style.setProperty('--board-width', px(cover.width));
+    scene.style.setProperty('--board-depth', px(motion.thickness));
+    scene.style.setProperty('--sheet-block', px(motion.stack));
+    scene.style.setProperty('--strap-depth', px(motion.strap));
+    stem.style.width = px(motion.stem);
+    board.style.transform = `translateZ(${px(motion.thickness / 2)})`;
+}
+
+// 手指已抓住时先解扣，给纸面解码留出时间。两者只交接一次，未就绪绝不抬板。
+export function liftClasp(parts, cover, position, mobile, playback, start) {
+    const target = { ...cover, viewportWidth: window.innerWidth, viewportHeight: window.innerHeight };
+    const view = createCoverView(cover, target, position, mobile);
+    if (!view) return;
+    const state = coverState(view.body);
+    sizeCover(parts, view);
+    parts.scene.classList.add('book-transition-unfastening');
+    let ready = false;
+    const wake = createHandClock(playback, steps => {
+        if (ready) {
+            start(state);
+            return true;
+        }
+        for (let i = 0; i < steps; i++) advanceClasp(view.body, state, true);
+        if (steps) paintCover(view, parts, state);
+        return !state.flapSpeed && state.flap > 0;
+    });
+    wake();
+    return () => {
+        if (ready) return;
+        ready = true;
+        wake();
+    };
+}
+
+export function holdCover(view, parts, playback, hand, { closing, initial, chapters, ribbon, release, abort }) {
+    const { body } = view;
+    const state = initial ?? coverState(body, closing);
+    const origin = state.angle;
+    const targetAngle = coverGrip(view, hand, closing);
+    const motion = { cover: true, from: 0, to: view.position };
+    let steps = 0, quiet = 0;
+    chapters?.step(state);
+
+    function step() {
+        const goal = targetAngle(hand.progress);
+        const { angle, flap } = state;
+        advanceCover(body, state, goal, { grip: hand.grip });
+        const clothStill = chapters?.step(state) ?? true;
+        const tailStill = ribbon?.step(state, motion) ?? true;
+        steps++;
+        quiet = angle === state.angle && flap === state.flap && !state.velocity && !state.flapSpeed
+            && clothStill && tailStill ? quiet + 1 : 0;
+        return quiet >= 3;
+    }
+
+    function paint() {
+        if (!paintCover(view, parts, state)) return abort();
+        chapters?.paint();
+        ribbon?.paint();
+    }
+
+    paint();
+    followHand(hand, playback, {
+        step, paint,
+        release() {
+            // 封扣尚未让开时，短促的甩动仍应生效。一旦抬板，改用实际转角和角动量。
+            const quick = steps < 15 && Math.abs(state.angle - origin) < .28;
+            const complete = quick ? completesSwipe(hand) : fallsOpen(body, state, advanceCover) !== closing;
+            release(!hand.cancelled && complete, state);
+        }
+    });
+}
+
+export function createCoverMotion(cover, target, { position = 0, closing = false, duration = 1180, initial, mobile = false } = {}) {
+    const view = createCoverView(cover, target, position, mobile);
+    if (!view) return;
+    const track = solveCover(view.body, closing, duration, initial);
+    if (!track) return;
     const poses = track.poses;
     // 合成器在相邻样本间插值。揭扣、过脊和接触保留完整步长，其余每两步送一帧。
     for (let i = 0; i < poses.length; i++) {
-        const { time, angle, flap, impulse, flapSpeed } = poses[i];
+        const { angle, impulse, flapSpeed } = poses[i];
         if (i % 2 && !flapSpeed && !impulse && Math.abs(angle - PI / 2) > .1 && i < poses.length - 1) continue;
-        const offset = time / track.duration;
-        const latch = claspPose(body, angle, flap);
-        const camera = coverCamera(cover, target, angle, latch, mobile);
-        if (!(camera.zoom > 0) || !Object.values(camera).every(Number.isFinite)) return;
-        const pivot = coverHinge(body, angle);
-        const light = coverLighting(angle);
-        const lift = sin(angle);
-        const open = angle / PI;
-        const z = board + right + (left - right) * open;
-        const dock = Math.min(1, Math.max(0, (open - .45) / .52));
-        const eased = dock * dock * (3 - 2 * dock);
-        const x = camera.x - cover.left;
-        const y = camera.y - cover.top - cover.height / 2;
-        frames.scene.push({ offset, transform: `${shift(x, y, 0)} ${cameraTransform(camera)}` });
-        const axle = shift(pivot.x * scale, 0, (pivot.z - z) * scale);
-        frames.leaf.push({ offset, transform: `${axle} rotateY(${radians(-angle)})` });
-        frames.light.push({ offset, opacity: light.leather });
-        frames.shade.push({ offset, opacity: light.lining });
-        addSpineFrame(frames, body, angle, z, scale, offset);
-        frames.cast.push({ offset, opacity: .55 * lift ** .8,
-            transform: `scaleX(${light.cast}) skewY(${radians(Math.atan(light.reach))})` });
-        const strap = strapTransform(latch, flap, scale);
-        frames.clasp.push({ offset, transform: strap.clasp });
-        frames.stem.push({ offset, transform: strap.stem });
-        // 闭合时的斜投影逐渐转入摊开后的书肩。只有书口与地脚的投影宽度改变，后板固定在桌上。
-        const edge = .5 + .5 * Math.cos(angle);
-        frames.fore.push({ offset, transform: `skewY(36deg) scaleX(${edge})` });
-        frames.foot.push({ offset, transform: `skewX(31deg) scaleY(${edge})` });
-        // 手机导航滑入安全区，桌面布签从纸芯下伸出，品牌签固定在左面内衬。
-        frames.navigation.push({ offset, transform: mobile
-            ? `translateY(${round((eased - 1) * 112)}%)`
-            : `translate3d(${px((eased - 1) * 96)}, 0, ${px((eased - .975) * 8)})` });
+        if (!projectCover(view, poses[i], poses[i].time / track.duration)) return;
     }
-    return {
-        frames, track, body, thickness: board * scale, stack: left * scale,
-        stem: claspPose(body, 0, 0).stem * scale, strap: strapGap * scale
-    };
+    return { ...view, track };
 }
 
 // 各面只在动画开始时创建。过渡 DOM 由调用方统一移除，所有点按与键盘命中仍由真实书页承担。
@@ -213,7 +311,7 @@ export function createCoverScene(cover, bounds) {
 }
 
 export function mountCoverPages(parts, motion, cover, target, book, lining, navigation) {
-    const { scene, board, back, stem } = parts;
+    const { scene, board, back } = parts;
     for (let i = 0; i < SPINE_PANELS; i++) {
         const panel = layer('spine');
         panel.style.setProperty('--spine-dark', spineTones[i]);
@@ -222,12 +320,7 @@ export function mountCoverPages(parts, motion, cover, target, book, lining, navi
         parts[`spine${i}`] = panel;
         scene.append(panel);
     }
-    scene.style.setProperty('--board-width', px(cover.width));
-    scene.style.setProperty('--board-depth', px(motion.thickness));
-    scene.style.setProperty('--sheet-block', px(motion.stack));
-    scene.style.setProperty('--strap-depth', px(motion.strap));
-    stem.style.width = px(motion.stem);
-    board.style.transform = `translateZ(${px(motion.thickness / 2)})`;
+    sizeCover(parts, motion);
 
     // 这里换算的是两张已按阅读区排版的纸面纹理。实物封板、侧面及所有五金只接受同一刚体变换。
     const sheet = `scale(${cover.width / target.width}, ${cover.height / target.height})`;

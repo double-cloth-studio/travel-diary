@@ -17,8 +17,9 @@ import { buildFallbackTitle, escapeHtml } from './utils.js?v=2.1.159';
 import { createMediaPreview, getMediaPreviewUrl, loadMediaPreview, releaseMediaPreview, saveMediaPreview, clearMediaPreviewCache, observeMediaVisibility, isMediaPreviewVisible, prefetchMediaPreview } from './media-preview.mjs?v=2.1.159';
 import { loadOriginalImage, releaseOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=2.1.159';
 import { BOOK, bookPosition, sampleCover } from './book-model.mjs?v=2.1.159';
-import { createCoverMotion, createCoverScene, installBookDimensions, mountCoverPages, setBookSection } from './book-cover.mjs?v=2.1.159';
+import { createCoverMotion, createCoverScene, createCoverView, holdCover, installBookDimensions, liftClasp, mountCoverPages, setBookSection } from './book-cover.mjs?v=2.1.159';
 import { createBookmarkPress, prepareChapterTabs, updateChapterTabs } from './bookmarks.mjs?v=2.1.159';
+import { createBookDrag, completesSwipe } from './book-drag.mjs?v=2.1.159';
 import { createTurnPlayback } from './book-motion.mjs?v=2.1.159';
 import { bindRibbon } from './book-ribbon.mjs?v=2.1.159';
 import { createPaper, solvePaper } from './paper-model.mjs?v=2.1.159';
@@ -100,6 +101,7 @@ let cancelTouchPress = null;
 let mousePressPoint = null;
 const bookmarkPress = createBookmarkPress({ mobile: isMobileLayout, reduced: prefersReducedMotion });
 let ribbonBinding;
+const bookDrag = createBookDrag();
 let coverTurn = null;
 let pageTurnCleanup = null;
 let pageTurnInterrupt = null;
@@ -577,6 +579,8 @@ function bindGlobalEvents() {
     document.addEventListener('pointerdown', event => {
         // 点击已有选区时，部分浏览器在 click 后才清除它。仅记录坐标以区分单击和本次拖选。
         mousePressPoint = event.pointerType === 'mouse' ? { x: event.clientX, y: event.clientY } : null;
+        bookDrag.reset();
+        beginBookDrag(event);
         bookmarkPress.press(event);
         beginTouchPress(event);
     }, { capture: true, passive: true });
@@ -599,6 +603,52 @@ function bindGlobalEvents() {
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) handleReadingInterruption();
     });
+}
+
+function beginBookDrag(event) {
+    if (!event.isPrimary || !travelModel || pageTurnCleanup || isMobileContextPanelOpen || photoViewerState
+        || event.target.closest('dialog, [inert]')) return;
+    const opening = activeRoute?.name === 'cover';
+    const handle = event.target.closest(opening ? '#closedBookCover' : '.brand-lockup');
+    if (!handle) return;
+    const bounds = () => {
+        if (opening) return handle.getBoundingClientRect();
+        const book = refs.spread.getBoundingClientRect();
+        return { left: book.left, top: book.top, height: book.height, width: book.width / (isMobileLayout() ? 1 : 2) };
+    };
+    bookDrag.press(event, opening ? -1 : 1, bounds, hand => {
+        const hash = opening ? closedBookReadingContext?.hash || '#preface' : '#cover';
+        previewBookTurn(hash, hand);
+    });
+}
+
+// 拖动时先铺目标纸面，只有松手并确认越过书脊才写历史。取消不调用 history.back，以免跳出站点。
+function previewBookTurn(hash, hand) {
+    cancelTouchPress?.();
+    if (prefersReducedMotion() || !refs.closedBookCover?.animate) {
+        hand.wake = () => {
+            if (hand.released && completesSwipe(hand)) navigateTo(hash);
+        };
+        return;
+    }
+    const origin = activeRoute;
+    const context = closedBookReadingContext;
+    const ledgerView = lastLedgerView;
+    const route = canonicalizeLocationRoute(parseRoute(hash));
+    const preview = {
+        hand,
+        settle(accepted) {
+            hand.wake = null;
+            if (accepted) {
+                history.pushState(null, document.title, serializeRoute(route));
+            } else {
+                activeRoute = origin;
+                lastLedgerView = ledgerView;
+                closedBookReadingContext = context;
+            }
+        }
+    };
+    renderRoute(route, { preview });
 }
 
 // 部分触屏要到抬手时才匹配 :active。只补按住时的外观，让浏览器处理点击、滚动和缩放。
@@ -645,6 +695,7 @@ function handleReadingInterruption() {
 }
 
 function finishReadingMotion() {
+    bookDrag.cancel();
     cancelTouchPress?.();
     // 保留已选中的路由与旋转角度。只清理阅读动效，不打断编辑、播放或进度反馈。
     if (pageTurnCleanup || pendingPageTurn) clearPageTurn();
@@ -802,6 +853,8 @@ function appendLedgerFilterParams(params, key, values) {
 }
 
 function syncRouteFromHash(options = {}) {
+    bookDrag.cancel();
+    if (coverTurn?.held) clearPageTurn();
     clearSearchRouteTimer();
     isSearchComposing = false;
     if (!travelModel) return;
@@ -842,6 +895,15 @@ function navigateTo(route, options = {}) {
     }
 
     syncRouteFromHash(options);
+}
+
+function showSurface(route, position) {
+    refs.shell.dataset.route = route.name;
+    document.body.dataset.route = route.name;
+    readingAnchor = null;
+    updateChapterTabs(refs.spine, route, position);
+    setBookSection(refs.spread?.parentElement, position);
+    ribbonBinding?.show(position, route.name !== 'cover');
 }
 
 function renderRoute(route, options = {}) {
@@ -908,12 +970,7 @@ function renderRoute(route, options = {}) {
         // 写入新纸面后再滚动会立即触发布局。夹层锁定时，解锁仍可能带回旧位置。
         const resetMobileScroll = !isSameChapter && !options.initial && isMobileLayout()
             && (isMobileContextPageScrollLocked || window.scrollY !== 0);
-        refs.shell.dataset.route = route.name;
-        document.body.dataset.route = route.name;
-        readingAnchor = null;
-        updateChapterTabs(refs.spine, route, position);
-        setBookSection(refs.spread?.parentElement, position);
-        ribbonBinding?.show(position, route.name !== 'cover');
+        showSurface(route, position);
         switch (route.name) {
             case 'cover':
                 renderCover();
@@ -961,7 +1018,7 @@ function renderRoute(route, options = {}) {
         const closing = route.name === 'cover';
         const readingHash = closing ? renderedPageHash : targetHash;
         renderWithBookCover(render, closing ? 'closing' : 'opening',
-            closing ? physicalPosition(parseRoute(readingHash)) : position, readingHash);
+            closing ? physicalPosition(parseRoute(readingHash)) : position, readingHash, options.preview);
         return;
     }
     renderWithPageTurn(render, {
@@ -4156,7 +4213,7 @@ function measureBookCover(mobile, closing) {
     };
 }
 
-function renderWithBookCover(renderFn, mode, position = bookPosition('preface'), readingHash) {
+function renderWithBookCover(renderFn, mode, position = bookPosition('preface'), readingHash, preview) {
     let closing = mode === 'closing';
     if (coverTurn && readingHash === coverTurn.readingHash && !prefersReducedMotion()) {
         coverTurn.redirect(closing, renderFn);
@@ -4203,9 +4260,20 @@ function renderWithBookCover(renderFn, mode, position = bookPosition('preface'),
     // 动画期间会隐藏封面并锁定书本，先释放内部焦点，落页后再聚焦目标页面。
     if (refs.shell.contains?.(document.activeElement)) document.activeElement?.blur();
     refs.shell.inert = true;
-    coverTurn = { readingHash, redirect, toggle: () => navigateTo(closing ? readingHash : '#cover') };
+    coverTurn = {
+        readingHash, redirect,
+        get held() { return Boolean(preview); },
+        toggle() {
+            if (preview) bookDrag.cancel();
+            else navigateTo(closing ? readingHash : '#cover');
+        }
+    };
     pageTurnCleanup = landed => {
         coverTurn = null;
+        if (preview) {
+            decide(false);
+            bookDrag.cancel();
+        }
         playback.stop();
         if (closing) renderFn();
         ribbonBinding?.end(landed);
@@ -4218,6 +4286,28 @@ function renderWithBookCover(renderFn, mode, position = bookPosition('preface'),
     if (!closing) renderFn();
     refs.closedBookCover?.setAttribute('aria-hidden', 'true');
 
+    function decide(accepted) {
+        preview.settle(accepted);
+        preview = null;
+        if (accepted) return;
+        closing = !closing;
+        if (closing) renderFn = () => {
+            showSurface(activeRoute, 0);
+            renderCover();
+            renderedPageHash = '#cover';
+        };
+    }
+
+    if (preview) {
+        const { hand } = preview;
+        hand.wake = () => {
+            if (!hand.released) return;
+            const accepted = completesSwipe(hand);
+            decide(accepted);
+            if (!accepted) clearPageTurn();
+        };
+    }
+
     function solve(initial) {
         const duration = mobile
             ? (closing ? MOBILE_BOOK_COVER_CLOSE_MS : MOBILE_BOOK_COVER_OPEN_MS)
@@ -4225,7 +4315,7 @@ function renderWithBookCover(renderFn, mode, position = bookPosition('preface'),
         return createCoverMotion(coverBounds, target, { position, closing, duration, initial, mobile });
     }
 
-    function startTurn() {
+    function startTurn(initial) {
         const { source: sourceBook, clone: transitionBook, lining } = createTransitionBook(mobile);
         const bookBounds = sourceBook.getBoundingClientRect();
         const pageScrolls = Array.from(sourceBook.querySelectorAll('.paper-page'), page => page.scrollTop);
@@ -4239,7 +4329,7 @@ function renderWithBookCover(renderFn, mode, position = bookPosition('preface'),
             width: bookBounds.width / (mobile ? 1 : 2),
             height: mobile ? Math.max(1, window.innerHeight - top) : bookBounds.height
         };
-        const motion = solve();
+        const motion = preview ? createCoverView(coverBounds, target, position, mobile) : solve(initial);
         if (!motion) {
             clearPageTurn();
             return;
@@ -4255,7 +4345,16 @@ function renderWithBookCover(renderFn, mode, position = bookPosition('preface'),
         }));
         restoreYearBookmarks(backdrop, yearScroll);
         if (!mobile) chapters = prepareChapterTabs(parts.navigation, 0, position, true);
-        play(motion);
+        if (preview) {
+            holdCover(motion, parts, playback, preview.hand, {
+                closing, initial, chapters, ribbon: ribbonBinding, abort: clearPageTurn,
+                release(accepted, state) {
+                    decide(accepted);
+                    play(solve(state), 0);
+                }
+            });
+            overlay.style.visibility = '';
+        } else play(motion);
     }
 
     function play(motion, phase) {
@@ -4305,8 +4404,9 @@ function renderWithBookCover(renderFn, mode, position = bookPosition('preface'),
             playback.next(awaitPaint);
         }
     };
+    const unclasp = preview && !closing && liftClasp(parts, coverBounds, position, mobile, playback, startTurn);
     playback.wait(ready => waitForPageTurnAssets([refs.leftPage, refs.rightPage, cover, backdrop], ready),
-        () => playback.next(closing ? startTurn : awaitPaint));
+        unclasp || (() => playback.next(closing ? () => startTurn() : awaitPaint)));
 }
 
 // 曲面由多条纸带组成。只在已裁剪的内容中分离金属件，卡纸继续作为纸面纹理。
@@ -4747,6 +4847,10 @@ async function downloadViewerMedia() {
 }
 
 function handleDocumentClick(event) {
+    if (bookDrag.consume(event)) {
+        event.preventDefault();
+        return;
+    }
     if (coverTurn && event.target.closest('.book-transition-scene')) {
         event.preventDefault();
         if (!(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.button > 0)) coverTurn.toggle();
@@ -5518,6 +5622,7 @@ function scheduleSheetViewport() {
 }
 
 function handleViewportResize() {
+    bookDrag.cancel();
     cancelTouchPress?.();
     clearPageTurn();
     syncMobileContextPanelState();

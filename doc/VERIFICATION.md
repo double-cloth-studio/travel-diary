@@ -16,7 +16,7 @@ git diff --check
 | 变化范围 | 可单独执行的测试 |
 | --- | --- |
 | 路由、目录、筛选和媒体展示 | `node --test tests/app.test.mjs tests/ledger-index.test.mjs tests/media-lazy-loading.test.mjs` |
-| 装订、开合书、曲面与响应式样式 | `node --test tests/book-model.test.mjs tests/paper-model.test.mjs tests/ribbon-model.test.mjs tests/app.test.mjs tests/shell.test.mjs tests/performance.test.mjs` |
+| 装订、开合书、曲面与响应式样式 | `node --test tests/book-model.test.mjs tests/book-drag.test.mjs tests/book-motion.test.mjs tests/bookmarks.test.mjs tests/paper-model.test.mjs tests/ribbon-model.test.mjs tests/app.test.mjs tests/shell.test.mjs tests/performance.test.mjs` |
 | 菜单、进度、编辑器与附件排序 | `node --test tests/custom-select.test.mjs tests/operation-progress.test.mjs tests/markdown-editor.test.mjs tests/media-reorder.test.mjs` |
 | 相册换列、解码与查看器 | `node --test tests/photo-sleeve-virtual.test.mjs tests/photo-sleeve-loading.test.mjs tests/media-original.test.mjs tests/photo-viewer-transform.test.mjs tests/photo-viewer-caption.test.mjs tests/video-viewer-seek.test.mjs` |
 | 权限、会话、输入和持久化 | `node --test tests/writer-integration.test.mjs tests/record-store.test.mjs` |
@@ -39,6 +39,7 @@ git diff --check
 - 尺寸覆盖 1920×1080、1440×900、1360×850、1280×720、1024×768、1024×540、820×1180、761×900、760×900、430×932、390×844、375×667、320×568，以及 844×390 和 667×375 横屏。单独验证 125%、150%、200% 浏览器缩放。设备像素比和浏览器缩放应分开记录。
 - 从真实页面截取开书、合书、向前与向后翻页的静止画面。等首帧副本撤下，用 Web Animations API 暂停同一组动画，按原时长的 0%、5%、10%、15%、25%、35%、40%、45%、50%、55%、65%、75%、80%、85%、90%、95%、100% 定位。每次等两次绘制回调再截图，首尾帧另核对实际矩阵和连续两次截图是否一致，最后继续播放并比对真实页面。另按正常速度检查节奏、黑白闪动与结束清理。
 - 原有织带短摆测试保护根部固定、短暂衰减、后一次取代前一次、窄屏和受限环境下不补播。现在以真实带尾关键帧检查打断交接与终态，保留手机、四核、取消及减少动态效果场景。相同镜头和初态下单独改变冲量、外露长、阻尼和压力，核对带尾挠度、回摆时间、每片长度、夹持点滑移、纸层与桌面接触。整次开合在窄双页核对扣点和折缝，在横屏核对带尾，在手机优先检查揭扣阶段。展开至连续纸面后，书壳外部允许移出取景区。
+- 在封面右侧向左拖动，在书名处向右合书。短拖后按住、长拖、快划、反向、追加第二指、失焦、Escape、取消和丢失捕获分别验证。旧的 `touch-action: manipulation` 保护轻点、滚动与缩放。横拖区改为 `pan-y pinch-zoom`，逐项保留轻点、垂直滚动和缩放，正文仍可拖选。拖动期间地址不变，未越过重心的缓慢松手不留历史。封板中段的抓点投影误差用 CSS 像素记录，近屏边的辅助行程、未完成解扣和超出物理范围的位移单列。停止动作后确认没有活动动画或持续的帧回调。
 - 用 `tests/book-motion.test.mjs` 的受控时钟验证首帧前后取消、暂停与通知丢失。浏览器分别拒绝第四次建层、第三次播放，另在播放时取消主动画和子动画，检查页面、地址、焦点、原有 `inert` 值与残留节点。浏览器拒绝播放时可继续阅读，模拟程序错误仍应抛出。
 - 在扉页、正文中段和相册末页分别放大天头、地脚，检查堵头布是否紧贴装订边。左右书槽等高时回正，翻至另一侧时方向相反。合书后的地脚织纹只能露在两块封板之间。
 - 回形针测试原先通过两个水平矩形模拟前后遮挡。现在检查同一连续路径绕过卡纸上沿，前环、日期牌、长脚的层次仍为 4、2、1。核对行程目录返回扉页、从扉页再翻入行程目录及手机翻至归档。纸带不得各自携带一份金属丝。暂停在起翻、侧立及落稳处，对比夹口与日期牌的坐标，确认正面可见、背面不透印。

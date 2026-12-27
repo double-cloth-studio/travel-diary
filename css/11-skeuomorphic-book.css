@@ -265,8 +265,8 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
     inset: 7% 0;
     border-block: 1px dashed var(--stitch);
 }
-.book-transition-scene:not(.book-transition-moving) .book-transition-stem,
-.book-transition-scene:not(.book-transition-moving) .book-transition-mount::before { visibility: hidden; }
+.book-transition-scene:not(.book-transition-moving, .book-transition-unfastening) .book-transition-stem,
+.book-transition-scene:not(.book-transition-moving, .book-transition-unfastening) .book-transition-mount::before { visibility: hidden; }
 .book-transition-mount > .closed-book-clasp { transform-style: preserve-3d; }
 .book-transition-strap-edge {
     position: absolute;

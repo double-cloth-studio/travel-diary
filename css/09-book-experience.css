@@ -90,7 +90,8 @@
     box-shadow: var(--cover-inset);
     transform-origin: left center;
     container-type: inline-size;
-    touch-action: manipulation;
+    touch-action: pan-y pinch-zoom;
+    user-select: none;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
     transition: transform 220ms var(--ease-settle);
