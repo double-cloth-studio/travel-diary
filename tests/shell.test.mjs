@@ -788,6 +788,10 @@ test('手机导航、页高与聚焦偏移共享安全区，短横屏的章节�
 test('悬停不搬动封面、相片或整行内容，纸张透视仅在翻页时启用', () => {
     assert.doesNotMatch(journalCss, /^\s*\*:(?:hover|active)\s*[{,]/m);
     assert.doesNotMatch(journalCss, /background-attachment:\s*fixed/);
+    const ink = journalCss.match(/@media \(hover: hover\) and \(pointer: fine\) and \(prefers-reduced-motion: no-preference\) and \(forced-colors: none\) \{([\s\S]+?)\n\}/)?.[1];
+    assert.match(ink, /--ink-fade: \d+ms steps\(\d+\);/);
+    assert.match(ink, /:where\(#leftPage, #rightPage\)[^{}]*\.photo-sleeve-button[^{}]*:not\([^)]*:active[^)]*\)\s*\{\s*transition: border-color var\(--ink-fade\);/);
+    assert.doesNotMatch(ink, /transition:[^;]*(?:box-shadow|filter|opacity|\ball\b)/);
     assert.doesNotMatch(journalCss, /\.(?:journal-stage|notebook|page-spread)\s*\{[^}]*perspective:\s*\d/);
     assert.match(journalCss, /\.page-spread:is\(\.turn-back, \.turn-forward\)\s*\{[^}]*perspective: 2600px;/);
     assert.match(journalCss, /\.book-turn-projection\s*\{[^}]*perspective: inherit/);

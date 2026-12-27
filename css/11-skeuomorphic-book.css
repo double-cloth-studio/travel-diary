@@ -2222,6 +2222,38 @@ body.media-viewer-open { overflow: hidden; }
     .photo-viewer-caption { display: none; }
 }
 
+/* 纸面反馈只过渡局部颜色。八档采样控制高刷屏的重绘次数，按下和焦点交给原有控件。
+   ID 只匹配真实页面，动画副本中的相片和标签不再从头播放过渡。 */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    .journal-shell { --ink-fade: 264ms steps(8); }
+
+    :where(#leftPage, #rightPage) :is(.ledger-entry, .preface-tool-command, .media-overview > summary,
+        .archive-media-link, .luggage-tag, .entry-neighbor, .overview-insight, .location-chip,
+        .archive-latest-entry, .ledger-view-option, .preface-button):not(:active, [data-touch-press]) {
+        transition: background-color var(--ink-fade), text-decoration-color var(--ink-fade);
+    }
+    :where(#leftPage, #rightPage) :is(.year-bookmark, .index-segment, .photo-sleeve-button,
+        .custom-select-trigger, .entry-date-chip, .ink-field):not(:active, [data-touch-press], :focus-within) {
+        transition: border-color var(--ink-fade);
+    }
+    :where(#leftPage, #rightPage) :is(.paper-button, .brass-button, .ribbon-back):not(:active, [data-touch-press]) {
+        transition: transform var(--release-duration) var(--ease-settle), border-color var(--ink-fade);
+    }
+    :where(#leftPage, #rightPage) :is(.media-overview > summary, .archive-latest-entry, .ledger-view-option,
+        .preface-button, .entry-location .location-chip):hover:not(:active, [data-touch-press], :disabled) {
+        background-color: #edd29336;
+    }
+    :where(#leftPage, #rightPage) :is(.entry-date-chip, .custom-select-trigger, .ink-field):hover:not(:active, [data-touch-press], :disabled, :focus-within) {
+        border-color: var(--metal-edge);
+    }
+    .journal-shell .chapter-tab-turned:not(.chapter-tab-moving) > span:last-child {
+        text-decoration: underline solid transparent;
+        text-underline-offset: .2em;
+        transition: text-decoration-color var(--ink-fade);
+    }
+    .journal-shell .chapter-tab-turned:not(.chapter-tab-moving):hover > span:last-child { text-decoration-color: currentColor; }
+}
+
 @media (forced-colors: active) {
     /* 系统配色会替换金箔和压痕，用字符下划线保留当前选择。 */
     .chapter-tab[aria-current="page"] > span:last-child,
