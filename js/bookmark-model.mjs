@@ -1,4 +1,4 @@
-import { BOOK, BOOK_STEP, bookPosition } from './book-model.mjs?v=2.1.159';
+import { BOOK, BOOK_STEP, bookPosition, motionSample } from './book-model.mjs?v=2.1.159';
 
 // 短签视为一端受夹的悬臂。加强缝边、布身和缀件折算到固定边，铆钉与压印不单独运动。
 // 单位依次为 m、kg、kg、N·m/rad、阻尼比和 N。角度以压向纸面为正。
@@ -52,11 +52,19 @@ export function solvePress(body, initial, load) {
 }
 
 export function pressAt(poses, elapsed) {
-    const step = Math.min(poses.length - 1, Math.max(0, (elapsed || 0) / (BOOK_STEP * 1000)));
-    const i = Math.min(poses.length - 2, Math.floor(step));
-    const a = poses[i], b = poses[i + 1];
-    return { angle: a.angle + (b.angle - a.angle) * (step - i),
-        velocity: a.velocity + (b.velocity - a.velocity) * (step - i), quiet: 0 };
+    const phase = Math.max(0, (elapsed || 0) / (BOOK_STEP * 1000)) / (poses.length - 1);
+    const [a, b, t] = motionSample(poses, phase);
+    return { angle: a.angle + (b.angle - a.angle) * t,
+        velocity: a.velocity + (b.velocity - a.velocity) * t, quiet: 0 };
+}
+
+export function chapterAt(poses, phase) {
+    const [a, b, t] = motionSample(poses, phase);
+    return {
+        angle: a.bend + (b.bend - a.bend) * t,
+        velocity: a.velocity + (b.velocity - a.velocity) * t,
+        speed: a.speed + (b.speed - a.speed) * t
+    };
 }
 
 // 布签内端夹在对应章节的纸折，外端绕回右书口。翻到夹持点时，布签从外层纸下滑出。
@@ -73,10 +81,10 @@ export function chapterSeat(name, position, open = 1) {
 
 // 根部被纸层夹住，沿装订深度迁移。滑过包边时发生短暂弯折，力撤去后外端滞后。
 // 用同一物理步的基座速度差求惯性，铆钉与缝边不再播放独立的延时动画。
-export function followChapter(name, { track, from, to, cover = false }) {
-    const state = bookmarkState();
+export function followChapter(name, { track, from, to, cover = false, initial }) {
+    const state = initial ? { angle: initial.angle, velocity: initial.velocity, quiet: 0 } : bookmarkState();
     const path = [];
-    let previous, speed = 0;
+    let previous, speed = initial?.speed ?? 0;
     const order = Math.sign(to - from);
     const stop = cover ? Math.round(track.duration / (BOOK_STEP * 1000)) : track.poses.length - 1;
     for (let i = 0; i <= stop; i++) {
@@ -97,7 +105,7 @@ export function followChapter(name, { track, from, to, cover = false }) {
             speed = next;
         }
         previous = height;
-        path.push({ ...seat, height, bend: state.angle, velocity: state.velocity, offset: i / stop });
+        path.push({ ...seat, height, speed, bend: state.angle, velocity: state.velocity, offset: i / stop });
     }
     return path;
 }

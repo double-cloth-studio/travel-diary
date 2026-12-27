@@ -2605,6 +2605,44 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     assert.equal(frames.length, frameCount, '取消开书后迟到资源不能重启动画');
 
     globalThis.document.fonts = undefined;
+    // 打开之前先折回，不克隆新内页。已经在移动的封板则从原铰轴和角速度继续。
+    const reversed = [];
+    const turn = mode => app.renderWithBookCover(() => reversed.push(mode), mode, 48, '#entry?id=a');
+    turn('closing');
+    turn('opening');
+    frames.shift()();
+    assert.deepEqual(reversed, []);
+    assert.equal(shell.inert, false);
+    assert.equal([...nodes].some(node => node.className === 'book-transition-overlay'), false);
+
+    turn('closing');
+    frames.shift()();
+    present();
+    const previousScene = moving('scene');
+    const previousLeaf = moving('leaf');
+    const previousLength = swaps.length;
+    const turning = moving('leaf').keyframes.find(frame => frame.offset > .4);
+    previousScene.currentTime = turning.offset * previousScene.timing.duration;
+    turn('opening');
+    assert.equal(previousScene.cancelled, true);
+    assert.equal(moving('leaf').target, previousLeaf.target, '反向保留原封板');
+    assert.equal(swaps.length, previousLength, '反向沿用已绘制内衬');
+    assert.equal(moving('leaf').keyframes[0].transform, turning.transform);
+    assert.ok(angles()[1] < angles()[0] && angles().at(-1) === Math.PI, '以原速度刹车后转向');
+    assert.equal(moving('scene').state, 'running');
+    assert.deepEqual(reversed, []);
+    moving('scene').currentTime = moving('scene').timing.duration * .56;
+    turn('closing');
+    assert.ok(angles()[1] > angles()[0] && angles().at(-1) === 0);
+    assert.equal(shell.inert, true);
+    assert.equal(moving('scene').target, previousScene.target);
+    assert.deepEqual(reversed, []);
+    t.mock.timers.tick(3000);
+    assert.deepEqual(reversed, ['closing'], '只有最后一次合书能清掉正文');
+    assert.equal(shell.inert, false);
+    assert.equal(animations.every(a => a.cancelled), true);
+    assert.equal(frames.length, frameCount);
+
     const sourceRect = spread.parentElement.getBoundingClientRect;
     spread.parentElement.getBoundingClientRect = () => ({ ...sourceRect(), left: NaN });
     const countBeforeInvalid = animations.length;
@@ -2989,8 +3027,11 @@ test('翻页期间重复选择同一章节不写历史，选回已显示页面�
     const scenario = app.stubReadingRoutes();
     t.after(() => { scenario.restore(); Object.assign(globalThis, previous); });
     scenario.render(app.parseRoute(window.location.hash), { initial: true });
-    scenario.moving();
     const rendered = [...scenario.calls];
+    scenario.navigate('#ledger');
+    scenario.navigate('#ledger?view=notes');
+    assert.deepEqual(scenario.calls, rendered, '静止时选择相同章节也不应刷新和追加历史');
+    scenario.moving();
     scenario.navigate('#ledger');
     scenario.navigate('#ledger?view=notes');
     scenario.queue();

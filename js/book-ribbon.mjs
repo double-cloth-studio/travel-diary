@@ -1,4 +1,4 @@
-import { BOOK, BOOK_STEP, interpolationError, keySamples } from './book-model.mjs?v=2.1.159';
+import { BOOK, BOOK_STEP, interpolationError, keySamples, motionSample } from './book-model.mjs?v=2.1.159';
 import {
     RIBBON_PANELS, createRibbon, ribbonAnchor, ribbonShape, ribbonState, ribbonProjection, followRibbon, releaseRibbon
 } from './ribbon-model.mjs?v=2.1.159';
@@ -49,15 +49,12 @@ function mountPanels(ribbon) {
     return parts;
 }
 
-function currentState(motion) {
-    const { animation, duration, poses } = motion;
-    const phase = Math.max(0, Math.min(1, (animation.currentTime || 0) / duration)) * (poses.length - 1);
-    const i = Math.min(Math.floor(phase), poses.length - 2);
-    const state = { ...poses[i].state };
+function currentState(poses, phase) {
+    const [a, b, t] = motionSample(poses, phase);
+    const state = { ...a.state, quiet: 0 };
     for (const key of ['swing', 'velocity', 'rise', 'speed', 'anchorSpeed']) {
-        state[key] += (poses[i + 1].state[key] - state[key]) * (phase - i);
+        state[key] += (b.state[key] - state[key]) * t;
     }
-    state.quiet = 0;
     return state;
 }
 
@@ -128,7 +125,7 @@ export function bindRibbon(book, { mobile, reduced, compact }) {
     }
 
     function begin(scene, cover) {
-        initial = tail ? currentState(tail) : ribbonState();
+        initial = tail ? currentState(tail.poses, tail.animation.currentTime / tail.duration) : ribbonState();
         stop();
         holding = true;
         if (scene) {
@@ -138,7 +135,8 @@ export function bindRibbon(book, { mobile, reduced, compact }) {
         paint(ribbonAnchor(body, Number(open), position), initial);
     }
 
-    function join(motion, timing, animations) {
+    function join(motion, timing, animations, phase) {
+        if (poses) initial = currentState(poses, phase);
         poses = followRibbon(body, initial, motion);
         animatePanels(parts, poses, timing, animations, compact());
     }

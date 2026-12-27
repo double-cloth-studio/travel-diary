@@ -1,6 +1,6 @@
 import { BOOK, BOOK_STEP, interpolationError, keySamples } from './book-model.mjs?v=2.1.159';
 import {
-    CHAPTER, MOBILE_TAB, YEAR_TAB, bookmarkState, chapterSeat, followChapter, pressAt, solvePress
+    CHAPTER, MOBILE_TAB, YEAR_TAB, bookmarkState, chapterAt, chapterSeat, followChapter, pressAt, solvePress
 } from './bookmark-model.mjs?v=2.1.159';
 
 const round = n => Math.round(n * 1e4) / 1e4;
@@ -156,10 +156,13 @@ export function prepareChapterTabs(spine, from, to, cover = false) {
         }
     }
 
-    function join(track, timing, animations) {
-        for (const { link, stamp, name, crossing, inset, still } of links) {
+    function join(track, timing, animations, phase) {
+        for (const item of links) {
+            const { link, stamp, name, crossing, inset, still } = item;
             if (still) continue;
-            const poses = followChapter(name, { track, from, to, cover });
+            const initial = item.poses && chapterAt(item.poses, phase);
+            const poses = followChapter(name, { track, from, to, cover, initial });
+            item.poses = poses;
             const frames = [], icons = [];
             for (const i of keySamples(poses, .06, tabError)) {
                 const { offset, height, reveal, bend } = poses[i];

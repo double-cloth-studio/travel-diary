@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BOOK, BOOK_STEP, createCoverBody, solveCover } from '../js/book-model.mjs';
+import { BOOK, BOOK_STEP, createCoverBody, sampleCover, solveCover } from '../js/book-model.mjs';
 import { createPaper, solvePaper } from '../js/paper-model.mjs';
 import {
-    CHAPTER, MOBILE_TAB, YEAR_TAB, advanceBookmark, bookmarkState, chapterSeat, followChapter, pressAt, solvePress
+    CHAPTER, MOBILE_TAB, YEAR_TAB, advanceBookmark, bookmarkState, chapterAt, chapterSeat, followChapter, pressAt, solvePress
 } from '../js/bookmark-model.mjs';
 import { createBookmarkPress, prepareChapterTabs, updateChapterTabs } from '../js/bookmarks.mjs';
 
@@ -65,6 +65,33 @@ test('从最后几张纸合书时，金属缀件和布边不进入后封板，�
             assert.equal(path.at(closing ? -1 : 0).contact, 1);
         }
     }
+});
+
+test('合书折返的布签继承摆角、角速度和夹持点速度，贴住封板时不穿过后板', () => {
+    const page = 130;
+    const body = createCoverBody(page);
+    const start = solveCover(body, true, 1180);
+    const first = followChapter('archive', { track: start, from: page, to: 0, cover: true });
+    const i = first.findIndex((sample, index) => index > 12 && Math.abs(sample.velocity) > .01 && sample.speed);
+    assert.ok(i > 0);
+    const phase = (i + .4) / (first.length - 1);
+    const initial = chapterAt(first, phase);
+    const track = solveCover(body, false, 1180, sampleCover(start, start.duration * phase));
+    const resumed = followChapter('archive', { track, from: 0, to: page, cover: true, initial });
+    for (const [key, field] of [['bend', 'angle'], ['velocity', 'velocity'], ['speed', 'speed']]) {
+        const value = first[i][key] * .6 + first[i + 1][key] * .4;
+        assert.ok(Math.abs(initial[field] - value) < 1e-10);
+        assert.equal(resumed[0][key], initial[field]);
+    }
+    assert.ok(Math.abs(resumed[0].height - first[i].height) < .00005);
+    assert.ok(resumed.every(p => p.height - CHAPTER.stud * Math.sin(p.bend) >= 0));
+    assert.equal(resumed.at(-1).contact, 0);
+
+    const last = solveCover(createCoverBody(158), true, 1180);
+    const pressed = followChapter('archive', { track: last, from: 158, to: 0, cover: true });
+    const peak = path => Math.max(...path.map(p => Math.abs(p.velocity)));
+    assert.ok(peak(pressed) > .001 && peak(pressed) < peak(first) / 8);
+    assert.ok(pressed.every(p => p.height >= CHAPTER.stud * Math.sin(p.bend)));
 });
 
 function makeSpine() {

@@ -16,7 +16,7 @@ import { buildRecordSetSnapshot, deriveOverviewAnalytics } from './analytics.mjs
 import { buildFallbackTitle, escapeHtml } from './utils.js?v=2.1.159';
 import { createMediaPreview, getMediaPreviewUrl, loadMediaPreview, releaseMediaPreview, saveMediaPreview, clearMediaPreviewCache, observeMediaVisibility, isMediaPreviewVisible, prefetchMediaPreview } from './media-preview.mjs?v=2.1.159';
 import { loadOriginalImage, releaseOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=2.1.159';
-import { BOOK, bookPosition } from './book-model.mjs?v=2.1.159';
+import { BOOK, bookPosition, sampleCover } from './book-model.mjs?v=2.1.159';
 import { createCoverMotion, createCoverScene, installBookDimensions, mountCoverPages, setBookSection } from './book-cover.mjs?v=2.1.159';
 import { createBookmarkPress, prepareChapterTabs, updateChapterTabs } from './bookmarks.mjs?v=2.1.159';
 import { createTurnPlayback } from './book-motion.mjs?v=2.1.159';
@@ -100,6 +100,7 @@ let cancelTouchPress = null;
 let mousePressPoint = null;
 const bookmarkPress = createBookmarkPress({ mobile: isMobileLayout, reduced: prefersReducedMotion });
 let ribbonBinding;
+let coverTurn = null;
 let pageTurnCleanup = null;
 let pageTurnInterrupt = null;
 let pendingPageTurn = null;
@@ -830,8 +831,9 @@ function syncRouteFromHash(options = {}) {
 function navigateTo(route, options = {}) {
     clearSearchRouteTimer();
     const nextHash = typeof route === 'string' ? route : serializeRoute(route);
-    // 章节链接可能省略目录视图。只合并过渡中的同一目标，保留筛选更新和历史导航。
-    if (pageTurnCleanup && options.animate !== false && serializeRoute(parseRoute(nextHash)) === window.location.hash) return;
+    // 章节链接可能省略目录视图。静止或移动中都不重复入栈，筛选更新仍能显式替换当前页。
+    if (activeRoute && !options.replace && options.animate !== false
+        && serializeRoute(parseRoute(nextHash)) === window.location.hash) return;
 
     if (options.replace) {
         history.replaceState(null, document.title, nextHash);
@@ -957,7 +959,9 @@ function renderRoute(route, options = {}) {
     const shouldAnimate = options.animate !== false && !options.initial && !isSameChapter;
     if (crossesCover && shouldAnimate) {
         const closing = route.name === 'cover';
-        renderWithBookCover(render, closing ? 'closing' : 'opening', closing ? physicalPosition(previousRoute) : position);
+        const readingHash = closing ? renderedPageHash : targetHash;
+        renderWithBookCover(render, closing ? 'closing' : 'opening',
+            closing ? physicalPosition(parseRoute(readingHash)) : position, readingHash);
         return;
     }
     renderWithPageTurn(render, {
@@ -4152,9 +4156,13 @@ function measureBookCover(mobile, closing) {
     };
 }
 
-function renderWithBookCover(renderFn, mode, position = bookPosition('preface')) {
+function renderWithBookCover(renderFn, mode, position = bookPosition('preface'), readingHash) {
+    let closing = mode === 'closing';
+    if (coverTurn && readingHash === coverTurn.readingHash && !prefersReducedMotion()) {
+        coverTurn.redirect(closing, renderFn);
+        return;
+    }
     clearPageTurn({ renderPending: false });
-    const closing = mode === 'closing';
     const focusTarget = () => {
         const target = closing ? refs.closedBookCover : refs.spread?.closest?.('main');
         target?.focus?.({ preventScroll: true });
@@ -4189,13 +4197,15 @@ function renderWithBookCover(renderFn, mode, position = bookPosition('preface'))
     overlay.append(backdrop);
     document.body.append(overlay);
 
-    const playback = createTurnPlayback(clearPageTurn);
-    const { animations } = playback;
+    let playback = createTurnPlayback(clearPageTurn);
+    let target, track, chapters;
     const shellWasInert = refs.shell.inert;
     // 动画期间会隐藏封面并锁定书本，先释放内部焦点，落页后再聚焦目标页面。
     if (refs.shell.contains?.(document.activeElement)) document.activeElement?.blur();
     refs.shell.inert = true;
+    coverTurn = { readingHash, redirect, toggle: () => navigateTo(closing ? readingHash : '#cover') };
     pageTurnCleanup = landed => {
+        coverTurn = null;
         playback.stop();
         if (closing) renderFn();
         ribbonBinding?.end(landed);
@@ -4208,24 +4218,28 @@ function renderWithBookCover(renderFn, mode, position = bookPosition('preface'))
     if (!closing) renderFn();
     refs.closedBookCover?.setAttribute('aria-hidden', 'true');
 
-    const startTurn = () => {
+    function solve(initial) {
+        const duration = mobile
+            ? (closing ? MOBILE_BOOK_COVER_CLOSE_MS : MOBILE_BOOK_COVER_OPEN_MS)
+            : BOOK_COVER_TURN_MS;
+        return createCoverMotion(coverBounds, target, { position, closing, duration, initial, mobile });
+    }
+
+    function startTurn() {
         const { source: sourceBook, clone: transitionBook, lining } = createTransitionBook(mobile);
         const bookBounds = sourceBook.getBoundingClientRect();
         const pageScrolls = Array.from(sourceBook.querySelectorAll('.paper-page'), page => page.scrollTop);
         const yearScroll = getYearBookmarksScrollLeft();
         // 手机深滚动时书本顶部可能远在视口之外，只让导航下方的可见纸芯参与三维变换。
         const top = mobile ? Math.max(0, bookBounds.top, refs.spine?.getBoundingClientRect().bottom || 0) : bookBounds.top;
-        const target = {
+        target = {
             viewportWidth: window.innerWidth, viewportHeight: window.innerHeight,
             left: bookBounds.left + (mobile ? 0 : bookBounds.width / 2),
             top,
             width: bookBounds.width / (mobile ? 1 : 2),
             height: mobile ? Math.max(1, window.innerHeight - top) : bookBounds.height
         };
-        const duration = mobile
-            ? (closing ? MOBILE_BOOK_COVER_CLOSE_MS : MOBILE_BOOK_COVER_OPEN_MS)
-            : BOOK_COVER_TURN_MS;
-        const motion = createCoverMotion(coverBounds, target, { position, closing, duration, mobile });
+        const motion = solve();
         if (!motion) {
             clearPageTurn();
             return;
@@ -4240,17 +4254,40 @@ function renderWithBookCover(renderFn, mode, position = bookPosition('preface'))
             if (pageScrolls[index]) page.scrollTop = pageScrolls[index];
         }));
         restoreYearBookmarks(backdrop, yearScroll);
-        const turnDuration = motion.track.duration;
-        const timing = { duration: turnDuration, fill: 'both', easing: 'linear' };
+        if (!mobile) chapters = prepareChapterTabs(parts.navigation, 0, position, true);
+        play(motion);
+    }
+
+    function play(motion, phase) {
+        if (!motion) return clearPageTurn();
+        track = motion.track;
+        const { animations } = playback;
+        const timing = { duration: track.duration, fill: 'both', easing: 'linear' };
         for (const [part, frames] of Object.entries(motion.frames)) {
             if (parts[part]) animations.push(parts[part].animate(frames, timing));
         }
-        const from = closing ? position : 0, to = closing ? 0 : position;
-        if (!mobile) prepareChapterTabs(parts.navigation, from, to, true)?.join(motion.track, timing, animations);
-        ribbonBinding?.join({ track: motion.track, cover: true, from, to }, timing, animations);
-        playback.prepare(() => playback.play(turnDuration, () => clearPageTurn({ landed: true })));
+        chapters?.join(track, timing, animations, phase);
+        ribbonBinding?.join({ track, cover: true, from: 0, to: position }, timing, animations, phase);
+        playback.prepare(() => playback.play(track.duration, () => clearPageTurn({ landed: true })), phase !== undefined);
         overlay.style.visibility = '';
-    };
+    }
+
+    // 开书先铺好真实正文，合书最后才收起。折返时保留这一份正文和全部已绘制的表面。
+    function redirect(nextClosing, render) {
+        if (closing === nextClosing) return;
+        closing = nextClosing;
+        renderFn = render;
+        if (!track) {
+            clearPageTurn();
+            return;
+        }
+        const time = playback.animations[0].currentTime || 0;
+        const initial = sampleCover(track, time);
+        const phase = time / track.duration;
+        playback.stop();
+        playback = createTurnPlayback(clearPageTurn);
+        playback.run(() => play(solve(initial), phase));
+    }
 
     // 新书页先在封面后完成首帧绘制，深链接合书也需等到封皮和桌面完成解码。
     let lastFrame = 0;
@@ -4710,6 +4747,11 @@ async function downloadViewerMedia() {
 }
 
 function handleDocumentClick(event) {
+    if (coverTurn && event.target.closest('.book-transition-scene')) {
+        event.preventDefault();
+        if (!(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.button > 0)) coverTurn.toggle();
+        return;
+    }
     const info = photoViewerState?.view?.info;
     if (info?.open && !info.contains(event.target)) info.open = false;
     if (event.target.closest('[data-action="download-media"]')) {
@@ -5046,6 +5088,12 @@ function handleDocumentKeydown(event) {
         || event.target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="listbox"], [role="slider"]'))) return;
     // 仅当前查看器接收快捷键，其他原生对话框仍独占键盘操作。
     if (document.querySelector('dialog[open]') && !event.target?.closest?.('[data-photo-viewer]')) return;
+    if (coverTurn && ['Escape', 'Enter', ' '].includes(event.key)
+        && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+        event.preventDefault();
+        if (!event.repeat) coverTurn.toggle();
+        return;
+    }
     if (isPhotoViewerOpen()) {
         if (trapPanelFocus(event, document.querySelector('.photo-viewer-panel'))) return;
         if (event.key === 'Escape' && document.fullscreenElement) {

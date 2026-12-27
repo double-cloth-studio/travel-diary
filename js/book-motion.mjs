@@ -50,13 +50,14 @@ export function createTurnPlayback(onAbort) {
     }
 
     // 留出一次完整的绘制机会。暂停、首次栅格化、播放中断都走同一条异常路径。
-    function prepare(start) {
+    function prepare(start, resume = false) {
         for (const animation of animations) {
             animation.oncancel = abort;
             animation.pause();
             animation.currentTime = 0;
         }
-        next(() => next(start));
+        if (resume) start();
+        else next(() => next(start));
     }
 
     function play(milliseconds, finish) {
@@ -90,5 +91,5 @@ export function createTurnPlayback(onAbort) {
         });
     }
 
-    return { animations, wait, next, prepare, play, hurry, stop };
+    return { animations, run, wait, next, prepare, play, hurry, stop };
 }

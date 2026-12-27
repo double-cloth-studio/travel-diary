@@ -43,6 +43,13 @@ export function interpolationError(x, y, z, t) {
     return Math.abs(mix(x, z, t) - y);
 }
 
+// 附件沿所属物体的时钟均匀取样。交接时读取原始物理步，不用压缩后的合成帧推算速度。
+export function motionSample(poses, phase) {
+    const index = ratio(phase) * (poses.length - 1);
+    const i = Math.floor(index);
+    return [poses[i], poses[Math.min(i + 1, poses.length - 1)], index - i];
+}
+
 // 每个区间只表示装订位置，不能从厚度反推日记数量。同日多篇可以共用一个物理页位。
 const sections = Object.freeze({
     cover: [0, 0], preface: [2, 2], ledger: [10, 10], archive: [24, 24],
