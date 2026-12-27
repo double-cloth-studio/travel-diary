@@ -16,7 +16,7 @@ git diff --check
 | 变化范围 | 可单独执行的测试 |
 | --- | --- |
 | 路由、目录、筛选和媒体展示 | `node --test tests/app.test.mjs tests/ledger-index.test.mjs tests/media-lazy-loading.test.mjs` |
-| 装订、开合书、曲面与响应式样式 | `node --test tests/book-model.test.mjs tests/app.test.mjs tests/shell.test.mjs tests/performance.test.mjs` |
+| 装订、开合书、曲面与响应式样式 | `node --test tests/book-model.test.mjs tests/paper-model.test.mjs tests/app.test.mjs tests/shell.test.mjs tests/performance.test.mjs` |
 | 菜单、进度、编辑器与附件排序 | `node --test tests/custom-select.test.mjs tests/operation-progress.test.mjs tests/markdown-editor.test.mjs tests/media-reorder.test.mjs` |
 | 相册换列、解码与查看器 | `node --test tests/photo-sleeve-virtual.test.mjs tests/photo-sleeve-loading.test.mjs tests/media-original.test.mjs tests/photo-viewer-transform.test.mjs tests/photo-viewer-caption.test.mjs tests/video-viewer-seek.test.mjs` |
 | 权限、会话、输入和持久化 | `node --test tests/writer-integration.test.mjs tests/record-store.test.mjs` |
@@ -38,6 +38,7 @@ git diff --check
 
 - 尺寸覆盖 1920×1080、1440×900、1360×850、1280×720、1024×768、1024×540、820×1180、761×900、760×900、430×932、390×844、375×667、320×568，以及 844×390 和 667×375 横屏。单独验证 125%、150%、200% 浏览器缩放。设备像素比和浏览器缩放应分开记录。
 - 从真实页面截取开书、合书、向前与向后翻页的静止画面。等首帧副本撤下，用 Web Animations API 暂停同一组动画，按原时长的 0%、5%、10%、15%、25%、35%、40%、45%、50%、55%、65%、75%、80%、85%、90%、95%、100% 定位。每次等两次绘制回调再截图，首尾帧另核对实际矩阵和连续两次截图是否一致，最后继续播放并比对真实页面。另按正常速度检查节奏、黑白闪动与结束清理。
+- 薄片单测覆盖 12、18、24 条纸带。逐段比较弧长、正交基、面积、相邻边和书脊端点，单位为 CSS 像素的长度容差为 10⁻⁹，面积使用相对误差。对比同一页位借纸、反向、跳章、空站点边界、受力位置、阻尼、纸张刚度和无驱动落稳。核对连续翻动的两条书口与正文是否同步交接。
 - 核对书脊、封扣、页边、环形印字、滚动槽、底角按钮、织带和顶部导航。对照静止画面与首尾帧的文字位置。在中缝两侧取相同宽度，对照静止、准备、起翻和落页的明暗。纸面横越书脊时自然遮挡中缝，单独检查纸背。用临时白纸和红底检查纸带内侧有无透底，重点加密侧转阶段的取样。合书前试一次深链接与窗口缩放。
 - 正反快速翻页 30 次，再连点 30 次，开合书 15 次。在动画中切换标签页、失焦、旋转、调整尺寸和切换减少动态效果。检查最后一次目标、返回来源、年栏横向位置、滚动高度和焦点。回到同一页，比较活动动画、监听器、DOM 及回收垃圾后的堆大小。
 - 用 Tab、Shift+Tab、Enter、Space、Escape、方向键、触摸及带修饰键的链接分别操作。检查手机夹层与菜单、编辑和预览、附件分组拖动、媒体缩放旋转和全屏、进度、取消、嵌套弹窗与保存失败。确认关闭后解锁且焦点仍在可见入口。

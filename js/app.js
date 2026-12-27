@@ -18,7 +18,8 @@ import { createMediaPreview, getMediaPreviewUrl, loadMediaPreview, releaseMediaP
 import { loadOriginalImage, releaseOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=2.1.159';
 import { BOOK, bookPosition } from './book-model.mjs?v=2.1.159';
 import { createCoverMotion, createCoverScene, installBookDimensions, mountCoverPages, setBookSection } from './book-cover.mjs?v=2.1.159';
-import { createMobilePageCurlFrames, createPageCurlFrames, getCurlDimensions, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.1.159';
+import { createPaper, solvePaper } from './paper-model.mjs?v=2.1.159';
+import { createMobilePageCurlFrames, createStackFrames, createPageCurlFrames, getCurlDimensions, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.1.159';
 import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=2.1.159';
 import { enhanceCustomSelects } from './custom-select.js?v=2.1.159';
 import { buildItineraryGroups, countDistinctVisits, getVisitKey } from './visits.mjs?v=2.1.159';
@@ -952,6 +953,7 @@ function renderRoute(route, options = {}) {
     }
     renderWithPageTurn(render, {
         animate: shouldAnimate,
+        position: physicalPosition(route),
         direction: options.direction || getTurnDirection(renderedPageHash ? parseRoute(renderedPageHash) : previousRoute, route)
     });
 }
@@ -4445,6 +4447,15 @@ function renderWithPageTurn(renderFn, options = {}) {
     const pixelRatio = window.devicePixelRatio || 1;
     const overlap = Math.max(1, (mobile ? 2 : 1) / pixelRatio);
     const previousYearScroll = getYearBookmarksScrollLeft();
+    const backwards = options.direction === 'back';
+    const paper = createPaper({ from: renderedPageHash ? physicalPosition(parseRoute(renderedPageHash)) : 0,
+        to: options.position, backwards });
+    const track = solvePaper(paper, { mobile });
+    if (!track) {
+        renderFn();
+        focusReadingPage();
+        return;
+    }
     if (mobile) {
         const bounds = refs.spread.getBoundingClientRect();
         const top = Math.max(0, bounds.top, refs.spine?.getBoundingClientRect().bottom || 0);
@@ -4479,7 +4490,6 @@ function renderWithPageTurn(renderFn, options = {}) {
         const wasInert = refs.spread.inert;
         renderFn();
         refs.spread.inert = true;
-        const backwards = options.direction === 'back';
         // 前进卷起旧页，返回从左侧展开新页；旧页在新页落稳前保留在下面。
         const viewport = document.createElement('div');
         viewport.className = 'mobile-page-transition';
@@ -4518,7 +4528,8 @@ function renderWithPageTurn(renderFn, options = {}) {
             if (!ready) { clearPageTurn(); return; }
             const snapshot = backwards ? capture() : oldPage;
             const yearScroll = backwards ? getYearBookmarksScrollLeft() : previousYearScroll;
-            const frames = createMobilePageCurlFrames(bounds.width, getPageCurlStripCount(bounds.width), pixelRatio);
+            const frames = createMobilePageCurlFrames(bounds.width, getPageCurlStripCount(bounds.width), pixelRatio, track);
+            if (!frames.length) { clearPageTurn(); return; }
             frames.forEach(keyframes => {
                 const { first, last } = keyframes[0];
                 const stripWidth = last.x - first.x;
@@ -4559,7 +4570,6 @@ function renderWithPageTurn(renderFn, options = {}) {
         return;
     }
 
-    const backwards = options.direction === 'back';
     const turningPage = backwards ? refs.leftPage : refs.rightPage;
     const restingPage = backwards ? refs.rightPage : refs.leftPage;
     const { width, height } = turningPage.getBoundingClientRect();
@@ -4568,7 +4578,9 @@ function renderWithPageTurn(renderFn, options = {}) {
     const resting = cloneTurningPage(restingPage);
     const frontScroll = turningPage.scrollTop;
     const restingScroll = restingPage.scrollTop;
+    const book = refs.spread.parentElement;
     renderFn();
+    setBookSection(book, paper.from);
     const reversePage = backwards ? refs.rightPage : refs.leftPage;
     const leaf = document.createElement('div');
     leaf.className = 'book-turn-leaf';
@@ -4598,6 +4610,7 @@ function renderWithPageTurn(renderFn, options = {}) {
         front.remove();
         resting.remove();
         shadow.remove();
+        setBookSection(book, paper.to);
         [refs.leftPage.inert, refs.rightPage.inert] = pageInert;
     };
     cancelAssets = waitForPageTurnAssets([refs.leftPage, refs.rightPage], ready => {
@@ -4605,7 +4618,8 @@ function renderWithPageTurn(renderFn, options = {}) {
         const back = cloneTurningPage(reversePage);
         const reverseScroll = reversePage.scrollTop;
         const yearScroll = backwards ? previousYearScroll : getYearBookmarksScrollLeft();
-        const frames = createPageCurlFrames(width, height, backwards, getPageCurlStripCount(width));
+        const frames = createPageCurlFrames(width, height, backwards, getPageCurlStripCount(width), track);
+        if (!frames.length) { clearPageTurn(); return; }
         const { extent, stripHeight, lightWidth, lightHeight, sampleBounds } = getCurlDimensions(width, height);
         const stripWidth = extent / frames.length;
         const surfaces = [];
@@ -4669,6 +4683,12 @@ function renderWithPageTurn(renderFn, options = {}) {
         ], timing));
         surfaces.forEach(({ copy, scroll }) => { copy.scrollTop = scroll; });
         restoreYearBookmarks(leaf, yearScroll);
+        if (paper.from !== paper.to) {
+            book?.querySelectorAll?.('.book-page-stack').forEach(stack => {
+                const side = stack.classList.contains('book-page-stack-left') ? 'left' : 'right';
+                animations.push(stack.animate(createStackFrames(track, paper, side), timing));
+            });
+        }
         cancelReady = prepareTurn(animations, () => {
             refs.spread.classList.remove('book-turn-preparing');
             startPageTurn(animations, PAGE_TURN_MS);

@@ -1,3 +1,21 @@
+import { createPaper, solvePaper, samplePaper } from './paper-model.mjs?v=2.1.159';
+
+const validSurface = (width, height, count) => Number.isFinite(width + height) && Math.min(width, height) > 0
+    && Number.isInteger(count) && count > 0 && count <= 48;
+
+// 活动纸叠在书口的投影由折线两侧的法线分量分配，真实材料量在落稳时才归还。
+// 只移动两条边，沿用静止截面的投影比例，正文和滚动条不参与重排。
+export function createStackFrames(track, paper, side) {
+    const { from, to, material } = paper;
+    return Array.from({ length: 25 }, (_, i) => {
+        const offset = i / 24;
+        const portion = (1 - Math.cos(samplePaper(track, offset).angle)) / 2;
+        const left = (from + (to - from) * portion) / material.sheets;
+        const fill = side === 'left' ? left : 1 - left;
+        return { offset, transform: `translate(calc(var(--stack-x) * ${fill}), calc(var(--stack-y) * ${fill})) rotate(calc(var(--stack-roll) * ${fill}))` };
+    });
+}
+
 // 沿折线法向量取样。左右翻动共用一套局部坐标，反向只镜像映射到纸面的位置。
 const SAMPLES = 48;
 export const MOBILE_PAGE_PERSPECTIVE = 1400;
@@ -33,26 +51,34 @@ function curlPoint(u, boundary, radius) {
         z: radius * (1 - Math.cos(angle)) };
 }
 
-export function createPageCurlFrames(width, height, backwards, count = 18) {
+// 在材料平面内绕下角转动折线。整条装订边始终在平直区，最后半条纸带的宽度也计入余量。
+// 只有折线平行于装订边后，曲面才可跨过书脊。弯曲越小的厚叠转弯半径越大。
+function foldSection(width, height, step, initialTilt, { angle, bend }) {
+    const progress = angle / Math.PI;
+    const lift = angle === Math.PI ? 0 : Math.sin(angle);
+    const radius = Math.min(width * .16, height * .19) * lift ** .86 * (1 + .68 * (lift - bend));
+    const flat = (1 - progress) ** 1.22;
+    const wrap = Math.PI * radius * .76 * progress ** 2;
+    const free = Math.max(0, Math.cos(initialTilt) * width * flat - wrap - step / 2);
+    const tilt = Math.min(initialTilt * (1 - progress) ** 1.45,
+        Math.asin(Math.min(1, free / Math.max(.001, height * (1 - flat)))));
+    const boundary = (Math.cos(tilt) * width + Math.sin(tilt) * height) * flat - wrap;
+    return { lift, tilt, radius, boundary };
+}
+
+export function createPageCurlFrames(width, height, backwards, count = 18, track = solvePaper(createPaper())) {
+    if (!validSurface(width, height, count) || !track) return [];
     const { tilt: initialTilt, extent, padding, stripHeight, lightWidth, lightHeight } = getCurlDimensions(width, height);
     const step = extent / count;
     const frames = Array.from({ length: count }, () => []);
     const mirror = backwards ? -1 : 1;
     for (let frame = 0; frame <= SAMPLES; frame += 1) {
         const offset = frame / SAMPLES;
-        // 下角先受力，越过中缝后逐渐卸力。尾端速度仍为零，正反向共用弧长和折线。
-        const progress = smooth(offset) + .24 * offset * (1 - offset) ** 2;
-        const tilt = initialTilt * (1 - progress) ** 1.45;
+        const pose = samplePaper(track, offset);
+        const { lift, tilt, radius, boundary } = foldSection(width, height, step, initialTilt, pose);
         const c = Math.cos(tilt);
         const s = Math.sin(tilt);
-        const lift = frame === SAMPLES ? 0 : Math.sin(Math.PI * progress);
-        const radius = Math.min(width * .16, height * .19) * lift ** .86;
-        const boundary = (c * width + s * height) * (1 - progress) ** 1.22 - Math.PI * radius * .76 * progress ** 2;
         const origin = curlPoint(0, boundary, radius);
-        const point = u => {
-            const p = curlPoint(u, boundary, radius);
-            return { u: p.u - origin.u, z: p.z - origin.z };
-        };
         // 曲面法线随弧长连续旋转。将同一条预绘光带放到两面的纸面坐标中，
         // 高光、背光和半径一起移动，纸带交界处采到的是同一个颜色。
         const band = (start, scale, sign, x, stretch = 1) => `matrix(${sign * c * scale},${s * scale},${-sign * s * stretch},${c * stretch},${x + sign * (c * start + s * padding)},${s * start - c * padding})`;
@@ -60,24 +86,26 @@ export function createPageCurlFrames(width, height, backwards, count = 18) {
             flipped ? -1 : 1, flipped ? width : 0, stripHeight / lightHeight);
         const frontLight = light(backwards);
         const backLight = light(!backwards);
-        const crest = point(boundary + Math.PI * radius / 2);
+        const crest = boundary + radius - origin.u;
         const heightRatio = Math.max(0, (2 * radius - origin.z) / width);
         const contactScale = .36 + 1.55 * heightRatio;
         const ambientScale = .52 + 2.2 * heightRatio;
         const contact = { offset, opacity: (.87 - 1.36 * heightRatio) * lift ** .62,
-            transform: band(crest.u - width * .044 * contactScale, contactScale, mirror, width) };
+            transform: band(crest - width * .044 * contactScale, contactScale, mirror, width) };
         const ambient = { offset, opacity: (.78 - .72 * heightRatio) * lift ** .74,
-            transform: band(crest.u - width * (.15 * ambientScale - .42 * heightRatio * mirror), ambientScale, mirror, width) };
-        let first = point(0);
+            transform: band(crest - width * (.15 * ambientScale - .42 * heightRatio * mirror), ambientScale, mirror, width) };
+        let first = { u: 0, z: 0 };
         for (let index = 0; index < count; index += 1) {
             const u = index * step;
-            const last = point((index + 1) * step);
-            const du = (last.u - first.u) / step;
-            const dz = (last.z - first.z) / step;
-            const length = Math.hypot(du, dz) || 1;
+            // 中点切向积分给出等长直纹面，避免用弦代弧造成压字。相邻带只算一次共享端点。
+            const distance = u + step / 2 - boundary;
+            const angle = distance <= 0 ? 0 : radius ? Math.min(Math.PI, distance / radius) : Math.PI;
+            const du = Math.cos(angle);
+            const dz = angle === Math.PI ? 0 : Math.sin(angle);
+            const last = { u: first.u + step * du, z: first.z + step * dz };
             const x = c * first.u + s * padding;
             const y = s * first.u - c * padding;
-            const transform = `matrix3d(${mirror * c * du},${s * du},${dz},0,${-mirror * s},${c},0,0,${-mirror * c * dz / length},${-s * dz / length},${du / length},0,${backwards ? width - x : x},${y},${first.z + 1},1)`;
+            const transform = `matrix3d(${mirror * c * du},${s * du},${dz},0,${-mirror * s},${c},0,0,${-mirror * c * dz},${-s * dz},${du},0,${backwards ? width - x : x},${y},${first.z + 1},1)`;
             const sample = flipped => {
                 const sign = flipped ? -1 : 1;
                 return `matrix(${c * sign},${-s * sign},${s},${c},${(flipped ? c * width : 0) - u},${padding - (flipped ? s * width : 0)})`;
@@ -91,7 +119,10 @@ export function createPageCurlFrames(width, height, backwards, count = 18) {
 }
 
 // 左侧装订边固定在原点，沿纸宽积分连续曲面。返回反放相同几何，投影跟随纸面轮廓。
-export function createMobilePageCurlFrames(width, count = 18, pixelRatio = 1) {
+export function createMobilePageCurlFrames(width, count = 18, pixelRatio = 1,
+    track = solvePaper(createPaper(), { mobile: true })) {
+    if (!validSurface(width, width, count) || !track || width >= MOBILE_PAGE_PERSPECTIVE
+        || !Number.isFinite(width * pixelRatio) || width * pixelRatio < count) return [];
     // 分界点落在设备像素上，避免每条纸带从不同的半像素位置采样文字。外缘保留实际纸宽。
     const cuts = Array.from({ length: count + 1 }, (_, i) =>
         i === count ? width : Math.round(i * width * pixelRatio / count) / pixelRatio);
@@ -100,17 +131,16 @@ export function createMobilePageCurlFrames(width, count = 18, pixelRatio = 1) {
     const frames = Array.from({ length: count }, () => []);
     for (let frame = 0; frame <= SAMPLES; frame += 1) {
         const offset = frame / SAMPLES;
-        // 透视投影使侧转后的纸页提早退出左边界。将越过中线的时刻放在半程，
-        // 把最后一段不可见的转角压到末尾，返回时不必先等待近三分之一的空行程。
-        // 起手从静止逐渐加力；同组帧倒放时，最后几帧也能放缓贴回纸面。
-        const takeoff = smooth(Math.min(1, 3 * offset));
-        const progress = takeoff * offset * (1 - .3 * offset + .3 * offset ** 10);
-        const lift = frame === SAMPLES ? 0 : Math.sin(Math.PI * progress);
-        const early = Math.max(0, 1 - 2 * progress) ** 2;
-        const angleAt = fraction => {
-            const bend = (1.15 + .94 * early) * fraction ** (1 + early * 2) - .86 - .13 * early;
-            return Math.PI * progress + lift * bend;
-        };
+        // 单页视口沿装订边展开第一弯曲模态。近根部先保持接触，弯曲随书口传入的力矩向内传播。
+        const { angle, bend } = samplePaper(track, offset);
+        const lift = angle === Math.PI ? 0 : Math.sin(angle);
+        const early = Math.max(0, 1 - 2 * angle / Math.PI) ** 2;
+        const unload = Math.max(0, Math.min(1, (angle - 1.52) / .46));
+        const root = angle - (.84 + .13 * early + .064 * unload) * lift;
+        // 纸面刚脱离时只让实际挠度抬起自由边，防止倒翻最后两帧仍被整张抬高。
+        const tension = smooth(Math.min(1, angle / .4));
+        const curve = (1.15 + .94 * early) * (bend + .485 * tension * (lift - bend));
+        const angleAt = fraction => Math.min(Math.PI, root + curve * fraction ** (1 + 2 * early));
         const shadeAt = fraction => .27 * Math.sin(Math.min(Math.PI / 2, angleAt(fraction))) ** 2;
         let leftShade = shadeAt(0);
         let x = 0;
@@ -123,7 +153,7 @@ export function createMobilePageCurlFrames(width, count = 18, pixelRatio = 1) {
             const step = end - start;
             const angle = angleAt((start + end) / (2 * span));
             const c = Math.cos(angle);
-            const s = Math.sin(angle);
+            const s = angle === Math.PI ? 0 : Math.sin(angle);
             x += step * c;
             z += step * s;
             // 纸张侧转后，屏幕上最靠右的是弯曲处。按翻页层的透视和水平中心投影每个端点。

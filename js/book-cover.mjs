@@ -95,12 +95,14 @@ export function installBookDimensions(root, book, spine) {
     installOpenFastener(book, spine);
 }
 
-// 静止的厚度来自实测书宽。调整左、右叠的线条和露出宽度，正文栏始终不动。
+// 厚度只属于两侧截面。变量写在纸叠本身，避免整棵正文与数千个翻页副本继承新值。
 export function setBookSection(book, position) {
-    if (!book?.style?.setProperty) return;
-    const { total, left, right } = bookSection(position);
-    book.style.setProperty('--left-fill', left / total);
-    book.style.setProperty('--right-fill', right / total);
+    const { total, left } = bookSection(position);
+    const ratio = left / total;
+    book?.querySelectorAll?.('.book-page-stack').forEach(stack => {
+        const value = stack.classList.contains('book-page-stack-left') ? ratio : 1 - ratio;
+        stack.style.setProperty('--fill', value);
+    });
 }
 
 // 相邻脊片共享端点。米到像素的换算只在渲染层进行，栅格边缘多留不到半个像素防止露底。

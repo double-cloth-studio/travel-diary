@@ -6,7 +6,7 @@ export const BOOK_STEP = 1 / 120;
 export const BOOK = Object.freeze({
     width: 149.1 * mm, height: 210 * mm, overhang: 3 * mm,
     core: 2.5 * mm, leather: .7 * mm, lining: .15 * mm, spineRadius: 3.9 * mm,
-    paper: .1 * mm, sheets: 160, clearance: .35 * mm,
+    paper: .1 * mm, paperDensity: 720, paperModulus: 1.9e9, sheets: 160, clearance: .35 * mm,
     mass: .082, claspMass: .007, gravity: 9.81,
     strap: 25.347 * mm, catchRadius: 15.462 * mm, strapGap: 1.6 * mm,
     claspSeat: 4.622 * mm, strapWidth: 16.38 * mm,
@@ -55,7 +55,7 @@ export function createCoverBody(position, material = BOOK) {
     const { width, height, overhang, mass } = material;
     const pageWidth = width - overhang;
     // 随板翻起的左页叠按纸张体积折算质量。矩形板绕长边的转动惯量取平行轴定理。
-    const paperMass = left * pageWidth * (height - 2 * overhang) * 720;
+    const paperMass = left * pageWidth * (height - 2 * overhang) * material.paperDensity;
     const fullMass = mass + paperMass;
     const depth = (board + left) / 2;
     return {
