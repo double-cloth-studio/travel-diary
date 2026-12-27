@@ -5,6 +5,8 @@ import { readFile } from 'node:fs/promises';
 const indexHtml = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 const packageVersion = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version;
 const appJs = await readFile(new URL('../js/app.js', import.meta.url), 'utf8');
+const bookPagesJs = await readFile(new URL('../js/book-pages.mjs', import.meta.url), 'utf8');
+const bookSnapshotJs = await readFile(new URL('../js/book-snapshot.mjs', import.meta.url), 'utf8');
 const bookCoverJs = await readFile(new URL('../js/book-cover.mjs', import.meta.url), 'utf8');
 const bookmarksJs = await readFile(new URL('../js/bookmarks.mjs', import.meta.url), 'utf8');
 const bookModelJs = await readFile(new URL('../js/book-model.mjs', import.meta.url), 'utf8');
@@ -722,7 +724,8 @@ test('日记目录年份方框支持多选并在年份过多时横向滚动', ()
     assert.match(appJs, /const yearBookmarksScrollLeft = getYearBookmarksScrollLeft\(\);[\s\S]*?restoreYearBookmarks\(refs\.leftPage, yearBookmarksScrollLeft\);/);
     assert.match(journalCss, /\.year-bookmark-buttons:has\(> \.year-bookmark:nth-child\(10\)\)\s*\{[^}]*flex-wrap: nowrap;[^}]*max-width: none;/);
     assert.match(journalCss, /#ledgerList \.ledger-deferred\s*\{[^}]*content-visibility: auto;[^}]*contain-intrinsic-block-size: auto calc\(var\(--ledger-rows\) \* 109px\)/);
-    assert.match(appJs, /yearBookmarks\.scrollLeft = yearBookmarksScrollLeft;/);
+    assert.match(bookSnapshotJs, /yearBookmarks\.scrollLeft = yearBookmarksScrollLeft;/);
+    assert.equal(bookPagesJs.match(/restoreYearBookmarks\(leaf, yearScroll\);/g).length, 2);
     assert.match(journalCss, /\.year-bookmarks\s*{[^}]*flex-wrap: nowrap;[^}]*overflow-x: auto;/);
     assert.match(journalCss, /\.year-bookmarks\s*{[^}]*border-bottom: 1px solid var\(--line\);/);
     assert.match(journalCss, /\.year-bookmarks::-webkit-scrollbar\s*{[^}]*height: 6px;/);
@@ -785,7 +788,8 @@ test('桌面章节书签按已翻开和未翻开状态分处书页前后', () =>
     assert.match(journalCss, /\.page-spread:is\(\.turn-back, \.turn-forward\)\s*{\s*z-index:\s*10;/);
     assert.match(journalCss, /\.mobile-page-transition\s*{[^}]*z-index:\s*70;/);
     assert.doesNotMatch(journalCss, /:has\(\.book-turn-leaf\)[^{]*\.journal-stage\s*{[^}]*z-index/);
-    assert.match(appJs, /refs\.shell\.append\(viewport\);/);
+    assert.match(bookPagesJs, /refs\.shell\.append\(viewport\);/);
+    assert.doesNotMatch(bookPagesJs, /refs\.spread\.append\(viewport\);/);
 });
 
 test('章节书签选中态用高亮细节表达且不产生位置缩进', () => {

@@ -131,14 +131,18 @@ export function createPageCurlFrames(width, height, backwards, count = 18, track
     return frames;
 }
 
+// 分界点落在设备像素上。取样窗口和曲面共用同一组材料坐标，任意起始姿态都不改变纸宽。
+export function mobileStripCuts(width, count, pixelRatio) {
+    return Array.from({ length: count + 1 }, (_, i) =>
+        i === count ? width : Math.round(i * width * pixelRatio / count) / pixelRatio);
+}
+
 // 左侧装订边固定在原点，沿纸宽积分连续曲面。返回反放相同几何，投影跟随纸面轮廓。
 export function createMobilePageCurlFrames(width, count = 18, pixelRatio = 1,
-    track = solvePaper(createPaper(), { mobile: true })) {
+    track = solvePaper(createPaper(), { mobile: true }), cuts) {
     if (!validSurface(width, width, count) || !track || width >= MOBILE_PAGE_PERSPECTIVE
         || !Number.isFinite(width * pixelRatio) || width * pixelRatio < count) return [];
-    // 分界点落在设备像素上，避免每条纸带从不同的半像素位置采样文字。外缘保留实际纸宽。
-    const cuts = Array.from({ length: count + 1 }, (_, i) =>
-        i === count ? width : Math.round(i * width * pixelRatio / count) / pixelRatio);
+    cuts ??= mobileStripCuts(width, count, pixelRatio);
     const span = width || 1;
     const center = width / 2;
     const frames = Array.from({ length: count }, () => []);

@@ -21,13 +21,12 @@ import { createCoverMotion, createCoverScene, createCoverView, holdCover, instal
 import { createBookmarkPress, prepareChapterTabs, updateChapterTabs } from './bookmarks.mjs?v=2.1.159';
 import { createBookDrag, completesSwipe } from './book-drag.mjs?v=2.1.159';
 import {
-    captureMobilePage, cloneTurningPage, createTransitionBook, findStackBoundary, isolateTransitionIds,
-    prepareTransitionClone, waitForVisibleAssets
+    createTransitionBook, findStackBoundary, prepareTransitionClone, restoreYearBookmarks, waitForVisibleAssets
 } from './book-snapshot.mjs?v=2.1.159';
 import { createTurnPlayback } from './book-motion.mjs?v=2.1.159';
 import { bindRibbon } from './book-ribbon.mjs?v=2.1.159';
-import { createPaper, solvePaper } from './paper-model.mjs?v=2.1.159';
-import { createClipFrames, createMobilePageCurlFrames, createStackFrames, createPageCurlFrames, getCurlDimensions, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.1.159';
+import { mountDesktopTurn, mountMobileTurn, readPaperProjection } from './book-pages.mjs?v=2.1.159';
+import { createPaper, samplePaper, solvePaper } from './paper-model.mjs?v=2.1.159';
 import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=2.1.159';
 import { enhanceCustomSelects } from './custom-select.js?v=2.1.159';
 import { buildItineraryGroups, countDistinctVisits, getVisitKey } from './visits.mjs?v=2.1.159';
@@ -106,6 +105,7 @@ const bookmarkPress = createBookmarkPress({ mobile: isMobileLayout, reduced: pre
 let ribbonBinding;
 const bookDrag = createBookDrag();
 let coverTurn = null;
+let pageFlight = null;
 let pageTurnCleanup = null;
 let pageTurnInterrupt = null;
 let pendingPageTurn = null;
@@ -916,6 +916,17 @@ function renderRoute(route, options = {}) {
     if (photoViewerState) closePhotoViewerDialog();
     const previousRoute = activeRoute;
     const targetHash = serializeRoute(route);
+    // 同一叠纸可直接折返。显示在下面的语义页保留到落稳，只有第三个目标才需要排队。
+    if (pageFlight && options.animate !== false && !prefersReducedMotion()
+        && (targetHash === pageFlight.sourceHash || targetHash === pageFlight.targetHash)) {
+        pendingPageTurn = null;
+        activeRoute = route;
+        if (route.name === 'ledger') rememberLedgerView(route.params.view);
+        if (pendingPageFocus) pendingPageFocus.route = route;
+        pageFlight.redirect(targetHash === pageFlight.sourceHash);
+        updateChapterTabs(refs.spine, route, physicalPosition(route));
+        return;
+    }
     // 落稳前又选回正在显示的页面时，撤回候选页即可，避免把同一张纸再翻一次。
     if (pendingPageTurn && options.animate !== false && targetHash === renderedPageHash) {
         pendingPageTurn = null;
@@ -973,36 +984,7 @@ function renderRoute(route, options = {}) {
         // 写入新纸面后再滚动会立即触发布局。夹层锁定时，解锁仍可能带回旧位置。
         const resetMobileScroll = !isSameChapter && !options.initial && isMobileLayout()
             && (isMobileContextPageScrollLocked || window.scrollY !== 0);
-        showSurface(route, position);
-        switch (route.name) {
-            case 'cover':
-                renderCover();
-                break;
-            case 'preface':
-                renderPreface();
-                break;
-            case 'ledger':
-                renderLedger(route.params, options);
-                break;
-            case 'archive':
-                renderArchive(route.params, options);
-                break;
-            case 'place':
-                renderPlace(route.params);
-                break;
-            case 'trip':
-                renderTrip(route.params);
-                break;
-            case 'entry':
-                renderEntryRoute(route.params);
-                break;
-            case 'photos':
-                renderEntryPhotosRoute(route.params);
-                break;
-            default:
-                renderCover();
-        }
-        renderedPageHash = targetHash;
+        renderSurface(route, position, targetHash, options);
         if (shouldRestoreReadingScroll) {
             restoreReadingScrollPosition();
         } else if (reopeningPosition || returnPosition) {
@@ -1026,9 +1008,78 @@ function renderRoute(route, options = {}) {
     }
     renderWithPageTurn(render, {
         animate: shouldAnimate,
+        targetHash,
         position,
         direction: options.direction || getTurnDirection(renderedPageHash ? parseRoute(renderedPageHash) : previousRoute, route)
     });
+}
+
+function renderSurface(route, position, targetHash, options = {}) {
+    showSurface(route, position);
+    switch (route.name) {
+        case 'cover':
+            renderCover();
+            break;
+        case 'preface':
+            renderPreface();
+            break;
+        case 'ledger':
+            renderLedger(route.params, options);
+            break;
+        case 'archive':
+            renderArchive(route.params, options);
+            break;
+        case 'place':
+            renderPlace(route.params);
+            break;
+        case 'trip':
+            renderTrip(route.params);
+            break;
+        case 'entry':
+            renderEntryRoute(route.params);
+            break;
+        case 'photos':
+            renderEntryPhotosRoute(route.params);
+            break;
+        default:
+            renderCover();
+    }
+    renderedPageHash = targetHash;
+}
+
+function activeSearchState(input) {
+    return input && document.activeElement === input ? {
+        value: input.value,
+        start: input.selectionStart,
+        end: input.selectionEnd,
+        direction: input.selectionDirection
+    } : null;
+}
+
+// 反向时仍使用原来的两面纸。落回起点才恢复真实正文，不额外压入历史或启动一次新的翻页。
+function rememberTurningPage() {
+    const position = captureReadingPosition();
+    const route = parseRoute(position.hash);
+    const opened = ['preface', 'photos'].includes(route.name)
+        ? Array.from(refs.spread.querySelectorAll('details'), item => item.open) : null;
+    const focused = document.activeElement;
+    const previousCorner = focused?.closest?.('.detail-page-turn')?.classList.contains('detail-page-turn-prev');
+    const focusId = refs.spread.contains(focused) ? focused.id : '';
+    const searchInputState = /^(ledger|archive)Search$/.test(focusId) ? activeSearchState(focused) : null;
+    return () => {
+        renderSurface(route, physicalPosition(route), position.hash);
+        if (opened) refs.spread.querySelectorAll('details').forEach((item, i) => {
+            if (i < opened.length) item.open = opened[i];
+        });
+        restoreReadingScrollPosition(position);
+        pendingPageFocus = null;
+        if (document.activeElement !== document.body && document.activeElement !== refs.stage) return;
+        if (focusId) restoreFocus({ focusId, searchInputState });
+        else if (previousCorner != null) {
+            const side = previousCorner ? 'prev' : 'next';
+            refs.pageTurns?.querySelector(`.detail-page-turn-${side}:not(:disabled)`)?.focus({ preventScroll: true });
+        } else if (route.name === activeRoute?.name) pendingPageFocus = { route: activeRoute, anchor: position.anchor };
+    };
 }
 
 function deriveTravelModel(records) {
@@ -1292,14 +1343,6 @@ function renderRecordPaperclip(dateChip) {
 
 function getYearBookmarksScrollLeft() {
     return refs.leftPage?.querySelector?.('.year-bookmarks')?.scrollLeft || 0;
-}
-
-// 横向位置不能被 cloneNode 复制。等整组纸带挂载后再写入，避免逐条纸带触发布局。
-function restoreYearBookmarks(scope, yearBookmarksScrollLeft) {
-    if (!yearBookmarksScrollLeft) return;
-    scope.querySelectorAll('.year-bookmarks').forEach(yearBookmarks => {
-        yearBookmarks.scrollLeft = yearBookmarksScrollLeft;
-    });
 }
 
 function renderLedger(params = {}, options = {}) {
@@ -4183,36 +4226,6 @@ function renderWithBookCover(renderFn, mode, position = bookPosition('preface'),
         unclasp || (() => playback.next(closing ? () => startTurn() : awaitPaint)));
 }
 
-// 曲面由多条纸带组成。只在已裁剪的内容中分离金属件，卡纸继续作为纸面纹理。
-// 等待首帧时旧页仍可见，活动副本不能从这张旧页上提前拿走回形针。
-function mountTurningClips(source, clips, { leaf, frames, timing, animations, width, mobile, backwards, back }) {
-    if (!clips.length) return source;
-    const template = source.isConnected ? source.cloneNode(true) : source;
-    const anchors = template.querySelectorAll('.clipped-date');
-    if (anchors.length !== clips.length) return source;
-    anchors.forEach((slot, i) => {
-        const { x, y, wire, height } = clips[i];
-        const keys = createClipFrames(frames, { x, y, wire, width, mobile, backwards, back });
-        if (!keys.length) return;
-        const date = slot.querySelector('.entry-date-chip');
-        slot.replaceWith(date);
-        if (y + wire * 1.6 <= 0 || y - wire * .5 >= height) return;
-        // 背面的长脚只露出卡纸之外的一段。保留同一 SVG 的正反片，不再把金属丝切成纸条。
-        const shank = document.createElement('span');
-        shank.className = 'paperclip-shank';
-        shank.append(slot.firstElementChild);
-        slot.prepend(shank);
-        slot.classList.add('paperclip-seat');
-        const top = Math.max(-16, -y), bottom = Math.min(36, height - y);
-        if (top > -16 || bottom < 36) {
-            slot.style.clipPath = `polygon(-16px ${top}px, 26px ${top}px, 26px ${bottom}px, -16px ${bottom}px)`;
-        }
-        leaf.append(slot);
-        animations.push(slot.animate(keys, timing));
-    });
-    return template;
-}
-
 // 普通链接、页角快捷键和历史导航共用页面里的排列顺序。行程键本身没有时间含义。
 function getTurnDirection(previous, next) {
     if (previous?.name === next?.name && previous?.params && next?.params && travelModel) {
@@ -4265,246 +4278,79 @@ function renderWithPageTurn(renderFn, options = {}) {
 
     // 合成层的裁绘宽度会取整，至少保留一个布局像素。手机的纵向纸带侧转时还要补偿透视收窄。
     const mobile = isMobileLayout();
-    const pixelRatio = window.devicePixelRatio || 1;
-    const playback = createTurnPlayback(clearPageTurn);
-    const { animations } = playback;
-    const overlap = Math.max(1, (mobile ? 2 : 1) / pixelRatio);
-    const previousYearScroll = getYearBookmarksScrollLeft();
     const backwards = options.direction === 'back';
-    const paper = createPaper({ from: renderedPageHash ? physicalPosition(parseRoute(renderedPageHash)) : 0,
+    const pixelRatio = window.devicePixelRatio || 1;
+    const overlap = Math.max(1, (mobile ? 2 : 1) / pixelRatio);
+    const sourceHash = renderedPageHash;
+    const paper = createPaper({ from: sourceHash ? physicalPosition(parseRoute(sourceHash)) : 0,
         to: options.position, backwards });
-    const track = solvePaper(paper, { mobile });
-    if (!track) {
-        renderFn();
-        focusReadingPage();
-        return;
-    }
-    if (mobile) {
-        const bounds = refs.spread.getBoundingClientRect();
-        const top = Math.max(0, bounds.top, refs.spine?.getBoundingClientRect().bottom || 0);
-        const clips = [];
-        const capture = moving => captureMobilePage(refs.spread, bounds, top, moving ? clips : null);
-        // 固定页角独立于滚动纸面，各保留一份装饰副本，避免起落时突然露出下面的正文。
-        const captureControls = () => refs.pageTurns && !refs.pageTurns.hidden
-            ? prepareTransitionClone(refs.pageTurns, 'mobile-page-controls') : null;
-        const oldControls = captureControls();
-        const oldPage = capture(!backwards);
-        const wasInert = refs.spread.inert;
-        renderFn();
-        refs.spread.inert = true;
-        // 前进卷起旧页，返回从左侧展开新页；旧页在新页落稳前保留在下面。
-        const viewport = document.createElement('div');
-        viewport.className = 'mobile-page-transition';
-        viewport.setAttribute('aria-hidden', 'true');
-        viewport.inert = true;
-        viewport.classList.add(backwards ? 'mobile-page-backwards' : 'mobile-page-forwards');
-        Object.assign(viewport.style, { left: `${bounds.left}px`, width: `${bounds.width}px`, top: `${top}px`,
-            perspective: `${MOBILE_PAGE_PERSPECTIVE}px` });
-        const leaf = document.createElement('div');
-        leaf.className = 'mobile-page-leaf';
-        leaf.style.transformOrigin = 'left center';
-        const shadow = document.createElement('div');
-        shadow.className = 'mobile-page-shadow';
-        if (backwards) viewport.append(oldPage);
-        viewport.append(shadow, leaf);
-        const startingPage = isolateTransitionIds(oldPage.cloneNode(true));
-        startingPage.classList.add('mobile-page-starting');
-        viewport.append(startingPage);
-        if (oldControls) viewport.append(oldControls);
-        // 过渡层在导航下方，只对可见纸面分段变形，不变换长正文或固定夹层。
-        refs.shell.append(viewport);
-        restoreYearBookmarks(viewport, previousYearScroll);
-        const timing = { duration: MOBILE_PAGE_TURN_MS, easing: 'linear', fill: 'both',
-            direction: backwards ? 'reverse' : 'normal' };
-        pageTurnCleanup = () => {
-            playback.stop();
-            viewport.remove();
-            refs.spread.inert = wasInert;
+    const restoreSource = options.targetHash && sourceHash && rememberTurningPage();
+    const chapters = !mobile ? prepareChapterTabs(refs.spine, paper.from, paper.to) : null;
+    if (!mobile) ribbonBinding?.begin();
+    const mount = mobile ? mountMobileTurn : mountDesktopTurn;
+    const surface = mount(refs, renderFn, { paper, backwards, pixelRatio, overlap,
+        previousYearScroll: getYearBookmarksScrollLeft(), getYearBookmarksScrollLeft, stripCount: getPageCurlStripCount });
+    if (!mobile) setBookSection(refs.spread.parentElement, paper.from);
+
+    let playback = createTurnPlayback(clearPageTurn);
+    let track, duration, reversed;
+    let returning = false;
+    if (restoreSource) pageFlight = { sourceHash, targetHash: options.targetHash, redirect };
+    pageTurnCleanup = landed => {
+        pageFlight = null;
+        playback.stop();
+        chapters?.clear();
+        surface.clear();
+        if (returning) restoreSource();
+        if (!mobile) {
+            if (!returning) setBookSection(refs.spread.parentElement, paper.to);
+            ribbonBinding?.end(landed);
+        }
+    };
+
+    function play(initial, phase, displayed) {
+        // 手机沿同一左侧装订边展开新页。首次返回反放原曲面，接手后按实际角度与速度正向积分。
+        reversed = mobile && backwards && !initial;
+        const returnToStart = Boolean(initial) && (mobile && backwards ? !returning : returning);
+        track = solvePaper(paper, { mobile, initial, returnToStart });
+        if (!track) return clearPageTurn();
+        duration = initial ? track.duration * 1000 : mobile ? MOBILE_PAGE_TURN_MS : PAGE_TURN_MS;
+        const timing = { duration, fill: 'both', easing: 'linear', direction: reversed ? 'reverse' : 'normal' };
+        const { animations } = playback;
+        const apply = (node, keys, direction) => {
+            const start = displayed?.get(node);
+            if (start) keys[0] = { ...keys[0], transform: start };
+            animations.push(node.animate(keys, direction ? { ...timing, direction } : timing));
         };
-        playback.wait(ready => waitForPageTurnAssets([refs.leftPage, refs.rightPage], ready), () => {
-            const page = backwards ? capture(true) : oldPage;
-            const yearScroll = backwards ? getYearBookmarksScrollLeft() : previousYearScroll;
-            const frames = createMobilePageCurlFrames(bounds.width, getPageCurlStripCount(bounds.width), pixelRatio, track);
-            if (!frames.length) { clearPageTurn(); return; }
-            const snapshot = mountTurningClips(page, clips, { leaf, frames, timing, animations, width: bounds.width, mobile });
-            frames.forEach(keyframes => {
-                const { first, last } = keyframes[0];
-                const stripWidth = last.x - first.x;
-                const strip = document.createElement('div');
-                strip.className = 'mobile-page-strip';
-                strip.style.width = `${stripWidth + overlap}px`;
-                const front = document.createElement('div');
-                front.className = 'mobile-page-front';
-                const copy = isolateTransitionIds(snapshot.cloneNode(true));
-                copy.style.transform = `translateX(${-first.x}px)`;
-                const shade = document.createElement('div');
-                shade.className = 'mobile-page-shade';
-                const back = document.createElement('div');
-                back.className = 'mobile-page-back';
-                front.append(copy, shade);
-                strip.append(front, back);
-                leaf.append(strip);
-                animations.push(strip.animate(keyframes.map(({ offset, transform }) => ({ offset, transform })), timing));
-                animations.push(shade.animate(keyframes.map(frame => frame.light), timing));
-            });
-            restoreYearBookmarks(leaf, yearScroll);
-            animations.push(shadow.animate(frames[0].map(frame => frame.shadow), timing));
-            const newControls = captureControls();
-            const fade = [{ opacity: 1 }, { opacity: 0, offset: .16 }, { opacity: 0 }];
-            if (oldControls) animations.push(oldControls.animate(fade, { ...timing, direction: 'normal' }));
-            if (newControls) {
-                viewport.append(newControls);
-                animations.push(newControls.animate(fade, { ...timing, direction: 'reverse' }));
-            }
-            if (backwards) animations.push(oldPage.animate([
-                { opacity: 1, offset: 0 }, { opacity: 1, offset: .88 }, { opacity: 0, offset: 1 }
-            ], { ...timing, direction: 'normal' }));
-            playback.prepare(() => {
-                startPageTurn(playback, MOBILE_PAGE_TURN_MS);
-                startingPage.remove();
-            });
-        });
-        return;
+        if (!surface.project(track, apply, returning, phase)) return clearPageTurn();
+        if (!mobile) {
+            chapters?.join(track, timing, animations, phase);
+            ribbonBinding?.join({ track, from: paper.from, to: paper.to, backwards }, timing, animations, phase);
+        }
+        playback.prepare(() => {
+            startPageTurn(playback, duration);
+            surface.reveal();
+        }, Boolean(initial));
     }
 
-    const turningPage = backwards ? refs.leftPage : refs.rightPage;
-    const restingPage = backwards ? refs.rightPage : refs.leftPage;
-    const { width, height } = turningPage.getBoundingClientRect();
-    const pageInert = [refs.leftPage.inert, refs.rightPage.inert];
-    const frontClips = [], backClips = [];
-    const front = cloneTurningPage(turningPage, frontClips);
-    const resting = cloneTurningPage(restingPage);
-    const frontScroll = turningPage.scrollTop;
-    const restingScroll = restingPage.scrollTop;
-    const book = refs.spread.parentElement;
-    const chapters = prepareChapterTabs(refs.spine, paper.from, paper.to);
-    ribbonBinding?.begin();
-    renderFn();
-    setBookSection(book, paper.from);
-    const reversePage = backwards ? refs.rightPage : refs.leftPage;
-    const leaf = document.createElement('div');
-    leaf.className = 'book-turn-leaf';
-    leaf.setAttribute('aria-hidden', 'true');
-    leaf.inert = true;
-    // 透明度会让子层在参与深度排序之前扁平化。等纸带与五金一起投影后才交接真实纸面。
-    const projection = document.createElement('div');
-    projection.className = 'book-turn-projection';
-    projection.inert = true;
-    projection.setAttribute('aria-hidden', 'true');
-    projection.append(leaf);
-    resting.classList.add('book-turn-resting');
-    const shadow = document.createElement('div');
-    shadow.className = 'book-turn-shadow';
-    refs.spread.classList.add('book-turn-preparing');
-    front.classList.add('book-turn-starting');
-    refs.spread.append(resting, shadow, projection, front);
-    refs.leftPage.inert = true;
-    refs.rightPage.inert = true;
-    if (restingScroll) resting.scrollTop = restingScroll;
-    if (frontScroll) front.scrollTop = frontScroll;
-    restoreYearBookmarks(front, previousYearScroll);
-    restoreYearBookmarks(resting, previousYearScroll);
-    refs.spread.classList.add(backwards ? 'turn-back' : 'turn-forward');
-    pageTurnCleanup = landed => {
+    function redirect(back) {
+        if (returning === back) return;
+        returning = back;
+        if (!track) return clearPageTurn();
+        const main = playback.animations[0];
+        const phase = clamp((main.currentTime || 0) / duration, 0, 1);
+        const initial = samplePaper(track, reversed ? 1 - phase : phase);
+        // 播放时长和物理时钟的单位不同。排队时的快进只用于赶到下一个目标，不能凭空给纸张加能量。
+        const rate = (reversed ? -1 : 1) * track.duration * 1000 / duration;
+        initial.velocity *= rate;
+        initial.bendRate *= rate;
+        const displayed = readPaperProjection(playback.animations);
         playback.stop();
-        ribbonBinding?.end(landed);
-        chapters?.clear();
-        leaf.remove();
-        projection.remove();
-        front.remove();
-        resting.remove();
-        shadow.remove();
-        setBookSection(book, paper.to);
-        [refs.leftPage.inert, refs.rightPage.inert] = pageInert;
-    };
-    playback.wait(ready => waitForPageTurnAssets([refs.leftPage, refs.rightPage], ready), () => {
-        const back = cloneTurningPage(reversePage, backClips);
-        const reverseScroll = reversePage.scrollTop;
-        const yearScroll = backwards ? previousYearScroll : getYearBookmarksScrollLeft();
-        const frames = createPageCurlFrames(width, height, backwards, getPageCurlStripCount(width), track);
-        if (!frames.length) { clearPageTurn(); return; }
-        const { extent, stripHeight, lightWidth, lightHeight, sampleBounds } = getCurlDimensions(width, height);
-        const stripWidth = extent / frames.length;
-        const surfaces = [];
-        const timing = { duration: PAGE_TURN_MS, fill: 'both', easing: 'linear' };
-        // 纸张落下的最后阶段逐渐交接底页，消除副本移除瞬间的闪变。
-        animations.push(resting.animate([
-            { opacity: 1, offset: 0 }, { opacity: 1, offset: .72 }, { opacity: 1, offset: .9 },
-            { opacity: 0, offset: .96 }, { opacity: 0, offset: 1 }
-        ], timing));
-        const binding = { leaf, frames, timing, animations, width, backwards };
-        const faces = [mountTurningClips(front, frontClips, binding),
-            mountTurningClips(back, backClips, { ...binding, back: true })];
-        leaf.style.setProperty('--curl-page-width', `${width}px`);
-        frames.forEach((keyframes, index) => {
-            const strip = document.createElement('div');
-            strip.className = 'book-curl-strip';
-            strip.style.width = `${stripWidth + overlap}px`;
-            strip.style.height = `${stripHeight}px`;
-            strip.style.transform = keyframes[0].transform;
-            faces.forEach((source, side) => {
-                const face = document.createElement('div');
-                face.className = `book-curl-face${side ? ' book-curl-back' : ' book-curl-front'}`;
-                const surface = document.createElement('div');
-                surface.className = 'book-curl-surface';
-                // 移动取样窗口，正文、纸边和光带仍按整页宽度排版，共用原来的旋转中心。
-                const sample = sampleBounds(index * stripWidth, (index + 1) * stripWidth + overlap, side ? !backwards : backwards);
-                surface.style.setProperty('--curl-inset', `${-sample.left}px`);
-                surface.style.left = `${sample.left}px`;
-                surface.style.width = `${sample.width}px`;
-                surface.style.height = `${height}px`;
-                const copy = isolateTransitionIds(source.cloneNode(true));
-                copy.classList.remove('book-turn-starting');
-                copy.style.width = `${width}px`;
-                copy.style.height = `${height}px`;
-                const shade = document.createElement('div');
-                shade.className = 'book-curl-shade';
-                shade.style.width = `${lightWidth}px`;
-                shade.style.height = `${lightHeight}px`;
-                surface.append(copy, shade);
-                face.append(surface);
-                strip.append(face);
-                const scroll = side ? reverseScroll : frontScroll;
-                if (scroll) surfaces.push({ copy, scroll });
-                animations.push(surface.animate(keyframes.map(frame => ({ offset: frame.offset,
-                    transform: side ? frame.back : frame.front })), timing));
-                animations.push(shade.animate(keyframes.map(frame => ({ offset: frame.offset,
-                    transform: side ? frame.backLight : frame.frontLight, opacity: frame.intensity })), timing));
-            });
-            leaf.append(strip);
-            animations.push(strip.animate(keyframes.map(({ offset, transform }) => ({ offset, transform })), timing));
-        });
-        const contact = document.createElement('div');
-        contact.className = 'book-curl-contact';
-        contact.style.height = `${stripHeight}px`;
-        const ambient = document.createElement('div');
-        ambient.className = 'book-curl-ambient';
-        ambient.style.height = contact.style.height;
-        shadow.append(ambient, contact);
-        animations.push(ambient.animate(frames[0].map(frame => frame.ambient), timing));
-        animations.push(contact.animate(frames[0].map(frame => frame.contact), timing));
-        // 纸面在落稳前交还真实正文，避免分条副本与最终页面之间出现细缝闪动。
-        animations.push(projection.animate([
-            { opacity: 1, offset: 0 }, { opacity: 1, offset: .92 }, { opacity: 0, offset: 1 }
-        ], timing));
-        surfaces.forEach(({ copy, scroll }) => { copy.scrollTop = scroll; });
-        restoreYearBookmarks(leaf, yearScroll);
-        if (paper.from !== paper.to) {
-            const bands = book?.querySelector?.('.book-endbands');
-            if (bands) animations.push(bands.animate(createStackFrames(track, paper, 'endbands'), timing));
-            book?.querySelectorAll?.('.book-page-stack').forEach(stack => {
-                const side = stack.classList.contains('book-page-stack-left') ? 'left' : 'right';
-                animations.push(stack.animate(createStackFrames(track, paper, side), timing));
-            });
-        }
-        chapters?.join(track, timing, animations);
-        ribbonBinding?.join({ track, from: paper.from, to: paper.to, backwards }, timing, animations);
-        playback.prepare(() => {
-            refs.spread.classList.remove('book-turn-preparing');
-            startPageTurn(playback, PAGE_TURN_MS);
-            front.remove();
-        });
-    });
+        playback = createTurnPlayback(clearPageTurn);
+        playback.run(() => play(initial, phase, displayed));
+    }
+
+    playback.wait(ready => waitForPageTurnAssets([refs.leftPage, refs.rightPage], ready), () => play());
 }
 
 function isConstrainedDevice() {
@@ -5332,12 +5178,7 @@ function applySearchRouteUpdate({ id, value }) {
     if ((id === 'ledgerSearch' && activeRoute?.name !== 'ledger')
         || (id === 'archiveSearch' && activeRoute?.name !== 'archive')) return;
     const input = document.getElementById?.(id);
-    const searchInputState = input && document.activeElement === input ? {
-        value: input.value,
-        start: input.selectionStart,
-        end: input.selectionEnd,
-        direction: input.selectionDirection
-    } : null;
+    const searchInputState = activeSearchState(input);
     const options = { replace: true, focusId: document.activeElement?.id || '', searchInputState, animate: false };
     if (id === 'ledgerSearch') {
         if (normalizeLedgerParams(activeRoute.params).q === value.trim()) return;

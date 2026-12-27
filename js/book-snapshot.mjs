@@ -1,6 +1,14 @@
 // 只在准备翻动时测量真实页面。裁掉不可见部分后再复制纸带，完成后由过渡层一起释放。
 const PAGE_TURN_ASSET_WAIT_MS = 2000;
 
+// 横向位置不能被 cloneNode 复制。等整组纸带挂载后再写入，避免逐条纸带触发布局。
+export function restoreYearBookmarks(scope, yearBookmarksScrollLeft) {
+    if (!yearBookmarksScrollLeft) return;
+    scope.querySelectorAll('.year-bookmarks').forEach(yearBookmarks => {
+        yearBookmarks.scrollLeft = yearBookmarksScrollLeft;
+    });
+}
+
 // 标题、正文和年份按钮都按显示顺序排列，按可见边界二分查找。
 export function findStackBoundary(items, matches) {
     let start = 0;

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadBrowserModule } from './helpers/browser-modules.mjs';
 import { normalizeTravelLocation } from '../js/location.mjs';
+import { createMobilePageCurlFrames, createPageCurlFrames } from '../js/page-curl.mjs';
 import * as bookSnapshot from '../js/book-snapshot.mjs';
 import { bindRibbon } from '../js/book-ribbon.mjs';
 import { createPaper, solvePaper } from '../js/paper-model.mjs';
@@ -10,7 +11,7 @@ import { BOOK, coverCamera, coverHinge, projectBookPoint, sampleCover } from '..
 globalThis.document = { addEventListener() {} };
 const app = await loadBrowserModule(new URL('../js/app.js', import.meta.url), `
 export { getRecordMedia, buildMediaGallery, renderPhotoSleeveItem, parseRoute, deriveTravelModel, normalizePhotoIndex, hasRecordNoteContent, renderMediaOverview,
-    renderLedgerGroups, restoreYearBookmarks, bindGlobalEvents, scheduleSheetViewport, beginTouchPress, loadJournalFonts, renderWithPageTurn, renderWithBookCover, clearPageTurn, waitForPageTurnAssets, observePhotoSleeveMedia, createPageCurlFrames, createMobilePageCurlFrames, getTurnDirection, scheduleSearchRouteUpdate, syncRouteFromHash,
+    renderLedgerGroups, restoreYearBookmarks, bindGlobalEvents, scheduleSheetViewport, beginTouchPress, loadJournalFonts, renderWithPageTurn, renderWithBookCover, clearPageTurn, waitForPageTurnAssets, observePhotoSleeveMedia, getTurnDirection, scheduleSearchRouteUpdate, syncRouteFromHash,
     applySearchRouteUpdate, syncPhotoSleevePreviewRows, syncProfilePictureImages, isMobileContextPanelDismissTarget, createCoverMotion, getEntryTitleSize,
     deleteTravelRecord, renderEmptyArchiveState, matchesMediaFilter, formatMediaReferenceError, trapPanelFocus, handleDocumentClick,
     restoreFocus, handleDocumentKeydown, updateLedgerRoute, serializeRoute, getRememberedLedgerView, rememberLedgerView, getTripRoutePlaces,
@@ -156,6 +157,11 @@ export function stubReadingRoutes() {
         finish: () => pending?.(),
         render: renderRoute,
         navigate: navigateTo,
+        enableMotion() {
+            ({ renderWithPageTurn, clearPageTurn, restoreReadingScrollPosition } = originals);
+            refs.shell.append = (...children) => originals.shell.append(...children);
+            refs.spine.getBoundingClientRect = () => ({ bottom: 80 });
+        },
         moving: () => { pageTurnCleanup = () => {}; },
         queue: () => { pendingPageTurn = { renderFn: () => calls.push('queued') }; },
         queued: () => Boolean(pendingPageTurn),
@@ -1804,6 +1810,74 @@ test('翻页等待仍隐藏且尚无 src 的头像读取与解码，用相框判
     assert.deepEqual(ready, [true]);
 });
 
+async function checkPageReversal({ animations, spread, mobile, tick }) {
+    const scenario = app.stubReadingRoutes();
+    const source = app.parseRoute(mobile ? '#ledger?view=notes' : '#preface');
+    const target = app.parseRoute(mobile ? '#preface' : '#ledger?view=notes');
+    const select = () => animations.filter(item => item.owner?.className === (mobile ? 'mobile-page-strip' : 'book-curl-strip'));
+    try {
+        scenario.enableMotion();
+        spread.contains = () => false;
+        globalThis.document.body = { dataset: {} };
+        globalThis.window.scrollTo = ({ top }) => { globalThis.window.scrollY = top; };
+        scenario.render(source, { initial: true });
+        globalThis.window.scrollY = 1209;
+        const start = animations.length;
+        scenario.render(target);
+        const first = animations[start];
+        const strips = select().filter(item => !item.cancelled);
+        assert.ok(strips.length >= 12);
+        first.currentTime = first.timing.duration / 2;
+        scenario.queue();
+        const reverse = animations.length;
+        scenario.render(source);
+        assert.equal(first.cancelled, true);
+        assert.equal(scenario.queued(), false);
+        assert.deepEqual(scenario.calls, [source.name, target.name], '折返时不重排正文');
+        const active = select().filter(item => !item.cancelled);
+        assert.equal(active.length, strips.length);
+        active.forEach((item, i) => {
+            assert.equal(item.owner, strips[i].owner, '沿用同一条纸带');
+            const poses = strips[i].keyframes;
+            assert.equal(item.keyframes[0].transform, poses[(poses.length - 1) / 2].transform, '从当前曲面起步');
+            assert.equal(item.keyframes.at(-1).transform, (mobile ? poses.at(-1) : poses[0]).transform, '原路回到起点');
+        });
+        first.finish?.();
+        await Promise.resolve();
+        assert.equal(animations[reverse].cancelled === true, false, '原来的完成通知不能提早落页');
+        // 非整数合成帧处，浏览器显示的变换可能与模型重新投影略有差异。
+        const sample = 'matrix(1, 0, 0, 1, 120, 45)';
+        const measured = active[0];
+        measured.effect = { target: measured.owner };
+        measured.owner.matches = selector => selector.includes('.' + measured.owner.className);
+        const computed = globalThis.getComputedStyle;
+        const resume = animations.length;
+        animations[reverse].currentTime = animations[reverse].timing.duration * .37;
+        try {
+            globalThis.getComputedStyle = node => node === measured.owner ? { transform: sample } : computed(node);
+            scenario.render(target);
+        } finally {
+            globalThis.getComputedStyle = computed;
+        }
+        assert.equal(select().find(item => !item.cancelled).keyframes[0].transform, sample);
+        assert.ok(active.every(item => item.cancelled));
+        animations[resume].currentTime = animations[resume].timing.duration * .49;
+        const final = animations.length;
+        scenario.render(source);
+        assert.ok(select().filter(item => !item.cancelled).every((item, i) => item.owner === strips[i].owner));
+        if (tick) tick(2000);
+        else animations[final].finish();
+        await Promise.resolve();
+        assert.deepEqual(scenario.calls, [source.name, target.name, source.name]);
+        assert.equal(globalThis.window.scrollY, 1209);
+        assert.ok(animations.slice(start).every(item => item.cancelled));
+        assert.equal(spread.inert === true, false);
+    } finally {
+        app.clearPageTurn();
+        scenario.restore();
+    }
+}
+
 test('桌面连续翻页加速落稳后衔接最新目标，取消会清理副本', async t => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const previous = { window: globalThis.window, document: globalThis.document, getComputedStyle: globalThis.getComputedStyle, requestAnimationFrame: globalThis.requestAnimationFrame, cancelAnimationFrame: globalThis.cancelAnimationFrame };
@@ -1980,6 +2054,8 @@ test('桌面连续翻页加速落稳后衔接最新目标，取消会清理副�
     await Promise.resolve();
     assert.equal(animations.length, afterCancel, '取消资源准备后不创建旧动画');
     assert.equal(rendered, '直接显示最新页');
+    delete globalThis.document.fonts;
+    await checkPageReversal({ animations, spread, mobile: false, tick: ms => t.mock.timers.tick(ms) });
     assert.equal(spread.classList.values.size, 0);
     assert.equal(leftPage.inert, false);
 });
@@ -2709,7 +2785,7 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
 
 test('卷曲从下角向内扩散，纸面共享边界且正反向准确落页', () => {
     for (const backwards of [false, true]) {
-        const frames = app.createPageCurlFrames(600, 800, backwards);
+        const frames = createPageCurlFrames(600, 800, backwards);
         assert.equal(frames.length, 18);
         for (const band of frames) {
             assert.equal(band[0].first.z, 0);
@@ -2733,7 +2809,7 @@ test('卷曲从下角向内扩散，纸面共享边界且正反向准确落页',
 
 test('手机柔性纸页始终固定左侧装订边，分段曲面连续并能反向展开', () => {
     for (const width of [360, 640, 760]) {
-        const frames = app.createMobilePageCurlFrames(width);
+        const frames = createMobilePageCurlFrames(width);
         for (let frame = 0; frame <= 48; frame += 1) {
             assert.deepEqual(frames[0][frame].first, { x: 0, z: 0 }, '左侧装订边不得位移');
             for (let index = 0; index < frames.length - 1; index += 1) {
@@ -3097,7 +3173,7 @@ async function checkMobilePageTurn(t, cores, expectedStrips) {
         animate(keyframes, timing) {
             let finish;
             const finished = new Promise(resolve => { finish = resolve; });
-            const animation = { finished, finish, keyframes, timing, pause() {}, play() {}, cancel() { this.cancelled = true; } };
+            const animation = { owner: this, finished, finish, keyframes, timing, pause() {}, play() {}, cancel() { this.cancelled = true; } };
             animations.push(animation);
             return animation;
         }
@@ -3203,6 +3279,7 @@ async function checkMobilePageTurn(t, cores, expectedStrips) {
     cancelledTurn.finish();
     await Promise.resolve();
     assert.equal(rendered, '直接切换', '显式取消丢弃排队目标，过期完成回调不重放');
+    await checkPageReversal({ animations, spread, mobile: true });
     assert.equal(spread.inert, false);
     assert.equal([...nodes].filter(node => node.className === 'mobile-page-transition').length, 0);
 }
