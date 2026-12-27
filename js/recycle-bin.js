@@ -292,10 +292,16 @@ async function restoreVersion(root, item, { records, sources = new Map(), remove
     for (const file of moved) await fs.unlink(file.temporary);
 }
 
-async function restoreSnapshot(root, item, authorize) {
+async function restoreSnapshot(root, item, authorize, selection, revision) {
     if (!item.files.some(file => file.path === 'data/travel_data.json')) throw failure('这份整站数据缺少日记目录，无法恢复。');
     const id = randomBytes(16).toString('hex');
     const stage = `.travel-recycle-${id}`;
+    const manifest = `${BASE}/${item.id}/manifest.json`;
+    const manifestVersion = await fileVersion(await ordinaryPath(root, manifest));
+    // 旧调用没有预览令牌，至少保护从开始暂存到提交之间的修改。
+    const expected = selection.previewToken ? selection : {
+        ...selection, previewToken: await currentRestoreToken(root, item, selection, revision)
+    };
     let moved = false;
     let installed = false;
     try {
@@ -311,6 +317,11 @@ async function restoreSnapshot(root, item, authorize) {
         await fs.writeFile(stagedIndex, serializeRecords(restored));
         try {
             await ordinaryPath(root, 'data', true);
+            // 整站替换也会移除新出现的文件。复制完成后复查两侧清单，只读文件版本。
+            await checkedRestoreToken(root, item, expected, revision);
+            if (await fileVersion(await ordinaryPath(root, manifest)) !== manifestVersion) {
+                throw failure('回收站清单已变化，请刷新后重新预览。');
+            }
             await authorize?.();
             await fs.rename(path.join(root, 'data'), path.join(root, stage, 'previous'));
             moved = true;
@@ -350,11 +361,17 @@ function restoreToken(item, targetDescMd, revision, current, saved, parts) {
     return hash.digest('hex');
 }
 
-async function checkedRestoreToken(root, item, selection, revision, currentVersions) {
+async function currentRestoreToken(root, item, selection, revision, currentVersions) {
     const current = currentVersions ?? await collectVersions(root, await dataFiles(root));
     const saved = await collectVersions(root, item.files, `${BASE}/${item.id}/`);
-    const token = restoreToken(item, selection.targetDescMd, revision, current, saved, selection.parts);
-    if (token !== selection.previewToken) throw failure('预览后内容已变化，请重新预览再恢复，未覆盖任何内容。');
+    return restoreToken(item, selection.targetDescMd, revision, current, saved, selection.parts);
+}
+
+async function checkedRestoreToken(root, item, selection, revision, currentVersions) {
+    try {
+        if (await currentRestoreToken(root, item, selection, revision, currentVersions) === selection.previewToken) return;
+    } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    throw failure('预览后内容已变化，请重新预览再恢复，未覆盖任何内容。');
 }
 
 async function previewRestore(root, item, targetDescMd, revision, parts) {
@@ -497,7 +514,7 @@ async function restoreSelected(root, report, selections, authorize) {
     if (recycleRestoreConflicts(report.items, report.currentRecords, selections).length) throw failure('同一篇日记每次只能恢复一个版本，请保留一个勾选项后重试。');
     if (plans.length === 1 && (plans[0].item.kind === 'snapshot' || plans[0].item.kind === 'version')) {
         const { item } = plans[0];
-        if (item.kind === 'snapshot') await restoreSnapshot(root, item, authorize);
+        if (item.kind === 'snapshot') await restoreSnapshot(root, item, authorize, selections[0], report.revision);
         else await restoreVersion(root, item, { removedPaths: plans[0].removedPaths, authorize });
     } else {
         if (plans.some(({ item }) => item.kind === 'snapshot' || item.files.some(file => file.path === 'data/travel_data.json'))) throw failure('整站数据或包含日记目录的旧版本需要单独恢复，请调整选择。');
@@ -572,7 +589,7 @@ async function applyRecycleAction(root, report, payload, authorize) {
     if (payload.action !== 'restore') throw failure('不支持这项回收站操作。');
     if (payload.parts !== undefined) return restoreSelected(root, report, [payload], authorize);
     if (payload.previewToken) await checkedRestoreToken(root, item, payload, report.revision);
-    if (item.kind === 'snapshot') await restoreSnapshot(root, item, authorize);
+    if (item.kind === 'snapshot') await restoreSnapshot(root, item, authorize, payload, report.revision);
     else if (item.kind === 'version') await restoreVersion(root, item, { authorize });
     else if (payload.previewToken) {
         const { current, next, files } = await restoredRecords(root, item, payload.targetDescMd, true);

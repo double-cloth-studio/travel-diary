@@ -401,6 +401,49 @@ test('清空可恢复整站数据，恢复后只保留旧回收项目', async t 
     assert.deepEqual(await fs.readFile(path.join(root, '.secrets/auth.json')), auth);
 });
 
+test('整站暂存遇到磁盘写满或复制期间文件变化，保留当前数据和回收版本', async t => {
+    const root = await fixture(t);
+    const id = await captureRecycle(root, { kind: 'snapshot', title: '整站历史' });
+    await write(root, note.desc_md, '# 当前正文');
+    const saved = path.join(root, '.cache/recycle-bin', id, note.desc_md);
+    const extra = 'data/profile/owner-name.txt';
+    const copyFile = fs.copyFile;
+    let duringCopy;
+    t.mock.method(fs, 'copyFile', async (source, target, options) => {
+        await copyFile(source, target, options);
+        if (source !== saved || !duringCopy) return;
+        const run = duringCopy;
+        duringCopy = null;
+        await run();
+    });
+    const checkClean = async text => {
+        assert.equal(duringCopy, null);
+        assert.equal(await fs.readFile(path.join(root, note.desc_md), 'utf8'), text);
+        assert.deepEqual((await readRecycleBin(root)).items.map(item => item.id), [id]);
+        assert.deepEqual((await fs.readdir(root)).filter(name => name.startsWith('.travel-recycle-')), []);
+        await assert.rejects(fs.stat(path.join(root, '.travel-data.lock')), { code: 'ENOENT' });
+    };
+    duringCopy = () => { throw Object.assign(new Error('磁盘写满'), { code: 'ENOSPC' }); };
+    await assert.rejects(selectedRestore(root, await selectionsFor(root, [id])), { code: 'ENOSPC' });
+    await checkClean('# 当前正文');
+    duringCopy = () => write(root, note.desc_md, '# 暂存期间的修改');
+    await assert.rejects(selectedRestore(root, await selectionsFor(root, [id])), { status: 409 });
+    await checkClean('# 暂存期间的修改');
+    duringCopy = () => write(root, extra, '新增资料');
+    await assert.rejects(confirmRestore(root, id, await preview(root, id)), { status: 409 });
+    await checkClean('# 暂存期间的修改');
+    assert.equal(await fs.readFile(path.join(root, extra), 'utf8'), '新增资料');
+    duringCopy = () => fs.writeFile(saved, '# 回收版本也已变化');
+    await assert.rejects(action(root, id), { status: 409 });
+    await checkClean('# 暂存期间的修改');
+    assert.equal(await fs.readFile(saved, 'utf8'), '# 回收版本也已变化');
+    duringCopy = () => fs.appendFile(path.join(root, '.cache/recycle-bin', id, 'manifest.json'), '\n');
+    await assert.rejects(selectedRestore(root, await selectionsFor(root, [id])), /回收站清单已变化/);
+    await checkClean('# 暂存期间的修改');
+    assert.deepEqual((await selectedRestore(root, await selectionsFor(root, [id]))).items, []);
+    assert.equal(await fs.readFile(path.join(root, note.desc_md), 'utf8'), '# 回收版本也已变化');
+});
+
 test('整站恢复目录切换失败时还原当前数据，重试成功后清理暂存内容', async t => {
     const root = await fixture(t);
     const id = await captureRecycle(root, { kind: 'snapshot', title: '整站历史' });
