@@ -254,7 +254,7 @@
     .book-endbands {
         position: absolute;
         --sewn-width: min(calc(2 * var(--joint-half)), max(17px, calc(var(--book-height) * var(--band-width))));
-        inset: 4px calc(50% - var(--sewn-width) / 2) 7px;
+        inset: 9px calc(50% - var(--sewn-width) / 2) 12px;
         z-index: 5;
         pointer-events: none;
     }

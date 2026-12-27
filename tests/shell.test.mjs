@@ -542,7 +542,12 @@ test('栗棕皮脊沿用封皮素纹，藏线织带留在纸芯后，封板三�
     assert.match(journalCss, /\.ribbon-weave::before\s*{[^}]*inset: var\(--weave-inset\) 0;/);
     assert.match(journalCss, /\.ribbon-weave:last-child::before\s*{ bottom: 0; }/);
     assert.match(journalCss, /\.ribbon-weave:last-child\s*{[^}]*polygon\(0 var\(--weave-inset\), 100% var\(--weave-inset\), 100% 100%, 50% 46%, 0 100%\)/);
-    assert.match(indexHtml, /class="book-endbands" aria-hidden="true"[\s\S]*class="book-page-stack book-page-stack-left"/);
+    assert.match(indexHtml, /class="book-page-stack book-page-stack-left"[\s\S]*class="book-page-stack book-page-stack-right"[\s\S]*id="pageSpread"/);
+    assert.match(indexHtml, /id="pageSpread"[\s\S]*id="rightPage"[\s\S]*class="book-binding" aria-hidden="true">\s*<span class="book-endbands" aria-hidden="true"><\/span>\s*<\/span>/);
+    assert.match(journalCss, /\.book-binding\s*\{[^}]*z-index: 4;/);
+    assert.match(journalCss, /\.book-turn-projection\s*\{[^}]*z-index: 100;/);
+    assert.match(journalCss, /\.turn-forward \.book-curl-front \.book-curl-surface,\s*\.turn-back \.book-curl-back \.book-curl-surface\s*\{[^}]*clip-path: inset\(0 0 0 max\(0px, var\(--joint-half\) \+ var\(--curl-inset\)\)\)/);
+    assert.match(journalCss, /\.turn-back \.book-curl-front \.book-curl-surface,\s*\.turn-forward \.book-curl-back \.book-curl-surface\s*\{[^}]*clip-path: inset\(0 max\(0px, 100% - var\(--curl-inset\) - var\(--curl-page-width\) \+ var\(--joint-half\)\) 0 0\)/);
     assert.match(indexHtml, /class="closed-book-spine" aria-hidden="true"><i><\/i>/);
     assert.match(journalCss, /\.closed-book-cover\s*\{[^}]*aspect-ratio: 71 \/ 100;[^}]*var\(--cover-leather\) right center \/ auto 100% no-repeat/);
     assert.match(journalCss, /\.closed-book-spine i::before\s*\{[^}]*border-image: var\(--cover-leather\)/);

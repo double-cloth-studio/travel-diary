@@ -1446,6 +1446,17 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     transform-origin: var(--curl-inset) 0;
 }
 
+/* 平放纸面在书槽前止步。图集和分条副本都只取真实纸幅，转过书脊时才遮住缝线。
+   裁剪在正反面内部生效，三维的条带与回形针仍按各自的深度排序。 */
+.turn-forward .book-curl-front .book-curl-surface,
+.turn-back .book-curl-back .book-curl-surface {
+    clip-path: inset(0 0 0 max(0px, var(--joint-half) + var(--curl-inset)));
+}
+.turn-back .book-curl-front .book-curl-surface,
+.turn-forward .book-curl-back .book-curl-surface {
+    clip-path: inset(0 max(0px, 100% - var(--curl-inset) - var(--curl-page-width) + var(--joint-half)) 0 0);
+}
+
 .book-curl-surface > .paper-page.book-page-copy {
     top: 0;
     left: var(--curl-inset);
