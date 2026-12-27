@@ -2190,12 +2190,23 @@ test('翻页附件网格只复制可见项，保留尺寸、位置和原始旋�
     const previous = globalThis.getComputedStyle;
     t.after(() => { globalThis.getComputedStyle = previous; });
     globalThis.getComputedStyle = () => ({ transform: 'rotate(0.9deg)' });
-    const copyNode = () => ({ style: {}, children: [], appendChild(child) { this.children.push(child); } });
+    const copyNode = () => ({
+        style: {}, children: [],
+        appendChild(child) { this.children.push(child); },
+        replaceChildren() { this.children = []; },
+        querySelectorAll(selector) { return selector === '.photo-sleeve' ? this.children : []; },
+        cloneNode(deep) {
+            const copy = copyNode();
+            Object.assign(copy.style, this.style);
+            if (deep) this.children.forEach(child => copy.appendChild(child.cloneNode(true)));
+            return copy;
+        }
+    });
     let measures = 0;
     const visible = { offsetWidth: 100, offsetHeight: 80, cloneNode: copyNode,
         getBoundingClientRect() {
             measures++;
-            return { left: 25, top: 1100, bottom: 1180, width: 100, height: 80 };
+            return { left: 25, right: 125, top: 1100, bottom: 1180, width: 100, height: 80 };
         } };
     const outside = { offsetWidth: 100, offsetHeight: 80,
         cloneNode() { assert.fail('屏外附件不得复制'); },
@@ -2207,16 +2218,46 @@ test('翻页附件网格只复制可见项，保留尺寸、位置和原始旋�
             : selector === '.photo-sleeve-button' ? [visible, outside] : [] };
     visible.parentNode = outside.parentNode = sleeve;
     sleeve.parentNode = source;
-    const copy = bookSnapshot.cloneTransitionContent(source, { top: 1000, bottom: 1600 }).children[0];
+    const page = bookSnapshot.cloneTransitionContent(source, { top: 1000, bottom: 1600 }, { clips: [], left: 5 });
+    const copy = page.children[0];
     assert.equal(measures, 1, '本次快照采集和排版必须复用相纸边界');
     assert.equal(copy.style.height, '5000px');
     assert.equal(copy.style.width, '400px');
     assert.equal(copy.children.length, 1);
     assert.equal(copy.children[0].style.left, '14px');
     assert.equal(copy.children[0].style.top, '99px');
+    const sample = bookSnapshot.createPaperSampler(page);
+    const photos = (left, width) => sample(left, width).children[0].children;
+    assert.equal(photos(0, 2).length, 0);
+    assert.equal(photos(0, 3).length, 1, '只接触左侧阴影仍需保留相纸');
+    assert.deepEqual(photos(60, 8)[0].style, copy.children[0].style);
+    assert.equal(photos(137, 8).length, 1);
+    assert.equal(photos(138, 8).length, 0);
+    assert.equal(copy.children.length, 1, '已显示的起始页不随采样窗口裁剪');
+    assert.equal(bookSnapshot.createPaperSampler(page.cloneNode(true))(150, 20).children[0].children.length, 1,
+        '二次复制没有原卡片的边界时保留图片');
+    assert.equal(measures, 1, '纸带采样不重新读取真实页面');
     bookSnapshot.cloneTransitionContent(source, { top: 1000, bottom: 1600 });
     assert.equal(measures, 2, '换页或转屏后的下一次快照必须重新测量');
     assert.equal(copy.children[0].style.transform, 'rotate(0.9deg)');
+});
+
+test('活动页仅对视口余量之外的控制区保留原高度，忽略没有独立盒子的容器', () => {
+    const offsets = [[10, 75], [10, 76], [224, 260], [225, 267.5], [20, 20]];
+    const source = {
+        cloneNode: () => ({ children: [], appendChild(child) { this.children.push(child); } }),
+        querySelectorAll(selector) { return selector.includes('.entry-neighbors') ? this.childNodes : []; }
+    };
+    source.childNodes = offsets.map(([top, bottom]) => ({
+        parentNode: source,
+        getBoundingClientRect: () => ({ top, bottom, height: bottom - top }),
+        cloneNode: deep => ({ deep, style: {} })
+    }));
+    const copy = bookSnapshot.cloneTransitionContent(source, { top: 100, bottom: 200 }, { clips: [] });
+    assert.deepEqual(copy.children.map(child => child.deep), [false, true, true, false, true]);
+    assert.deepEqual(copy.children[3].style, {
+        height: '42.5px', minHeight: '42.5px', visibility: 'hidden', boxSizing: 'border-box'
+    });
 });
 
 test('内衬跳过独立绘制的封板和扣带，保留纸页本身', () => {

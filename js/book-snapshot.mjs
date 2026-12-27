@@ -77,6 +77,29 @@ export function cloneTransitionYears(group) {
     return copy;
 }
 
+// 相纸已冻结为独立的绝对定位单元。裁剪边界引用原始旋转后的矩形，两端另给阴影留余量。
+// 元数据只跟随活动快照。读不到边界时沿用整组相纸，不能因外层复制遗漏图片。
+const photoBands = new WeakMap();
+
+export function createPaperSampler(page) {
+    const groups = page.querySelectorAll('.photo-sleeve');
+    const isolate = page.querySelectorAll('[id]').length > 0;
+    const template = groups.length ? page.cloneNode(true) : page;
+    const photos = Array.from(groups, group => Array.from(group.children, item => ({
+        item, bounds: photoBands.get(item)
+    })));
+    if (groups.length) template.querySelectorAll('.photo-sleeve').forEach(group => group.replaceChildren());
+    return (left, width) => {
+        const copy = template.cloneNode(true);
+        if (photos.length) copy.querySelectorAll('.photo-sleeve').forEach((group, i) => {
+            for (const { item, bounds } of photos[i]) {
+                if (!bounds || bounds.left < left + width && bounds.right > left) group.appendChild(item.cloneNode(true));
+            }
+        });
+        return isolate ? isolateTransitionIds(copy) : copy;
+    };
+}
+
 // 先裁掉屏外内容并冻结可见媒体，再复制条带，避免为每条纸带创建视频解码器。
 export function cloneTransitionContent(node, viewport, attachments, omit = []) {
     const replacements = new Map();
@@ -98,6 +121,17 @@ export function cloneTransitionContent(node, viewport, attachments, omit = []) {
     const bottom = viewport.bottom + 24;
     node.querySelectorAll('.timeline-list, .place-records:not(.entry-photos-page), .entry-book-article .markdown-content, .archive-country-list').forEach(stack => {
         replace(stack, cloneTransitionStack(stack, top, bottom, attachments));
+    });
+    // 首尾控制区在深滚动时可能完全离开视口。保留相邻样式与原有高度，纸带里不再重复排版。
+    if (attachments) node.querySelectorAll('.entry-neighbors, .entry-running-head, .entry-book-heading, .entry-book-toolbar, '
+        + '.preface-tool-section, .index-filter-section, .index-dashboard, .ledger-catalog-tools, '
+        + '.ledger-page > .page-head, .archive-page > .page-head, .archive-media-section').forEach(part => {
+        const rect = part.getBoundingClientRect();
+        if (!rect.height || rect.bottom >= top && rect.top <= bottom) return;
+        const copy = part.cloneNode(false);
+        const height = `${rect.height}px`;
+        Object.assign(copy.style, { visibility: 'hidden', height, minHeight: height, boxSizing: 'border-box' });
+        replace(part, copy);
     });
     // 选择框的可见值由按钮绘制，屏外原生选项与收起的菜单不参与纸面排版。
     node.querySelectorAll('.custom-select-native, .custom-select-menu[hidden]').forEach(menu => replace(menu, null));
@@ -139,6 +173,9 @@ export function cloneTransitionContent(node, viewport, attachments, omit = []) {
                 left: `${rect.left + rect.width / 2 - width / 2 - bounds.left - sleeve.clientLeft}px`,
                 top: `${rect.top + rect.height / 2 - height / 2 - bounds.top - sleeve.clientTop}px`,
                 transform: style.transform, padding: style.padding, borderTop: style.borderTop });
+            if (attachments && Number.isFinite(rect.left + rect.right + attachments.left)) {
+                photoBands.set(item, { left: rect.left - attachments.left - 18, right: rect.right - attachments.left + 18 });
+            }
             copy.appendChild(item);
         });
         replace(sleeve, copy);

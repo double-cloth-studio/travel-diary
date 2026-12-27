@@ -1,4 +1,5 @@
-import { captureMobilePage, cloneTurningPage, isolateTransitionIds, prepareTransitionClone, restoreYearBookmarks } from './book-snapshot.mjs?v=2.1.159';
+import { captureMobilePage, cloneTurningPage, createPaperSampler, isolateTransitionIds,
+    prepareTransitionClone, restoreYearBookmarks } from './book-snapshot.mjs?v=2.1.159';
 import { createClipFrames, createMobilePageCurlFrames, createPageCurlFrames, createStackFrames,
     getCurlDimensions, mobileStripCuts, paperGrip, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.1.159';
 import { advancePaper, paperState, releasedPaper } from './paper-model.mjs?v=2.1.159';
@@ -196,7 +197,7 @@ export function mountMobileTurn(refs, renderFn, { backwards, pixelRatio, overlap
     function build(frames) {
         const page = backwards ? capture(true) : oldPage;
         const yearScroll = backwards ? getYearBookmarksScrollLeft() : previousYearScroll;
-        const snapshot = mountTurningClips(page, clips, { leaf, frames, mounts, width: bounds.width, mobile: true });
+        const sample = createPaperSampler(mountTurningClips(page, clips, { leaf, frames, mounts, width: bounds.width, mobile: true }));
         frames.forEach((_, i) => {
             const start = cuts[i], stripWidth = cuts[i + 1] - start;
             const strip = document.createElement('div');
@@ -204,7 +205,7 @@ export function mountMobileTurn(refs, renderFn, { backwards, pixelRatio, overlap
             strip.style.width = `${stripWidth + overlap}px`;
             const front = document.createElement('div');
             front.className = 'mobile-page-front';
-            const copy = isolateTransitionIds(snapshot.cloneNode(true));
+            const copy = sample(start, stripWidth + overlap);
             copy.style.transform = `translateX(${-start}px)`;
             const shade = document.createElement('div');
             shade.className = 'mobile-page-shade';
@@ -305,7 +306,7 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, pr
         const surfaces = [];
         const binding = { leaf, frames, mounts, width, backwards };
         const faces = [mountTurningClips(front, frontClips, binding),
-            mountTurningClips(back, backClips, { ...binding, back: true })];
+            mountTurningClips(back, backClips, { ...binding, back: true })].map(createPaperSampler);
         leaf.style.setProperty('--curl-page-width', `${width}px`);
         frames.forEach((keyframes, index) => {
             const strip = document.createElement('div');
@@ -314,7 +315,7 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, pr
             strip.style.height = `${stripHeight}px`;
             strip.style.transform = keyframes[0].transform;
             const sides = [];
-            faces.forEach((source, side) => {
+            faces.forEach((samplePage, side) => {
                 const face = document.createElement('div');
                 face.className = `book-curl-face${side ? ' book-curl-back' : ' book-curl-front'}`;
                 const surface = document.createElement('div');
@@ -325,7 +326,7 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, pr
                 surface.style.left = `${sample.left}px`;
                 surface.style.width = `${sample.width}px`;
                 surface.style.height = `${height}px`;
-                const copy = isolateTransitionIds(source.cloneNode(true));
+                const copy = samplePage(sample.left, sample.width);
                 copy.classList.remove('book-turn-starting');
                 copy.style.width = `${width}px`;
                 copy.style.height = `${height}px`;
