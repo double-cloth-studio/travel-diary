@@ -1231,13 +1231,13 @@ body[data-route="ledger"] .paper-page-left::-webkit-scrollbar-track-piece {
 .entry-neighbor:last-child { border-bottom: 1px solid var(--line); }
 .entry-neighbor span { font-size: 13px; color: var(--ink-soft); }
 .entry-neighbor strong { font-size: 19px; font-weight: 500; overflow-wrap: anywhere; }
-.entry-neighbor svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; transition: transform 180ms; }
+/* 在滚动纸页里移动一枚箭头会让整页文字切换合成方式。用同位置的加深笔画提示方向。 */
+.entry-neighbor svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; }
 button.entry-neighbor:focus-visible { background: #fff9e455; }
+button.entry-neighbor:focus-visible svg { stroke-width: 2; }
 @media (hover: hover) and (pointer: fine) {
     button.entry-neighbor:hover { background: #fff9e455; }
-    @media (prefers-reduced-motion: no-preference) {
-        button.entry-neighbor:hover svg { transform: translateX(3px); }
-    }
+    button.entry-neighbor:hover svg { stroke-width: 2; }
 }
 button.entry-neighbor:is(:active, [data-touch-press]) {
     background-color: #bd905328;

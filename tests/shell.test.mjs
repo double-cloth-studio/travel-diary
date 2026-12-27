@@ -786,6 +786,9 @@ test('悬停不搬动封面、相片或整行内容，纸张透视仅在翻页�
     assert.doesNotMatch(journalCss, /\.(?:journal-stage|notebook|page-spread)\s*\{[^}]*perspective:\s*\d/);
     assert.match(journalCss, /\.page-spread:is\(\.turn-back, \.turn-forward\)\s*\{[^}]*perspective: 2600px;/);
     assert.match(journalCss, /\.book-turn-projection\s*\{[^}]*perspective: inherit/);
+    assert.doesNotMatch(journalCss, /\.(?:archive-media-link|entry-neighbor)[^{}]*\bsvg\s*\{[^}]*(?:transition\s*:\s*transform|transform\s*:\s*translate)/);
+    assert.match(journalCss, /\.archive-media-link:hover > span svg\s*\{\s*stroke-width: 2;/);
+    assert.match(journalCss, /button\.entry-neighbor:hover svg\s*\{\s*stroke-width: 2;/);
     for (const selector of ['closed-book-cover', 'ledger-entry', 'archive-latest-entry', 'overview-insight', 'photo-sleeve-button']) {
         const rules = [...journalCss.matchAll(new RegExp('\\.' + selector + '(?::not\\(:disabled\\))?:hover\\s*\\{([^}]+)\\}', 'g'))];
         for (const [, body] of rules) {

@@ -59,7 +59,6 @@
 .archive-media-link > span svg {
     width: 18px;
     height: 18px;
-    transition: transform 160ms ease-out;
 }
 
 @media (hover: hover) {
@@ -68,9 +67,7 @@
         background-color: color-mix(in srgb, var(--stamp) 5%, transparent);
     }
 
-    .archive-media-link:hover > span svg {
-        transform: translateX(3px);
-    }
+    .archive-media-link:hover > span svg { stroke-width: 2; }
 }
 
 .archive-media-link:focus-visible {
@@ -80,23 +77,10 @@
     outline-offset: 4px;
 }
 
-.archive-media-link:focus-visible > span svg {
-    transform: translateX(3px);
-}
+.archive-media-link:focus-visible > span svg { stroke-width: 2; }
 
 .archive-media-link:is(:active, [data-touch-press]) {
     background-color: color-mix(in srgb, var(--stamp) 9%, transparent);
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .archive-media-link > span svg {
-        transform: none;
-        transition: none;
-    }
-
-    .archive-media-link:is(:hover, :focus-visible) > span svg {
-        transform: none;
-    }
 }
 
 .overview-metric-grid {
