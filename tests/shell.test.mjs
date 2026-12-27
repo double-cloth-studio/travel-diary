@@ -536,6 +536,10 @@ test('全部数据导入分别提交当前密码和备份密码，由服务端�
 });
 
 test('栗棕皮脊沿用封皮素纹，藏线织带留在纸芯后，封板三面共用坐标', () => {
+    assert.match(journalCss, /\.ribbon-weave\s*{[^}]*--weave-inset: min\(-1px, -\.029em\);/);
+    assert.match(journalCss, /\.ribbon-weave::before\s*{[^}]*inset: var\(--weave-inset\) 0;/);
+    assert.match(journalCss, /\.ribbon-weave:last-child::before\s*{ bottom: 0; }/);
+    assert.match(journalCss, /\.ribbon-weave:last-child\s*{[^}]*polygon\(0 var\(--weave-inset\), 100% var\(--weave-inset\), 100% 100%, 50% 46%, 0 100%\)/);
     assert.match(indexHtml, /class="book-endbands" aria-hidden="true"[\s\S]*class="book-page-stack book-page-stack-left"/);
     assert.match(indexHtml, /class="closed-book-spine" aria-hidden="true"><i><\/i>/);
     assert.match(journalCss, /\.closed-book-cover\s*\{[^}]*aspect-ratio: 71 \/ 100;[^}]*var\(--cover-leather\) right center \/ auto 100% no-repeat/);

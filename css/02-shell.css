@@ -297,14 +297,19 @@
     box-shadow: 0 .028em .038em #240a07bd, 0 -.017em #ffecbd80;
 }
 
+/* 横屏小书的 0.029em 可能不足半个像素。只补绘织纹，保持分段与裁口的物理长度。 */
+.ribbon-weave { --weave-inset: min(-1px, -.029em); }
+
 .ribbon-weave::before {
     content: "";
     position: absolute;
-    inset: -.029em 0;
+    inset: var(--weave-inset) 0;
 }
 
 .ribbon-weave:last-child::before { bottom: 0; }
-.ribbon-weave:last-child { clip-path: polygon(0 -20%, 100% -20%, 100% 100%, 50% 46%, 0 100%); }
+.ribbon-weave:last-child {
+    clip-path: polygon(0 var(--weave-inset), 100% var(--weave-inset), 100% 100%, 50% 46%, 0 100%);
+}
 .ribbon-cast {
     background: #190a05a6;
     box-shadow: .024em .023em .058em #190a0566;
