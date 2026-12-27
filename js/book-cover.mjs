@@ -24,8 +24,10 @@ function cameraTransform({ zoom, pitch, yaw, perspective }) {
 
 // 固定座钉在后板书口，皮带的折缝是短边终点和长边原点。两段在同一坐标系内相接。
 function strapTransform(latch, flap, scale) {
-    const root = shift((latch.jointX - latch.x) * scale, 0, (latch.jointZ - latch.height) * scale);
-    return { clasp: `${root} rotateY(${radians(flap)})`, stem: `rotateY(${radians(latch.tilt - PI / 2)})` };
+    const root = shift((latch.jointX - latch.x) * scale, latch.jointY * scale, (latch.jointZ - latch.height) * scale);
+    const swivel = `rotateZ(${radians(latch.swivel)})`;
+    return { clasp: `${root} ${swivel} rotateY(${radians(flap)})`,
+        stem: `${swivel} rotateY(${radians(latch.tilt - PI / 2)})` };
 }
 
 function fastener(clasp) {

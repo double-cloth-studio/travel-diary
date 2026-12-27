@@ -153,7 +153,9 @@ export function coverGravity(body, angle, gx = 0, gz = -body.material.gravity) {
 
 // 封扣的短边从后板伸向前板，长边带着扣头绕折缝剥离。越过竖直位置才允许短边外弯。
 // 完全摊开时由桌面支承皮带末端，不能按一段预设时间让扣头消失。
-const strapBend = .16;
+// 折缝打开后以铆钉为支点，把皮带放向地脚。两段共享一条横向轴，扣头落桌后停止。
+const strapBend = 1.35;
+const swivelLimit = 1.386;
 
 function claspGeometry(body) {
     const { section: { board, closed }, material: { width, strapGap, strap } } = body;
@@ -166,18 +168,24 @@ function claspGeometry(body) {
 export function claspPose(body, angle, flap) {
     const { strap, catchRadius, width, strapGap } = body.material;
     const { x, height, stem, limitAngle } = claspGeometry(body);
-    const tilt = strapBend * smooth(ratio((flap - PI / 2) / (limitAngle - PI / 2)));
-    const jointX = x + stem * sin(tilt);
+    const released = smooth(ratio((flap - PI / 2) / (limitAngle - PI / 2)));
+    const tilt = strapBend * released, swivel = swivelLimit * released;
+    const c = cos(swivel), s = sin(swivel);
+    const jointX = x + c * stem * sin(tilt);
+    const jointY = s * stem * sin(tilt);
     const jointZ = height + stem * cos(tilt);
     const stud = coverPoint(body, angle, x - catchRadius, 0, body.section.board / 2 + strapGap / 2);
-    const dx = jointX - catchRadius * cos(flap) - stud.x;
+    const dx = jointX - c * catchRadius * cos(flap) - stud.x;
+    const dy = jointY - s * catchRadius * cos(flap) - stud.y;
     const dz = jointZ + catchRadius * sin(flap) - stud.z;
-    const gap = Math.hypot(dx, dz);
-    const tipX = jointX - strap * cos(flap);
+    const gap = Math.hypot(dx, dy, dz);
+    const tipX = jointX - c * strap * cos(flap);
+    const tipY = jointY - s * strap * cos(flap);
+    const overhang = s * body.material.strapWidth / 2;
     return {
-        x, height, stem, tilt, jointX, jointZ, flap, tipX, tipZ: jointZ + strap * sin(flap), gap,
+        x, height, stem, tilt, swivel, jointX, jointY, jointZ, flap, tipX, tipY, tipZ: jointZ + strap * sin(flap), gap,
         latched: !angle && gap < .15 * mm && cos(flap) > .999,
-        free: tipX >= width + strapGap && gap > strapGap
+        free: tipX - overhang >= width + strapGap && gap > strapGap
     };
 }
 
@@ -214,7 +222,8 @@ export function advanceClasp(body, state, release, dt = BOOK_STEP) {
     const inertia = claspMass * catchRadius ** 2;
     const weight = claspMass * gravity * catchRadius * cos(state.flap);
     const hand = limit(inertia * (21 ** 2 * error + Math.sign(error) * 18) + weight, -.004, .004);
-    state.flapSpeed += dt * ((hand - weight) / inertia - 27 * state.flapSpeed);
+    // 回转时带端离支点最远。用手指带动折缝的角速上限约束尖端扫过的距离。
+    state.flapSpeed = limit(state.flapSpeed + dt * ((hand - weight) / inertia - 27 * state.flapSpeed), -16, 16);
     state.flap = limit(state.flap + dt * state.flapSpeed, 0, limitAngle);
     if (state.flap === 0 || state.flap === limitAngle) state.flapSpeed = 0;
 }
@@ -296,7 +305,8 @@ export function solveCover(body, closing, duration, initial) {
     const state = initial ? { ...initial, quiet: 0 } : coverState(body, closing);
     if (![state.angle, state.velocity, state.flap, state.flapSpeed, duration].every(Number.isFinite) || duration <= 0) return;
     const goal = closing ? 0 : PI;
-    const speed = limit(1050 / Math.max(1, duration - (closing ? 175 : 85)), .9, 1.48);
+    // 开书只需等扣头越过书口。合书要在接触之后留出回转和按扣的完整行程。
+    const speed = limit(1050 / Math.max(1, duration - (closing ? 252 : 112)), .9, 1.62);
     const poses = [{ ...state, time: 0 }];
     let impulse = 0, contact;
     for (let step = 1; step <= 240; step++) {
@@ -372,11 +382,12 @@ export function coverCamera(cover, target, angle, clasp, mobile = false) {
         camera.zoom *= mix(1, fit, keep);
     }
     // 偏航后最靠外的可能是折缝。揭扣阶段提前让出皮带的扫掠范围，避免跟随扣头来回抽动。
-    const right = (x, z) => projectBookPoint({ x, y: BOOK.strapWidth, z: z - clasp.height }, camera, scale).x;
-    const sweep = smooth(ratio(clasp.flap / (PI * .83))) * (1 - smooth(ratio(turn / .38)));
-    const reserve = clasp.x + sweep * (clasp.stem * sin(strapBend) + BOOK.strap);
-    const edge = Math.max(right(clasp.jointX, clasp.jointZ), right(clasp.tipX, clasp.tipZ),
-        right(reserve, clasp.height));
+    const right = (x, y, z) => projectBookPoint({ x, y, z: z - clasp.height }, camera, scale).x;
+    const sweep = smooth(ratio(clasp.flap / (PI * .72))) * (1 - smooth(ratio(turn / .38)));
+    const reserve = clasp.x + sweep * (clasp.stem * .3 + BOOK.strap);
+    const extent = BOOK.strapWidth * sin(clasp.swivel) / 2;
+    const edge = Math.max(right(clasp.jointX + extent, clasp.jointY, clasp.jointZ),
+        right(clasp.tipX + extent, clasp.tipY, clasp.tipZ), right(reserve, 0, clasp.height));
     // 先利用空白，左边碰到圆脊才让整书等比退远。屏幕变化不会给封板或织带施力。
     const reach = edge - camera.x;
     const spine = BOOK.spineRadius * scale * camera.zoom;

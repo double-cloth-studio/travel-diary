@@ -127,16 +127,25 @@ test('扣点、折缝与带端可追踪，揭扣完成才能抬板，落稳后�
             assert.equal(stop.angle, closing ? 0 : PI);
             assert.equal(stop.velocity, 0);
             assert.equal(stop.flapSpeed, 0);
+            let previous;
             for (const p of track.poses) {
                 assert.ok(Object.values(p).every(Number.isFinite));
                 const latch = claspPose(body, p.angle, p.flap);
                 assert.ok(latch.x > width);
-                near(hypot(latch.x - latch.jointX, latch.height - latch.jointZ), latch.stem);
-                near(hypot(latch.jointX - latch.tipX, latch.jointZ - latch.tipZ), strap);
+                const tip = { x: latch.tipX, y: latch.tipY, z: latch.tipZ };
+                if (previous) assert.ok(distance(tip, previous) < .009, '带端每步移动小于 9 mm');
+                previous = tip;
+                near(hypot(latch.x - latch.jointX, latch.jointY, latch.height - latch.jointZ), latch.stem);
+                near(hypot(latch.jointX - latch.tipX, latch.jointY - latch.tipY, latch.jointZ - latch.tipZ), strap);
+                const flank = BOOK.strapWidth * sin(latch.swivel) / 2;
+                assert.ok(latch.jointX - flank >= width, '整道折缝位于书口之外');
+                assert.ok(latch.x - flank / 2 >= width, '窄接头不切入后板');
+                if (p.flap < PI / 2) near(latch.jointY, 0);
                 assert.ok(latch.tipZ >= strapGap / 2 - 1e-12);
                 if (p.angle) {
                     assert.ok(latch.free);
-                    assert.ok(latch.tipX > width);
+                    assert.ok(latch.tipX - flank > width);
+                    if (p.angle === PI) assert.ok(latch.tipY - latch.jointY > BOOK.strapWidth);
                     assert.ok(!latch.latched);
                 }
                 if (closing && start.flap !== p.flap) assert.ok(p.time > track.contact);
@@ -249,6 +258,14 @@ test('窄双页与手机揭扣时让出整条扣带，短横屏不裁掉书尾',
             const project = (x, y, z) => projectBookPoint({ x, y, z }, camera, height / BOOK.height);
             assert.ok(project(latch.jointX, BOOK.strapWidth, latch.jointZ - latch.height).x < w);
             assert.ok(project(latch.tipX, BOOK.strapWidth, latch.tipZ - latch.height).x < w);
+            for (const side of [-1, 1]) {
+                const dx = side * BOOK.strapWidth / 2 * sin(latch.swivel);
+                const dy = side * BOOK.strapWidth / 2 * cos(latch.swivel);
+                const joint = project(latch.jointX - dx, latch.jointY + dy, latch.jointZ - latch.height);
+                const tip = project(latch.tipX - dx, latch.tipY + dy, latch.tipZ - latch.height);
+                assert.ok(Math.max(joint.x, tip.x) < w, '扣头和折缝两侧均在视口内');
+                if (angle === PI) assert.ok(tip.y - joint.y > 28, '侧看封板仍能看到自然垂放的扣带');
+            }
             assert.ok(project(-BOOK.spineRadius, 0, 0).x >= 0);
             const tail = BOOK.ribbonTail + body.section.closed * BOOK.edgeY * (1 - angle / Math.PI);
             assert.ok(project(0, BOOK.height / 2 + tail, 0).y <= h);

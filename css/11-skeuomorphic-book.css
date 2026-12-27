@@ -248,7 +248,32 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
     content: "";
     left: 99%;
     width: calc(var(--strap-seat) + 1% + 1px);
+    border-radius: 0 36% 36% 0 / 0 19% 19% 0;
     background-color: #3e2217;
+}
+/* 皮带绕后板上的轴钉转动。钉帽位于短带外侧，不参与扣头背面的翻转。 */
+.book-transition-mount::after {
+    content: "";
+    position: absolute;
+    left: calc(100% + var(--strap-seat));
+    top: var(--strap-line, 48.9%);
+    width: calc(var(--strap-seat) * .94);
+    aspect-ratio: 1;
+    border: 1px solid #5d3316;
+    border-radius: 50%;
+    background: var(--brass-rivet);
+    transform: translate3d(-50%, -50%, var(--strap-depth));
+    box-shadow: 0 0 0 2px #452211, 0 1px 4px #1e0b04;
+}
+body[data-route="cover"] .book-transition-mount::after,
+.book-transition-scene:not(.book-transition-moving, .book-transition-unfastening) .book-transition-mount::after { visibility: hidden; }
+
+/* 铆接端收窄，以便转向时整个皮边都落在书壳之外。折缝处仍与扣头等宽。 */
+.book-transition-stem {
+    clip-path: polygon(0 25%, 100% 0, 100% 100%, 0 75%);
+    background:
+        linear-gradient(100deg, #26100788, transparent 39%, #19090659),
+        var(--leather-grain), #754732;
 }
 .book-transition-stem::before {
     content: "";
