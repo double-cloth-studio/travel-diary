@@ -6,6 +6,7 @@ const indexHtml = await readFile(new URL('../index.html', import.meta.url), 'utf
 const packageVersion = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version;
 const appJs = await readFile(new URL('../js/app.js', import.meta.url), 'utf8');
 const bookCoverJs = await readFile(new URL('../js/book-cover.mjs', import.meta.url), 'utf8');
+const bookmarksJs = await readFile(new URL('../js/bookmarks.mjs', import.meta.url), 'utf8');
 const bookModelJs = await readFile(new URL('../js/book-model.mjs', import.meta.url), 'utf8');
 const customSelectJs = await readFile(new URL('../js/custom-select.js', import.meta.url), 'utf8');
 const dataTransferJs = await readFile(new URL('../js/data-transfer.js', import.meta.url), 'utf8');
@@ -766,10 +767,11 @@ test('桌面章节书签按已翻开和未翻开状态分处书页前后', () =>
     assert.match(journalCss, /\.chapter-tab-unturned:hover,[\s\S]*?clip-path:\s*polygon\(20px 0,/);
     assert.match(journalCss, /\.chapter-tabs\s*\{[\s\S]*?pointer-events:\s*none;/);
     assert.match(journalCss, /\.chapter-tab\s*\{[\s\S]*?pointer-events:\s*auto;/);
-    assert.match(appJs, /const chapterOrder = \['preface', 'ledger', 'archive'\];/);
-    assert.match(appJs, /const isTurned = activeIndex >= 0 && chapterIndex <= activeIndex;/);
-    assert.match(appJs, /classList\.toggle\('chapter-tab-turned', isTurned\);/);
-    assert.match(appJs, /classList\.toggle\('chapter-tab-unturned', !isTurned\);/);
+    assert.deepEqual(Array.from(indexHtml.matchAll(/data-route-link="([^"]+)"/g), match => match[1]), ['preface', 'ledger', 'archive']);
+    assert.match(appJs, /updateChapterTabs\(refs\.spine, route, position\);/);
+    assert.match(bookmarksJs, /const isTurned = seat\.page <= position;/);
+    assert.match(bookmarksJs, /classList\.toggle\('chapter-tab-turned', isTurned\);/);
+    assert.match(bookmarksJs, /classList\.toggle\('chapter-tab-unturned', !isTurned\);/);
     assert.match(journalCss, /\.journal-spine\s*{[^}]*z-index:\s*80;/);
     assert.match(journalCss, /\.page-spread:is\(\.turn-back, \.turn-forward\)\s*{\s*z-index:\s*10;/);
     assert.match(journalCss, /\.mobile-page-transition\s*{[^}]*z-index:\s*70;/);

@@ -19,6 +19,29 @@ const ratio = value => limit(Number.isFinite(value) ? value : 0, 0, 1);
 const smooth = x => x * x * (3 - 2 * x);
 const mix = (a, b, t) => a + t * (b - a);
 
+// 等步长求解结果按插值误差递归细分。只压缩合成帧，反向与交接仍从原始状态取样。
+// 调用方在各自坐标中给出误差上界，如带尾的米数或布签露出范围的像素数。
+export function keySamples(poses, tolerance, deviation) {
+    if (poses.length < 2) return poses.length ? [0] : [];
+    const samples = [0];
+    function visit(first, last) {
+        let worst = tolerance, pivot = first;
+        for (let i = first + 1; i < last; i++) {
+            const t = (i - first) / (last - first);
+            const miss = deviation(poses[first], poses[i], poses[last], t);
+            if (miss > worst) { worst = miss; pivot = i; }
+        }
+        if (pivot === first) samples.push(last);
+        else { visit(first, pivot); visit(pivot, last); }
+    }
+    visit(0, poses.length - 1);
+    return samples;
+}
+
+export function interpolationError(x, y, z, t) {
+    return Math.abs(mix(x, z, t) - y);
+}
+
 // 每个区间只表示装订位置，不能从厚度反推日记数量。同日多篇可以共用一个物理页位。
 const sections = Object.freeze({
     cover: [0, 0], preface: [2, 2], ledger: [10, 10], archive: [24, 24],

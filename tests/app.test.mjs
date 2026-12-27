@@ -121,9 +121,9 @@ export function stubViewerImageReveal(image) {
 }
 export function stubReadingRoutes() {
     const originals = { renderLedger, renderCover, renderPreface, renderEntryRoute, renderEntryPhotosRoute,
-        renderWithPageTurn, clearPageTurn, updateChapterTabs, restoreFocus,
+        renderWithPageTurn, clearPageTurn, restoreFocus,
         restoreReadingScrollPosition, travelModel, activeRoute, renderedPageHash, lastReadingHash,
-        shell: refs.shell, lastLedgerView, pageTurnCleanup, pendingPageTurn, pendingPageFocus };
+        shell: refs.shell, spine: refs.spine, lastLedgerView, pageTurnCleanup, pendingPageTurn, pendingPageFocus };
     const calls = [];
     const turns = [];
     let deferred = false;
@@ -134,7 +134,7 @@ export function stubReadingRoutes() {
     renderEntryRoute = params => calls.push('entry:' + params.id);
     renderEntryPhotosRoute = () => calls.push('photos');
     clearPageTurn = () => {};
-    updateChapterTabs = () => {};
+    refs.spine = { querySelectorAll: () => [] };
     restoreFocus = () => {};
     restoreReadingScrollPosition = () => {};
     renderWithPageTurn = (render, options) => {
@@ -161,10 +161,11 @@ export function stubReadingRoutes() {
         invalidate: () => { renderedPageHash = ''; },
         restore() {
             ({ renderLedger, renderCover, renderPreface, renderEntryRoute, renderEntryPhotosRoute,
-                renderWithPageTurn, clearPageTurn, updateChapterTabs, restoreFocus,
+                renderWithPageTurn, clearPageTurn, restoreFocus,
                 restoreReadingScrollPosition, travelModel, activeRoute, renderedPageHash,
                 lastReadingHash, lastLedgerView, pageTurnCleanup, pendingPageTurn, pendingPageFocus } = originals);
             refs.shell = originals.shell;
+            refs.spine = originals.spine;
         }
     };
 }

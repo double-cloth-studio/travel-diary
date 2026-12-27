@@ -965,6 +965,7 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
 .year-bookmark-buttons { display: contents; }
 
 .year-bookmark {
+    transform-origin: center top;
     min-height: 36px;
     padding: 7px 14px;
     border: 1px solid #a78b616b;
@@ -1355,8 +1356,8 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
         border-radius: 0;
         color: #fcefd2;
         background:
-            linear-gradient(90deg, #1b0909a8 var(--fold-x), #20100756 calc(var(--fold-x) + 3px),
-                #ffeab71c calc(var(--fold-x) + 6px), transparent calc(var(--fold-x) + 13px)),
+            linear-gradient(90deg, #1b0909a8, #20100756 3px, #ffeab71c 6px, transparent 13px)
+                var(--fold-x) center / 13px 100% no-repeat,
             linear-gradient(97deg, transparent 68%, #180c0a24 78%, #fff1ce17 86%, #180a0759 100%),
             var(--bookmark-weave),
             linear-gradient(180deg, var(--bookmark-cloth-light), var(--bookmark-cloth) 34%, var(--bookmark-cloth-dark) 100%);
@@ -1370,10 +1371,13 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
         writing-mode: horizontal-tb;
         pointer-events: auto;
         transform: translateX(0) rotate(.35deg);
+        translate: var(--tab-seat, 0 0);
         transform-origin: var(--fold-x) center;
         transition: scale 230ms var(--ease-settle), rotate 230ms var(--ease-settle),
             clip-path 220ms var(--ease-settle), filter var(--release-duration), color 180ms;
     }
+    .chapter-tab-moving,
+    .chapter-tab-moving .chapter-icon { transition: none; }
     /* 未翻到的书签隐藏伸入书芯的部分，让右页自然盖住布条；翻过后再露出完整书签。 */
     .chapter-tab-unturned {
         --fold-x: 26px;
@@ -1658,6 +1662,7 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
     .chapter-tab,
     .chapter-tab:nth-child(2),
     .chapter-tab:nth-child(3) {
+        transform-origin: center top;
         --bookmark-cloth: #74533e;
         --bookmark-cloth-light: #926c50;
         --bookmark-cloth-dark: #563b2d;

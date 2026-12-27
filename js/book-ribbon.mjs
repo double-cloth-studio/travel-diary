@@ -1,4 +1,4 @@
-import { BOOK, BOOK_STEP } from './book-model.mjs?v=2.1.159';
+import { BOOK, BOOK_STEP, interpolationError, keySamples } from './book-model.mjs?v=2.1.159';
 import {
     RIBBON_PANELS, createRibbon, ribbonAnchor, ribbonShape, ribbonState, ribbonProjection, followRibbon, releaseRibbon
 } from './ribbon-model.mjs?v=2.1.159';
@@ -61,35 +61,18 @@ function currentState(motion) {
     return state;
 }
 
-// 静稳段只保留两端。把压紧、摆角和离桌高度的插值误差换算成米，接触附近自动保留更密的采样。
-// 求解和中断始终读原始物理步，抽稀只影响合成器收到的帧数。
-function keySamples(poses, compact) {
-    const samples = [0];
-    const tolerance = compact ? .00016 : .000052;
-    function visit(first, last) {
-        const a = poses[first], b = poses[last];
-        let worst = tolerance, pivot = first;
-        for (let i = first + 1; i < last; i++) {
-            const { anchor, state } = poses[i];
-            const t = (i - first) / (last - first);
-            const error = (x, y, z) => Math.abs(x + (z - x) * t - y);
-            const miss = error(a.anchor.open, anchor.open, b.anchor.open) * .009
-                + error(a.anchor.lip.x, anchor.lip.x, b.anchor.lip.x)
-                + error(a.state.swing, state.swing, b.state.swing) * body.span * .67
-                + error(a.state.velocity, state.velocity, b.state.velocity) * body.width * .001
-                + error(a.state.rise, state.rise, b.state.rise);
-            if (miss > worst) { worst = miss; pivot = i; }
-        }
-        if (pivot === first) samples.push(last);
-        else { visit(first, pivot); visit(pivot, last); }
-    }
-    visit(0, poses.length - 1);
-    return samples;
+// 把压紧、摆角和离桌高度的插值误差换算成米，接触附近自动保留更密的采样。
+function ribbonError(a, { anchor, state }, b, t) {
+    return interpolationError(a.anchor.open, anchor.open, b.anchor.open, t) * .009
+        + interpolationError(a.anchor.lip.x, anchor.lip.x, b.anchor.lip.x, t)
+        + interpolationError(a.state.swing, state.swing, b.state.swing, t) * body.span * .67
+        + interpolationError(a.state.velocity, state.velocity, b.state.velocity, t) * body.width * .001
+        + interpolationError(a.state.rise, state.rise, b.state.rise, t);
 }
 
 function animatePanels(parts, poses, timing, animations, compact) {
     const frames = parts.map(() => []);
-    for (const i of keySamples(poses, compact)) {
+    for (const i of keySamples(poses, compact ? .00016 : .000052, ribbonError)) {
         const offset = i / (poses.length - 1);
         const transforms = project(poses[i]);
         transforms.forEach((transform, k) => frames[k].push({ offset, transform }));

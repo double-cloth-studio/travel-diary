@@ -18,6 +18,7 @@ import { createMediaPreview, getMediaPreviewUrl, loadMediaPreview, releaseMediaP
 import { loadOriginalImage, releaseOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=2.1.159';
 import { BOOK, bookPosition } from './book-model.mjs?v=2.1.159';
 import { createCoverMotion, createCoverScene, installBookDimensions, mountCoverPages, setBookSection } from './book-cover.mjs?v=2.1.159';
+import { createBookmarkPress, prepareChapterTabs, updateChapterTabs } from './bookmarks.mjs?v=2.1.159';
 import { bindRibbon } from './book-ribbon.mjs?v=2.1.159';
 import { createPaper, solvePaper } from './paper-model.mjs?v=2.1.159';
 import { createMobilePageCurlFrames, createStackFrames, createPageCurlFrames, getCurlDimensions, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.1.159';
@@ -97,6 +98,7 @@ let lastLedgerView = 'notes';
 let cancelTouchPress = null;
 let mousePressPoint = null;
 let pageTurnTimer = null;
+const bookmarkPress = createBookmarkPress({ mobile: isMobileLayout, reduced: prefersReducedMotion });
 let ribbonBinding;
 let pageTurnCleanup = null;
 let pageTurnInterrupt = null;
@@ -574,6 +576,7 @@ function bindGlobalEvents() {
     document.addEventListener('pointerdown', event => {
         // 点击已有选区时，部分浏览器在 click 后才清除它。仅记录坐标以区分单击和本次拖选。
         mousePressPoint = event.pointerType === 'mouse' ? { x: event.clientX, y: event.clientY } : null;
+        bookmarkPress.press(event);
         beginTouchPress(event);
     }, { capture: true, passive: true });
     document.addEventListener('pointerdown', handlePhotoPointerDown);
@@ -644,6 +647,7 @@ function finishReadingMotion() {
     cancelTouchPress?.();
     // 保留已选中的路由与旋转角度。只清理阅读动效，不打断编辑、播放或进度反馈。
     if (pageTurnCleanup || pendingPageTurn) clearPageTurn();
+    bookmarkPress.stop();
     ribbonBinding?.stop();
     const thumb = refs.leftPage?.querySelector?.('.ledger-view-thumb');
     thumb?.getAnimations?.().forEach(animation => animation.cancel());
@@ -897,6 +901,7 @@ function renderRoute(route, options = {}) {
         && ['cover', 'preface', 'ledger', 'archive'].includes(route.name);
     const crossesCover = previousRoute && (previousRoute.name === 'cover' || route.name === 'cover')
         && previousRoute.name !== route.name;
+    const position = physicalPosition(route);
     const render = () => {
         // 写入新纸面后再滚动会立即触发布局。夹层锁定时，解锁仍可能带回旧位置。
         const resetMobileScroll = !isSameChapter && !options.initial && isMobileLayout()
@@ -904,8 +909,7 @@ function renderRoute(route, options = {}) {
         refs.shell.dataset.route = route.name;
         document.body.dataset.route = route.name;
         readingAnchor = null;
-        updateChapterTabs(route.name);
-        const position = physicalPosition(route);
+        updateChapterTabs(refs.spine, route, position);
         setBookSection(refs.spread?.parentElement, position);
         ribbonBinding?.show(position, route.name !== 'cover');
         switch (route.name) {
@@ -953,12 +957,12 @@ function renderRoute(route, options = {}) {
     const shouldAnimate = options.animate !== false && !options.initial && !isSameChapter;
     if (crossesCover && shouldAnimate) {
         const closing = route.name === 'cover';
-        renderWithBookCover(render, closing ? 'closing' : 'opening', physicalPosition(closing ? previousRoute : route));
+        renderWithBookCover(render, closing ? 'closing' : 'opening', closing ? physicalPosition(previousRoute) : position);
         return;
     }
     renderWithPageTurn(render, {
         animate: shouldAnimate,
-        position: physicalPosition(route),
+        position,
         direction: options.direction || getTurnDirection(renderedPageHash ? parseRoute(renderedPageHash) : previousRoute, route)
     });
 }
@@ -4283,8 +4287,9 @@ function renderWithBookCover(renderFn, mode, position = bookPosition('preface'))
             for (const [part, frames] of Object.entries(motion.frames)) {
                 if (parts[part]) animations.push(parts[part].animate(frames, timing));
             }
-            ribbonBinding?.join({ track: motion.track, cover: true, from: closing ? position : 0,
-                to: closing ? 0 : position }, timing, animations);
+            const from = closing ? position : 0, to = closing ? 0 : position;
+            if (!mobile) prepareChapterTabs(parts.navigation, from, to, true)?.join(motion.track, timing, animations);
+            ribbonBinding?.join({ track: motion.track, cover: true, from, to }, timing, animations);
             cancelReady = prepareTurn(animations, () => {
                 animations.forEach(animation => animation.play());
                 if (animations[0].finished) {
@@ -4576,6 +4581,7 @@ function renderWithPageTurn(renderFn, options = {}) {
     const frontScroll = turningPage.scrollTop;
     const restingScroll = restingPage.scrollTop;
     const book = refs.spread.parentElement;
+    const chapters = prepareChapterTabs(refs.spine, paper.from, paper.to);
     ribbonBinding?.begin();
     renderFn();
     setBookSection(book, paper.from);
@@ -4605,6 +4611,7 @@ function renderWithPageTurn(renderFn, options = {}) {
         cancelReady();
         animations.forEach(animation => animation.cancel());
         ribbonBinding?.end(landed);
+        chapters?.clear();
         leaf.remove();
         front.remove();
         resting.remove();
@@ -4688,6 +4695,7 @@ function renderWithPageTurn(renderFn, options = {}) {
                 animations.push(stack.animate(createStackFrames(track, paper, side), timing));
             });
         }
+        chapters?.join(track, timing, animations);
         ribbonBinding?.join({ track, from: paper.from, to: paper.to, backwards }, timing, animations);
         cancelReady = prepareTurn(animations, () => {
             refs.spread.classList.remove('book-turn-preparing');
@@ -5055,6 +5063,7 @@ function getEntryBackgroundHash() {
 
 function handleDocumentKeydown(event) {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+    bookmarkPress.press(event);
     const horizontalArrow = event.key === 'ArrowLeft' || event.key === 'ArrowRight';
     const previous = event.key === 'ArrowLeft';
     if (horizontalArrow && (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
@@ -5535,24 +5544,6 @@ function updateLedgerRoute(nextParams, options = {}) {
         ...options,
         // 只有国家与行政区的变动（含清空全部）需要重新生成下级地点选项。
         updateLedgerList: !('country' in nextParams || 'area' in nextParams)
-    });
-}
-
-function updateChapterTabs(routeName) {
-    const activeName = routeName === 'photos' && activeRoute?.params.all ? 'archive'
-        : routeName === 'entry' || routeName === 'photos' || routeName === 'trip'
-        ? 'ledger'
-        : (routeName === 'place' ? 'archive' : routeName);
-    const chapterOrder = ['preface', 'ledger', 'archive'];
-    const activeIndex = chapterOrder.indexOf(activeName);
-    document.querySelectorAll('[data-route-link]').forEach((link) => {
-        const isActive = link.dataset.routeLink === activeName;
-        const chapterIndex = chapterOrder.indexOf(link.dataset.routeLink);
-        const isTurned = activeIndex >= 0 && chapterIndex <= activeIndex;
-        link.classList.toggle('chapter-tab-active', isActive);
-        link.classList.toggle('chapter-tab-turned', isTurned);
-        link.classList.toggle('chapter-tab-unturned', !isTurned);
-        link.setAttribute('aria-current', isActive ? 'page' : 'false');
     });
 }
 
