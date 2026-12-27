@@ -2628,6 +2628,21 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     await Promise.resolve();
     await Promise.resolve();
     assert.equal(frames.length, frameCount, '超时后不补播动画');
+
+    globalThis.document.fonts = undefined;
+    const startCount = animations.length;
+    app.renderWithBookCover(() => { renders++; }, 'closing');
+    frames.shift()();
+    animations[startCount + 2].play = () => { throw new DOMException('播放被拒绝', 'NotSupportedError'); };
+    frames.shift()();
+    frames.shift()();
+    assert.equal(renders, beforeClose + 2);
+    assert.equal(shell.inert, false);
+    assert.ok(animations.slice(startCount).every(a => a.cancelled));
+    assert.ok(![...nodes].some(node => node.className === 'book-transition-overlay'));
+    assert.equal(closedBookCover.attributes.has('aria-hidden'), false);
+    t.mock.timers.tick(5000);
+    assert.equal(renders, beforeClose + 2, '播放失败后不能再次提交');
 });
 
 test('卷曲从下角向内扩散，纸面共享边界且正反向准确落页', () => {
@@ -3230,4 +3245,57 @@ test('并发刷新按发起顺序保留最新正文与署名，加载失败仍�
     const { travelModel, profileOwnerName } = app.getTestJournal();
     assert.equal(travelModel.records[0].title, '最新档案');
     assert.equal(profileOwnerName, 'new');
+});
+
+test('纸带分配失败、播放失败、主时钟和子动画被取消，都能撤去副本与交互锁', async t => {
+    const previous = { window: globalThis.window, document: globalThis.document, getComputedStyle: globalThis.getComputedStyle,
+        requestAnimationFrame: globalThis.requestAnimationFrame, cancelAnimationFrame: globalThis.cancelAnimationFrame };
+    t.after(() => { app.clearPageTurn(); Object.assign(globalThis, previous); });
+    globalThis.requestAnimationFrame = fn => { fn(0); return 1; };
+    globalThis.cancelAnimationFrame = () => {};
+    globalThis.getComputedStyle = () => ({ background: 'white' });
+    for (const mobile of [false, true]) for (const reason of ['create', 'play', 'reject', 'child', 'bug']) {
+        const nodes = new Set(), animations = [];
+        const error = new DOMException('拒绝建层', 'NotSupportedError');
+        const makeNode = () => ({
+            inert: false, classList: { add() {}, remove() {}, contains: () => false }, style: { setProperty() {} },
+            getBoundingClientRect: () => ({ width: 390, height: 700, top: 0, left: 0, bottom: 700 }),
+            setAttribute() {}, removeAttribute() {}, querySelectorAll: () => [], cloneNode: makeNode,
+            append(...children) { children.forEach(child => nodes.add(child)); },
+            remove() { nodes.delete(this); },
+            animate() {
+                if (animations.length === 3 && reason === 'create') throw error;
+                if (animations.length === 2 && reason === 'bug') throw new TypeError('模拟程序错误');
+                const index = animations.length;
+                const a = {
+                    oncancel: null, pause() {}, play() { if (index === 1 && reason === 'play') throw error; },
+                    cancel() { this.cancelled = true; }
+                };
+                if (!index) a.finished = new Promise((resolve, reject) => { a.reject = reject; });
+                animations.push(a);
+                return a;
+            }
+        });
+        const shell = makeNode(), spread = makeNode(), leftPage = makeNode(), rightPage = makeNode();
+        rightPage.inert = true;
+        app.setTestState({ shell, spread, leftPage, rightPage, pageTurns: null });
+        globalThis.document = { body: makeNode(), createElement: makeNode };
+        globalThis.window = { innerHeight: 812, matchMedia: query => ({ matches: mobile && !query.includes('reduced-motion') }) };
+        let rendered;
+        const open = () => app.renderWithPageTurn(() => { rendered = '目标页'; });
+        if (reason === 'bug') assert.throws(open, /模拟程序错误/);
+        else open();
+        if (reason === 'reject') {
+            app.renderWithPageTurn(() => { rendered = '排队的最后一页'; });
+            animations[0].reject(new DOMException('被打断', 'AbortError'));
+            await Promise.resolve();
+        }
+        if (reason === 'child') animations[3].oncancel();
+        assert.equal(rendered, reason === 'reject' ? '排队的最后一页' : '目标页');
+        assert.equal(spread.inert, false, reason);
+        assert.equal(leftPage.inert, false, reason);
+        assert.equal(rightPage.inert, true, '恢复原有禁用状态');
+        assert.ok(animations.every(a => a.cancelled), reason);
+        assert.ok(![...nodes].some(n => ['book-turn-projection', 'book-turn-leaf', 'mobile-page-transition'].includes(n.className)));
+    }
 });
