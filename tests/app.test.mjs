@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadBrowserModule } from './helpers/browser-modules.mjs';
 import { normalizeTravelLocation } from '../js/location.mjs';
+import * as bookSnapshot from '../js/book-snapshot.mjs';
 import { bindRibbon } from '../js/book-ribbon.mjs';
 import { createPaper, solvePaper } from '../js/paper-model.mjs';
 import { BOOK, coverCamera, coverHinge, projectBookPoint, sampleCover } from '../js/book-model.mjs';
@@ -9,8 +10,8 @@ import { BOOK, coverCamera, coverHinge, projectBookPoint, sampleCover } from '..
 globalThis.document = { addEventListener() {} };
 const app = await loadBrowserModule(new URL('../js/app.js', import.meta.url), `
 export { getRecordMedia, buildMediaGallery, renderPhotoSleeveItem, parseRoute, deriveTravelModel, normalizePhotoIndex, hasRecordNoteContent, renderMediaOverview,
-    renderLedgerGroups, restoreYearBookmarks, bindGlobalEvents, scheduleSheetViewport, beginTouchPress, loadJournalFonts, renderWithPageTurn, renderWithBookCover, clearPageTurn, waitForPageTurnAssets, freezeMobilePaperBackground, cloneTurningPage, cloneTransitionContent, cloneTransitionYears, createTransitionMediaImage, observePhotoSleeveMedia, createPageCurlFrames, createMobilePageCurlFrames, getTurnDirection, scheduleSearchRouteUpdate, syncRouteFromHash,
-    applySearchRouteUpdate, syncPhotoSleevePreviewRows, syncProfilePictureImages, isMobileContextPanelDismissTarget, isolateTransitionIds, createCoverMotion, getEntryTitleSize,
+    renderLedgerGroups, restoreYearBookmarks, bindGlobalEvents, scheduleSheetViewport, beginTouchPress, loadJournalFonts, renderWithPageTurn, renderWithBookCover, clearPageTurn, waitForPageTurnAssets, observePhotoSleeveMedia, createPageCurlFrames, createMobilePageCurlFrames, getTurnDirection, scheduleSearchRouteUpdate, syncRouteFromHash,
+    applySearchRouteUpdate, syncPhotoSleevePreviewRows, syncProfilePictureImages, isMobileContextPanelDismissTarget, createCoverMotion, getEntryTitleSize,
     deleteTravelRecord, renderEmptyArchiveState, matchesMediaFilter, formatMediaReferenceError, trapPanelFocus, handleDocumentClick,
     restoreFocus, handleDocumentKeydown, updateLedgerRoute, serializeRoute, getRememberedLedgerView, rememberLedgerView, getTripRoutePlaces,
     fitPhotoToStage, updatePhotoViewerTransform, stopPhotoRotation, getInitialPhotoScale, getPhotoViewerBounds, constrainPhotoViewerTransform, getPhotoViewerBackgroundColor, updatePhotoViewerBackground, toggleViewerFullscreen, syncViewerFullscreenButton };
@@ -1615,13 +1616,16 @@ test('翻页等待纸面、可见图片和字体解码，忽略屏外图片并�
         decode() { return background.promise; }
     };
     globalThis.getComputedStyle = () => ({ backgroundImage: 'url("paper.webp"), url("paper.webp")' });
-    const visible = { getBoundingClientRect: () => ({ width: 100, height: 100, top: 40, bottom: 140 }), decode: () => photo.promise };
+    let decodes = 0;
+    const visible = { getBoundingClientRect: () => ({ width: 100, height: 100, top: 40, bottom: 140 }),
+        decode() { decodes++; return photo.promise; } };
     const offscreen = { getBoundingClientRect: () => ({ width: 100, height: 100, top: 900, bottom: 1000 }),
         decode() { assert.fail('屏外懒加载图片不阻塞翻页'); } };
     const page = { getBoundingClientRect: () => ({ top: 0, bottom: 800 }), querySelectorAll: () => [visible, offscreen] };
     const calls = [];
     app.waitForPageTurnAssets([page, page], ready => calls.push(ready));
     assert.deepEqual(requests, ['paper.webp'], '两页共用纸面只准备一次');
+    assert.equal(decodes, 1, '同一张可见照片只能加入一次等待');
     background.resolve();
     fonts.resolve();
     await Promise.resolve();
@@ -1686,15 +1690,15 @@ test('手机独立衬底参与翻页资源等待，副本保留已冻结的纸�
     assert.equal(backdropReads, 1, '一组页面共享一次衬底读取');
     const layers = [];
     const snapshot = { append: layer => layers.push(layer) };
-    app.freezeMobilePaperBackground(snapshot, -228800);
+    bookSnapshot.freezeMobilePaperBackground(snapshot, -228800);
     assert.equal(layers[0].className, 'mobile-page-paper');
     assert.deepEqual(layers[0].style, {
         top: '228800px', height: '844px', background: paper.background, backgroundBlendMode: paper.backgroundBlendMode
     }, '深滚动纸面仅在原视口高度上按原混合方式绘制背景');
-    app.freezeMobilePaperBackground(snapshot, 112);
+    bookSnapshot.freezeMobilePaperBackground(snapshot, 112);
     assert.equal(layers[1].style.top, '-112px', '顶部排除导航占位后仍对齐视口');
     enabled = false;
-    app.freezeMobilePaperBackground(snapshot);
+    bookSnapshot.freezeMobilePaperBackground(snapshot);
     assert.equal(layers.length, 2);
     assert.equal(layers[0].style.background, paper.background, '切换到没有衬底的路由后，旧副本仍保留原材质');
     assert.deepEqual(ready, []);
@@ -1998,14 +2002,14 @@ test('翻页时横向年份只复制可见按钮及相邻两枚，保留两端�
             return { style: {}, appendChild(child) { this.firstElementChild ??= child; this.lastElementChild = child; } };
         }
     };
-    const copy = app.cloneTransitionYears(group);
+    const copy = bookSnapshot.cloneTransitionYears(group);
     assert.deepEqual(copied, [6, 7, 8, 9, 10]);
     assert.equal(copy.firstElementChild.style.marginInlineStart, '480px');
     assert.equal(copy.lastElementChild.style.marginInlineEnd, '1040px');
     assert.equal(copy.style.flexWrap, 'nowrap');
     assert.equal(group.parentElement.scrollLeft, 615);
     group.parentElement.scrollWidth = group.parentElement.clientWidth;
-    assert.equal(app.cloneTransitionYears(group), undefined, '完整显示或自然换行时沿用原结构');
+    assert.equal(bookSnapshot.cloneTransitionYears(group), undefined, '完整显示或自然换行时沿用原结构');
 });
 
 test('翻页复制前裁掉屏外记录，保持占位且不深拷贝屏外媒体', t => {
@@ -2033,7 +2037,7 @@ test('翻页复制前裁掉屏外记录，保持占位且不深拷贝屏外媒�
         get() { assert.fail('不能访问屏外日期牌'); }
     });
     const attachments = { left: 80, top: 100, height: 800, clips: [] };
-    const copy = app.cloneTransitionContent(source, { top: 100, bottom: 900 }, attachments).children[0];
+    const copy = bookSnapshot.cloneTransitionContent(source, { top: 100, bottom: 900 }, attachments).children[0];
     assert.deepEqual(attachments.clips, [{ x: 38, y: 787, wire: 16, height: 800 }]);
     assert.equal(copy.children[0].deep, true, '跨越可视边界的记录仍需保留');
     assert.equal(copy.children[1].deep, false, '屏外媒体不得进入深拷贝');
@@ -2068,7 +2072,7 @@ test('深滚动的多年目录及正文只测量边界，合并区间保留间�
         const source = { childNodes: [stack], cloneNode: stack.cloneNode,
             querySelectorAll: query => query.includes(selector) ? [stack] : [] };
         stack.parentNode = source;
-        return app.cloneTransitionContent(source, { top: 25, bottom: 260 }).children[0];
+        return bookSnapshot.cloneTransitionContent(source, { top: 25, bottom: 260 }).children[0];
     };
     const yearsCopy = snapshot(years, '.timeline-list');
     assert.equal(yearsCopy.children[0].className, 'ledger-year-group');
@@ -2095,7 +2099,7 @@ test('扉页与纸带各自保留环形印字的本地路径，清掉业务 id �
             setAttribute(name, value) { this[name] = value; } };
         const clone = { id: 'leftPage', removeAttribute: button.removeAttribute,
             querySelectorAll: selector => selector === '[id]' ? [path, button] : [text] };
-        assert.equal(app.isolateTransitionIds(clone), clone);
+        assert.equal(bookSnapshot.isolateTransitionIds(clone), clone);
         assert.equal(clone.id, undefined);
         assert.equal(button.id, undefined);
         assert.equal(text.href, '#' + path.id);
@@ -2111,23 +2115,43 @@ test('翻页附件网格只复制可见项，保留尺寸、位置和原始旋�
     t.after(() => { globalThis.getComputedStyle = previous; });
     globalThis.getComputedStyle = () => ({ transform: 'rotate(0.9deg)' });
     const copyNode = () => ({ style: {}, children: [], appendChild(child) { this.children.push(child); } });
+    let measures = 0;
     const visible = { offsetWidth: 100, offsetHeight: 80, cloneNode: copyNode,
-        getBoundingClientRect: () => ({ left: 25, top: 1100, bottom: 1180, width: 100, height: 80 }) };
+        getBoundingClientRect() {
+            measures++;
+            return { left: 25, top: 1100, bottom: 1180, width: 100, height: 80 };
+        } };
     const outside = { offsetWidth: 100, offsetHeight: 80,
         cloneNode() { assert.fail('屏外附件不得复制'); },
         getBoundingClientRect: () => ({ left: 25, top: 1900, bottom: 1980, width: 100, height: 80 }) };
     const sleeve = { children: [visible, outside], clientLeft: 1, clientTop: 1, cloneNode: copyNode,
         getBoundingClientRect: () => ({ left: 10, top: 1000, width: 400, height: 5000 }) };
     const source = { childNodes: [sleeve], cloneNode: copyNode,
-        querySelectorAll: selector => selector === '.photo-sleeve' ? [sleeve] : [] };
+        querySelectorAll: selector => selector === '.photo-sleeve' ? [sleeve]
+            : selector === '.photo-sleeve-button' ? [visible, outside] : [] };
+    visible.parentNode = outside.parentNode = sleeve;
     sleeve.parentNode = source;
-    const copy = app.cloneTransitionContent(source, { top: 1000, bottom: 1600 }).children[0];
+    const copy = bookSnapshot.cloneTransitionContent(source, { top: 1000, bottom: 1600 }).children[0];
+    assert.equal(measures, 1, '本次快照采集和排版必须复用相纸边界');
     assert.equal(copy.style.height, '5000px');
     assert.equal(copy.style.width, '400px');
     assert.equal(copy.children.length, 1);
     assert.equal(copy.children[0].style.left, '14px');
     assert.equal(copy.children[0].style.top, '99px');
+    bookSnapshot.cloneTransitionContent(source, { top: 1000, bottom: 1600 });
+    assert.equal(measures, 2, '换页或转屏后的下一次快照必须重新测量');
     assert.equal(copy.children[0].style.transform, 'rotate(0.9deg)');
+});
+
+test('内衬跳过独立绘制的封板和扣带，保留纸页本身', () => {
+    const copyNode = () => ({ children: [], appendChild(child) { this.children.push(child); } });
+    const face = { cloneNode() { assert.fail('不复制外壳和皮带'); } };
+    const paper = { cloneNode: deep => ({ deep }) };
+    const source = { childNodes: [face, paper], cloneNode: copyNode, querySelectorAll: () => [] };
+    paper.parentNode = face.parentNode = source;
+    const copy = bookSnapshot.cloneTransitionContent(source, { top: 0, bottom: 900 }, null, [face]);
+    assert.deepEqual(copy.children, [{ deep: true }]);
+    assert.deepEqual(source.childNodes, [face, paper]);
 });
 
 test('翻页视频画面缩为静态图片，未解码和跨源失败保留占位', t => {
@@ -2144,14 +2168,14 @@ test('翻页视频画面缩为静态图片，未解码和跨源失败保留占�
     } };
     const video = { videoWidth: 3840, videoHeight: 2160,
         getBoundingClientRect: () => ({ width: 800, height: 600 }) };
-    const image = app.createTransitionMediaImage(video);
+    const image = bookSnapshot.createTransitionMediaImage(video);
     assert.equal(image.src, 'data:image/webp;base64,snapshot');
     assert.equal(image.style.visibility, '');
     assert.equal(canvas.width, 512);
     assert.equal(canvas.height, 384);
     fails = true;
-    assert.equal(app.createTransitionMediaImage(video).style.visibility, 'hidden');
-    assert.equal(app.createTransitionMediaImage({ ...video, videoWidth: 0 }).src, undefined);
+    assert.equal(bookSnapshot.createTransitionMediaImage(video).style.visibility, 'hidden');
+    assert.equal(bookSnapshot.createTransitionMediaImage({ ...video, videoWidth: 0 }).src, undefined);
 });
 
 test('翻页相册快照按实际显示大小同步读回，沿用 JPEG 且最长边不超过 512', t => {
@@ -2169,7 +2193,7 @@ test('翻页相册快照按实际显示大小同步读回，沿用 JPEG 且最�
     const image = { naturalWidth: 640, naturalHeight: 480,
         matches: selector => selector === '.photo-sleeve-button img',
         getBoundingClientRect: () => ({ width: 400, height: 300 }) };
-    assert.equal(app.createTransitionMediaImage(image).src, 'data:image/jpeg');
+    assert.equal(bookSnapshot.createTransitionMediaImage(image).src, 'data:image/jpeg');
     assert.deepEqual(calls, [['2d', true, 512, 384]]);
 });
 
@@ -2186,13 +2210,13 @@ test('翻页头像共用静态快照，不复制已释放的 Blob 地址，保�
     const source = { childNodes: [avatar], cloneNode: copyNode,
         querySelectorAll: selector => selector.includes('[data-profile-picture-image]') ? [avatar] : [] };
     avatar.parentNode = source;
-    const copy = app.cloneTransitionContent(source, { top: 0, bottom: 800 });
+    const copy = bookSnapshot.cloneTransitionContent(source, { top: 0, bottom: 800 });
     assert.equal(copy.children[0].src, 'data:image/webp;base64,avatar');
     assert.equal(copy.children[0].hidden, false);
     assert.equal(avatar.src, 'blob:already-released', '真实头像不受副本处理影响');
     avatar.hidden = true;
     avatar.getBoundingClientRect = () => ({ width: 0, height: 0 });
-    const placeholder = app.cloneTransitionContent(source, { top: 0, bottom: 800 }).children[0];
+    const placeholder = bookSnapshot.cloneTransitionContent(source, { top: 0, bottom: 800 }).children[0];
     assert.equal(placeholder.hidden, true);
     assert.equal(placeholder.src, undefined);
 });
