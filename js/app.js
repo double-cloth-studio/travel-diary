@@ -2699,6 +2699,7 @@ function renderPhotoViewer(previewImage) {
     if (!viewer) root.querySelector('[data-photo-viewer-stage]').addEventListener('wheel', handlePhotoWheel, { passive: false });
     const panel = root.querySelector('.photo-viewer-panel');
     const view = {
+        panel,
         controller: new AbortController(),
         stage: panel.querySelector('[data-photo-viewer-stage]'),
         frame: panel.querySelector('[data-photo-viewer-frame]'),
@@ -2938,6 +2939,7 @@ function releasePhotoViewerMedia() {
     const view = photoViewerState?.view;
     if (!view) return;
     view.controller.abort();
+    view.downloadProgress?.remove();
     window.clearTimeout(view.noticeTimer);
     cancelPhotoHandoff(view);
     const media = view.media;
@@ -4453,22 +4455,24 @@ function getPageCurlStripCount(width) {
     return width < 520 ? 18 : 24;
 }
 
-let downloadingMedia = false;
-
 async function downloadViewerMedia() {
-    if (downloadingMedia || !photoViewerState) return;
+    const view = photoViewerState?.view;
+    if (!view || view.downloading) return;
     const media = photoViewerState.photos[photoViewerState.index];
     const name = media.name || new URL(media.src, window.location.href).pathname.split('/').pop() || 'travel-media';
-    downloadingMedia = true;
-    const progress = createOperationProgress(media.kind === 'video' ? '下载原视频' : '下载原图片');
+    view.downloadProgress?.remove();
+    const progress = createOperationProgress(media.kind === 'video' ? '下载原视频' : '下载原图片', { container: view.panel });
+    view.downloadProgress = progress;
+    view.downloading = true;
     try {
         if (media.blob) {
             saveBlobDownload(media.blob, name, progress);
             return;
         }
-        await downloadWithProgress(media.src, name, progress);
-    } catch { /* 下载组件保留具体错误与重试提示。 */ }
-    finally { downloadingMedia = false; }
+        // 切换媒体只中止预检，已由浏览器接管的下载不受影响。
+        await downloadWithProgress(media.src, name, progress, { signal: view.controller.signal });
+    } catch { /* 下载组件保留具体错误与处理建议。 */ }
+    finally { view.downloading = false; }
 }
 
 function handleDocumentClick(event) {

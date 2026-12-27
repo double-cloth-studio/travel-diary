@@ -2692,6 +2692,16 @@ dialog.feedback-dialog-with-guide.entry-sheet { width: min(560px, calc(100% - 32
         .operation-progress-floating { opacity: 0; translate: 0 6px; }
     }
 }
+/* 查看器内将提示约束在舞台所在的网格行，留出工具栏与底部下载、播放控件。 */
+.photo-viewer-panel > .operation-progress-floating {
+    position: absolute;
+    grid-area: 2 / 1;
+    inset: 8px 8px auto auto;
+    width: min(360px, calc(100% - 16px));
+    max-height: calc(100% - 16px);
+    touch-action: pan-y;
+}
+
 .operation-progress-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .operation-progress-actions { display: flex; flex: none; gap: 8px; }
 .operation-progress-heading .paper-button { flex: none; width: auto; min-width: 44px; min-height: 44px; padding: 4px 10px; font-size: 12px; }

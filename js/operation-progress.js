@@ -52,7 +52,7 @@ function formatProgressBytes(bytes) {
     return `${value.toFixed(1)} ${units[index]}`;
 }
 
-export function createOperationProgress(title) {
+export function createOperationProgress(title, { container } = {}) {
     const root = document.createElement('section');
     root.className = 'operation-progress operation-progress-floating';
     root.setAttribute('aria-label', title);
@@ -107,10 +107,16 @@ export function createOperationProgress(title) {
     function show() {
         if (shown || removed) return;
         shown = true;
+        // 查看器只允许焦点在本面板内移动，进度和关闭按钮也随面板一起进入全屏。
+        if (container) {
+            container.append(root);
+            return;
+        }
         if (typeof root.showPopover === 'function') root.setAttribute('popover', 'manual');
         moveToPage();
     }
     function remove() {
+        if (removed) return;
         const returnFocus = document.activeElement === dismiss || document.activeElement === cancelButton;
         removed = true;
         clearTimeout(timer);
@@ -163,12 +169,15 @@ export function createOperationProgress(title) {
         if (finished) return;
         finished = true;
         const cancelled = controller.signal.aborted;
+        if (container && failed && !cancelled) show();
         root.setAttribute('data-state', cancelled ? 'cancelled' : failed ? 'error' : 'complete');
         announce(cancelled ? '操作已取消。' : text);
         if (failed || cancelled) bar.removeAttribute?.('value');
         else bar.value = 100;
         bar.hidden = failed || cancelled;
-        detail.textContent = cancelled ? '可重新开始操作。' : failed ? '请重试，或查看操作提示。' : '处理完成';
+        // 写入结果不明确或回滚未完成时，不应附加通用的重试建议。
+        detail.hidden = failed && !cancelled;
+        detail.textContent = cancelled ? '可重新开始操作。' : failed ? '' : '处理完成';
         cancelButton.hidden = true;
         dismiss.hidden = false;
         if (!failed) {
@@ -278,17 +287,20 @@ export function uploadWithProgress(url, options, onProgress, onUploaded = () => 
 
 export function saveBlobDownload(blob, name, progress) {
     progress?.throwIfCancelled();
-    const url = URL.createObjectURL(blob);
+    let url;
     try {
+        url = URL.createObjectURL(blob);
         startNativeDownload(url, name);
-        progress?.handOff();
-    } catch (error) {
-        URL.revokeObjectURL(url);
+    } catch (cause) {
+        if (url) URL.revokeObjectURL(url);
+        const error = url ? cause : new Error('浏览器无法为本地文件创建下载链接。', { cause });
         progress?.fail(error);
         throw error;
     }
+    // 浏览器接管后给下载管理器保留读取时间，进度提示的显示状态不影响地址寿命。
     const timer = setTimeout(() => URL.revokeObjectURL(url), 60000);
     timer.unref?.();
+    progress?.handOff();
 }
 
 function startNativeDownload(url, name) {
@@ -296,9 +308,22 @@ function startNativeDownload(url, name) {
     link.href = url;
     link.download = name;
     link.hidden = true;
-    document.body.append(link);
-    link.click();
-    link.remove();
+    try {
+        document.body.append(link);
+        link.click();
+    } catch (cause) {
+        throw new Error('下载未启动，请检查下载权限。', { cause });
+    } finally { link.remove(); }
+}
+
+function downloadFailure(status) {
+    const reason = {
+        401: '请重新登录后再下载。',
+        403: '请确认当前账号或地址有下载权限。',
+        404: '文件不存在，请刷新后核对。',
+        409: '数据可能已变化或正在使用，请刷新后重新选择。'
+    }[status] || (status >= 500 ? '服务暂时不可用，请稍后再试。' : '请检查文件和访问权限。');
+    return new Error(`下载准备失败（HTTP ${status}）。${reason}`);
 }
 
 export async function downloadWithProgress(url, name, progress, options = {}) {
@@ -315,7 +340,7 @@ export async function downloadWithProgress(url, name, progress, options = {}) {
         preparation = setTimeout(() => progress.phase('正在确认文件和下载权限…'), 600);
         const response = await monitor.wait(fetch(url, { ...options, credentials: 'same-origin', method: 'HEAD', signal: monitor.signal }));
         monitor.signal.throwIfAborted();
-        if (!response.ok) throw new Error(`下载准备失败（HTTP ${response.status}），请确认文件可用及登录状态后重试。`);
+        if (!response.ok) throw downloadFailure(response.status);
         startNativeDownload(url, name);
         progress.handOff();
         return { handedOff: true };

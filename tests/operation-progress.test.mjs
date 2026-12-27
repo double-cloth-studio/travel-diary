@@ -589,6 +589,8 @@ test('预检失败、断网或取消不触发浏览器下载，也不报告完�
         globalThis.fetch = async () => new Response(null, { status });
         await assert.rejects(downloadWithProgress('/backup', 'backup.zip', progress), new RegExp(`HTTP ${status}`));
         assert.equal(progress.calls.at(-1)[0], 'fail');
+        const reason = { 401: /重新登录/, 403: /权限/, 404: /文件不存在/, 409: /重新选择/, 500: /稍后/ };
+        assert.match(progress.calls.at(-1)[1].message, reason[status]);
     }
     globalThis.fetch = () => new Promise(() => {});
     const offline = downloadWithProgress('/backup', 'backup.zip', progressLog());
@@ -667,4 +669,67 @@ test('本地 Blob 下载也统一显示浏览器接管提示，延迟释放 URL 
     const count = nodes.length;
     assert.throws(() => saveBlobDownload(blob, 'cancelled.zip', cancelled), /取消/);
     assert.equal(nodes.length, count);
+});
+
+test('查看器的快速下载错误留在当前面板，失败提示不引导重放，离开后旧结果不再出现', async t => {
+    const nodes = installEnvironment(t);
+    const panel = document.createElement('section');
+    const trigger = { isConnected: true, focus() { document.activeElement = this; } };
+    document.activeElement = trigger;
+    const progress = createOperationProgress('原图', { container: panel });
+    const root = nodes.at(-1);
+    assert.equal(root.parentNode, undefined);
+    globalThis.fetch = async () => new Response(null, { status: 503 });
+    await assert.rejects(downloadWithProgress('/image', 'image.png', progress), /HTTP 503/);
+    assert.equal(root.parentNode, panel);
+    assert.equal(root.attributes['data-state'], 'error');
+    assert.equal(root.popoverShown, undefined);
+    assert.match(root.querySelector('[data-progress-status]').textContent, /HTTP 503/);
+    const dismiss = root.querySelector('[data-progress-dismiss]');
+    document.activeElement = dismiss;
+    dismiss.events.click();
+    assert.equal(document.activeElement, trigger);
+    const interrupted = createOperationProgress('导入');
+    interrupted.phase('正在提交');
+    interrupted.fail(new Error('未能还原，请停止写入。'));
+    assert.doesNotMatch(nodes.at(-1).querySelector('[data-progress-detail]').textContent, /重试/);
+
+    const next = createOperationProgress('下一张', { container: panel });
+    const pendingRoot = nodes.at(-1);
+    const controller = new AbortController();
+    let release;
+    globalThis.fetch = () => new Promise(resolve => { release = resolve; });
+    const pending = downloadWithProgress('/next', 'next.png', next, { signal: controller.signal });
+    controller.abort();
+    next.remove();
+    release(new Response(null));
+    assert.deepEqual(await pending, { cancelled: true });
+    assert.equal(pendingRoot.parentNode, undefined);
+    assert.equal(nodes.some(node => node.clicked), false);
+});
+
+test('创建对象地址失败或浏览器拒绝下载时提示失败，立即释放地址与链接', async t => {
+    const nodes = installEnvironment(t);
+    const panel = document.createElement('section');
+    const progress = createOperationProgress('草稿', { container: panel });
+    const blob = new Blob(['测试']);
+    const urlCreation = t.mock.method(URL, 'createObjectURL', () => { throw new Error('不可用'); });
+    assert.throws(() => saveBlobDownload(blob, 'draft.zip', progress), /下载链接/);
+    assert.equal(nodes.at(-1).attributes['data-state'], 'error');
+    urlCreation.mock.restore();
+    const createElement = document.createElement;
+    document.createElement = tag => {
+        const node = createElement(tag);
+        if (tag === 'a') node.click = () => { throw new DOMException('禁止下载', 'NotAllowedError'); };
+        return node;
+    };
+    const local = createOperationProgress('草稿', { container: panel });
+    assert.throws(() => saveBlobDownload(blob, 'draft.zip', local), /下载权限/);
+    assert.equal(nodes.at(-1).removed, true);
+    assert.equal(resolveObjectURL(nodes.at(-1).href), undefined);
+    assert.equal(nodes.at(-2).attributes['data-state'], 'error');
+    globalThis.fetch = async () => new Response(null);
+    await assert.rejects(downloadWithProgress('/video', 'video.mp4', createOperationProgress('原视频', { container: panel })), /下载权限/);
+    assert.equal(nodes.at(-1).removed, true);
+    assert.equal(nodes.at(-2).attributes['data-state'], 'error');
 });
