@@ -171,11 +171,10 @@
         z-index: 0;
         pointer-events: none;
         background:
-            linear-gradient(rgba(250, 241, 226, 0.72), rgba(247, 236, 217, 0.78)),
             var(--page-art, url("../assets/images/pages/left-page-ledger-travel-diary.webp")) center / cover,
             var(--paper-grain),
-            #f3e8cf;
-        background-blend-mode: normal, normal, multiply, normal;
+            var(--paper-stock);
+        background-blend-mode: soft-light, normal;
     }
 
     /* 窄屏详情页按摘要、正文或相关记录、相邻项导航排列。 */

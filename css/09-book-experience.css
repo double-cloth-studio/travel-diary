@@ -1,37 +1,90 @@
 /* 合盖时山景原图铺满封板右侧，额外的宽度留给圆脊。展开后复用同一块封板。 */
 .closed-book-cover,
+.closed-book-depth,
 .book-transition-overlay {
     --cover-radius: 2.4% 3% 3% 2% / 3.4% 2% 2% 3%;
+    --cover-width: min(calc(var(--book-height) * var(--case-ratio)), calc(100vw - 116px));
 }
 
 .closed-book-cover,
-.book-transition-rim {
-    --block-shadow: 2px 3px #a9875a, 3px 5px #ead3a8, 4px 6px #b49668, 5px 8px #d7bd94,
-        6px 9px #8c704b, 7px 12px #48281a, 7px 14px 3px #12080596,
-        11px 19px 11px #0e060377, 18px 33px 40px #0f060371;
+.closed-book-depth {
+    position: absolute;
+    inset: 0;
+    display: none;
+    width: var(--cover-width);
+    height: calc(var(--cover-width) / var(--case-ratio));
+    border-radius: var(--cover-radius);
+    margin: auto;
+}
+
+/* 后板接触桌面。两个截面在书口圆角相接，纸边按实际厚度露出，阴影只负责遮光。 */
+.closed-book-depth,
+.book-transition-volume {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: var(--cover-radius);
+    background: var(--leather-dark);
+    box-shadow: 6px 12px 11px #13090587, 16px 32px 36px #0f060374;
+}
+
+.closed-book-round {
+    position: absolute;
+    top: .5%;
+    bottom: .5%;
+    left: calc(-1 * var(--case-round));
+    width: calc(var(--case-round) + 1px);
+    border-radius: 100% 0 0 100% / 2.9% 0 0 2.9%;
+    background: var(--leather-grain), linear-gradient(90deg, #2d1710, #754124 48%, #99643f);
+    box-shadow: -3px 3px 5px #190a044d;
+}
+
+.closed-book-depth::before,
+.closed-book-depth::after,
+.book-transition-fore,
+.book-transition-foot {
+    content: "";
+    position: absolute;
+    background:
+        linear-gradient(var(--section-edge), #3c1b0f, #895235 var(--case-board), transparent var(--case-board),
+            transparent calc(100% - var(--case-board)), #805032 calc(100% - var(--case-board)), #35160c),
+        repeating-linear-gradient(var(--section-edge), #bd9f71 0 .65px, #efddba 1px 1.7px, #dbc397 2.4px 3px);
+    border: 1px solid #4c2d19;
+    box-shadow: inset 0 0 4px #45281680;
+}
+.closed-book-depth::before,
+.book-transition-fore {
+    --section-edge: to right;
+    top: var(--case-inset);
+    left: calc(100% - 2px);
+    width: var(--case-fore);
+    height: 100%;
+    border-radius: 0 80% 0 0 / 0 3% 0 0;
+    transform-origin: left top;
+    transform: skewY(36deg);
+}
+.closed-book-depth::after,
+.book-transition-foot {
+    --section-edge: to bottom;
+    top: calc(100% - 2px);
+    left: 1.7%;
+    width: 98.3%;
+    height: var(--case-foot);
+    border-radius: 0 0 2.2% 1.7% / 0 0 45% 48%;
+    transform-origin: left top;
+    transform: skewX(31deg);
 }
 
 .closed-book-cover {
     --cover-leather: url("../assets/images/pages/leather-mountain-cover.webp");
-    --cover-width: min(calc(var(--book-height) * .71), calc(100vw - 116px));
     --cover-inset: inset 1px 1px 1px #ffdda86b, inset -2px -3px 3px #1b0908a8,
         inset 0 0 0 3px #bd7a3d47, inset 0 0 15px #29110b80;
-    position: absolute;
     z-index: 30;
-    inset: 0;
-    display: none;
-    width: var(--cover-width);
-    height: calc(var(--cover-width) / .71);
     aspect-ratio: 71 / 100;
-    margin: auto;
     padding: 0;
     border: 1px solid #392016;
-    border-radius: var(--cover-radius);
     color: #efd39b;
-    background:
-        linear-gradient(123deg, #ffd39413, #5122110a 37%, #230a0724 91%, #441b0d18),
-        var(--cover-leather) right center / auto 100% no-repeat,
-        var(--leather-dark);
+    background: var(--cover-leather) right center / auto 100% no-repeat, var(--leather-dark);
     box-shadow: var(--cover-inset);
     transform-origin: left center;
     container-type: inline-size;
@@ -41,25 +94,26 @@
     transition: transform 220ms var(--ease-settle);
 }
 
-/* 封板的窄侧边与纸芯的投影独立，转起时纸芯留在桌上。 */
-.closed-book-cover::before,
-.closed-book-cover::after {
+.closed-book-cover::before {
     content: "";
     position: absolute;
-    inset: -1px;
-    border-radius: inherit;
+    inset: 0 auto 0 7.6%;
+    width: 5%;
+    background: linear-gradient(90deg, #29110e63, #35180775 27%, #efb07531 38%, transparent);
     pointer-events: none;
 }
 
-.closed-book-cover::before {
-    background:
-        linear-gradient(90deg, #59281847, #260e0a57 9%, #eaaa6433 9.6%, transparent 12%, transparent 98%, #fbc4811f),
-        radial-gradient(ellipse at 54% 90%, #230f0ab0, transparent 28%);
-    box-shadow: 1px 2px #5a3421, 2px 3px #301b12;
-}
-
-.closed-book-cover::after {
-    box-shadow: var(--block-shadow);
+.closed-book-stud {
+    position: absolute;
+    top: var(--strap-line, 48.9%);
+    right: var(--stud-x);
+    width: 3.4%;
+    aspect-ratio: 1;
+    border: 1px solid #5f4327;
+    border-radius: 50%;
+    transform: translate(50%, -50%);
+    background: var(--brass-rivet);
+    box-shadow: 0 0 0 2px #3d2614a8, 1px 2px 3px #1f100bd6;
 }
 
 .closed-book-cover:focus-visible {
@@ -73,7 +127,7 @@
     inset: 0 auto 0 -1px;
     z-index: 3;
     width: 9.1%;
-    border-radius: 36% 9% 11% 31% / 3.3% 1.1% 1% 2.7%;
+    border-radius: 20% 9% 11% 16% / .8% 1.1% 1% .72%;
     background: var(--cover-leather) 26% 10% / auto 276% no-repeat var(--leather-dark);
     box-shadow: 2px 0 2px #170805b3, 4px 0 1px #f6b56440, 8px 1px 9px #2e11084a;
 }
@@ -104,10 +158,10 @@
     background:
         radial-gradient(ellipse 46% 6% at 25% 2%, #ffcc8859, transparent),
         radial-gradient(ellipse 86% 11% at 24% 98%, #e091481c, transparent),
-        linear-gradient(90deg, #280e08c4, #a253271c 8%, #ffc78350 21%, #ffd99930 31%,
+        linear-gradient(90deg, #b97c4847, #a86e391c 8%, #ffc78350 21%, #ffd99930 31%,
             #a2561e0c 48%, #20080276 75%, #100504c9 91%, #28110970 97%, #ffc78454),
         linear-gradient(165deg, transparent, #210c0733);
-    box-shadow: inset 1px 1px 1px #ffdaa479, inset 0 -3px 3px #27110caa;
+    box-shadow: inset 0 1px 1px #ffdaa479, inset 0 -3px 3px #27110caa;
 }
 
 /* 两道包皮横筋随圆脊收弧，金箔压在筋脚外侧，脊背与横筋共用同一份皮纹。 */
@@ -206,10 +260,10 @@
 .closed-book-clasp {
     position: absolute;
     z-index: 6;
-    top: 45%;
-    right: -3.1%;
-    width: 17%;
-    height: 7.8%;
+    top: calc(var(--strap-line, 48.9%) - var(--strap-band) / 2);
+    right: calc(-1 * var(--strap-seat));
+    width: var(--strap-length);
+    height: var(--strap-band);
     border-radius: 42% 10% 12% 42% / 50% 16% 16% 50%;
     border: 1px solid #361709;
     background:
@@ -302,17 +356,6 @@
     body[data-route='cover'] .closed-book-cover:hover {
         transform: translateY(-2px) rotateY(-1.4deg);
     }
-    body[data-route='cover'] .closed-book-cover::after {
-        transform-origin: left top;
-        transition: transform 220ms var(--ease-settle);
-    }
-    body[data-route='cover'] .closed-book-cover:hover::after {
-        transform: translate(1px, 2px) scale(1.002, 1.001);
-    }
-    body[data-route='cover'] .closed-book-cover:is(:active, [data-touch-press])::after {
-        transform: translateY(-1px);
-        transition-duration: var(--press-duration);
-    }
     body[data-route='cover'] .closed-book-cover:hover .closed-book-clasp {
         transform: translateX(1.5px) rotate(1.2deg);
     }
@@ -334,11 +377,11 @@
 }
 
 @media (max-width: 760px) {
+    .closed-book-depth,
     .closed-book-cover {
-        --cover-width: min(clamp(342px, 74vw, 510px), calc(100vw - 44px), calc((100dvh - 64px) * .71));
+        --cover-width: min(clamp(342px, 74vw, 510px), calc(100vw - 44px), calc((100dvh - 64px) * var(--case-ratio)));
     }
     .closed-book-stitching { border-color: #edc28b61; }
-    .closed-book-clasp { width: 18%; height: 8.5%; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -351,6 +394,7 @@
 
 /* 在入口模块分辨封面与深链接之前，不绘制空书或下载内页底图。 */
 body:not([data-route]) .journal-shell { display: none; }
+body[data-route="cover"] .closed-book-depth,
 body[data-route="cover"] .closed-book-cover { display: block; }
 body[data-route="cover"] .page-spread { display: none; }
 .closed-book-cover[aria-busy="true"] { cursor: progress; }
@@ -478,10 +522,6 @@ body[data-route="cover"] .book-ribbon { visibility: hidden; }
     inset: 0 auto 0 var(--curl-inset);
     width: var(--curl-page-width);
     pointer-events: none;
-}
-
-.book-curl-back .book-curl-surface::after {
-    --page-tint: linear-gradient(100deg, #87400c12, #ffc76909 20%, #7343120a);
 }
 
 @media (max-width: 760px) {

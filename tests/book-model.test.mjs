@@ -1,0 +1,225 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+    BOOK, BOOK_STEP, bookPosition, bookSection, createCoverBody, coverHinge, coverPoint,
+    coverState, claspPose, advanceCover, coverGravity, solveCover, sampleCover, spinePoint,
+    coverCamera, projectBookPoint, coverLighting, bindingLayout
+} from '../js/book-model.mjs';
+import { createCoverMotion } from '../js/book-cover.mjs';
+
+const { PI, hypot, sin, cos } = Math;
+const near = (value, target, epsilon = 1e-12) => assert.ok(Math.abs(value - target) <= epsilon,
+    `${value} 与 ${target} 的差超过 ${epsilon}`);
+const distance = (a, b) => hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+const positions = [0, 2, 10, 24, 80, 142, 158, BOOK.sheets];
+
+test('页位只依赖阅读顺序，跳章、反打与落稳只转移一次纸量', () => {
+    const names = ['cover', 'preface', 'ledger', 'archive', 'place', 'trip', 'entry', 'photos'];
+    for (const count of [0, 1, 60, 61, 100, 1000, 3000]) {
+        let last = -1;
+        for (const name of names) {
+            const start = bookPosition(name, 0, count);
+            const end = bookPosition(name, count - 1, count);
+            assert.ok(start > last && start <= end && end <= BOOK.sheets);
+            assert.equal(start, bookPosition(name, -1, count));
+            assert.equal(end, bookPosition(name, count, count));
+            last = end;
+        }
+    }
+    for (const a of positions) for (const b of positions) {
+        for (const t of [0, .01, .1, .5, .98, .99999, 1]) {
+            const { board, left, right, moving, total, closed, shoulder, leftSide, rightSide } = bookSection(a, b, t);
+            assert.ok(Math.min(left, right, moving) >= 0);
+            near(left + right + moving, total);
+            near(total, .016);
+            near(board, .00335);
+            near(closed, .02305);
+            assert.ok(shoulder < closed && leftSide.edge >= leftSide.groove && rightSide.edge >= rightSide.groove);
+            near(moving, t > 0 && t < 1 ? Math.abs(a - b) * BOOK.paper : 0);
+            const reverse = bookSection(b, a, 1 - t);
+            near(left, reverse.left);
+            near(right, reverse.right);
+            near(moving, reverse.moving);
+            near(leftSide.edge, reverse.leftSide.edge);
+            near(rightSide.groove, reverse.rightSide.groove);
+        }
+    }
+    for (const value of [NaN, Infinity, -42, 10000]) {
+        const { left, right, moving, total } = bookSection(value, value, value);
+        near(left + right + moving, total);
+        assert.ok(left >= 0 && right >= 0);
+    }
+});
+
+test('任意装订位置下封板不变形，圆脊的两端贴合，转动时内角不穿过纸芯或桌面', () => {
+    let seed = 148;
+    const random = () => (seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 2 ** 32;
+    const { width, height } = BOOK;
+    for (const position of positions) {
+        const body = createCoverBody(position);
+        const { left, right, board } = body.section;
+        for (let i = 0; i <= 360; i++) {
+            const angle = PI * i / 360;
+            const project = p => coverPoint(body, angle, p.x, p.y, p.z);
+            const point = () => ({ x: width * random(), y: (random() - .5) * height, z: (random() - .5) * board });
+            const a = point(), b = point();
+            near(distance(project(a), project(b)), distance(a, b));
+            const pivot = coverHinge(body, angle);
+            const hinge = y => project({ x: 0, y, z: 0 });
+            for (const y of [-height / 2, height / 2]) near(distance(hinge(y), { ...pivot, y }), 0);
+            const back = project({ x: 0, y: 0, z: -board / 2 });
+            const front = project({ x: 0, y: 0, z: board / 2 });
+            near(distance(front, back), board);
+            near(project({ x: 0, y: 0, z: -board / 2 - left }).x, 0);
+            for (const x of [0, width / 2, width]) for (const z of [board / 2, -board / 2, -board / 2 - left]) {
+                const p = project({ x, y: 0, z });
+                assert.ok(p.z >= -1e-12);
+                if (p.x > 1e-12) assert.ok(p.z >= board + right + BOOK.clearance - 1e-12);
+            }
+            const top = spinePoint(body, angle, 1), foot = spinePoint(body, angle, 0);
+            near(hypot(top.x - front.x, top.z - front.z), 0);
+            near(hypot(foot.x, foot.z), 0);
+            for (let k = 0; k <= 18; k++) {
+                const p = spinePoint(body, angle, k / 18);
+                assert.ok(p.x <= 1e-12 && p.z >= -1e-12);
+                const dx = p.x - pivot.x, dz = p.z - pivot.z;
+                const x = dx * cos(angle) + dz * sin(angle);
+                const z = dz * cos(angle) - dx * sin(angle);
+                assert.ok(Math.min(x, board / 2 - z, z + board / 2 + left) <= 1e-12, '脊背不得穿过面板');
+            }
+        }
+        near(spinePoint(body, 0, .5).x, -BOOK.spineRadius);
+    }
+});
+
+test('短横屏和窄双页的扣带让出书签命中区，保留翻页按钮空间', () => {
+    for (const [width, height] of [[591, 750], [551, 635], [423, 476], [333, 344], [291.5, 800], [610, 820]]) {
+        const { center, rise, gap, tab, ceiling } = bindingLayout(width, height);
+        const top = Math.max(8, Math.min(height - 254, ceiling, 132));
+        const bottom = top + tab * 3 + gap * 2;
+        assert.ok(tab >= 44 && gap >= 5);
+        assert.ok(height - bottom >= 80);
+        const latch = (center - BOOK.strapWidth / (2 * BOOK.height)) * height - rise;
+        assert.ok(latch - bottom >= 8 - 1e-6);
+        assert.ok(center < .7);
+    }
+});
+
+test('扣点、折缝与带端可追踪，揭扣完成才能抬板，落稳后才可重新扣合', () => {
+    for (const position of positions) {
+        const body = createCoverBody(position);
+        const { width, strap, strapGap } = BOOK;
+        for (const [closing, ms] of [[false, 1180], [true, 1180], [false, 1040], [true, 920]]) {
+            const track = solveCover(body, closing, ms);
+            assert.equal(track.duration, ms);
+            assert.ok(track.contact > 0 && track.contact < ms);
+            assert.ok(closing ? track.impulse < 0 : track.impulse > 0);
+            assert.equal(track.poses.filter(p => p.impulse).length, 1);
+            const start = track.poses[0], stop = track.poses.at(-1);
+            assert.ok(stop.quiet >= 3);
+            assert.equal(stop.angle, closing ? 0 : PI);
+            assert.equal(stop.velocity, 0);
+            assert.equal(stop.flapSpeed, 0);
+            for (const p of track.poses) {
+                assert.ok(Object.values(p).every(Number.isFinite));
+                const latch = claspPose(body, p.angle, p.flap);
+                assert.ok(latch.x > width);
+                near(hypot(latch.x - latch.jointX, latch.height - latch.jointZ), latch.stem);
+                near(hypot(latch.jointX - latch.tipX, latch.jointZ - latch.tipZ), strap);
+                assert.ok(latch.tipZ >= strapGap / 2 - 1e-12);
+                if (p.angle) {
+                    assert.ok(latch.free);
+                    assert.ok(latch.tipX > width);
+                    assert.ok(!latch.latched);
+                }
+                if (closing && start.flap !== p.flap) assert.ok(p.time > track.contact);
+            }
+            assert.equal(claspPose(body, stop.angle, stop.flap).latched, closing);
+            if (!closing) near(claspPose(body, PI, stop.flap).tipZ, strapGap / 2);
+        }
+    }
+});
+
+test('反向不跳帧，续算继承铰轴、扣带与速度；不同采样率不会改变物理时刻', () => {
+    const body = createCoverBody(80);
+    const original = solveCover(body, false, 1180);
+    for (const t of [5, 86, 106, 228, 370, 517, 841, 998, 1117]) {
+        const state = sampleCover(original, t);
+        const reverse = solveCover(body, true, 1180, state);
+        for (const key of ['angle', 'velocity', 'flap', 'flapSpeed']) {
+            near(reverse.poses[0][key], state[key]);
+        }
+        assert.ok(reverse.poses.length <= 241 && reverse.poses.at(-1).quiet >= 3);
+        assert.equal(reverse.poses.at(-1).angle, 0);
+        const back = solveCover(body, false, 1180, sampleCover(reverse, 60));
+        assert.equal(back.poses.at(-1).angle, PI);
+        assert.ok(back.poses.every(s => s.angle >= 0 && s.angle <= PI));
+    }
+    for (const fps of [30, 60, 90, 120, 144]) {
+        const played = [];
+        for (let frame = 0; frame <= fps; frame++) played.push(sampleCover(original, frame * 1000 / fps));
+        for (let i = 1; i <= 6; i++) assert.deepEqual(played[i * fps / 6], sampleCover(original, i * 1000 / 6));
+    }
+});
+
+test('改变惯量、施力、重力、阻尼和单页厚度时，运动响应符合力矩与接触关系', () => {
+    const body = createCoverBody(2);
+    const initial = { ...coverState(body, true), angle: 1, velocity: 1 };
+    const move = (part, torque = .12, gz = -BOOK.gravity) => {
+        const s = { ...initial };
+        advanceCover(part, s, null, { torque, gz });
+        return s.velocity;
+    };
+    const light = move(body);
+    assert.ok(light > initial.velocity && light > move({ ...body, inertia: body.inertia * 2 }));
+    assert.ok(light < move(body, .15));
+    near(move(body, 1), move(body, BOOK.torqueLimit));
+    assert.ok(move(body, 0, BOOK.gravity) > move(body, 0, 0));
+    near(coverGravity(body, 0), -body.mass * body.centerX * BOOK.gravity);
+    near(coverGravity(body, PI), body.mass * body.centerX * BOOK.gravity);
+    assert.ok(light > move({ ...body, material: { ...BOOK, damping: BOOK.damping * 4 } }));
+    const thicker = createCoverBody(2, { ...BOOK, paper: BOOK.paper * 1.2 });
+    assert.ok(thicker.inertia > body.inertia);
+    assert.ok(thicker.section.closed > body.section.closed);
+    assert.ok(coverHinge(thicker, 0).z > coverHinge(body, 0).z);
+    const state = { ...initial, velocity: 0 };
+    let energy = Infinity;
+    for (let i = 0; i < 180; i++) {
+        advanceCover(body, state, null);
+        const angle = state.angle;
+        const kinetic = body.inertia * state.velocity ** 2 / 2;
+        const gravity = body.mass * BOOK.gravity * (body.centerX * sin(angle) + body.centerZ * cos(angle));
+        const hinge = BOOK.jointStiffness * (PI / 2 - angle) ** 2 / 2;
+        assert.ok(kinetic + gravity + hinge <= energy + 1e-12);
+        energy = kinetic + gravity + hinge;
+    }
+    assert.equal(state.angle, 0);
+    assert.equal(state.velocity, 0);
+    assert.ok(state.quiet > 10);
+    assert.ok(solveCover(body, false, 880).impulse > solveCover(body, false, 1180).impulse);
+});
+
+test('无尺寸、时钟失常、退化投影及不可收敛的控制输入不产生无效动画', () => {
+    const body = createCoverBody(10);
+    const state = coverState(body);
+    for (const dt of [0, -10, NaN, Infinity]) advanceCover(body, state, PI, { dt });
+    assert.deepEqual(state, coverState(body));
+    const one = { ...state };
+    advanceCover(body, state, PI, { dt: 5000 });
+    advanceCover(body, one, PI, { dt: BOOK_STEP });
+    assert.deepEqual(state, one);
+    assert.equal(solveCover(body, false, Infinity), undefined);
+    assert.equal(solveCover(body, false, 1180, { ...state, velocity: NaN }), undefined);
+    const jammed = createCoverBody(10, { ...BOOK, torqueLimit: 0 });
+    assert.equal(solveCover(jammed, false, 1180), undefined);
+    const box = { left: 0, top: 0, width: 342, height: 342 / .71 };
+    for (const change of [{ width: 0 }, { height: -1 }, { left: NaN }, { top: -Infinity }, { width: Infinity }]) {
+        assert.ok(!createCoverMotion({ ...box, ...change }, box));
+        assert.ok(!createCoverMotion(box, { ...box, ...change }));
+    }
+    const camera = coverCamera(box, box, PI / 2);
+    const point = projectBookPoint({ x: .2, y: .1, z: 12 }, camera, 2000);
+    assert.ok(Object.values(point).every(Number.isFinite));
+    assert.ok(coverLighting(PI).leather > coverLighting(0).leather);
+    assert.ok(coverLighting(0).lining > coverLighting(PI).lining);
+});

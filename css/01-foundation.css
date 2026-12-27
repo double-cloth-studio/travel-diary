@@ -21,8 +21,8 @@
     --hairline: #55361b38;
 
     /* 光从左上照入。皮革纹理沿脊背压细，纸纤维则保留原始尺度。 */
-    --desk: radial-gradient(ellipse at 44% 39%, #ffd8950c, #160d080a 49%, #11090569 100%),
-        url("../assets/images/backgrounds/body-background-travel-diary.webp") center / cover no-repeat #352119;
+    --paper-stock: #f5eddd;
+    --desk: url("../assets/images/backgrounds/body-background-travel-diary.webp") center / cover no-repeat #352119;
     --paper-grain: url("../assets/textures/paper-grain.png");
     --leather-grain: var(--paper-grain) 0 0 / 76px 98px,
         repeating-linear-gradient(114deg, #ffe6a908 0 1px, #2e100609 1px 3px, transparent 3px 6px);

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadBrowserModule } from './helpers/browser-modules.mjs';
 import { normalizeTravelLocation } from '../js/location.mjs';
+import { BOOK, coverCamera, coverHinge, projectBookPoint, sampleCover } from '../js/book-model.mjs';
 
 globalThis.document = { addEventListener() {} };
 const app = await loadBrowserModule(new URL('../js/app.js', import.meta.url), `
@@ -2270,31 +2271,42 @@ test('不同宽高比的封板和纸芯共用转轴，正面保持山景比例�
     ]) {
         const cover = { width, height, top: 32, left: 25, transform: 'none' };
         const target = { width: targetWidth, height: targetHeight, left: mobile ? 0 : 501.5, top: 112 };
-        const { movement, board, shadow } = app.createCoverMotion(cover, target, mobile);
-        const factors = frame => frame.transform.match(/scale\(([^)]+)\)/)[1].split(',').map(Number);
-        const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-7, `${a} 与 ${b} 不一致`);
-        assert.deepEqual(movement.map(k => k.offset), board.map(k => k.offset));
-        assert.deepEqual(movement.map(k => k.offset), shadow.map(k => k.offset));
+        const { frames, track, body, thickness } = app.createCoverMotion(cover, target, { mobile, position: 128 });
+        const { scene: movement, leaf: board, cast: shadow } = frames;
+        const close = (a, b, epsilon = 1e-7) => assert.ok(Math.abs(a - b) < epsilon, `${a} 与 ${b} 不一致`);
+        close(thickness, (BOOK.core + BOOK.leather + BOOK.lining) * width / BOOK.width);
+        const coordinates = frame => frame.transform.match(/translate3d\(([^)]+)\)/)[1].split(',').map(parseFloat);
+        for (const part of Object.values(frames)) assert.deepEqual(part.map(k => k.offset), movement.map(k => k.offset));
         movement.forEach((frame, index) => {
-            const [sx, sy] = factors(frame);
-            const [bx, by] = factors(board[index]);
-            const [x, y] = frame.transform.match(/translate\(([^)]+)\)/)[1].split(',').map(parseFloat);
-            assert.ok(sx > 0 && sy > 0 && bx > 0 && by > 0);
-            close(by * height, targetHeight);
-            if (frame.offset < (mobile ? .28 : .38)) close(bx * sx, by * sy);
-            if (!index) {
-                close(target.left + x, cover.left);
-                close(target.top + y, cover.top);
-                close(targetWidth * sx, width);
-                close(targetHeight * sy, height);
-            }
-            if (frame.offset === 1) {
-                close(x, 0);
-                close(y, 0);
-                close(sx, 1);
-                close(sy, 1);
-                close(width * bx, targetWidth);
-                assert.match(board[index].transform, /^translateZ\(4px\)/);
+            const { angle } = sampleCover(track, frame.offset * track.duration);
+            const { zoom, x, y, pitch, yaw } = coverCamera(cover, target, angle);
+            const [sx, sy, sz] = frame.transform.match(/scale3d\(([^)]+)\)/)[1].split(',').map(Number);
+            assert.ok(sx > 0 && sy > 0 && sz > 0);
+            close(sx, zoom);
+            close(sx, sy);
+            close(sy, sz);
+            const [tx, ty] = coordinates(frame);
+            close(tx + cover.left, x, 1e-6);
+            close(ty + cover.top + height / 2, y, 1e-6);
+            const [ax, ay, az] = coordinates(board[index]);
+            const hinge = coverHinge(body, angle);
+            const { left, right, board: depth } = body.section;
+            const reference = depth + right + (left - right) * angle / Math.PI;
+            close(ax, hinge.x * width / BOOK.width, 1e-6);
+            close(ay, 0);
+            close(az, (hinge.z - reference) * width / BOOK.width, 1e-6);
+            close(parseFloat(board[index].transform.split('rotateY(')[1]), -angle);
+            assert.doesNotMatch(board[index].transform, /scale/);
+            if (!index || frame.offset === 1) {
+                const bounds = index ? target : cover;
+                close(x, bounds.left);
+                close(y, bounds.top + bounds.height / 2);
+                close(zoom * Math.cos(yaw) * width, bounds.width);
+                close(zoom * Math.cos(pitch) * height, bounds.height);
+                const camera = coverCamera(cover, target, angle);
+                const edge = projectBookPoint({ x: BOOK.width, y: 0, z: 0 }, camera, width / BOOK.width);
+                close(edge.x, bounds.left + bounds.width, .001);
+                if (index) close(az + (depth / 2 + left) * width / BOOK.width, 0, 1e-6);
             }
         });
         close(shadow[0].opacity, 0);
@@ -2376,7 +2388,7 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
         removeAttribute(name) { this.attributes.delete(name); },
         append(...children) { children.forEach(child => nodes.add(child)); },
         remove() { nodes.delete(this); }, focus() { this.focused = true; },
-        animate(keyframes, timing) { const animation = { timing, keyframes, state: 'running',
+        animate(keyframes, timing) { const animation = { target: this, timing, keyframes, state: 'running',
             pause() { this.state = 'paused'; }, play() { this.state = 'running'; }, cancel() { this.cancelled = true; } };
             animations.push(animation); return animation; }
     });
@@ -2409,16 +2421,38 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     assert.equal([...nodes].some(node => node.className === 'book-transition-overlay'), true);
     assert.equal(animations.length, 0, '书页仍可见时尚未开始合书');
     frames.shift()();
-    assert.equal(animations.length, 8);
-    assert.equal(animations[1].timing.direction, 'reverse');
+    const moving = name => animations.findLast(a => a.target.className === 'book-transition-' + name);
+    const parts = animations.length;
+    const present = () => {
+        const current = animations.slice(-parts);
+        assert.ok(current.every(a => a.state === 'paused' && a.currentTime === 0));
+        frames.shift()();
+        assert.ok(current.every(a => a.state === 'paused'), '保留首帧的绘制机会');
+        frames.shift()();
+        assert.ok(current.every(a => a.state === 'running'));
+    };
+    present();
+    assert.equal(parts, 15);
+    assert.equal(animations.filter(a => a.target.className === 'book-transition-spine').length, 6);
+    assert.equal(animations.every(a => a.timing.duration === 1180 && a.timing.direction !== 'reverse'), true);
     assert.equal(swaps.length, 4);
     assert.equal(swaps[2][1], swaps[0][0], '内衬接收原有的左页副本');
     assert.equal(swaps[3][1], swaps[1][0], '纸芯保留原有的右页副本');
-    assert.deepEqual(animations[6].keyframes.map(frame => frame.opacity), [1, 1, 0, 0], '书口只在合起时可见');
-    assert.ok(animations[6].keyframes[2].offset < .5, '露出内衬前撤掉封皮下方的书口');
-    assert.deepEqual(animations[0].keyframes, animations[2].keyframes, '封皮与纸芯必须共用书脊位移');
-    assert.deepEqual(animations[1].keyframes.map(frame => frame.transform),
-        ['rotateY(0deg)', 'rotateY(-4deg)', 'rotateY(-178deg)', 'rotateY(-180deg)']);
+    const angles = () => moving('leaf').keyframes.map(frame => -parseFloat(frame.transform.split('rotateY(')[1]));
+    const closed = angles();
+    assert.equal(closed[0], Math.PI);
+    assert.ok(closed.at(-1) === 0);
+    assert.ok(closed.some(a => Math.abs(a - Math.PI / 2) < .04), '侧立时能看到板芯厚度');
+    assert.ok(closed.every((a, i) => !i || a <= closed[i - 1]));
+    assert.ok(closed.indexOf(0) < closed.length - 2, '落稳后才扣合');
+    assert.ok(!moving('volume'), '后板不得通过改变自身宽高交接');
+    assert.match(moving('fore').keyframes[0].transform, /scaleX\(0\)/, '展开后书口转入纸叠截面');
+    assert.match(moving('foot').keyframes[0].transform, /scaleY\(0\)/);
+    assert.match(moving('fore').keyframes.at(-1).transform, /scaleX\(1\)/, '合起时露出完整截面');
+    assert.match(moving('foot').keyframes.at(-1).transform, /scaleY\(1\)/);
+    for (const item of ['leaf', 'cast-shadow', 'fore', 'foot', 'stem', 'spine']) {
+        assert.deepEqual(moving(item).keyframes.map(k => k.offset), moving('scene').keyframes.map(k => k.offset));
+    }
     t.mock.timers.tick(1179);
     assert.equal(renders, 0);
     t.mock.timers.tick(1);
@@ -2456,14 +2490,17 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     assert.ok(mobileOverlay);
     assert.equal([...nodes].findLast(node => node.className === 'book-transition-scene').style.width, '342px');
     frames.shift()(performance.now() + 1000);
+    present();
     assert.equal(swaps.length, 0, '连续纸面不拆开内容');
-    const mobileScaleY = Number(animations.at(-8).keyframes[0].transform.match(/scale\([^,]+, ([^)]+)\)/)[1]);
-    assert.ok(mobileScaleY > .5 && mobileScaleY < 2, '连续滚动的手机书页不能把封皮拉伸到整页高度');
-    assert.equal(animations.at(-8).timing.duration, 1040, '手机开书应以稍慢于原版的节奏完成');
-    assert.deepEqual(animations.at(-7).keyframes.map(frame => frame.transform),
-        ['rotateY(0deg)', 'rotateY(-3deg)', 'rotateY(-164deg)', 'rotateY(-179deg)', 'rotateY(-180deg)']);
-    assert.deepEqual(animations.at(-1).keyframes.map(frame => frame.opacity),
-        [1, .94, .18, 0], '封面背景应贯穿整段动画渐变，不能在末尾突然跳换');
+    const scales = moving('scene').keyframes.map(frame => Number(frame.transform.match(/scale3d\(([^,]+)/)[1]));
+    assert.ok(scales.every(n => n > .5 && n < 2), '连续滚动的手机书页不能把封皮拉伸到整页高度');
+    assert.equal(moving('scene').timing.duration, 1040, '手机开书应以稍慢于原版的节奏完成');
+    const opened = angles();
+    assert.ok(opened[0] === 0 && opened.at(-1) === Math.PI);
+    assert.ok(opened.some(a => Math.abs(a - Math.PI / 2) < .04));
+    assert.ok(opened.every((a, i) => !i || a >= opened[i - 1]));
+    assert.ok(opened.findIndex(a => a > 0) > 4, '先揭扣再抬起封板');
+    assert.ok(!moving('backdrop') && !moving('overlay'), '背景贯穿全过程，不依靠整屏淡出交接');
     const mobileBackdrop = [...nodes].find(node => node.className === 'book-transition-backdrop');
     assert.equal(mobileBackdrop.style.background, '#eee', '手机动画应复用封面画布背景');
     t.mock.timers.tick(1039);
@@ -2475,7 +2512,8 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     app.renderWithBookCover(() => { renders += 1; }, 'closing');
     assert.equal([...nodes].findLast(node => node.className === 'book-transition-scene').style.width, '342px');
     frames.shift()();
-    assert.equal(animations.at(-8).timing.duration, 920, '手机合书速度应保持利落');
+    present();
+    assert.equal(moving('scene').timing.duration, 920, '手机合书速度应保持利落');
     t.mock.timers.tick(920);
     assert.equal(renders, 5);
 
@@ -2490,16 +2528,19 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     await Promise.resolve();
     assert.equal(frames.length, frameCount + 1);
     frames.pop()(performance.now() + 1000);
-    assert.equal(animations.length, animationCount + 8);
+    assert.equal(animations.length, animationCount + parts);
     app.clearPageTurn();
+    frames.shift()();
+    assert.ok(animations.slice(-parts).every(a => a.cancelled && a.state === 'paused'));
 
     globalThis.document.fonts = undefined;
     app.renderWithBookCover(() => {}, 'opening');
     const start = performance.now();
     for (const time of [0, 35, 39]) frames.shift()(start + time);
-    assert.equal(animations.length, animationCount + 8, '慢帧后需重新累计稳定帧');
+    assert.equal(animations.length, animationCount + parts, '慢帧后需重新累计稳定帧');
     frames.shift()(start + 43);
-    assert.equal(animations.length, animationCount + 16, '资源齐全且手机连续两帧稳定即开始');
+    assert.equal(animations.length, animationCount + 2 * parts, '资源齐全且手机连续两帧稳定即开始');
+    present();
     app.clearPageTurn();
 
     globalThis.document.fonts = { ready: new Promise(resolve => { finishFonts = resolve; }) };
@@ -2509,6 +2550,19 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     await Promise.resolve();
     await Promise.resolve();
     assert.equal(frames.length, frameCount, '取消开书后迟到资源不能重启动画');
+
+    globalThis.document.fonts = undefined;
+    const sourceRect = spread.parentElement.getBoundingClientRect;
+    spread.parentElement.getBoundingClientRect = () => ({ ...sourceRect(), left: NaN });
+    const countBeforeInvalid = animations.length;
+    closedBookCover.focused = false;
+    app.renderWithBookCover(() => {}, 'closing');
+    frames.shift()();
+    assert.equal(animations.length, countBeforeInvalid);
+    assert.equal(shell.inert, false);
+    assert.equal(closedBookCover.focused, true);
+    assert.equal([...nodes].some(node => node.className === 'book-transition-overlay'), false);
+    spread.parentElement.getBoundingClientRect = sourceRect;
 
     globalThis.document.fonts = { ready: new Promise(resolve => { finishFonts = resolve; }) };
     const beforeClose = renders;

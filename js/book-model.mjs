@@ -1,0 +1,303 @@
+// 装订轴为 y 轴（向地脚），x 指向右书口，z 垂直桌面向上。内部用米、千克、秒和弧度。
+// 摄影机独立于力学，页面滚动、设备旋转和取景都不改变重力方向。
+const mm = 1e-3;
+const { PI, cos, sin } = Math;
+export const BOOK_STEP = 1 / 120;
+export const BOOK = Object.freeze({
+    width: 149.1 * mm, height: 210 * mm, overhang: 3 * mm,
+    core: 2.5 * mm, leather: .7 * mm, lining: .15 * mm, spineRadius: 3.9 * mm,
+    paper: .1 * mm, sheets: 160, clearance: .35 * mm,
+    mass: .082, claspMass: .007, gravity: 9.81,
+    strap: 25.347 * mm, catchRadius: 15.462 * mm, strapGap: 1.6 * mm,
+    claspSeat: 4.622 * mm, strapWidth: 16.38 * mm,
+    jointStiffness: .0014, friction: .00032, damping: .00092, torqueLimit: .74
+});
+
+const limit = (value, low, high) => Math.min(high, Math.max(low, value));
+const ratio = value => limit(Number.isFinite(value) ? value : 0, 0, 1);
+const smooth = x => x * x * (3 - 2 * x);
+const mix = (a, b, t) => a + t * (b - a);
+
+// 每个区间只表示装订位置，不能从厚度反推日记数量。同日多篇可以共用一个物理页位。
+const sections = Object.freeze({
+    cover: [0, 0], preface: [2, 2], ledger: [10, 10], archive: [24, 24],
+    place: [28, 40], trip: [41, 58], entry: [59, 142], photos: [143, 158]
+});
+
+export function bookPosition(name, index = 0, count = 0) {
+    const [first, last] = Object.hasOwn(sections, name) ? sections[name] : sections.cover;
+    return Math.round(mix(first, last, count > 1 ? ratio(index / (count - 1)) : 0));
+}
+
+// 先按页位扣出活动的一叠。只有进入静止姿态才归入目标侧，不累加运动过程中的小数。
+export function bookSection(from, to = from, progress = 0, material = BOOK) {
+    const { core, leather, lining, clearance, sheets, paper } = material;
+    const board = core + leather + lining;
+    const total = sheets * paper;
+    const offset = n => ratio(n / sheets) * total;
+    const a = offset(from), b = offset(to), t = ratio(progress);
+    const left = !t ? a : t === 1 ? b : Math.min(a, b);
+    const right = total - (!t ? a : t === 1 ? b : Math.max(a, b));
+    const moving = Math.abs(b - a) * Number(t > 0 && t < 1);
+    // 书槽压紧与自由边扇开只影响截面高度，不改变材料量。
+    const binding = .935, fan = 1.018;
+    const side = stack => ({ groove: board + stack * binding, edge: board + stack * fan });
+    return {
+        board, total, left, right, moving, closed: 2 * board + total + clearance,
+        shoulder: 2 * board + total * binding + clearance,
+        leftSide: side(mix(a, b, t)), rightSide: side(total - mix(a, b, t))
+    };
+}
+
+export function createCoverBody(position, material = BOOK) {
+    const section = bookSection(position, position, 0, material);
+    const { board, left } = section;
+    const { width, height, overhang, mass } = material;
+    const pageWidth = width - overhang;
+    // 随板翻起的左页叠按纸张体积折算质量。矩形板绕长边的转动惯量取平行轴定理。
+    const paperMass = left * pageWidth * (height - 2 * overhang) * 720;
+    const fullMass = mass + paperMass;
+    const depth = (board + left) / 2;
+    return {
+        material, section, mass: fullMass,
+        centerX: (mass * width + paperMass * pageWidth) / (2 * fullMass),
+        centerZ: -depth * paperMass / fullMass,
+        inertia: mass * (width ** 2 / 3 + board ** 2 / 12)
+            + paperMass * (pageWidth ** 2 / 3 + left ** 2 / 12 + depth ** 2)
+    };
+}
+
+// 两书肩通过包皮连接。竖起前轴心保持在合书高度，过中线后弯折的包皮将轴心移向左侧桌面。
+// 活动页叠的内角与右纸芯在 x=0 相切，厚的一叠需要更大的退让半径。
+export function coverHinge(body, angle) {
+    const { board, left, closed } = body.section;
+    const fold = smooth(ratio(2 * angle / PI - 1));
+    return {
+        x: -(board / 2 + left) * sin(angle),
+        z: board / 2 + (closed - board) * (1 - fold)
+    };
+}
+
+export function coverPoint(body, angle, x, y, z) {
+    const pivot = coverHinge(body, angle);
+    return { x: pivot.x + x * cos(angle) - z * sin(angle), y, z: pivot.z + x * sin(angle) + z * cos(angle) };
+}
+
+// 包皮靠书肩的两端贴板。脊背截面沿椭圆取样，展开时圆脊收进两道书槽之间，
+// 内侧留给折入的纸层。收拢只改变拱高，左右两肩仍各有一片随板固定的包皮。
+export function spinePoint(body, angle, along) {
+    const { section: { board, closed }, material: { spineRadius } } = body;
+    const end = coverPoint(body, angle, 0, 0, board / 2);
+    const t = ratio(along);
+    if (angle >= PI) return { x: 0, z: 0 };
+    if (!t) return { x: 0, z: 0 };
+    if (t === 1) return { x: end.x, z: end.z };
+    const radius = spineRadius * Math.sqrt(ratio(end.z / closed));
+    const x = end.x * Math.min(1, 2 * t) - radius * sin(PI * t);
+    return { x, z: end.z * (1 - cos(t * PI)) / 2 };
+}
+
+export function coverGravity(body, angle, gx = 0, gz = -body.material.gravity) {
+    const x = body.centerX * cos(angle) - body.centerZ * sin(angle);
+    const z = body.centerX * sin(angle) + body.centerZ * cos(angle);
+    // r × mg 在负 y 轴上的分量，正方向是揭开封面。
+    return body.mass * (x * gz - z * gx);
+}
+
+// 封扣的短边从后板伸向前板，长边带着扣头绕折缝剥离。越过竖直位置才允许短边外弯。
+// 完全摊开时由桌面支承皮带末端，不能按一段预设时间让扣头消失。
+const strapBend = .16;
+
+function claspGeometry(body) {
+    const { section: { board, closed }, material: { width, strapGap, strap } } = body;
+    const height = board / 2;
+    const stem = closed + strapGap / 2 - height;
+    const limitAngle = PI + Math.asin(ratio((height + stem * cos(strapBend) - strapGap / 2) / strap));
+    return { x: width + body.material.claspSeat, height, stem, limitAngle };
+}
+
+export function claspPose(body, angle, flap) {
+    const { strap, catchRadius, width, strapGap } = body.material;
+    const { x, height, stem, limitAngle } = claspGeometry(body);
+    const tilt = strapBend * smooth(ratio((flap - PI / 2) / (limitAngle - PI / 2)));
+    const jointX = x + stem * sin(tilt);
+    const jointZ = height + stem * cos(tilt);
+    const stud = coverPoint(body, angle, x - catchRadius, 0, body.section.board / 2 + strapGap / 2);
+    const dx = jointX - catchRadius * cos(flap) - stud.x;
+    const dz = jointZ + catchRadius * sin(flap) - stud.z;
+    const gap = Math.hypot(dx, dz);
+    const tipX = jointX - strap * cos(flap);
+    return {
+        x, height, stem, tilt, jointX, jointZ, tipX, tipZ: jointZ + strap * sin(flap), gap,
+        latched: !angle && gap < .15 * mm && cos(flap) > .999,
+        free: tipX >= width + strapGap && gap > strapGap
+    };
+}
+
+// 可选的装订孔只随开本变化。把扣带的最高点投到桌面，先让出章节位置，再确定扣点。
+// 桌面约束使用 CSS 像素，书签始终有至少 44 像素的命中高度。
+export function bindingLayout(width, height) {
+    const body = createCoverBody(0);
+    const { flap } = coverState(body, true);
+    const { jointZ, height: base } = claspPose(body, PI, flap);
+    const rise = Math.sqrt(Math.max(0, width ** 2 - (height * BOOK.width / BOOK.height) ** 2))
+        * (jointZ - base + BOOK.strapGap) / BOOK.width;
+    const pad = 8;
+    const tight = .45 * height - rise < 174 + pad * 2;
+    const tab = tight ? 44 : 50, gap = tight ? 5 : 12;
+    const span = tab * 3 + gap * 2;
+    const edge = Math.max(.45 * height, span + 2 * pad + rise);
+    const center = edge / height + BOOK.strapWidth / (2 * BOOK.height);
+    return { tab, gap, center, rise, ceiling: edge - rise - span - pad };
+}
+
+export function coverState(body, open = false) {
+    return {
+        angle: open ? PI : 0, velocity: 0, flap: open ? claspGeometry(body).limitAngle : 0,
+        flapSpeed: 0, impulse: 0, quiet: 0
+    };
+}
+
+// 手对扣头的作用力有上限。以折缝为轴，短边受包皮张力约束，扣头质量集中在铆钉处。
+function advanceClasp(body, state, release, dt) {
+    const { claspMass, catchRadius, gravity } = body.material;
+    const { limitAngle } = claspGeometry(body);
+    const error = (release ? limitAngle : 0) - state.flap;
+    if (!error && !state.flapSpeed) return;
+    const inertia = claspMass * catchRadius ** 2;
+    const weight = claspMass * gravity * catchRadius * cos(state.flap);
+    const hand = limit(inertia * (21 ** 2 * error + Math.sign(error) * 18) + weight, -.004, .004);
+    state.flapSpeed += dt * ((hand - weight) / inertia - 27 * state.flapSpeed);
+    state.flap = limit(state.flap + dt * state.flapSpeed, 0, limitAngle);
+    if (state.flap === 0 || state.flap === limitAngle) state.flapSpeed = 0;
+}
+
+// 半隐式积分。驱动器在正常重力下托住板重，手力、阻尼和摩擦都在同一个角动量方程内。
+// goal 为 null 时松手，外加力矩为零。反向只改变目标，不重置位置和速度。
+export function advanceCover(body, state, goal, { dt = BOOK_STEP, speed = 1, torque = 0, gx = 0,
+    gz = -body.material.gravity, forceLimit = body.material.torqueLimit } = {}) {
+    const { inertia, material } = body;
+    if (!Number.isFinite(dt) || dt <= 0) return;
+    dt = Math.min(BOOK_STEP, dt);
+    const opening = goal !== null && goal > 0;
+    const releasing = opening || state.angle > 0 || state.velocity > 0;
+    advanceClasp(body, state, releasing, dt);
+    state.impulse = 0;
+    // 端点的支承反力抵消静载，防止浮点残差在扣合阶段反复唤醒铰链。
+    if ((!claspPose(body, state.angle, state.flap).free && !state.angle)
+        || (state.angle === goal && !state.velocity && !torque)) {
+        state.velocity = 0;
+    } else {
+        const gravity = coverGravity(body, state.angle, gx, gz);
+        const spring = material.jointStiffness * (PI / 2 - state.angle);
+        const friction = material.friction * Math.tanh(state.velocity * 20);
+        const damping = material.damping * state.velocity;
+        if (goal !== null) {
+            const error = goal - state.angle;
+            // 限制手的速度和力矩。按剩余角距计算制动速度，留出手指离开后最后的接触冲量。
+            const accelerationLimit = 20 * speed ** 2;
+            const brakingSpeed = Math.sqrt(.7 * accelerationLimit * Math.abs(error));
+            const target = Math.sign(error) * Math.min(4.7 * speed, brakingSpeed);
+            const drive = limit((target - state.velocity) * 28 * speed, -accelerationLimit, accelerationLimit);
+            torque += inertia * drive + .8 * (damping + friction)
+                - coverGravity(body, state.angle, 0, -BOOK.gravity) - spring;
+        }
+        const applied = limit(torque, -forceLimit, forceLimit);
+        const acceleration = (applied + gravity + spring - damping - friction) / inertia;
+        state.velocity += acceleration * dt;
+        const next = state.angle + dt * state.velocity;
+        state.angle = limit(next, 0, PI);
+        if (next <= 0 || next >= PI) {
+            state.impulse = state.velocity * inertia / material.width;
+            state.velocity = 0;
+        }
+    }
+    const stop = opening ? PI : 0;
+    const caught = opening ? state.flap === claspGeometry(body).limitAngle : !state.flap;
+    state.quiet = state.angle === stop && caught && !state.velocity && !state.flapSpeed ? state.quiet + 1 : 0;
+}
+
+// 自动翻动一次性按固定步长求解。只记录活动刚体，显示刷新率不参与积分。
+export function solveCover(body, closing, duration, initial) {
+    const state = initial ? { ...initial, quiet: 0 } : coverState(body, closing);
+    if (![state.angle, state.velocity, state.flap, state.flapSpeed, duration].every(Number.isFinite) || duration <= 0) return;
+    const goal = closing ? 0 : PI;
+    const speed = limit(1050 / Math.max(1, duration - (closing ? 175 : 85)), .9, 1.48);
+    const poses = [{ ...state, time: 0 }];
+    let impulse = 0, contact;
+    for (let step = 1; step <= 240; step++) {
+        advanceCover(body, state, goal, { speed });
+        const time = step * BOOK_STEP * 1000;
+        if (![state.angle, state.velocity, state.flap, state.flapSpeed].every(Number.isFinite)) return;
+        if (state.impulse && state.angle === goal) {
+            impulse = state.impulse;
+            contact = time;
+        }
+        poses.push({ ...state, time });
+        if (state.quiet >= 3) {
+            const end = Math.max(initial ? 0 : duration, time);
+            if (end > time) poses.push({ ...state, time: end });
+            return { poses, duration: end, contact, impulse };
+        }
+    }
+}
+
+// 点按反向与拖动共用同一个时钟。任意时刻从相邻固定步插值，速度也随姿态交接。
+export function sampleCover(track, time) {
+    const { poses } = track;
+    const at = limit(Number.isFinite(time) ? time : 0, 0, track.duration);
+    const i = Math.min(poses.length - 2, Math.floor(at / (1000 * BOOK_STEP)));
+    const a = poses[i], b = poses[i + 1];
+    const t = ratio((at - a.time) / (b.time - a.time));
+    return {
+        angle: mix(a.angle, b.angle, t), velocity: mix(a.velocity, b.velocity, t),
+        flap: mix(a.flap, b.flap, t), flapSpeed: mix(a.flapSpeed, b.flapSpeed, t),
+        impulse: 0, quiet: 0
+    };
+}
+
+// 纸面宽高比随视口变化。镜头等比推进，宽屏只改变俯角，窄屏只改变偏航角。
+// 透视集中在抬板阶段，两端为平行投影。装订缝合到屏幕上的同一条线。
+export function coverCamera(cover, target, angle) {
+    const turn = ratio(angle / PI);
+    const travel = smooth(turn);
+    const framing = smooth(ratio((turn - .42) / .58));
+    const rx = target.width / cover.width, ry = target.height / cover.height;
+    const distance = Math.max(1800, 6 * Math.max(cover.height, target.height));
+    const lift = sin(angle);
+    const pitch = Math.acos(ratio(ry / Math.max(rx, ry))) * framing;
+    const yaw = Math.acos(ratio(rx / Math.max(rx, ry))) * framing;
+    // 镜头随俯角调整距离，尽量把举起的自由边留在取景框内。
+    const focus = (1 - .105 * lift ** 2) * mix(1, Math.max(rx, ry), framing);
+    const rise = lift * cover.width;
+    const shift = sin(pitch) * rise / 2;
+    const room = mix(cover.height / 2, target.height / 2, travel) + Math.min(18, cover.top, target.top);
+    const eye = distance / Math.max(.00001, lift ** 2);
+    const half = cover.height / 2 * cos(pitch) + shift;
+    const zoom = Math.min(focus, room / (half + room * (rise + sin(pitch) * cover.height / 2) / eye));
+    return {
+        x: mix(cover.left, target.left, travel),
+        y: mix(cover.top + cover.height / 2, target.top + target.height / 2, travel) + shift * zoom,
+        zoom, pitch, yaw, perspective: eye
+    };
+}
+
+export function projectBookPoint(point, camera, scale) {
+    const { pitch, yaw, zoom, perspective } = camera;
+    const x = cos(yaw) * point.x + sin(yaw) * point.z;
+    const depth = cos(yaw) * point.z - sin(yaw) * point.x;
+    const y = cos(pitch) * point.y - sin(pitch) * depth;
+    const z = cos(pitch) * depth + sin(pitch) * point.y;
+    const factor = zoom * scale / Math.max(.1, 1 - z * zoom * scale / perspective);
+    return { x: camera.x + factor * x, y: camera.y + factor * y, z };
+}
+
+// 光线由左上方斜射向桌面。内衬与封板两面按法线取光，不用贯穿整本书的染色。
+export function coverLighting(angle) {
+    const nx = -sin(angle), nz = cos(angle);
+    const direct = -.39 * nx + .86 * nz;
+    return {
+        leather: ratio(.32 * (.86 - direct)), lining: ratio(.24 * (.86 + direct)),
+        cast: cos(angle) + sin(angle) * .39 / .86, reach: sin(angle) * .33 / .86
+    };
+}

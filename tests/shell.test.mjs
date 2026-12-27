@@ -5,6 +5,8 @@ import { readFile } from 'node:fs/promises';
 const indexHtml = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 const packageVersion = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version;
 const appJs = await readFile(new URL('../js/app.js', import.meta.url), 'utf8');
+const bookCoverJs = await readFile(new URL('../js/book-cover.mjs', import.meta.url), 'utf8');
+const bookModelJs = await readFile(new URL('../js/book-model.mjs', import.meta.url), 'utf8');
 const customSelectJs = await readFile(new URL('../js/custom-select.js', import.meta.url), 'utf8');
 const dataTransferJs = await readFile(new URL('../js/data-transfer.js', import.meta.url), 'utf8');
 const recordTransferJs = await readFile(new URL('../js/record-transfer.js', import.meta.url), 'utf8');
@@ -116,7 +118,9 @@ test('纸面破边限于平面装饰与翻动外框，手机仅沿整张纸绘�
 test('桌面端实体书签为标题和铆钉保留独立空间且不会伸出视口', () => {
     assert.match(journalCss, /@media \(min-width: 761px\)[\s\S]*\.journal-shell\s*\{[^}]*--book-left-space: max\(78px, env\(safe-area-inset-left\) \+ 34px\);[^}]*--book-right-space: max\(100px, env\(safe-area-inset-right\) \+ 90px\);[^}]*padding: 28px var\(--book-right-space\) 28px var\(--book-left-space\);/);
     assert.match(journalCss, /\.journal-spine\s*\{[^}]*left: calc\(\(100% \+ var\(--book-left-space\) - var\(--book-right-space\)\) \/ 2\);[^}]*width: min\(1220px, 100% - var\(--book-left-space\) - var\(--book-right-space\)\);/);
-    assert.match(journalCss, /\.chapter-tabs\s*\{[^}]*top: clamp\(8px, 100% - 254px, 132px\);/);
+    assert.match(journalCss, /\.chapter-tabs\s*\{[^}]*top: clamp\(8px, min\(100% - 254px, var\(--tab-ceiling, 132px\)\), 132px\);/);
+    assert.match(journalCss, /\.chapter-tab\s*\{[^}]*min-height: var\(--tab-height, 50px\);/);
+    assert.match(bookCoverJs, /tabs\.style\.setProperty\('--tab-ceiling', px\(ceiling\)\)/);
     assert.match(journalCss, /\.chapter-tabs\s*\{[\s\S]*right: -82px;[\s\S]*grid-template-columns: 126px;/);
     assert.match(journalCss, /\.chapter-tab\s*\{[\s\S]*grid-template-columns: 25px minmax\(0, 1fr\) 10px;[\s\S]*column-gap: 6px;[\s\S]*width: 126px;/);
     assert.match(journalCss, /\.chapter-tab::after\s*\{[\s\S]*right: 15px;/);
@@ -533,9 +537,14 @@ test('栗棕皮脊沿用封皮素纹，藏线织带留在纸芯后，封板三�
     assert.match(journalCss, /\.closed-book-cover\s*\{[^}]*aspect-ratio: 71 \/ 100;[^}]*var\(--cover-leather\) right center \/ auto 100% no-repeat/);
     assert.match(journalCss, /\.closed-book-spine i::before\s*\{[^}]*border-image: var\(--cover-leather\)/);
     assert.match(journalCss, /\.book-endbands::after\s*\{[^}]*repeating-linear-gradient/);
-    assert.match(appJs, /board\.append\(cover, edge, back\);\s*leaf\.append\(board\)/);
+    assert.match(bookCoverJs, /board\.append\(cover, edge, back\);\s*leaf\.append\(board\)/);
+    assert.match(bookCoverJs, /setProperty\('--board-depth', px\(motion.thickness\)\)/);
+    assert.match(bookCoverJs, /setProperty\('--sheet-block', px\(motion.stack\)\)/);
     assert.match(appJs, /waitForPageTurnAssets\(\[refs\.leftPage, refs\.rightPage, cover, backdrop\]/);
-    assert.match(journalCss, /\.book-transition-edge\s*\{[^}]*width: 4px;[^}]*translateZ\(-4px\) rotateY\(90deg\)/);
+    assert.match(journalCss, /\.book-transition-edge\s*\{[^}]*width: calc\(var\(--board-depth\) \+ var\(--sheet-block\)\);[^}]*rotateY\(-90deg\)[^}]*preserve-3d/);
+    assert.match(journalCss, /\.book-transition-back\s*\{[^}]*translateZ\(calc\(-1 \* \(var\(--board-depth\) \+ var\(--sheet-block\)\)\)\) rotateY\(180deg\)/);
+    assert.match(journalCss, /\.book-transition-board > \.book-transition-cover,\s*\.book-transition-label\s*\{[^}]*backface-visibility: hidden;/);
+    assert.doesNotMatch(journalCss, /--block-shadow/);
 });
 
 test('翻页准备保留平页的破边和中缝，纸带正反面沿各自装订边取半幅阴影', () => {
@@ -555,11 +564,16 @@ test('首页封面使用轻量过渡，日记详情与篇章导航仍进入整�
     assert.match(appJs, /data-action="entry-prev"[\s\S]*data-action="entry-next"/);
     assert.match(appJs, /function getPageCurlStripCount[\s\S]*return 12;[\s\S]*return width < 520 \? 18 : 24;/);
     assert.match(journalCss, /body\[data-route="cover"\] \.closed-book-cover\s*\{\s*display: block;/);
-    assert.match(journalCss, /\.book-transition-overlay[\s\S]*position: fixed;[\s\S]*perspective: 1800px;/);
-    assert.match(appJs, /BOOK_COVER_TURN_MS[\s\S]*book-transition-lining[\s\S]*leaf.animate/);
+    assert.match(journalCss, /\.book-transition-overlay\s*\{[^}]*position: fixed;[^}]*inset: 0;/);
+    assert.match(bookModelJs, /const distance = Math\.max\(1800, 6 \* Math\.max\(cover\.height, target\.height\)\)/);
+    assert.match(bookCoverJs, /perspective\(\$\{px\(perspective\)\}\) scale3d/);
+    assert.match(appJs, /BOOK_COVER_TURN_MS[\s\S]*mountCoverPages\([\s\S]*parts\[part\]\.animate\(frames, timing\)/);
+    assert.match(bookCoverJs, /lining\.classList\.add\('book-transition-lining'\)/);
     assert.match(journalCss, /\.book-transition-leaf[\s\S]*transform-origin: left center;[\s\S]*\.book-transition-cast-shadow/);
-    assert.doesNotMatch(appJs, /book-transition-scene[\s\S]{0,800}opacity:\s*0/);
-    assert.match(appJs, /rotateY\(-180deg\)/);
+    assert.doesNotMatch(bookCoverJs, /frames\.scene\.push\(\{[^;]+opacity:/);
+    assert.doesNotMatch(appJs, /(?:backdrop|overlay)\.animate\(/);
+    assert.match(bookCoverJs, /frames\.leaf\.push\(\{ offset, transform: [^\n]+rotateY\(\$\{radians\(-angle\)\}\)/);
+    assert.match(bookModelJs, /const goal = closing \? 0 : PI;/);
     assert.match(journalCss, /@media \(max-width: 760px\)[\s\S]*\.entry-book-index/);
     assert.match(journalCss, /@media \(hover: none\) and \(pointer: coarse\)\s*\{[\s\S]*body\[data-route='cover'\] \.closed-book-cover:hover[\s\S]*body\[data-route='cover'\] \.closed-book-cover:is\(:active, \[data-touch-press\]\)/);
     assert.match(journalCss, /\.closed-book-cover\s*\{[\s\S]*touch-action: manipulation;/);
