@@ -37,6 +37,9 @@
         --mobile-gutter: max(clamp(16px, 4.5vw, 20px), env(safe-area-inset-left) + 5px, env(safe-area-inset-right) + 5px);
         scroll-padding-block: calc(var(--mobile-spine-height) + 6px) calc(12px + env(safe-area-inset-bottom));
     }
+    /* 正文滚动时给吸顶栏让位，栏内控件本来就可见，不能再把它们推到视口中间。 */
+    :root:has(.journal-spine:focus-within) { scroll-padding-block-start: 0; }
+    .journal-spine :is(a, button) { scroll-margin-block: 0; }
     :root:has(body:is([data-route="trip"], [data-route="entry"], [data-route="place"])) {
         scroll-padding-bottom: calc(76px + env(safe-area-inset-bottom));
     }

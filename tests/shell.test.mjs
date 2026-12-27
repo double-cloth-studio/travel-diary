@@ -800,6 +800,12 @@ test('章节书签选中态用高亮细节表达且不产生位置缩进', () =>
     assert.doesNotMatch(journalCss, /\.chapter-tab\.chapter-tab-active,[^{]*\{[^}]*transform:\s*translateX\((?!0\))/);
 });
 
+test('手机吸顶栏内移动焦点不会把正文向上推，文字与底色同时切换', () => {
+    assert.match(journalCss, /:root:has\(\.journal-spine:focus-within\)\s*\{\s*scroll-padding-block-start: 0;/);
+    assert.match(journalCss, /\.journal-spine :is\(a, button\)\s*\{\s*scroll-margin-block: 0;/);
+    assert.match(journalCss, /--bookmark-cloth-dark: #563b2d;\s*transition: transform 180ms var\(--ease-settle\);/);
+});
+
 test('移动端当前章节以整片金棕材质高亮且标签不再套铭牌', () => {
     assert.match(journalCss, /@media \(max-width: 760px\)[\s\S]*?\.chapter-tab-active,[\s\S]*?background:\s*linear-gradient\(180deg, #fffbe7/);
     assert.match(journalCss, /@media \(max-width: 760px\)[\s\S]*?\.chapter-tab-active::before\s*\{\s*display:\s*none;/);

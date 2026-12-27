@@ -1666,7 +1666,7 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
         --bookmark-cloth: #74533e;
         --bookmark-cloth-light: #926c50;
         --bookmark-cloth-dark: #563b2d;
-        transition: transform 180ms var(--ease-settle), color 160ms;
+        transition: transform 180ms var(--ease-settle);
         min-height: 46px;
         padding: 9px 5px 13px;
         border: 0;
