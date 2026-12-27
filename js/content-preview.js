@@ -112,7 +112,9 @@ export function createContentPreviewScope() {
                     if (!isMediaPreviewVisible(link)) { observe(); return; }
                     try {
                         // 本地文件直接压缩，远端预览复用统一缓存，缺失时只生成一次。
-                        const preview = blob ? await createMediaPreview(blob, kind) : await getMediaPreviewBlob(src, kind, () => !disposed && isMediaPreviewVisible(link));
+                        const preview = blob
+                            ? await createMediaPreview(blob, kind, { signal: controller.signal })
+                            : await getMediaPreviewBlob(src, kind, () => !disposed && isMediaPreviewVisible(link));
                         if (disposed || !link.isConnected) return;
                         const image = document.createElement('img');
                         image.alt = '';

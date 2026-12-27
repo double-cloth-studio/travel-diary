@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { resolveObjectURL } from 'node:buffer';
+import { getEventListeners } from 'node:events';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { mkdtemp, mkdir, writeFile, readFile, rm, symlink, access } from 'node:fs/promises';
@@ -40,7 +42,7 @@ test('大图使用软件画布缩小，普通图片和视频沿用原路径，�
                         return { fillRect() {}, drawImage() {} };
                     },
                     toBlob(callback, type, quality) {
-                        encoding = { type, quality };
+                        encoding = { type, quality, width: this.width, height: this.height };
                         callback(new Blob([jpeg], { type }));
                     }
                 };
@@ -62,10 +64,89 @@ test('大图使用软件画布缩小，普通图片和视频沿用原路径，�
         height = originalHeight;
         await createMediaPreview('data/media', kind);
         const scale = Math.min(1, 640 / width, 640 / height);
-        assert.equal(currentCanvas.width, Math.round(width * scale));
-        assert.equal(currentCanvas.height, Math.round(height * scale));
+        assert.equal(encoding.width, Math.round(width * scale));
+        assert.equal(encoding.height, Math.round(height * scale));
+        assert.equal(currentCanvas.width, 0);
+        assert.equal(currentCanvas.height, 0);
         assert.deepEqual(contextOptions, { alpha: false, willReadFrequently: software });
-        assert.deepEqual(encoding, { type: 'image/jpeg', quality: 0.78 });
+        assert.equal(encoding.type, 'image/jpeg');
+        assert.equal(encoding.quality, 0.78);
+    }
+});
+
+// 模拟时钟已走完超时时间，下一轮事件循环仍未结束就直接报错，避免测试本身永久等待。
+function assertPreviewStopped(task, name) {
+    return assert.rejects(Promise.race([task, new Promise(resolve => setImmediate(resolve))]), { name });
+}
+
+test('预览取消立即停止视频并释放地址，迟到的位图也会关闭', async t => {
+    const previous = { document: globalThis.document, createImageBitmap: globalThis.createImageBitmap };
+    t.after(() => Object.assign(globalThis, previous));
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const media = [];
+    globalThis.document = { createElement(tag) {
+        const element = { tag, pause() { this.paused = true; }, load() { this.loaded = true; }, removeAttribute() { this.detached = true; } };
+        media.push(element);
+        return element;
+    } };
+    const blob = new Blob(['原件']);
+    const controller = new AbortController();
+    const reading = createMediaPreview(blob, 'video', { signal: controller.signal });
+    const url = media[0].src;
+    assert.ok(resolveObjectURL(url));
+    controller.abort();
+    t.mock.timers.tick(20001);
+    await assertPreviewStopped(reading, 'AbortError');
+    assert.ok(media[0].paused && media[0].loaded && media[0].detached);
+    assert.equal(media[0].onloadeddata, null);
+    assert.equal(resolveObjectURL(url), undefined);
+    await assert.rejects(createMediaPreview(blob, 'image', { signal: controller.signal }), { name: 'AbortError' });
+    assert.equal(media.length, 1);
+
+    let finish;
+    let closed = 0;
+    globalThis.createImageBitmap = () => new Promise(resolve => { finish = resolve; });
+    for (const cancel of [true, false]) {
+        const waiting = new AbortController();
+        const task = createMediaPreview(blob, 'image', { signal: waiting.signal });
+        if (cancel) waiting.abort();
+        t.mock.timers.tick(20001);
+        await assertPreviewStopped(task, cancel ? 'AbortError' : 'TimeoutError');
+        finish({ close() { closed++; } });
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(closed, cancel ? 1 : 2);
+    }
+    assert.ok(!media.some(node => node.tag === 'canvas'));
+});
+
+test('缩略图编码卡住时可取消或超时，迟到的回调不保留画布和监听器', async t => {
+    const previous = globalThis.document;
+    t.after(() => { globalThis.document = previous; });
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let encode;
+    let canvas;
+    globalThis.document = { createElement(tag) {
+        if (tag !== 'canvas') return {
+            set src(_value) { this.onload(); }, naturalWidth: 600, naturalHeight: 800, removeAttribute() {}
+        };
+        canvas = {
+            getContext() { return { fillRect() {}, drawImage() {} }; },
+            toBlob(callback) { encode = callback; }
+        };
+        return canvas;
+    } };
+    for (const cancel of [false, true]) {
+        const controller = new AbortController();
+        const task = createMediaPreview('image.png', 'image', { signal: controller.signal });
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(canvas.width, 480);
+        if (cancel) controller.abort();
+        t.mock.timers.tick(20001);
+        await assertPreviewStopped(task, cancel ? 'AbortError' : 'TimeoutError');
+        assert.equal(canvas.width, 0);
+        assert.equal(canvas.height, 0);
+        assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
+        encode(new Blob([jpeg]));
     }
 });
 

@@ -199,18 +199,24 @@ const generatePreview = createPreviewQueue(2);
 // 虚拟窗口的图片显示单独排队，避免一批缓存同时解码并上传纹理。
 const displayPreview = createPreviewQueue(2);
 
-function waitForPreview(task, signal) {
-    if (signal.aborted) return Promise.reject(signal.reason);
+function waitForPreview(task, signal, releaseLate) {
     return new Promise((resolve, reject) => {
-        const finish = (error, value) => {
+        let finished = false;
+        function finish(done, value) {
+            if (finished) {
+                if (done === resolve) releaseLate?.(value);
+                return;
+            }
+            finished = true;
             clearTimeout(timer);
-            signal.removeEventListener('abort', cancel);
-            error ? reject(error) : resolve(value);
-        };
-        const cancel = () => finish(signal.reason);
-        const timer = setTimeout(() => finish(new DOMException('缩略图显示超时。', 'TimeoutError')), 20000);
-        signal.addEventListener('abort', cancel, { once: true });
-        Promise.resolve(task).then(value => finish(null, value), finish);
+            signal?.removeEventListener('abort', cancel);
+            done(value);
+        }
+        const cancel = () => finish(reject, signal.reason);
+        const timer = setTimeout(() => finish(reject, new DOMException('缩略图处理超时。', 'TimeoutError')), 20000);
+        signal?.addEventListener('abort', cancel, { once: true });
+        Promise.resolve(task).then(value => finish(resolve, value), error => finish(reject, error));
+        if (signal?.aborted) cancel();
     });
 }
 
@@ -248,38 +254,43 @@ export async function prefetchMediaPreview(source, kind, isNeeded) {
 }
 
 // 列表缓存缺失、本地待上传文件和批量生成共用压缩逻辑。
-export async function createMediaPreview(source, kind, { width: limitWidth = 640, height: limitHeight = 640, fit = 'contain', quality = 0.78 } = {}) {
+export async function createMediaPreview(source, kind, { width: limitWidth = 640, height: limitHeight = 640, fit = 'contain', quality = 0.78, signal } = {}) {
+    signal?.throwIfAborted();
     const video = kind === 'video';
     const media = document.createElement(video ? 'video' : 'img');
-    const localUrl = source instanceof Blob ? URL.createObjectURL(source) : '';
+    let localUrl;
     let bitmap;
+    let canvas;
     if (video) { media.muted = true; media.playsInline = true; media.preload = 'auto'; }
     try {
         // 本地大图优先在解码时缩小，避免多附件编辑时长期保留完整像素缓冲。
         if (!video && source instanceof Blob && typeof createImageBitmap === 'function') {
             try {
-                bitmap = fit === 'cover'
-                    ? await createImageBitmap(source, { resizeWidth: limitWidth, resizeQuality: 'medium' })
-                    : await createImageBitmap(source);
+                const decoding = fit === 'cover'
+                    ? createImageBitmap(source, { resizeWidth: limitWidth, resizeQuality: 'medium' })
+                    : createImageBitmap(source);
+                // 位图解码不能从外部强制终止。取消后不再等待，迟到的结果就地释放。
+                bitmap = await waitForPreview(decoding, signal, late => late.close());
+            } catch (error) {
+                signal?.throwIfAborted();
+                if (error?.name === 'TimeoutError') throw error;
+                // 部分浏览器或编码不支持时继续使用图片元素解码。
             }
-            catch { /* 部分浏览器或编码不支持时继续使用图片元素解码。 */ }
         }
-        if (!bitmap) await new Promise((resolve, reject) => {
-            const finish = error => {
-                clearTimeout(timeout);
-                media.onload = media.onloadeddata = media.onerror = null;
-                error ? reject(error) : resolve();
-            };
-            const timeout = setTimeout(() => finish(new Error('媒体预览超时。')), 20000);
-            media.onload = media.onloadeddata = () => finish();
-            media.onerror = () => finish(new Error('浏览器无法解码此媒体。'));
-            media.src = localUrl || source;
-        });
+        if (!bitmap) {
+            if (source instanceof Blob) localUrl = URL.createObjectURL(source);
+            await waitForPreview(new Promise((resolve, reject) => {
+                media.onload = media.onloadeddata = () => resolve();
+                media.onerror = () => reject(new Error('浏览器无法解码此媒体。'));
+                media.src = localUrl || source;
+            }), signal);
+        }
+        signal?.throwIfAborted();
         const width = bitmap ? bitmap.width : video ? media.videoWidth : media.naturalWidth;
         const height = bitmap ? bitmap.height : video ? media.videoHeight : media.naturalHeight;
         if (!width || !height) throw new Error('媒体尺寸无效。');
         const scale = Math.min(1, limitWidth / width, limitHeight / height);
-        const canvas = document.createElement('canvas');
+        canvas = document.createElement('canvas');
         canvas.width = fit === 'cover' ? limitWidth : Math.max(1, Math.round(width * scale));
         canvas.height = fit === 'cover' ? limitHeight : Math.max(1, Math.round(height * scale));
         // 大图在 CPU 画布直接缩小，减少上传完整像素到 GPU 后再读回编码的开销。
@@ -291,10 +302,13 @@ export async function createMediaPreview(source, kind, { width: limitWidth = 640
         const cropWidth = fit === 'cover' && width / height > ratio ? height * ratio : width;
         const cropHeight = fit === 'cover' && width / height < ratio ? width / ratio : height;
         context.drawImage(bitmap || media, (width - cropWidth) / 2, (height - cropHeight) / 2, cropWidth, cropHeight, 0, 0, canvas.width, canvas.height);
-        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
+        const blob = await waitForPreview(new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality)), signal);
+        signal?.throwIfAborted();
         if (!blob) throw new Error('无法压缩媒体。');
         return blob;
     } finally {
+        if (canvas) canvas.width = canvas.height = 0;
+        media.onload = media.onloadeddata = media.onerror = null;
         if (video) media.pause();
         media.removeAttribute('src');
         if (video) media.load();
