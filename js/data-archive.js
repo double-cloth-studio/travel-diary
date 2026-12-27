@@ -6,7 +6,8 @@ const { captureRecycle, discardRecycle, migrateLegacyTrash } = require('./recycl
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomBytes } = require('node:crypto');
-const { fileSource, writeSource } = require('./file-stream.js');
+const { ordinaryPath } = require('./data-path.js');
+const { fileSource, fileVersion, writeSource } = require('./file-stream.js');
 const { digestSource } = require('./media-index.js');
 const { AUTH_RELATIVE_PATH, readAuthConfig, validateAuthConfig, verifyBackupAccess } = require('./auth.js');
 
@@ -62,21 +63,53 @@ function validateTextField(record, recordNumber, field, { required = false } = {
     return value;
 }
 
-async function collectFiles(directory, signal, selected, prefix = 'data') {
+async function visitFiles(directory, visit, signal, selected, prefix = 'data') {
     signal?.throwIfAborted();
-    const entries = [];
     for (const item of await fs.readdir(directory, { withFileTypes: true })) {
         signal?.throwIfAborted();
         const archivePath = `${prefix}/${item.name}`;
         if (selected && !selected.has(archivePath)) continue;
         const filePath = path.join(directory, item.name);
         const stat = await fs.lstat(filePath, { bigint: true });
-        if (stat.isSymbolicLink()) throw failure(403, `数据目录包含链接，无法导出：${archivePath}`);
-        if (stat.isDirectory()) entries.push(...await collectFiles(filePath, signal, selected, archivePath));
-        else if (stat.isFile()) entries.push({ name: archivePath, data: await fileSource(filePath, stat) });
+        if (stat.isSymbolicLink()) throw failure(403, `数据目录包含链接，无法继续：${archivePath}`);
+        if (stat.isDirectory()) await visitFiles(filePath, visit, signal, selected, archivePath);
+        else if (stat.isFile()) await visit(archivePath, filePath, stat);
         else throw failure(400, `数据目录包含不支持的文件类型：${archivePath}`);
     }
+}
+
+async function collectFiles(directory, signal, selected) {
+    const entries = [];
+    await visitFiles(directory, async (name, file, stat) => {
+        entries.push({ name, data: await fileSource(file, stat) });
+    }, signal, selected);
     return entries;
+}
+
+async function visitVersions(root, visit) {
+    await visitFiles(await ordinaryPath(root, 'data', true), (name, file, stat) => visit(name, fileVersion(stat)));
+}
+
+async function dataVersions(root) {
+    const versions = new Map();
+    await visitVersions(root, (name, version) => versions.set(name, version));
+    return versions;
+}
+
+// 目录替换也会移除未选中的新文件。核对所有路径与文件身份，不再次解码或读取大媒体。
+async function checkDataVersions(root, expected) {
+    const conflict = () => failure(409, '准备期间数据目录已变化，未替换当前数据。请刷新后重新核对。');
+    let count = 0;
+    try {
+        await visitVersions(root, (name, version) => {
+            if (expected.get(name) !== version) throw conflict();
+            count++;
+        });
+    } catch (error) {
+        if (error.code === 'ENOENT') throw conflict();
+        throw error;
+    }
+    if (count !== expected.size) throw conflict();
 }
 
 async function collectSelectedFiles(root, records, paths, signal) {
@@ -278,10 +311,9 @@ async function validateImportedRecords(entries, signal) {
     return { missingMediaReferences };
 }
 
-async function mergeRecordEntries(root, incoming) {
+async function mergeRecordEntries(root, incoming, current) {
     const { readBackupRecords, recordFilePaths } = await import('./record-backup.mjs');
     const { sourceOf } = await import('./zip-stream.mjs');
-    const current = await collectFiles(path.join(root, 'data'));
     const records = await readBackupRecords(current);
     const { createRecordMatcher, recordIdentity } = await import('./record-identity.mjs');
     const matchRecord = createRecordMatcher(records);
@@ -305,10 +337,10 @@ async function mergeRecordEntries(root, incoming) {
             || Object.values(plan).some(value => value !== null && (typeof value !== 'string' || !/^[a-f0-9]{64}$/.test(value)))) {
             throw failure(400, '记录差异预览清单无效，请重新选择备份。');
         }
-        const current = await require('./record-inventory.js').inventory(root);
+        const inventory = await require('./record-inventory.js').inventory(root);
         for (const record of selected) {
             const previous = matches.get(record);
-            const actual = previous ? current.fingerprints[recordIdentity(previous)] : null;
+            const actual = previous ? inventory.fingerprints[recordIdentity(previous)] : null;
             if (!Object.hasOwn(plan, record.desc_md) || plan[record.desc_md] !== actual) {
                 throw failure(409, '预览后当前记录已变化，请重新选择备份并核对差异。');
             }
@@ -409,14 +441,18 @@ async function importDataArchive(root, archive, options = {}) {
         }
         await migrateLegacyTrash(root);
         let mergeResult;
+        let versions;
         if (options.mergeRecords) {
-            mergeResult = await mergeRecordEntries(root, entries);
+            const current = await collectFiles(await ordinaryPath(root, 'data', true));
+            versions = new Map();
+            for (const { name, data } of current) versions.set(name, data.fileVersion);
+            mergeResult = await mergeRecordEntries(root, entries, current);
             entries = mergeResult.entries;
             authEntry = null;
             // 合并后的完整目录同样要检查跨平台路径冲突，避免覆盖未选中的文件。
             validatePortablePaths(entries, 409, '导入文件与当前数据存在大小写或文件目录路径冲突。');
             validation = await validateImportedRecords(entries);
-        }
+        } else versions = await dataVersions(root);
         // 所有恢复都保存固定标识，旧备份也能在后续改名后识别为同一记录。
         const indexEntry = entries.find(entry => entry.name === 'data/travel_data.json');
         const { identifyRecords } = await import('./record-identity.mjs');
@@ -461,7 +497,8 @@ async function importDataArchive(root, archive, options = {}) {
             recycleId = await captureRecycle(root, { kind: 'record', title: '导入部分记录前的日记', records: identifyRecords(mergeResult.replacedRecords),
                 files: [...recordFilePaths(mergeResult.replacedRecords)].map(name => ({ path: name, optional: true })) });
         } else if (!mergeResult) recycleId = await captureRecycle(root, { kind: 'snapshot', title: '导入全部数据前的数据' });
-        // 完整留存可能需要长时间复制媒体，在目录发生变化前再次核对会话。
+        // 完整留存可能需要长时间复制媒体，在目录发生变化前再次核对数据和会话。
+        await checkDataVersions(root, versions);
         await options.authorize?.();
         await fs.rename(currentData, backupData);
         movedData = true;
@@ -587,7 +624,10 @@ async function clearTravelData(root, authorize) {
             fs.writeFile(path.join(stageData, 'profile', 'profile-picture.png'), defaultProfilePicture(), { flag: 'wx' })
         ]);
 
+        await migrateLegacyTrash(root);
+        const versions = await dataVersions(root);
         recycleId = await captureRecycle(root, { kind: 'snapshot', title: '清空前的全部数据' });
+        await checkDataVersions(root, versions);
         await authorize?.();
         try {
             await fs.rename(currentData, backupData);

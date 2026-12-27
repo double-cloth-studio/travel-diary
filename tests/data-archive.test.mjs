@@ -150,6 +150,24 @@ test('解包后再次核对导入授权，失效时保留原数据并清理暂�
     assert.equal((await fs.readdir(root)).some(name => name.startsWith('.travel-')), false);
 });
 
+test('整站清空和导入留存期间文件被改动，保留外部内容并撤销未提交的留存', async t => {
+    const root = await fixture(t);
+    const source = path.join(root, 'data/note.txt');
+    const archive = createZip([{ name: 'data/travel_data.json', data: '[]' }]);
+    const copy = fs.copyFile;
+    t.mock.method(fs, 'copyFile', async (from, to, flags) => {
+        await copy(from, to, flags);
+        if (from === source) await fs.writeFile(source, '复制完成后的新版本');
+    });
+    for (const operation of [() => clearTravelData(root), () => importDataArchive(root, archive)]) {
+        await fs.writeFile(source, '当前内容');
+        await assert.rejects(operation(), { status: 409 });
+        assert.equal(await fs.readFile(source, 'utf8'), '复制完成后的新版本');
+        assert.deepEqual(await fs.readdir(path.join(root, '.cache/recycle-bin')), []);
+        assert.equal((await fs.readdir(root)).some(name => name.startsWith('.travel-')), false);
+    }
+});
+
 test('整站留存期间授权失效会中止清空或导入，保留原站且撤销本次留存', async t => {
     const root = await fixture(t);
     const source = path.join(root, 'data/note.txt');

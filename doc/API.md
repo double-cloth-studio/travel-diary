@@ -42,6 +42,8 @@
 | GET `?mode=recycle-file&id=…&path=…` | 按回收项目和文件相对路径预览，参数分别编码。支持单段字节 Range。 |
 | GET / POST `?mode=media-health` | 读取媒体报告，提交 `revision` 与 `action`。用 `paths` 执行 `trash` 或 `remove-missing`，用 `id` 执行 `restore` 或 `purge`。 |
 
+部分导入、整站导入和清空会替换 `data/` 目录。暂存和回收留存完成后，服务逐项检查路径、文件身份、大小和时间戳。期间新增、删除或修改文件时返回 409 并保留当前数据。外部程序不参与服务的数据锁，导入与清空时仍应避免同时编辑目录。
+
 导入密码使用请求头 `X-Travel-Current-Password` 和 `X-Travel-Backup-Password`。会话已验证且备份凭据相同时可复用当前认证，若显式提供密码则必须正确。格式与恢复步骤见[备份与恢复](MAINTENANCE.md#备份与恢复)。
 
 ## 失败与兼容

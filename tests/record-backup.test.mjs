@@ -188,6 +188,43 @@ test('增量合并更新所选并新增记录，保留其他日记、个人资�
     }
 });
 
+test('部分导入暂存后未选日记或独立文件发生变化，拒绝用旧副本替换目录', async t => {
+    const root = await fixture(t);
+    const archive = await selectedArchive([{ ...first, trip_id: 'updated' }]);
+    const index = path.join(root, 'data/travel_data.json');
+    const previous = await fs.readFile(index, 'utf8');
+    const unselected = path.join(root, second.desc_md);
+    const orphan = path.join(root, 'data/photos/orphan.png');
+    const added = path.join(root, 'data/photos/later.png');
+    const external = '# 合并时来自外部的新正文';
+    for (const edit of [
+        () => fs.writeFile(unselected, external),
+        () => fs.writeFile(added, '合并时新增的独立文件'),
+        () => fs.unlink(orphan)
+    ]) {
+        let edited = false;
+        await assert.rejects(importDataArchive(root, archive, {
+            mergeRecords: true,
+            async authorize() {
+                if (edited || !(await fs.readdir(root)).some(name => name.startsWith('.travel-data-import-'))) return;
+                await edit();
+                edited = true;
+            }
+        }), { status: 409 });
+        assert.equal(edited, true);
+        assert.equal(await fs.readFile(index, 'utf8'), previous);
+        assert.equal(await fs.readFile(unselected, 'utf8'), external);
+        assert.equal(await fs.readFile(path.join(root, first.desc_md), 'utf8'), '# first\n正文');
+        assert.equal((await fs.readdir(root)).some(name => name.startsWith('.travel-')), false);
+        assert.deepEqual((await readRecycleBin(root)).items, []);
+    }
+    const result = await importDataArchive(root, archive, { mergeRecords: true });
+    assert.equal(result.updatedRecords, 1);
+    assert.equal(await fs.readFile(unselected, 'utf8'), external);
+    assert.equal(await fs.readFile(added, 'utf8'), '合并时新增的独立文件');
+    await assert.rejects(fs.stat(orphan), { code: 'ENOENT' });
+});
+
 test('部分导入只留存被覆盖日记，恢复时保留之后修改的其他日记和新增记录', async t => {
     const root = await fixture(t);
     const third = record('third');
