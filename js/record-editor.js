@@ -27,6 +27,7 @@ import { createOperationProgress, saveBlobDownload, uploadWithProgress } from '.
 const POINTER_MOVE_TOLERANCE = 8;
 const PHOTO_PREVIEW_WIDTH = 320;
 const PHOTO_PREVIEW_HEIGHT = 200;
+const SUSPENDED_PREVIEW_BYTES = 2 * 1024 * 1024;
 let recordEditorCount = 0;
 
 function checkMediaSelection({ photos, videos, uploads }, restoring = []) {
@@ -175,6 +176,89 @@ function focusEditorTrigger(trigger, editing) {
     (target || document.getElementById('journalStage'))?.focus();
 }
 
+function previewBlob(media) {
+    return media.data instanceof ByteSource ? media.data.blob : new Blob([mediaBytes(media.data)], { type: media.mimeType });
+}
+
+// 草稿持有原文件。对象地址与解码任务只属于当前编辑窗口。
+function createUploadPreviews() {
+    const sources = new Map();
+    const suspended = new WeakMap();
+
+    function release(source) {
+        sources.delete(source.photo.id);
+        source.controller?.abort();
+        URL.revokeObjectURL(source.url);
+        if (source.thumbnail) URL.revokeObjectURL(source.thumbnail);
+    }
+
+    function getUploadSource(photo) {
+        const existing = sources.get(photo.id);
+        if (existing?.photo === photo) return existing;
+        if (existing) release(existing);
+        const blob = previewBlob(photo);
+        const source = { photo, blob, url: URL.createObjectURL(blob), preview: suspended.get(photo) };
+        suspended.delete(photo);
+        sources.set(photo.id, source);
+        return source;
+    }
+
+    async function createThumbnail(source) {
+        const { blob: file, photo: { kind } } = source;
+        const { signal } = source.controller;
+        try {
+            const preview = await createMediaPreview(file, kind, {
+                width: PHOTO_PREVIEW_WIDTH, height: PHOTO_PREVIEW_HEIGHT, fit: 'cover', quality: 0.82, signal
+            });
+            signal.throwIfAborted();
+            source.thumbnail = URL.createObjectURL(preview);
+            source.preview = preview;
+            return source.thumbnail;
+        } catch (error) {
+            // 不支持的编码仍可保存原视频，列表保留占位，查看器可下载原文件。
+            if (signal.aborted) return '';
+            if (kind === 'video') {
+                source.thumbnail = '';
+                return '';
+            }
+            throw error;
+        } finally {
+            source.controller = null;
+            source.pending = null;
+        }
+    }
+
+    function ensurePhotoPreviewUrl(photo) {
+        const source = sources.get(photo.id);
+        if (source?.photo !== photo) return Promise.resolve('');
+        if (source.preview && !source.thumbnail) source.thumbnail = URL.createObjectURL(source.preview);
+        if (source.thumbnail !== undefined) return Promise.resolve(source.thumbnail);
+        if (!source.pending) {
+            source.controller = new AbortController();
+            source.pending = createThumbnail(source);
+        }
+        return source.pending;
+    }
+
+    function releasePhotoPreviews(keepIds = new Set()) {
+        for (const [id, source] of sources) if (!keepIds.has(id)) release(source);
+    }
+
+    function suspendPhotoPreviews() {
+        // 仅复用同一份草稿的压缩结果，限制关闭窗口后的占用，不按可能复用的附件编号查找。
+        let remaining = SUSPENDED_PREVIEW_BYTES;
+        for (const source of sources.values()) {
+            if (source.preview && source.preview.size <= remaining) {
+                suspended.set(source.photo, source.preview);
+                remaining -= source.preview.size;
+            }
+            release(source);
+        }
+    }
+
+    return { getUploadSource, ensurePhotoPreviewUrl, releasePhotoPreviews, suspendPhotoPreviews };
+}
+
 export function createRecordEditor(onSaved, getRecords = () => []) {
     const editorIndex = ++recordEditorCount;
     const editorId = suffix => `recordEditor${editorIndex}${suffix}`;
@@ -215,9 +299,8 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
     let readingPhotos = false;
     let operationProgress;
     let archivePhase = '正在校验并打包媒体…';
-    const photoPreviewUrls = new Map();
-    const photoPreviewTasks = new Map();
-    const mediaSourceUrls = new Map();
+    const { getUploadSource, ensurePhotoPreviewUrl, releasePhotoPreviews, suspendPhotoPreviews } = createUploadPreviews();
+    let suspendedMediaScroll;
     let trigger;
     let autocompleteValues = {};
     let autocompletePointer = null;
@@ -275,56 +358,6 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             video_folder: record.video_folder || '',
             videos: Array.isArray(record.videos) ? [...record.videos] : []
         };
-    }
-
-    function previewBlob(media) {
-        return media.data instanceof ByteSource ? media.data.blob : new Blob([mediaBytes(media.data)], { type: media.mimeType });
-    }
-
-    function ensurePhotoPreviewUrl(media) {
-        if (photoPreviewUrls.has(media.id)) return Promise.resolve(photoPreviewUrls.get(media.id));
-        if (!photoPreviewTasks.has(media.id)) {
-            const task = createLocalPreviewUrl(previewBlob(media), media.kind).then(url => {
-                if (photoPreviewTasks.get(media.id) !== task) {
-                    if (url) URL.revokeObjectURL(url);
-                    return '';
-                }
-                photoPreviewUrls.set(media.id, url);
-                return url;
-            }).finally(() => { if (photoPreviewTasks.get(media.id) === task) photoPreviewTasks.delete(media.id); });
-            photoPreviewTasks.set(media.id, task);
-        }
-        return photoPreviewTasks.get(media.id);
-    }
-
-    async function createLocalPreviewUrl(file, kind) {
-        try {
-            const blob = await createMediaPreview(file, kind, {
-                width: PHOTO_PREVIEW_WIDTH, height: PHOTO_PREVIEW_HEIGHT, fit: 'cover', quality: 0.82
-            });
-            return URL.createObjectURL(blob);
-        } catch (error) {
-            // 不支持的编码仍可保存原视频，列表保留占位，查看器可下载原文件。
-            if (kind === 'video') return '';
-            throw error;
-        }
-    }
-
-    function releasePhotoPreview(id) {
-        photoPreviewTasks.delete(id);
-        const sourceUrl = mediaSourceUrls.get(id);
-        if (sourceUrl) URL.revokeObjectURL(sourceUrl.url);
-        mediaSourceUrls.delete(id);
-        const url = photoPreviewUrls.get(id);
-        if (!url) return;
-        URL.revokeObjectURL(url);
-        photoPreviewUrls.delete(id);
-    }
-
-    function releasePhotoPreviews(keepIds = new Set()) {
-        for (const id of new Set([...photoPreviewUrls.keys(), ...photoPreviewTasks.keys(), ...mediaSourceUrls.keys()])) {
-            if (!keepIds.has(id)) releasePhotoPreview(id);
-        }
     }
 
     async function detectWriter(writerAccess = null) {
@@ -1055,11 +1088,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
     }
 
     function uploadMediaLink(photo, index) {
-        if (!mediaSourceUrls.has(photo.id)) {
-            const blob = previewBlob(photo);
-            mediaSourceUrls.set(photo.id, { blob, url: URL.createObjectURL(blob) });
-        }
-        const source = mediaSourceUrls.get(photo.id);
+        const source = getUploadSource(photo);
         return createMediaFileLink({ src: source.url, blob: source.blob, name: photo.name, kind: photo.kind, index,
             loadThumbnail: () => ensurePhotoPreviewUrl(photo), detail: `${photo.kind === 'video' ? '视频' : '图片'} · 待上传` });
     }
@@ -1419,7 +1448,19 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         if (busy || readingPhotos) return;
         finishMediaDrag();
         setBodyFullscreen(false, false);
+        const localMedia = uploads.length || removedMedia.some(item => item.upload);
+        if (localMedia) suspendedMediaScroll = dialog.querySelector('.record-editor-scroll').scrollTop;
         dialog.close();
+        if (localMedia) {
+            // 保留未保存草稿的顺序、勾选和待恢复项，释放链接引用的原件与两组缩略图。
+            mediaHandleObserver.disconnect();
+            if (saved) {
+                releasePhotoPreviews();
+                uploads = [];
+            } else suspendPhotoPreviews();
+            dialog.querySelector('[data-editor-existing-media]').replaceChildren();
+            dialog.querySelector('[data-editor-removed-list]').replaceChildren();
+        }
         focusEditorTrigger(trigger, editingRecord);
         trigger = null;
     }
@@ -1994,10 +2035,9 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             saved = true;
             for (const type of ['photo', 'video']) {
                 for (const [index, item] of orderedMedia(type).entries()) {
-                    const previewUrl = item.upload && photoPreviewUrls.get(item.upload.id);
-                    if (!previewUrl) continue;
+                    const preview = item.upload && getUploadSource(item.upload).preview;
+                    if (!preview) continue;
                     try {
-                        const preview = await fetch(previewUrl).then(response => response.blob());
                         await saveMediaPreview(getMediaFileUrl(`${result.record[`${type}_folder`]}/${result.record[`${type}s`][index]}`), preview);
                     } catch { /* 记录已保存，缓存失败时保留占位，可用批量命令补齐。 */ }
                 }
@@ -2088,8 +2128,13 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
                 }
                 render(record);
                 initialized = true;
-            }
+                suspendedMediaScroll = undefined;
+            } else if (suspendedMediaScroll !== undefined) renderExistingMedia();
             dialog.showModal();
+            if (suspendedMediaScroll !== undefined) {
+                dialog.querySelector('.record-editor-scroll').scrollTop = suspendedMediaScroll;
+                suspendedMediaScroll = undefined;
+            }
             await detectWriter(writerAccess);
         } finally {
             opening = false;

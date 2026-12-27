@@ -1,9 +1,84 @@
 import test from 'node:test';
+import { resolveObjectURL } from 'node:buffer';
 import assert from 'node:assert/strict';
 import { loadBrowserModule } from './helpers/browser-modules.mjs';
 
-const { createRecordEditor, restoreEditorAction, focusEditorTrigger } = await loadBrowserModule(new URL('../js/record-editor.js', import.meta.url),
-    'export { restoreEditorAction, focusEditorTrigger };');
+const { createRecordEditor, createUploadPreviews, restoreEditorAction, focusEditorTrigger } = await loadBrowserModule(new URL('../js/record-editor.js', import.meta.url),
+    'export { createUploadPreviews, restoreEditorAction, focusEditorTrigger };');
+
+test('编辑器缩略图合并同一附件任务，移出草稿或关闭窗口后不再持有对象地址', async t => {
+    const previous = { document: globalThis.document, createImageBitmap: globalThis.createImageBitmap };
+    t.after(() => Object.assign(globalThis, previous));
+    const tasks = [];
+    let closed = 0;
+    let encoded = 0;
+    globalThis.createImageBitmap = () => new Promise(resolve => {
+        tasks.push(() => resolve({ width: 320, height: 240, close() { closed++; } }));
+    });
+    globalThis.document = { createElement: tag => tag === 'canvas' ? {
+        getContext: () => ({ fillRect() {}, drawImage() {} }),
+        toBlob(callback, type, quality) {
+            assert.deepEqual([this.width, this.height, type, quality], [320, 200, 'image/jpeg', 0.82]);
+            encoded++;
+            callback(new Blob(['缩略图'], { type }));
+        }
+    } : { removeAttribute() {} } };
+    const { getUploadSource, ensurePhotoPreviewUrl, releasePhotoPreviews, suspendPhotoPreviews } = createUploadPreviews();
+    const image = { kind: 'image', id: 'a', data: new Uint8Array([1, 2]), mimeType: 'image/png' };
+    const other = { ...image, id: 'b' };
+    const first = getUploadSource(image);
+    assert.equal(getUploadSource(image), first);
+    const pending = ensurePhotoPreviewUrl(image);
+    assert.equal(ensurePhotoPreviewUrl(image), pending);
+    assert.equal(tasks.length, 1);
+    const keep = getUploadSource(other);
+    releasePhotoPreviews(new Set([other.id]));
+    assert.ok(resolveObjectURL(keep.url));
+    assert.equal(resolveObjectURL(first.url), undefined);
+    const reopened = getUploadSource(image);
+    const next = ensurePhotoPreviewUrl(image);
+    tasks.shift()();
+    assert.equal(await pending, '');
+    assert.equal(ensurePhotoPreviewUrl(image), next);
+    tasks.shift()();
+    const preview = await next;
+    assert.equal(await ensurePhotoPreviewUrl(image), preview);
+    assert.equal(await reopened.preview.text(), '缩略图');
+    assert.ok(resolveObjectURL(preview));
+    assert.equal(closed, 2);
+    assert.equal(encoded, 1);
+    suspendPhotoPreviews();
+    assert.equal(await ensurePhotoPreviewUrl(image), '');
+    const resumed = getUploadSource(image);
+    const resumedUrl = await ensurePhotoPreviewUrl(image);
+    assert.notEqual(resumedUrl, preview);
+    assert.equal(resumed.preview, reopened.preview);
+    assert.ok(resolveObjectURL(resumedUrl));
+    assert.equal(encoded, 1);
+    suspendPhotoPreviews();
+    assert.equal(resolveObjectURL(resumedUrl), undefined);
+    assert.equal(getUploadSource({ ...image, data: new Uint8Array([3]) }).preview, undefined);
+    releasePhotoPreviews();
+    releasePhotoPreviews();
+    assert.equal(await ensurePhotoPreviewUrl(image), '');
+    for (const url of [preview, reopened.url, keep.url]) assert.equal(resolveObjectURL(url), undefined);
+    assert.deepEqual(image.data, new Uint8Array([1, 2]));
+});
+
+test('同一未保存草稿关闭后最多保留两兆字节缩略图，原件和超额预览不复用', () => {
+    const { getUploadSource, releasePhotoPreviews, suspendPhotoPreviews } = createUploadPreviews();
+    const images = ['a', 'b', 'c'].map(id => ({ kind: 'image', id, data: new Uint8Array([1]), mimeType: 'image/png' }));
+    const sources = images.map(getUploadSource);
+    for (const source of sources) source.preview = new Blob([new Uint8Array(1024 * 1024)]);
+    suspendPhotoPreviews();
+    const resumed = images.map(getUploadSource);
+    sources.forEach((source, index) => {
+        assert.equal(resolveObjectURL(source.url), undefined);
+        assert.notEqual(resumed[index].url, source.url);
+        assert.equal(resumed[index].preview, index < 2 ? source.preview : undefined);
+    });
+    releasePhotoPreviews();
+});
 
 test('编辑器解除忙碌后恢复可用操作，保留输入焦点和上层对话框焦点', t => {
     const previous = globalThis.document;
