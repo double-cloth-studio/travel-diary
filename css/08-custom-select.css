@@ -40,7 +40,6 @@
     text-align: left;
     cursor: pointer;
     outline: none;
-    transition: border-color var(--release-duration), box-shadow var(--release-duration);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -182,7 +181,6 @@
     -webkit-user-select: none;
     white-space: normal;
     overflow-wrap: anywhere;
-    transition: color 0.12s ease, background 0.12s ease;
 }
 
 .custom-select.is-multiple .custom-select-menu > [role="option"] {

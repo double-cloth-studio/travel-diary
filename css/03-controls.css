@@ -23,8 +23,8 @@
         0 2px var(--button-edge), 1px 4px 5px #43261626;
     font-weight: 700;
     cursor: pointer;
-    transition: transform var(--release-duration) var(--ease-settle),
-        box-shadow var(--release-duration), border-color var(--release-duration);
+    /* 描边和投影即时响应，只有实际按压才播放按程。 */
+    transition: transform var(--release-duration) var(--ease-settle);
 }
 
 .paper-page .paper-button,

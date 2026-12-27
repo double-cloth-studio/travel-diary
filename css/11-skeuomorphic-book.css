@@ -114,9 +114,6 @@
     -webkit-backface-visibility: hidden;
 }
 
-.book-transition-board > .book-transition-cover,
-.book-transition-mount .closed-book-clasp { transition: none; }
-
 .book-transition-back {
     transform: translateZ(calc(-1 * (var(--board-depth) + var(--sheet-block)))) rotateY(180deg);
     border-radius: 12px 0 0 16px;
@@ -771,7 +768,7 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
     font: inherit;
     text-align: left;
     cursor: pointer;
-    transition: background-color var(--release-duration), border-color var(--release-duration), translate var(--release-duration);
+    transition: translate var(--release-duration);
 }
 
 .preface-tool-command::after {
@@ -1009,7 +1006,6 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
 .year-bookmark:is(:active, [data-touch-press]) {
     border-color: #80512c;
     box-shadow: inset 0 2px 4px #381e1061, 0 1px #fff1cc;
-    transition-duration: var(--press-duration);
 }
 
 .ledger-controls .ledger-filter-trigger {
@@ -1197,7 +1193,7 @@ body[data-route="ledger"] .paper-page-left::-webkit-scrollbar-track-piece {
     transform: rotate(-1.8deg);
 }
 .entry-neighbors h2 { margin: 0 0 18px; font-size: 20px; font-weight: 500; color: #643925; }
-.entry-neighbor { display: grid; grid-template-columns: 64px minmax(0, 1fr) 18px; align-items: center; gap: 16px; width: 100%; min-height: 66px; padding: 14px 0; border: 0; border-top: 1px solid var(--line); color: var(--ink); background: transparent; text-align: left; font-family: inherit; cursor: pointer; transition: background-color var(--release-duration) ease-out; }
+.entry-neighbor { display: grid; grid-template-columns: 64px minmax(0, 1fr) 18px; align-items: center; gap: 16px; width: 100%; min-height: 66px; padding: 14px 0; border: 0; border-top: 1px solid var(--line); color: var(--ink); background: transparent; text-align: left; font-family: inherit; cursor: pointer; }
 .entry-neighbor:last-child { border-bottom: 1px solid var(--line); }
 .entry-neighbor span { font-size: 13px; color: var(--ink-soft); }
 .entry-neighbor strong { font-size: 19px; font-weight: 500; overflow-wrap: anywhere; }
@@ -1336,7 +1332,7 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
         grid-template-columns: 126px;
         gap: var(--tab-gap, 12px);
         pointer-events: none;
-        filter: drop-shadow(2px 3px 2px #180d0966) drop-shadow(4px 6px 5px #120a0738);
+        filter: drop-shadow(2px 4px 3px #180d0970);
     }
     .chapter-tab {
         --fold-x: 0px;
@@ -1366,8 +1362,6 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
         transform: translateX(0) rotate(.35deg);
         translate: var(--tab-seat, 0 0);
         transform-origin: var(--fold-x) center;
-        transition: scale 230ms var(--ease-settle), rotate 230ms var(--ease-settle),
-            filter var(--release-duration), color 180ms;
     }
     /* 书口只露出裁剪窗右侧的布面。夹缝向外多少，布面就向内退回多少，
        所以织纹、缝线和压印相对铆钉不滑动，也无需逐帧重绘裁剪多边形。 */
@@ -1411,7 +1405,6 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
     .chapter-tab-unturned {
         --fold-x: 26px;
         color: #ffefd4;
-        filter: saturate(.88);
     }
     .chapter-tab:nth-child(2) {
         --bookmark-cloth: #864534;
@@ -1476,18 +1469,15 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
         left: -2px;
         white-space: nowrap;
     }
-    @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-        .chapter-tab:hover {
-            scale: 1.018 1;
-            rotate: -.55deg;
-        }
-    }
     @media (hover: hover) and (pointer: fine) {
+        .chapter-tab:hover > span:last-child {
+            text-decoration: underline;
+            text-underline-offset: .2em;
+        }
         .chapter-tab-unturned:hover,
         .chapter-tab-unturned:focus-visible {
             --fold-x: 20px;
             color: #f4e7c8;
-            filter: brightness(1.02);
         }
     }
     .chapter-tab.chapter-tab-active,
@@ -1495,7 +1485,6 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
     .chapter-tab.chapter-tab-active:focus-visible {
         color: #fff7e2;
         text-shadow: 0 -1px #1b100b, 0 1px #fff8dc57;
-        filter: saturate(1.06);
         transform: translateX(0) rotate(.35deg);
     }
     .chapter-tab:nth-child(2).chapter-tab-active,
@@ -1781,7 +1770,6 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
             inset 0 -1px 1px #5a3f2440,
             0 2px 5px #180c0794;
         cursor: pointer;
-        transition: filter 160ms ease, transform 160ms ease, box-shadow 160ms ease;
     }
     .spine-avatar::before {
         content: "";
@@ -1794,8 +1782,7 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
     }
     @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
         .spine-avatar:hover {
-            filter: brightness(1.06);
-            transform: translateY(-1px);
+            border-color: var(--brass-glint);
             box-shadow: inset 0 0 0 1px #fff4cf, inset 0 1px #fff8dcb0, inset 0 -1px 1px #5a3f2440, 0 3px 7px #180c07a8;
         }
     }

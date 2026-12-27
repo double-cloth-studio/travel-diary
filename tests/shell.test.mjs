@@ -585,7 +585,8 @@ test('首页封面使用轻量过渡，日记详情与篇章导航仍进入整�
     assert.match(bookCoverJs, /frames\.leaf\.push\(\{ offset, transform: [^\n]+rotateY\(\$\{radians\(-angle\)\}\)/);
     assert.match(bookModelJs, /const goal = closing \? 0 : PI;/);
     assert.match(journalCss, /@media \(max-width: 760px\)[\s\S]*\.entry-book-index/);
-    assert.match(journalCss, /@media \(hover: none\) and \(pointer: coarse\)\s*\{[\s\S]*body\[data-route='cover'\] \.closed-book-cover:hover[\s\S]*body\[data-route='cover'\] \.closed-book-cover:is\(:active, \[data-touch-press\]\)/);
+    assert.match(journalCss, /@media \(prefers-reduced-motion: no-preference\)\s*\{\s*body\[data-route='cover'\] \.closed-book-cover:is\(:active, \[data-touch-press\]\) \.closed-book-clasp\s*\{\s*transform: translateY\(var\(--press-depth\)\)/);
+    assert.match(journalCss, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*body\[data-route='cover'\] \.closed-book-cover:is\(:active, \[data-touch-press\]\)\s*\{\s*outline:/);
     assert.match(journalCss, /\.closed-book-cover\s*\{[^}]*touch-action: pan-y pinch-zoom;[^}]*user-select: none;/);
     assert.match(journalCss, /\.brand-lockup\s*\{[^}]*touch-action: pan-y pinch-zoom;/);
     assert.match(indexHtml, /class="brand-lockup" href="#cover" draggable="false"/);
@@ -774,6 +775,25 @@ test('手机导航、页高与聚焦偏移共享安全区，短横屏的章节�
     assert.match(journalCss, /a:is\(\.location-chip, \.trip-stamp\)::after\s*\{[^}]*position: absolute;[^}]*inset: min\(0px, 50% - 22px\) 0;/);
 });
 
+test('悬停不搬动封面、相片或整行内容，纸张透视仅在翻页时启用', () => {
+    assert.doesNotMatch(journalCss, /^\s*\*:(?:hover|active)\s*[{,]/m);
+    assert.doesNotMatch(journalCss, /background-attachment:\s*fixed/);
+    assert.doesNotMatch(journalCss, /\.(?:journal-stage|notebook|page-spread)\s*\{[^}]*perspective:\s*\d/);
+    assert.match(journalCss, /\.page-spread:is\(\.turn-back, \.turn-forward\)\s*\{[^}]*perspective: 2600px;/);
+    assert.match(journalCss, /\.book-turn-projection\s*\{[^}]*perspective: inherit/);
+    for (const selector of ['closed-book-cover', 'ledger-entry', 'archive-latest-entry', 'overview-insight', 'photo-sleeve-button']) {
+        const rules = [...journalCss.matchAll(new RegExp('\\.' + selector + '(?::not\\(:disabled\\))?:hover\\s*\\{([^}]+)\\}', 'g'))];
+        for (const [, body] of rules) {
+            assert.doesNotMatch(body, /(?:transform|translate|rotate|scale|filter):\s*(?!none;)\S|z-index:/, selector);
+        }
+    }
+    assert.match(journalCss, /\.photo-sleeve-button:not\(:disabled\):hover\s*\{[^}]*border-color:[^}]*box-shadow:/);
+    assert.match(journalCss, /\.ledger-entry:hover\s*\{[^}]*background-color:/);
+    assert.match(journalCss, /@media \(hover: hover\) and \(pointer: fine\)\s*\{\s*body\[data-route='cover'\] \.closed-book-cover:hover \.closed-book-clasp i\s*\{\s*outline:/);
+    assert.equal(journalCss.match(/\.closed-book-cover:hover/g)?.length, 1);
+    assert.match(journalCss, /\.year-bookmark:where\(:not\(\.year-bookmark-active\)\):hover\s*\{[^}]*border-color:/);
+});
+
 test('桌面章节书签按已翻开和未翻开状态分处书页前后', () => {
     assert.match(journalCss, /\.chapter-tab-unturned\s*\{[^}]*--fold-x:\s*26px;/);
     assert.match(journalCss, /\.chapter-contact\s*\{[^}]*overflow:\s*hidden;[^}]*translate:\s*var\(--fold-x\);/);
@@ -887,7 +907,9 @@ test('扉页头像不显示操作提示小字，章节入口使用实体书签�
     assert.match(journalCss, /\.chapter-tab:focus-visible > span:last-child\s*\{[^}]*outline: 2px solid/);
     assert.match(journalCss, /\.chapter-tab-active:focus-visible > span:last-child \{ outline-color: #3f260f; \}/);
     assert.match(journalCss, /@media \(forced-colors: active\)[^{]*\{[^}]*\.chapter-tab\[aria-current="page"\][^{]*\{[^}]*text-decoration: underline/);
-    assert.match(journalCss, /transform-origin: var\(--fold-x\) center;\s*transition: scale 230ms var\(--ease-settle\), rotate 230ms var\(--ease-settle\),\s*filter var\(--release-duration\), color 180ms;/);
+    assert.match(journalCss, /\.chapter-tab\s*\{[^}]*transform-origin: var\(--fold-x\) center;/);
+    assert.doesNotMatch(journalCss, /\.chapter-tab(?:-unturned)?:hover[^{]*\{[^}]*(?:scale|rotate|filter|transform):/);
+    assert.match(journalCss, /\.chapter-tab:hover > span:last-child\s*\{[^}]*text-decoration: underline;/);
     assert.match(journalCss, /\.chapter-contact,\s*\.chapter-cloth\s*\{ transition: translate 220ms var\(--ease-settle\); \}/);
     assert.match(journalCss, /\.chapter-tab-moving,\s*\.chapter-tab-moving \.chapter-contact,\s*\.chapter-tab-moving \.chapter-cloth,\s*\.chapter-tab-moving \.chapter-icon \{ transition: none; \}/);
     assert.doesNotMatch(journalCss, /\.chapter-tab:hover\s*\{[^}]*translateX\(/);

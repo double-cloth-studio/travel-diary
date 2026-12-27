@@ -297,7 +297,6 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     box-shadow: inset 0 1px #fff, 0 1px #e5d5b6, 0 2px #ba9e75,
         1px 3px 3px #4e321737, 2px 6px 8px #5737201c;
     transform: rotate(-.55deg);
-    transition: transform var(--switch-duration) var(--ease-settle);
 }
 
 .photo-sleeve-button[hidden] { display: none; }
@@ -310,10 +309,10 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 .photo-sleeve-button:is([data-media-index$="2"], [data-media-index$="6"]):not([data-album-index]),
 .photo-sleeve-button:is([data-album-index$="2"], [data-album-index$="6"]) { transform: rotate(.12deg); }
 
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+/* 相纸保持摆放角度和命中边界。改变整张照片的层级会使相邻的离屏行也升为合成层。 */
+@media (hover: hover) and (pointer: fine) {
     .photo-sleeve-button:not(:disabled):hover {
-        z-index: 1;
-        transform: translateY(-2px) rotate(0deg);
+        border-color: var(--metal-edge);
         box-shadow: inset 0 1px #fff, 0 1px #d3bd96, var(--shadow-lift);
     }
 }
@@ -321,7 +320,6 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 .photo-sleeve-button:enabled:is(:active, [data-touch-press]) {
     border-color: #835733;
     box-shadow: inset 0 1px 3px #54321536, 0 1px 2px #4e32174a;
-    transition-duration: var(--press-duration);
 }
 
 .photo-sleeve-button:focus-visible {
@@ -353,7 +351,6 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 /* 卷动中的虚拟行不另起淡入动画，首屏少量相片在解码后短暂显影。 */
 @media (prefers-reduced-motion: no-preference) {
     .photo-sleeve-preview .is-media-ready > img { animation: photo-develop 160ms ease-out; }
-    .photo-sleeve-button:enabled:is(:active, [data-touch-press]) { transform: translateY(1px); }
 }
 
 @keyframes photo-develop {

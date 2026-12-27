@@ -20,7 +20,6 @@
     gap: clamp(8px, 1.2vw, 16px);
     padding: 16px 0;
     color: var(--ink);
-    transition: color 160ms ease-out, background-color 160ms ease-out;
 }
 
 .archive-media-link h2 {
@@ -310,7 +309,6 @@
     background: linear-gradient(100deg, #c495532e, #fff7df70 24%, #fff8e324);
     box-shadow: inset 0 1px #fffdf26e, 0 1px #fff7e878;
     overflow-wrap: anywhere;
-    transition: background-color var(--release-duration), border-color var(--release-duration);
 }
 
 .luggage-tag::before {

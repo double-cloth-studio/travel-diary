@@ -66,21 +66,20 @@
     scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
-*:hover {
-    scrollbar-color: var(--scrollbar-thumb-hover) var(--scrollbar-track);
-}
-
-*:active {
-    scrollbar-color: var(--scrollbar-thumb-active) var(--scrollbar-track);
-}
-
-/* Chromium 和 Safari 使用伪元素，避免标准属性覆盖滑块的交互状态。 */
+/* 只给滚动容器响应指针。Chromium 使用下方滑块自身的状态，
+   指针经过正文和媒体时无需让祖先与后代重新匹配通用悬停规则。 */
 @supports selector(::-webkit-scrollbar) {
-    *,
-    *:hover,
-    *:active {
+    * {
         scrollbar-width: auto;
         scrollbar-color: auto;
+    }
+}
+@supports not selector(::-webkit-scrollbar) {
+    :where(.paper-page, .year-bookmarks, .entry-sheet, textarea):hover {
+        scrollbar-color: var(--scrollbar-thumb-hover) var(--scrollbar-track);
+    }
+    :where(.paper-page, .year-bookmarks, .entry-sheet, textarea):active {
+        scrollbar-color: var(--scrollbar-thumb-active) var(--scrollbar-track);
     }
 }
 
@@ -133,9 +132,7 @@
         --leather-grain: none;
     }
     :focus-visible { outline-color: Highlight; }
-    *,
-    *:hover,
-    *:active { scrollbar-color: auto; }
+    * { scrollbar-color: auto !important; }
     *::-webkit-scrollbar-thumb,
     *::-webkit-scrollbar-thumb:hover,
     *::-webkit-scrollbar-thumb:active { background-color: ButtonText; }
@@ -173,7 +170,6 @@ body {
     overflow-y: auto;
     color: var(--ink);
     background: var(--desk);
-    background-attachment: fixed;
 }
 
 button,

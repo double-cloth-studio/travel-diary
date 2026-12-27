@@ -327,13 +327,16 @@
     gap: 0;
     height: 100%;
     min-height: 0;
-    perspective: 2600px;
-    perspective-origin: 50% 42%;
     isolation: isolate;
 }
 
 /* 翻页只在书芯内部叠加；桌面端章节书签会按页序分别落在纸页前后。 */
-.page-spread:is(.turn-back, .turn-forward) { z-index: 10; }
+/* 透视只传给翻页投影。阅读态的整本书、照片和滚动区留在平面上。 */
+.page-spread:is(.turn-back, .turn-forward) {
+    z-index: 10;
+    perspective: 2600px;
+    perspective-origin: 50% 42%;
+}
 .page-spread:is(.turn-back, .turn-forward) > .paper-page:not(.book-page-copy) { z-index: 0; pointer-events: none; }
 
 .page-spread:is(.turn-back, .turn-forward)::before,
@@ -389,9 +392,8 @@
         grid-template-rows: minmax(0, 1fr);
         place-items: center;
         height: calc(100dvh - 56px);
-        perspective: 2400px;
     }
-    .notebook { perspective: 2400px; }
+    .notebook { isolation: isolate; }
     .page-spread {
         --book-left-radius: 5px 36px 28px 7px / 4px 12px 10px 6px;
         --book-right-radius: 36px 5px 7px 28px / 12px 4px 6px 10px;

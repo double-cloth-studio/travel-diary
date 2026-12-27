@@ -240,8 +240,7 @@
     box-shadow: inset 0 1px #fffaf0, 0 2px #b3986c, var(--shadow-contact);
     font: 14px/1.35 var(--font-serif);
     cursor: pointer;
-    transition: transform var(--release-duration) var(--ease-settle), box-shadow var(--release-duration),
-        border-color var(--release-duration), color var(--release-duration);
+    transition: transform var(--release-duration) var(--ease-settle);
 }
 
 .index-segment::before,
@@ -344,7 +343,6 @@
     font-family: var(--font-code);
     font-size: 12px;
     cursor: pointer;
-    transition: border-color var(--release-duration), color var(--release-duration), box-shadow var(--release-duration);
 }
 
 .timeline-list,
@@ -429,7 +427,6 @@
     border-bottom: 1px solid var(--line);
     color: var(--ink);
     cursor: pointer;
-    transition: background-color var(--release-duration), transform var(--release-duration) var(--ease-settle);
 }
 
 /* 回形针在 SVG 的 (6, 12) 处绕过卡纸上沿，两段同源。定位基准为日期牌，与行高无关。 */
@@ -452,7 +449,6 @@
     pointer-events: none;
     transform-origin: 20% 22.2222%;
     transform: translate(-20%, -22.2222%) rotate(13deg);
-    transition: opacity var(--release-duration);
 }
 
 .record-paperclip-back {
@@ -489,10 +485,9 @@
 @media (hover: hover) and (pointer: fine) {
     .ledger-view-option:hover { color: var(--ink); }
     .ledger-entry:hover .record-paperclip { opacity: 1; }
-    .ledger-entry:hover { background-color: #fff9e777; }
-
-    @media (prefers-reduced-motion: no-preference) {
-        .ledger-entry:hover { transform: translateX(1.5px); }
+    .ledger-entry:hover {
+        background-color: #fff9e777;
+        box-shadow: inset 2px 0 #99603891;
     }
 }
 
@@ -873,7 +868,6 @@
     background:
         linear-gradient(180deg, rgba(255, 250, 229, 0.38), transparent),
         rgba(255, 246, 222, 0.42);
-    transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
 }
 
 .overview-insight span,

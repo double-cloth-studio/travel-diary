@@ -256,7 +256,6 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, pr
     const turningPage = backwards ? refs.leftPage : refs.rightPage;
     const restingPage = backwards ? refs.rightPage : refs.leftPage;
     const { width, height } = turningPage.getBoundingClientRect();
-    const perspective = held ? parseFloat(getComputedStyle(refs.spread).perspective) || Infinity : Infinity;
     const dimensions = getCurlDimensions(width, height);
     const pageInert = [refs.leftPage.inert, refs.rightPage.inert];
     const frontClips = [], backClips = [];
@@ -290,6 +289,7 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, pr
     restoreYearBookmarks(front, previousYearScroll);
     restoreYearBookmarks(resting, previousYearScroll);
     refs.spread.classList.add(backwards ? 'turn-back' : 'turn-forward');
+    const perspective = held ? parseFloat(getComputedStyle(refs.spread).perspective) || Infinity : Infinity;
     const count = stripCount(width);
     const mounts = [], strips = [], edges = [];
     const fadeRest = handoff(.9, .96);

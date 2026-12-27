@@ -162,6 +162,7 @@
     /* 主纸面只绘制一个视口，长目录、正文和媒体网格共享衬底。 */
     body[data-route]:not([data-route="cover"]) {
         --mobile-paper-backdrop: 1;
+        background: var(--paper-stock);
     }
     body:is([data-route="archive"], [data-route="preface"])::after {
         --page-art: url("../assets/images/pages/left-page-profile-travel-diary.webp");

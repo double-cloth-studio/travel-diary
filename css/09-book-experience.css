@@ -94,7 +94,6 @@
     user-select: none;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
-    transition: transform 220ms var(--ease-settle);
 }
 
 .closed-book-cover::before {
@@ -276,7 +275,6 @@
     box-shadow: inset 1px 1px 1px #ffc58473, inset 0 -2px #1c0c0780, 0 2px #381c10,
         1px 4px 3px #190b06a6, 3px 7px 9px #1c0a065c;
     transform-origin: right center;
-    transition: transform var(--release-duration) var(--ease-settle);
 }
 
 .closed-book-clasp::before {
@@ -355,27 +353,16 @@
 .closed-book-corner-top::after { top: 15%; }
 .closed-book-corner-bottom::after { bottom: 15%; }
 
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-    body[data-route='cover'] .closed-book-cover:hover {
-        transform: translateY(-2px) rotateY(-1.4deg);
-    }
-    body[data-route='cover'] .closed-book-cover:hover .closed-book-clasp {
-        transform: translateX(1.5px) rotate(1.2deg);
-    }
-    body[data-route='cover'] .closed-book-cover:is(:active, [data-touch-press]) {
-        transform: translateY(1px) rotateY(-.3deg);
-        transition-duration: var(--press-duration);
-    }
-    body[data-route='cover'] .closed-book-cover:is(:active, [data-touch-press]) .closed-book-clasp {
-        transform: translateY(1px);
+/* 整个封面只有一个命中区。高光落在扣头上，悬停时不用拆出带纹理的皮带层。 */
+@media (hover: hover) and (pointer: fine) {
+    body[data-route='cover'] .closed-book-cover:hover .closed-book-clasp i {
+        outline: 1px solid var(--brass-glint);
     }
 }
 
-@media (hover: none) and (pointer: coarse) {
-    body[data-route='cover'] .closed-book-cover:hover { transform: none; }
-    body[data-route='cover'] .closed-book-cover:is(:active, [data-touch-press]) {
-        transform: translateY(1.5px);
-        transition-duration: var(--press-duration);
+@media (prefers-reduced-motion: no-preference) {
+    body[data-route='cover'] .closed-book-cover:is(:active, [data-touch-press]) .closed-book-clasp {
+        transform: translateY(var(--press-depth));
     }
 }
 
@@ -388,9 +375,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .closed-book-cover, .closed-book-clasp { transition: none; }
     body[data-route='cover'] .closed-book-cover:is(:active, [data-touch-press]) {
-        transform: none;
         outline: 2px solid var(--brass-100);
     }
 }
