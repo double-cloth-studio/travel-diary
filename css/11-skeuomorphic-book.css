@@ -86,6 +86,9 @@
 /* 只有外部镜头负责透视，静止副本不再建立第二个三维上下文。 */
 .notebook.book-transition-book,
 .book-transition-book .page-spread { perspective: none; }
+/* 包角和相框先随纸面绘制。独立裁片在侧立时会被 Chromium 反投影成数千像素的遮罩。 */
+.book-transition-book .book-corner-hardware { z-index: auto; }
+.book-transition-book .preface-portrait-fallback { contain: paint; }
 .book-transition-window, .book-transition-back { will-change: transform; }
 .book-transition-leaf,
 .book-transition-board { inset: 0; }
@@ -244,6 +247,9 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
     left: calc(100% + var(--strap-seat));
     height: var(--strap-band);
     transform-origin: left center;
+}
+.book-transition-mount::before,
+.book-transition-strap-surface {
     background: var(--leather-grain), #60311c;
     box-shadow: inset 0 2px #ffbf7c40, inset 0 -2px #180a06a6, 0 5px 5px #1e0a03a1;
     border-block: 1px solid #351709;
@@ -272,14 +278,16 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
 body[data-route="cover"] .book-transition-mount::after,
 .book-transition-scene:not(.book-transition-moving, .book-transition-unfastening) .book-transition-mount::after { visibility: hidden; }
 
-/* 铆接端收窄，以便转向时整个皮边都落在书壳之外。折缝处仍与扣头等宽。 */
-.book-transition-stem {
+/* 短带绕轴转动，裁片在自身平面内收窄铆接端，避免对侧立的旋转层做多边形裁切。 */
+.book-transition-strap-surface {
+    position: absolute;
+    inset: 0;
     clip-path: polygon(0 25%, 100% 0, 100% 100%, 0 75%);
     background:
         linear-gradient(100deg, #26100788, transparent 39%, #19090659),
         var(--leather-grain), #754732;
 }
-.book-transition-stem::before {
+.book-transition-strap-surface::before {
     content: "";
     position: absolute;
     right: -1px;
@@ -290,7 +298,7 @@ body[data-route="cover"] .book-transition-mount::after,
     background: linear-gradient(90deg, #371a0c, #955e35 43%, #48220d 82%);
     box-shadow: -1px 0 #240f0888, 1px 0 #eaba7f63;
 }
-.book-transition-stem::after {
+.book-transition-strap-surface::after {
     content: "";
     position: absolute;
     inset: 7% 0;

@@ -33,6 +33,7 @@ function strapTransform(latch, flap, scale) {
 function fastener(clasp) {
     const mount = layer('mount');
     const stem = layer('stem');
+    stem.append(layer('strap-surface'));
     mount.append(stem);
     if (clasp) {
         clasp.append(layer('strap-back'), layer('strap-edge'));

@@ -101,6 +101,11 @@ test('桌面材质只有一个来源，四个包角仅改变裁片，铆钉受�
     assert.match(journalCss, /\.book-transition-backdrop\s*\{[^}]*background: var\(--desk\);/);
     assert.doesNotMatch(journalCss, /body\s*\{[^}]*background-blend-mode:\s*screen,\s*multiply/);
     assert.match(journalCss, /\.book-corner-hardware::after\s*\{[^}]*background: var\(--brass-rivet\);/);
+    assert.match(journalCss, /\.book-transition-book \.book-corner-hardware\s*\{\s*z-index: auto;/);
+    assert.match(journalCss, /\.book-transition-book \.preface-portrait-fallback\s*\{\s*contain: paint;/);
+    assert.match(bookCoverJs, /stem\.append\(layer\('strap-surface'\)\)/);
+    assert.doesNotMatch(journalCss, /\.book-transition-stem\s*\{[^}]*clip-path:/);
+    assert.match(journalCss, /\.book-transition-strap-surface\s*\{[^}]*inset: 0;[^}]*clip-path: polygon\(0 25%, 100% 0, 100% 100%, 0 75%\);/);
     for (const edge of ['top-left', 'top-right', 'bottom-left', 'bottom-right']) {
         const rules = [...journalCss.matchAll(new RegExp('\\.book-corner-' + edge + '\\s*\\{([^}]+)\\}', 'g'))];
         assert.equal(rules.length, 1);
