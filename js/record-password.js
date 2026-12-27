@@ -64,6 +64,7 @@ export function createPasswordGate(onVerified, options = {}) {
     let mode = 'login';
     let probing = false;
     let verifying = false;
+    let attempt;
     let trigger;
     let pendingContext;
     const status = message => { dialog.querySelector('[data-password-status]').textContent = message; };
@@ -105,15 +106,20 @@ export function createPasswordGate(onVerified, options = {}) {
         else document.querySelector('[data-action="add-record"]')?.focus();
     }
 
-    function close() {
-        if (verifying) return;
-        const cancelledContext = pendingContext;
+    function dismiss() {
+        const context = pendingContext;
         dialog.close();
         reset();
         firstPassword = '';
         mode = 'login';
         updatePrompt();
         pendingContext = undefined;
+        return context;
+    }
+
+    function close() {
+        if (verifying) return;
+        const cancelledContext = dismiss();
         restoreTriggerFocus();
         options.onCancel?.(cancelledContext);
     }
@@ -121,11 +127,23 @@ export function createPasswordGate(onVerified, options = {}) {
     function showError(message) {
         reset(message || '密码不正确，请重新输入。');
         dialog.classList.remove('record-password-error');
-        requestAnimationFrame(() => dialog.classList.add('record-password-error'));
+        const { signal } = attempt;
+        requestAnimationFrame(() => {
+            if (dialog.open && !signal.aborted) dialog.classList.add('record-password-error');
+        });
+    }
+
+    async function proceed(signal, capability, verifiedContext, password) {
+        if (signal.aborted) return;
+        try { await onVerified(capability, verifiedContext, password); }
+        catch (error) {
+            if (!signal.aborted) void showFeedback(error?.message || copy.actionError, { label: '访问验证', title: '操作未完成' });
+        }
     }
 
     async function verify() {
-        if (verifying || enteredPassword.length !== PASSWORD_LENGTH) return;
+        if (verifying || !attempt || enteredPassword.length !== PASSWORD_LENGTH) return;
+        const { signal } = attempt;
         const password = enteredPassword;
         if (mode === 'setup-first') {
             firstPassword = password;
@@ -153,11 +171,10 @@ export function createPasswordGate(onVerified, options = {}) {
                     ? await options.verifyPassword(password, pendingContext)
                     : await authenticateWriter(password));
         } catch (error) {
+            if (signal.aborted) return;
             const feedback = authConfigurationFeedback(error);
             if (feedback) {
-                dialog.close();
-                reset();
-                pendingContext = undefined;
+                dismiss();
                 restoreTriggerFocus();
                 void showFeedback(feedback.message, feedback);
                 return;
@@ -170,23 +187,18 @@ export function createPasswordGate(onVerified, options = {}) {
             showError(error?.message || '访问密码验证失败。');
             return;
         } finally {
-            verifying = false;
-            setControlsDisabled(false);
-            if (dialog.open) dialog.querySelector('[data-password-key]')?.focus();
+            if (!signal.aborted) {
+                verifying = false;
+                setControlsDisabled(false);
+                if (dialog.open) dialog.querySelector('[data-password-key]')?.focus();
+            }
         }
-        dialog.close();
-        reset();
-        firstPassword = '';
-        mode = 'login';
-        updatePrompt();
-        const verifiedContext = pendingContext;
-        pendingContext = undefined;
+        if (signal.aborted) return;
+        const verifiedContext = dismiss();
         restoreTriggerFocus();
-        try {
-            await onVerified(capability, verifiedContext, password);
-        } catch (error) {
-            void showFeedback(error?.message || copy.actionError, { label: '访问验证', title: '操作未完成' });
-        }
+        probing = true;
+        try { await proceed(signal, capability, verifiedContext, password); }
+        finally { if (!signal.aborted) probing = false; }
     }
 
     function enterDigit(digit) {
@@ -233,24 +245,26 @@ export function createPasswordGate(onVerified, options = {}) {
         event.stopPropagation();
     });
 
-    return async context => {
+    async function open(context) {
         if (dialog.open || probing || verifying) return;
+        attempt = new AbortController();
+        const { signal } = attempt;
         trigger = document.activeElement;
         probing = true;
         let setupRequired = false;
         try {
             if (typeof options.beforePrompt === 'function' && !await options.beforePrompt(context)) return;
+            if (signal.aborted) return;
             if (!options.verifyPassword) {
-                const capability = await probeWriterService();
+                const capability = await probeWriterService(undefined, signal);
+                if (signal.aborted) return;
                 if (capability.authenticated && capability.token) {
-                    try { await onVerified(capability, context); }
-                    catch (error) {
-                        void showFeedback(error?.message || copy.actionError, { label: '访问验证', title: '操作未完成' });
-                    }
+                    await proceed(signal, capability, context);
                     return;
                 }
             }
         } catch (error) {
+            if (signal.aborted) return;
             if (error?.code === 'AUTH_SETUP_REQUIRED') {
                 setupRequired = true;
             } else {
@@ -263,7 +277,7 @@ export function createPasswordGate(onVerified, options = {}) {
                 return;
             }
         } finally {
-            probing = false;
+            if (!signal.aborted) probing = false;
         }
         // 多个入口各自保留验证上下文，只有需要输入密码时才装入键盘。
         if (!dialog.isConnected) {
@@ -277,7 +291,22 @@ export function createPasswordGate(onVerified, options = {}) {
         reset();
         dialog.showModal();
         dialog.querySelector('[data-password-key]')?.focus();
+    }
+
+    // 历史导航本身已经给出新目标。关闭旧键盘时不执行手动取消的路由跳转，也不抢焦点。
+    // 已发出的登录或设密只丢弃结果，永远不自动重发。
+    open.suspend = () => {
+        if (!attempt) return;
+        attempt.abort();
+        attempt = null;
+        probing = verifying = false;
+        if (dialog.open) {
+            dismiss();
+            setControlsDisabled(false);
+        }
+        trigger = null;
     };
+    return open;
 }
 
 export function createPasswordChangeDialog(onChanged) {

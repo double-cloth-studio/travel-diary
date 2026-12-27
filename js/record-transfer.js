@@ -62,6 +62,7 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
     let importProgress;
     let deleteRecords = new Map();
     let pendingDelete;
+    let pendingList;
     let selectionSuspended = false;
     let returnFocus;
     let listScrollTop = 0;
@@ -398,10 +399,15 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
             return;
         }
         trigger = document.activeElement;
-        const response = await fetch(new URL('data/travel_data.json', window.location.href), { cache: 'no-store', signal: AbortSignal.timeout(20000) });
+        pendingList = new AbortController();
+        const { signal } = pendingList;
+        const response = await fetch(new URL('data/travel_data.json', window.location.href), {
+            cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(20000)])
+        });
         const current = await response.json();
+        if (signal.aborted || !isDeleteActive()) return;
+        pendingList = null;
         if (!response.ok || !Array.isArray(current)) throw new Error('无法读取日记列表，请刷新后重试。');
-        if (!isDeleteActive()) return;
         deleteRecords = new Map(current.map(record => [record.desc_md, record]));
         const titles = new Map(getRecords().map(record => [record.desc_md, record.descTitle]));
         comparisons = new Map();
@@ -418,6 +424,11 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
     }
 
     function suspendSelection(expectedMode) {
+        if (expectedMode === 'delete') {
+            authorizeDelete.suspend();
+            pendingList?.abort();
+            pendingList = null;
+        } else authorizeExport.suspend();
         if (mode !== expectedMode || !dialog.open) return;
         pendingDelete?.abort();
         selectionSuspended = true;

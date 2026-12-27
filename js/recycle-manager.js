@@ -52,6 +52,7 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
     let grouping = { groups: [], recordsByItem: new Map() };
     let busy = false;
     let pendingAction;
+    let pendingRead;
     const search = bindManagementSearch(dialog, {
         clearButton: '[data-recycle-reset]', busy: () => busy, update: () => { if (report) render(); }
     });
@@ -477,7 +478,9 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
             if (isCurrent()) { syncPreview(item.id); syncControls(); }
         });
     }
-    async function request(payload, signal) {
+    async function request(payload) {
+        if (!payload) pendingRead = new AbortController();
+        const { signal } = payload ? pendingAction : pendingRead;
         busy = true;
         selected.clear();
         partSelections.clear();
@@ -489,7 +492,8 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
             // 等待已发送的只读预览结束，再执行写入或刷新。
             await previewQueue;
             const capability = await detectWriterCapability(undefined, signal);
-            if (payload && (signal.aborted || !dialog.open || !isActive())) {
+            if (signal.aborted) return;
+            if (payload && (!dialog.open || !isActive())) {
                 notice('操作已取消，未提交回收站更改。');
                 return;
             }
@@ -503,13 +507,15 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
             if (payload?.action === 'clear' && !clearSupported) throw new Error('服务尚未更新，请重启日记服务后再清空回收站。');
             // 过了这条边界就只接收原请求的回执，不再把离开页面解释成撤销。
             pendingAction = null;
+            const timeout = AbortSignal.timeout(120000);
             const response = await fetch(new URL('api/travel-data?mode=recycle-bin', window.location.href), {
-                credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(120000),
+                credentials: 'same-origin', cache: 'no-store', signal: payload ? timeout : AbortSignal.any([signal, timeout]),
                 ...(payload ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Travel-Token': capability.token }, body: JSON.stringify({ ...payload, revision: report.revision }) } : {})
             });
             let result;
             try { result = await response.json(); }
             catch { throw new Error('回收站返回了无法识别的结果，请刷新后重试。'); }
+            if (signal.aborted) return;
             if (!response.ok || !Array.isArray(result.items)) throw new Error(result.error || '无法读取回收站，请刷新后重试。');
             report = result;
             grouping = groupRecycleItems(report.items, report.currentRecords);
@@ -521,7 +527,8 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
                 catch { error('内容已恢复，页面刷新失败，请手动刷新。'); }
             }
         } catch (failure) {
-            if (signal?.aborted) {
+            if (signal.aborted) {
+                if (!payload) return;
                 notice('操作已取消，未提交回收站更改。');
                 return;
             }
@@ -530,12 +537,15 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
             error(failure.name === 'TimeoutError' ? '读取回收站超时，请刷新后重试。' : failure instanceof TypeError ? '无法连接日记服务，请检查网络后刷新回收站。' : failure.message);
             notice('操作未完成。刷新回收站后可继续操作。');
         } finally {
-            busy = false;
-            syncControls();
-            // 加载时全部控件暂时禁用，浏览器会把焦点退回页面。保留用户主动移到的焦点。
-            const lostFocus = document.activeElement === document.body || document.activeElement === dialog;
-            if (dialog.open && (payload || stale || lostFocus)) {
-                dialog.querySelector(payload || stale ? '[data-recycle-refresh]' : '[data-recycle-close]').focus({ preventScroll: true });
+            // 旧的读取可能在下一次打开后才结束，不能解除新请求的禁用状态或抢焦点。
+            if (payload || !signal.aborted) {
+                pendingRead = null;
+                busy = false;
+                syncControls();
+                const lostFocus = document.activeElement === document.body || document.activeElement === dialog;
+                if (dialog.open && (payload || stale || lostFocus)) {
+                    dialog.querySelector(payload || stale ? '[data-recycle-refresh]' : '[data-recycle-close]').focus({ preventScroll: true });
+                }
             }
         }
     }
@@ -588,7 +598,7 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
         busy = true;
         syncControls();
         try {
-            if (await confirmFeedback(message, { ...options, signal }) && !signal.aborted) await request(payload, signal);
+            if (await confirmFeedback(message, { ...options, signal }) && !signal.aborted) await request(payload);
         } finally {
             pendingAction = null;
             busy = false;
@@ -659,8 +669,10 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
     });
     // 跳转阅读时保留当前纸面的内容与位置，返回后重新验证会话再继续。
     function suspend() {
+        authorizeOpen.suspend();
         if (!dialog.open) return;
         pendingAction?.abort();
+        pendingRead?.abort();
         suspended = true;
         scrollPosition = { paper: dialog.scrollTop, list: dialog.querySelector('[data-recycle-list]').scrollTop };
         dialog.close();
@@ -673,8 +685,10 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
             returnFocus?.focus({ preventScroll: true });
             dialog.scrollTop = scrollPosition.paper;
             dialog.querySelector('[data-recycle-list]').scrollTop = scrollPosition.list;
+            if (pendingRead?.signal.aborted) await request();
             return;
         }
+        suspended = false;
         trigger = document.activeElement;
         report = undefined;
         selected.clear();

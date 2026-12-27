@@ -373,7 +373,7 @@ test('编辑器必须先通过 Node 服务口令验证，无效响应不能放�
     assert.match(appJs, /const requestCreateAuthorization = createPasswordGate\([\s\S]*?capability => openCreateEditor\(null, capability, true\)/);
     assert.doesNotMatch(appJs, /onStatic:/);
     assert.match(appJs, /openRecordEditor = requestCreateAuthorization;/);
-    assert.match(recordPasswordJs, /await probeWriterService\(\)/);
+    assert.match(recordPasswordJs, /await probeWriterService\(undefined, signal\);\s*if \(signal\.aborted\) return;\s*if \(capability\.authenticated && capability\.token\)/);
     assert.doesNotMatch(recordPasswordJs, /STATIC_READONLY/);
     assert.match(recordPasswordJs, /mode = setupRequired \? 'setup-first' : 'login'/);
     assert.match(recordPasswordJs, /title: '再次输入密码'/);

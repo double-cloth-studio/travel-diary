@@ -325,3 +325,47 @@ test('确认弹窗只随本轮操作取消，迟到的关闭事件不能终止�
     dialog.events.cancel({ preventDefault() {} });
     assert.equal(await retry, false);
 });
+
+test('管理页离开后忽略旧的权限和键盘验证，返回同页只允许最新上下文继续', async t => {
+    const nodes = installDialogEnvironment(t);
+    const pending = [];
+    globalThis.fetch = (_url, options) => new Promise(resolve => {
+        pending.push({ signal: options.signal, finish(authenticated = true) {
+            resolve(Response.json({ service: 'travel-diary-writer-v1', authenticated, token: authenticated ? 'fixture' : undefined }));
+        } });
+    });
+    const calls = [];
+    const open = createPasswordGate((_capability, context) => calls.push(context), {
+        onCancel: () => calls.push('手动取消')
+    });
+    const dialog = nodes.at(-1);
+    const old = open('先前入口');
+    open.suspend();
+    assert.equal(pending[0].signal.aborted, true);
+    const next = open('已重新进入');
+    pending[0].finish();
+    await old;
+    await open('重复点击');
+    assert.equal(pending.length, 2, '迟到的响应不能解开新一轮验证锁');
+    assert.deepEqual(calls, []);
+    pending[1].finish(false);
+    await next;
+    assert.equal(dialog.open, true);
+    await enterPassword(dialog);
+    assert.equal(pending.length, 3);
+    open.suspend();
+    assert.equal(dialog.open, false);
+    assert.equal(dialog.querySelector('[data-password-status]').textContent, '');
+    const reentered = open('当前入口');
+    pending[3].finish(false);
+    await reentered;
+    pending[2].finish();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(dialog.open, true, '已离开的验证不能关闭新键盘');
+    assert.deepEqual(calls, []);
+    await enterPassword(dialog);
+    pending[4].finish();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(calls, ['当前入口']);
+    assert.equal(dialog.open, false);
+});

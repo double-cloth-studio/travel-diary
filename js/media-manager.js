@@ -38,6 +38,7 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
     let trigger;
     let busy = false;
     let pendingAction;
+    let pendingRead;
     const search = bindManagementSearch(dialog, {
         clearButton: '[data-media-reset]', busy: () => busy, update: searchMedia
     });
@@ -227,27 +228,33 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
     }
 
     async function request(payload) {
-        pendingAction = payload ? new AbortController() : null;
-        const signal = pendingAction?.signal;
+        if (payload) pendingAction = new AbortController();
+        else pendingRead = new AbortController();
+        const { signal } = payload ? pendingAction : pendingRead;
         busy = true;
         error('');
         syncControls();
         dialog.querySelector('[data-media-summary]').textContent = payload ? '正在处理媒体文件…' : '正在检查媒体文件和引用…';
         try {
-            capability = await detectWriterCapability(undefined, signal);
-            if (payload && (signal.aborted || !dialog.open || !isActive())) {
+            const checked = await detectWriterCapability(undefined, signal);
+            if (signal.aborted) return;
+            capability = checked;
+            if (payload && (!dialog.open || !isActive())) {
                 dialog.querySelector('[data-media-summary]').textContent = '操作已取消，未提交媒体更改。';
                 return;
             }
             if (!capability.recordManagement) throw new Error('请重启服务器后再使用媒体整理。');
             if (payload?.action === 'remove-missing' && !capability.mediaReferenceRemoval) throw new Error('请重启日记服务后再删除缺失文件的引用。');
             pendingAction = null;
+            const timeout = AbortSignal.timeout(120000);
             const response = await fetch(new URL('api/travel-data?mode=media-health', window.location.href), {
-                credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(120000), ...(payload ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Travel-Token': capability.token }, body: JSON.stringify({ ...payload, revision: report.revision }) } : {})
+                credentials: 'same-origin', cache: 'no-store', signal: payload ? timeout : AbortSignal.any([signal, timeout]),
+                ...(payload ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Travel-Token': capability.token }, body: JSON.stringify({ ...payload, revision: report.revision }) } : {})
             });
             let result;
             try { result = await response.json(); }
             catch { throw new Error('媒体检查返回了无法识别的结果，请重新检查后再试。'); }
+            if (signal.aborted) return;
             if (!response.ok || !Array.isArray(result.files)) throw new Error(result.error || '文件检查失败，请重试。');
             report = result;
             stale = false;
@@ -259,7 +266,8 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
                 catch { error('引用已删除，但页面数据刷新失败，请手动刷新页面。'); }
             }
         } catch (failure) {
-            if (signal?.aborted) {
+            if (signal.aborted) {
+                if (!payload) return;
                 dialog.querySelector('[data-media-summary]').textContent = '操作已取消，未提交媒体更改。';
                 return;
             }
@@ -267,13 +275,16 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
             error(failure.name === 'TimeoutError' ? '媒体检查超时，请重新检查后再试。' : failure instanceof TypeError ? '无法连接日记服务，请检查网络后重新检查。' : failure.message);
             dialog.querySelector('[data-media-summary]').textContent = '操作未完成，请重新检查后再试。';
         } finally {
-            pendingAction = null;
-            busy = false;
-            syncControls();
-            // 加载时全部控件暂时禁用，浏览器会把焦点退回页面。保留用户主动移到的焦点。
-            const lostFocus = document.activeElement === document.body || document.activeElement === dialog;
-            if (dialog.open && (payload || stale || lostFocus)) {
-                dialog.querySelector(payload || stale ? '[data-media-refresh]' : '[data-media-close]').focus({ preventScroll: true });
+            // 旧的读取可能在下一次打开后才结束，不能解除新请求的禁用状态或抢焦点。
+            if (payload || !signal.aborted) {
+                pendingRead = null;
+                pendingAction = null;
+                busy = false;
+                syncControls();
+                const lostFocus = document.activeElement === document.body || document.activeElement === dialog;
+                if (dialog.open && (payload || stale || lostFocus)) {
+                    dialog.querySelector(payload || stale ? '[data-media-refresh]' : '[data-media-close]').focus({ preventScroll: true });
+                }
             }
         }
     }
@@ -351,8 +362,10 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
     });
     // 阅读日记时保留当前列表，返回后恢复焦点和内容区滚动位置。
     function suspend() {
+        authorizeOpen.suspend();
         if (!dialog.open) return;
         pendingAction?.abort();
+        pendingRead?.abort();
         suspended = true;
         scrollPosition = dialog.querySelector('[data-media-scroll]').scrollTop;
         dialog.close();
@@ -364,8 +377,10 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
             dialog.showModal();
             returnFocus?.focus({ preventScroll: true });
             dialog.querySelector('[data-media-scroll]').scrollTop = scrollPosition;
+            if (pendingRead?.signal.aborted) await request();
             return;
         }
+        suspended = false;
         trigger = document.activeElement;
         report = undefined;
         stale = true;
