@@ -5,6 +5,9 @@ import {
     coverState, createCoverBody, projectBookPoint, sampleCover
 } from '../js/book-model.mjs';
 import { createCoverMotion, createCoverView, liftClasp, paintCover } from '../js/book-cover.mjs';
+import { createPaper } from '../js/paper-model.mjs';
+import { getCurlDimensions, mobileStripCuts, MOBILE_PAGE_PERSPECTIVE } from '../js/page-curl.mjs';
+import { holdPaper } from '../js/book-pages.mjs';
 import { completesSwipe, createBookDrag, fallsOpen, followHand, gripPoint } from '../js/book-drag.mjs';
 
 const cover = { left: 420, top: 74, width: 500, height: 704 };
@@ -232,4 +235,55 @@ test('图片迟到时先松扣但不掀板，停止调度后资源到达也只�
     assert.equal(starts[0].flap, coverState(createCoverBody(2), true).flap);
     ready();
     assert.equal(frames.length, 0);
+});
+
+test('按住页角只有一个时钟，重复换向不再建层，最后释放一次', () => {
+    for (const mobile of [true, false]) for (const backwards of [true, false]) {
+        for (const cancelled of [true, false]) {
+            const width = mobile ? 390 : 585, height = 700, count = 18;
+            const frames = [], done = [], node = { style: {} };
+            const hand = { progress: .12, grip: .91, y: .94, span: .91 * width * (mobile ? 1 : 2) };
+            const paper = createPaper({ from: 35, to: 41, grip: hand.grip });
+            const playback = { next: work => frames.push(work) };
+            let layers = 0, ticks = 0, now = 0;
+            const accessory = { step: () => ++ticks > 215, paint() {} };
+            holdPaper({
+                geometry: { width, height, count, backwards, dimensions: getCurlDimensions(width, height),
+                    cuts: mobile && mobileStripCuts(width, count, 2), perspective: mobile ? MOBILE_PAGE_PERSPECTIVE : 2600 },
+                reveal() { layers++; },
+                project({ poses }, draw) {
+                    assert.equal(poses.length, 1);
+                    draw(node, [{ transform: poses[0].angle, opacity: 1 }]);
+                    return true;
+                }
+            }, paper, hand, playback, { chapters: accessory, ribbon: accessory, abort: assert.fail,
+                release: (accept, state) => done.push({ accept, angle: state.angle }) });
+            function drag(progress) {
+                hand.progress = progress;
+                hand.wake();
+                hand.wake();
+                while (frames.length) {
+                    assert.equal(frames.length, 1);
+                    assert.ok(now < 9000, '纸面和附件都要休眠');
+                    frames.shift()(now += 1000 / 60);
+                }
+                assert.ok(ticks >= 215);
+                assert.equal(node.style.opacity, 1);
+                return node.style.transform;
+            }
+            const near = drag(.12);
+            const far = drag(.89);
+            assert.equal(far < near, mobile && backwards);
+            assert.equal(drag(.12), near);
+            assert.equal(drag(.89), far);
+            hand.cancelled = cancelled;
+            hand.released = true;
+            hand.wake();
+            frames.shift()(now + 100);
+            assert.equal(frames.length, 0);
+            assert.equal(layers, 1);
+            assert.equal(hand.wake, null);
+            assert.deepEqual(done, [{ accept: !cancelled, angle: far }]);
+        }
+    }
 });

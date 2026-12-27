@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BOOK, BOOK_STEP } from '../js/book-model.mjs';
+import { fallsOpen } from '../js/book-drag.mjs';
 import { setBookSection } from '../js/book-cover.mjs';
-import { advancePaper, createPaper, paperState, samplePaper, solvePaper } from '../js/paper-model.mjs';
-import { createClipFrames, getCurlDimensions, createMobilePageCurlFrames, createPageCurlFrames, createStackFrames } from '../js/page-curl.mjs';
+import { advancePaper, createPaper, equilibriumBend, paperState, releasedPaper, samplePaper, solvePaper } from '../js/paper-model.mjs';
+import { createClipFrames, getCurlDimensions, createMobilePageCurlFrames, createPageCurlFrames, createStackFrames,
+    mobileStripCuts, MOBILE_PAGE_PERSPECTIVE, paperGrip } from '../js/page-curl.mjs';
 
+const matrix = key => key.transform.slice('matrix3d('.length, -1).split(',').map(Number);
 const near = (actual, expected, tolerance = 1e-12) =>
     assert.ok(Math.abs(actual - expected) < tolerance, `${actual} 与 ${expected} 差距过大`);
 
@@ -140,7 +143,6 @@ test('纸张中途回落继承形变与速度，退化尺寸与失常时钟安�
 });
 
 test('回形针的安装轴始终等长正交，前后纸面的法线与卡纸间隙在落点一致', () => {
-    const matrix = key => key.transform.slice('matrix3d('.length, -1).split(',').map(Number);
     assert.deepEqual(createClipFrames([], { width: 100, x: 1, y: 2, wire: 16 }), []);
     for (const count of [12, 18, 24]) for (const mobile of [false, true]) {
         const width = mobile ? 389.5 : 572.25, wire = mobile ? 21 : 16;
@@ -202,5 +204,108 @@ test('从扉页翻到相册，堵头布留在书槽之内并随两侧压紧高�
             previous = shift;
         }
         if (from + to === BOOK.sheets) near(start, -end);
+    }
+});
+
+test('按住纸角可在半空停稳，换向继承速度，松手用纸张余能判断落点', () => {
+    const body = createPaper({ from: 10, to: 78, grip: .88 });
+    const held = paperState();
+    for (const goal of [.46, 1.48, 2.78, 1.14, .08, 0, Math.PI, .4]) {
+        for (let i = 0; i < 180; i++) advancePaper(body, held, goal, { held: true });
+        assert.equal(held.angle, goal);
+        assert.equal(held.velocity, 0);
+        assert.equal(held.bendRate, 0);
+        assert.ok(held.quiet >= 3);
+        const still = { ...held };
+        advancePaper(body, held, goal, { held: true });
+        assert.deepEqual(held, still);
+        if (goal > 0 && goal < Math.PI) assert.ok(held.bend > 0);
+    }
+    const lifted = paperState();
+    for (let i = 0; i < 16; i++) advancePaper(body, lifted, 2.5, { held: true });
+    const turning = { ...lifted };
+    advancePaper(body, turning, 0, { held: true });
+    assert.ok(turning.velocity > 0 && turning.velocity < lifted.velocity);
+    assert.ok(turning.angle > lifted.angle);
+    const rest = { ...lifted, angle: 1.32, velocity: 0 };
+    assert.equal(fallsOpen(body, rest, advancePaper), false);
+    assert.equal(fallsOpen(body, { ...rest, velocity: 9 }, advancePaper), true);
+    assert.equal(fallsOpen(body, { ...rest, angle: 1.78, velocity: -9 }, advancePaper), false);
+});
+
+test('跟手纸面只投影一次，条带、书口和堵头布与同姿态合成关键帧一致', () => {
+    const paper = createPaper({ from: 10, to: 44 });
+    for (const mobile of [false, true]) {
+        const track = solvePaper(paper, { mobile });
+        const project = track => mobile ? createMobilePageCurlFrames(390, 18, 2.625, track)
+            : createPageCurlFrames(600, 756, true, 24, track);
+        const full = project(track);
+        for (const step of [0, 12, 24, 38, 48]) {
+            const current = samplePaper(track, step / 48);
+            const held = { poses: [current] };
+            const frames = project(held);
+            assert.equal(frames[0].length, 1);
+            assert.deepEqual(frames.map(strip => strip[0].transform), full.map(strip => strip[step].transform));
+            for (const side of ['left', 'right', 'endbands']) {
+                const stack = createStackFrames(held, paper, side);
+                assert.equal(stack.length, 1);
+                assert.equal(stack[0].transform, createStackFrames(track, paper, side)[step / 2].transform);
+            }
+        }
+    }
+});
+
+test('快速长划的落点不因松手时相差一个物理步而翻转，反向施力可收回', () => {
+    for (const grip of [.82, .91, .94]) {
+        const body = createPaper({ from: 70, to: 77, grip });
+        for (const [angle, expected] of [[.85, false], [1.68, true], [2.58, true]]) {
+            for (const back of [false, true]) {
+                const goal = back ? Math.PI - angle : angle;
+                const state = paperState(back);
+                for (let i = 1; i <= 38; i++) {
+                    advancePaper(body, state, goal, { held: true });
+                    const before = { ...state };
+                    const prediction = releasedPaper(body, state, goal);
+                    assert.deepEqual(state, before, '预测不改变交接给合成器的速度');
+                    assert.equal(fallsOpen(body, prediction, advancePaper) !== back, expected, `${grip} / ${goal} / ${i}`);
+                }
+            }
+        }
+        const pulled = { ...paperState(), angle: 1.33, velocity: 8 };
+        assert.ok(fallsOpen(body, releasedPaper(body, pulled, 2.45), advancePaper));
+        assert.equal(fallsOpen(body, releasedPaper(body, pulled, .4), advancePaper), false);
+    }
+});
+
+test('桌面和手机正反拖动按实际分带投影反查抓点，稳定时误差在一个像素内', () => {
+    for (const [width, height, count, mobile] of [[302, 793, 12, false], [584, 740, 24, false],
+            [402, 421, 18, false], [320, 480, 12, true], [390, 732, 18, true], [667, 316, 24, true]]) {
+        for (const backwards of [false, true]) {
+            const grip = 1 - (mobile ? 33 : 48) / width;
+            const hand = { grip, y: 1 - 46 / height, span: mobile ? grip * width - 8 : 2 * grip * width };
+            const perspective = mobile ? MOBILE_PAGE_PERSPECTIVE : 2600;
+            const cuts = mobile ? mobileStripCuts(width, count, 2.625) : null;
+            const paper = createPaper({ from: 24, to: 71, grip });
+            const angleAt = paperGrip(paper, { width, height, count, backwards, perspective, cuts,
+                dimensions: getCurlDimensions(width, height) }, hand);
+            const x = (mobile || !backwards ? grip : 1 - grip) * width;
+            const y = height * hand.y;
+            for (let i = 1; i < 80; i++) {
+                const fraction = i / 80;
+                const angle = angleAt(fraction);
+                const state = { ...paperState(), angle, bend: equilibriumBend(paper, angle) };
+                const held = { poses: [state] };
+                const frames = mobile ? createMobilePageCurlFrames(width, count, 2.625, held, cuts)
+                    : createPageCurlFrames(width, height, backwards, count, held);
+                // 用极薄夹脚作为追踪点，独立检查最终写入的三维矩阵，容差 1 个 CSS 像素。
+                const [key] = createClipFrames(frames, { x, y, width, backwards, mobile, wire: 1e-6 });
+                const m = matrix(key);
+                const reach = mobile || !backwards ? m[12] : width - m[12];
+                const center = mobile ? width / 2 : 0;
+                const visible = center + (reach - center) / (1 - m[14] / perspective);
+                const pointer = grip * width - hand.span * (mobile && backwards ? 1 - fraction : fraction);
+                near(visible, pointer, 1);
+            }
+        }
     }
 });

@@ -1,4 +1,4 @@
-import { BOOK, BOOK_STEP, bookSection } from './book-model.mjs?v=2.1.159';
+import { BOOK, BOOK_STEP, bookSection, gripWork, handAcceleration, motionSample } from './book-model.mjs?v=2.1.159';
 
 // 纸叠中各层可滑动。单位宽度抗弯刚度按单页厚度的三次方计，层间摩擦只轻微增加等效刚度。
 // 薄片只保留翻转和第一弯曲模态，材料坐标中的边长与剪切由投影前的切向积分约束。
@@ -31,18 +31,42 @@ export function paperState(turned = false) {
     return { angle: turned ? PI : 0, velocity: 0, bend: 0, bendRate: 0, quiet: 0, impulse: 0 };
 }
 
+function bendingLoad({ mass, span, grip }, lift) {
+    return .155 * (mass * span / 2) * BOOK.gravity * lift * grip;
+}
+
+// 手停住时的挠度平衡点。用于从抓点投影反求约束目标，瞬态仍随材料阻尼积分。
+export function equilibriumBend(body, angle) {
+    const lift = angle === PI ? 0 : sin(angle);
+    return Math.min(1.36 * lift, bendingLoad(body, lift) / body.spring);
+}
+
+const ANGULAR_DRAG = 4.5;
+const torqueLimit = ({ mass, span, grip }) => Math.min(3.2, mass * 10) * span * grip;
+
+// 急划时纸角仍被拉弯。只为预测落点把这部分约束功折算成带方向的剩余动能，
+// 计入约 50ms 的黏性耗散。实际续算从原速度开始，不能把预测速度写回去。
+export function releasedPaper(body, state, goal) {
+    const work = gripWork(goal - state.angle, torqueLimit(body) / body.inertia);
+    const retained = Math.exp(-ANGULAR_DRAG * body.damping * .05);
+    const energy = state.velocity * abs(state.velocity) + 2 * work * retained;
+    return { ...state, velocity: Math.sign(energy) * Math.sqrt(abs(energy)) };
+}
+
 // 沿书口的切向施力有上限。桌面要把纸送到另一叠，单页视口在纸边离开画面后才放开。
 // 手放开时只剩重力、装订回正力和速度阻尼。最低面是纸芯支承面，角度限制在 [0,π]。
-export function advancePaper(body, state, goal, { dt = BOOK_STEP, mobile = false, speed = 1, torque = 0,
+export function advancePaper(body, state, goal, { dt = BOOK_STEP, mobile = false, held = false, speed = 1, torque = 0,
     gravity = body.material.gravity } = {}) {
     if (!Number.isFinite(dt) || dt <= 0) return;
     dt = Math.min(dt, BOOK_STEP);
     const { angle, velocity } = state;
-    const { inertia, span, mass, damping, spring, grip } = body;
+    const { inertia, span, mass, damping, spring } = body;
     const arm = mass * span / 2;
-    const friction = 4.5 * inertia * damping * velocity;
+    const friction = ANGULAR_DRAG * inertia * damping * velocity;
     const fold = spring * sin(2 * angle);
-    if (goal !== null) {
+    if (held && goal !== null) {
+        torque += inertia * handAcceleration(goal - angle, velocity) + arm * BOOK.gravity * cos(angle) + friction + fold;
+    } else if (goal !== null) {
         const delta = goal - angle;
         const travel = goal > 0 ? angle : PI - angle;
         const pace = mobile ? 4.95 - 2.16 * smooth(clamp((travel - .51) / .42))
@@ -53,7 +77,7 @@ export function advancePaper(body, state, goal, { dt = BOOK_STEP, mobile = false
         const drive = limit((target - velocity) * 44 * speed, -acceleration, acceleration);
         torque += inertia * drive + arm * BOOK.gravity * cos(angle) + .85 * friction + fold;
     }
-    const max = Math.min(3.2, mass * 10) * span * grip;
+    const max = torqueLimit(body);
     const applied = limit(torque, -max, max);
     const rotation = (applied - arm * gravity * cos(angle) - friction - fold) / inertia;
     state.velocity += rotation * dt;
@@ -69,11 +93,23 @@ export function advancePaper(body, state, goal, { dt = BOOK_STEP, mobile = false
         const lift = sin(state.angle);
         const modalInertia = inertia / 72;
         const viscous = 1.38 * damping * Math.sqrt(spring * modalInertia);
-        const load = .155 * arm * BOOK.gravity * lift * grip;
+        const load = bendingLoad(body, lift);
         state.bendRate += dt * (load - spring * state.bend - viscous * state.bendRate) / modalInertia;
         const predicted = state.bend + dt * state.bendRate;
         state.bend = limit(predicted, 0, 1.36 * lift);
         if (predicted !== state.bend) state.bendRate = 0;
+    }
+    if (held && goal !== null) {
+        const bend = equilibriumBend(body, goal);
+        const still = abs(state.angle - goal) < 1e-5 && abs(state.velocity) < .001
+            && abs(state.bend - bend) < 1e-5 && abs(state.bendRate) < .001;
+        state.quiet = still ? Math.min(3, state.quiet + 1) : 0;
+        if (state.quiet === 3) {
+            state.angle = goal;
+            state.bend = bend;
+            state.velocity = state.bendRate = 0;
+        }
+        return;
     }
     const contact = state.angle === 0 || state.angle === PI;
     state.quiet = contact && !state.velocity && (state.angle === goal || goal === null) ? state.quiet + 1 : 0;
@@ -97,10 +133,8 @@ export function solvePaper(body, { mobile = false, speed = 1, initial, returnToS
 }
 
 export function samplePaper(track, fraction) {
-    const { poses } = track;
-    const step = clamp(Number.isFinite(fraction) ? fraction : 0) * (poses.length - 1);
-    const index = Math.min(poses.length - 2, Math.floor(step));
-    const a = poses[index], b = poses[index + 1];
-    const mix = key => a[key] + (step - index) * (b[key] - a[key]);
+    if (track.poses.length === 1) return track.poses[0];
+    const [a, b, t] = motionSample(track.poses, fraction);
+    const mix = key => a[key] + t * (b[key] - a[key]);
     return { angle: mix('angle'), velocity: mix('velocity'), bend: mix('bend'), bendRate: mix('bendRate') };
 }

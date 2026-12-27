@@ -1,5 +1,5 @@
-import { BOOK, bookSection } from './book-model.mjs?v=2.1.159';
-import { createPaper, solvePaper, samplePaper } from './paper-model.mjs?v=2.1.159';
+import { BOOK, bookSection, gripAngle } from './book-model.mjs?v=2.1.159';
+import { createPaper, equilibriumBend, solvePaper, samplePaper } from './paper-model.mjs?v=2.1.159';
 
 const validSurface = (width, height, count) => Number.isFinite(width + height) && Math.min(width, height) > 0
     && Number.isInteger(count) && count > 0 && count <= 48;
@@ -17,7 +17,7 @@ export function endbandTransform({ leftSide, rightSide }, material = BOOK) {
 // 只移动两条边，沿用静止截面的投影比例，正文和滚动条不参与重排。
 export function createStackFrames(track, paper, side) {
     const { from, to, material } = paper;
-    return Array.from({ length: 25 }, (_, i) => {
+    return Array.from({ length: track.poses.length === 1 ? 1 : 25 }, (_, i) => {
         const offset = i / 24;
         const portion = (1 - Math.cos(samplePaper(track, offset).angle)) / 2;
         if (side === 'endbands') {
@@ -79,13 +79,18 @@ function foldSection(width, height, step, initialTilt, { angle, bend }) {
     return { lift, tilt, radius, boundary };
 }
 
+function foldAngle(distance, radius) {
+    return distance <= 0 ? 0 : radius ? Math.min(Math.PI, distance / radius) : Math.PI;
+}
+
 export function createPageCurlFrames(width, height, backwards, count = 18, track = solvePaper(createPaper())) {
     if (!validSurface(width, height, count) || !track) return [];
     const { tilt: initialTilt, extent, padding, stripHeight, lightWidth, lightHeight } = getCurlDimensions(width, height);
     const step = extent / count;
     const frames = Array.from({ length: count }, () => []);
     const mirror = backwards ? -1 : 1;
-    for (let frame = 0; frame <= SAMPLES; frame += 1) {
+    const lastFrame = track.poses.length === 1 ? 0 : SAMPLES;
+    for (let frame = 0; frame <= lastFrame; frame += 1) {
         const offset = frame / SAMPLES;
         const pose = samplePaper(track, offset);
         const { lift, tilt, radius, boundary } = foldSection(width, height, step, initialTilt, pose);
@@ -112,7 +117,7 @@ export function createPageCurlFrames(width, height, backwards, count = 18, track
             const u = index * step;
             // 中点切向积分给出等长直纹面，避免用弦代弧造成压字。相邻带只算一次共享端点。
             const distance = u + step / 2 - boundary;
-            const angle = distance <= 0 ? 0 : radius ? Math.min(Math.PI, distance / radius) : Math.PI;
+            const angle = foldAngle(distance, radius);
             const du = Math.cos(angle);
             const dz = angle === Math.PI ? 0 : Math.sin(angle);
             const last = { u: first.u + step * du, z: first.z + step * dz };
@@ -137,6 +142,67 @@ export function mobileStripCuts(width, count, pixelRatio) {
         i === count ? width : Math.round(i * width * pixelRatio / count) / pixelRatio);
 }
 
+// 单页视口沿装订边展开第一弯曲模态。近根部先保持接触，弯曲随书口传入的力矩向内传播。
+function mobileSection({ angle, bend }) {
+    const lift = angle === Math.PI ? 0 : Math.sin(angle);
+    const early = Math.max(0, 1 - 2 * angle / Math.PI) ** 2;
+    const unload = Math.max(0, Math.min(1, (angle - 1.52) / .46));
+    const root = angle - (.84 + .13 * early + .064 * unload) * lift;
+    // 纸面刚脱离时只让实际挠度抬起自由边，防止倒翻最后两帧仍被整张抬高。
+    const tension = smooth(Math.min(1, angle / .4));
+    const curve = (1.15 + .94 * early) * (bend + .485 * tension * (lift - bend));
+    const angleAt = fraction => Math.min(Math.PI, root + curve * fraction ** (1 + 2 * early));
+    return { lift, angleAt };
+}
+
+// 一次拖动只反查按下的材料点。沿投影器相同的分段中点积分，纵坐标决定斜折线抵达抓点的时刻。
+function projectedGrip({ width, height, dimensions, count, perspective, cuts }, pose, x, y) {
+    let root = x, lateral = 0, c = 1, s = 0, angleAt;
+    const mobile = Boolean(cuts);
+    const step = mobile ? 0 : dimensions.extent / count;
+    if (mobile) {
+        angleAt = mobileSection(pose).angleAt;
+    } else {
+        const { tilt, boundary, radius } = foldSection(width, height, step, dimensions.tilt, pose);
+        c = Math.cos(tilt);
+        s = Math.sin(tilt);
+        root = c * x + s * y;
+        lateral = c * y - s * x;
+        angleAt = t => foldAngle(t * width - boundary, radius);
+    }
+    let u = 0, z = mobile ? 0 : 1;
+    for (let i = 0; i < count; i++) {
+        const start = mobile ? cuts[i] : i * step;
+        if (start >= root) break;
+        const end = mobile ? cuts[i + 1] : start + step;
+        const length = Math.min(root, end) - start;
+        const angle = angleAt((start + end) / (2 * width));
+        u += length * Math.cos(angle);
+        z += length * Math.sin(angle);
+    }
+    const center = mobile ? width / 2 : 0;
+    return center + (c * u - s * lateral - center) / (1 - z / perspective);
+}
+
+export function paperGrip(paper, surface, { grip, y, span }) {
+    const { width, height, backwards, cuts } = surface;
+    const count = 96, x = grip * width;
+    const positions = new Float64Array(count + 1);
+    for (let i = 0; i <= count; i++) {
+        const angle = Math.PI * i / count;
+        const pose = { angle, bend: equilibriumBend(paper, angle) };
+        const value = projectedGrip(surface, pose, x, height * y);
+        positions[i] = i ? Math.min(positions[i - 1], value) : value;
+    }
+    // 连续纸面回翻从屏幕左侧牵回同一张纸，接触端点以后由纸芯承担支撑。
+    const reversed = cuts && backwards;
+    return progress => {
+        if (progress <= 0) return reversed ? Math.PI : 0;
+        const distance = reversed ? 1 - progress : progress;
+        return gripAngle(positions, x - span * distance);
+    };
+}
+
 // 左侧装订边固定在原点，沿纸宽积分连续曲面。返回反放相同几何，投影跟随纸面轮廓。
 export function createMobilePageCurlFrames(width, count = 18, pixelRatio = 1,
     track = solvePaper(createPaper(), { mobile: true }), cuts) {
@@ -146,18 +212,10 @@ export function createMobilePageCurlFrames(width, count = 18, pixelRatio = 1,
     const span = width || 1;
     const center = width / 2;
     const frames = Array.from({ length: count }, () => []);
-    for (let frame = 0; frame <= SAMPLES; frame += 1) {
+    const lastFrame = track.poses.length === 1 ? 0 : SAMPLES;
+    for (let frame = 0; frame <= lastFrame; frame += 1) {
         const offset = frame / SAMPLES;
-        // 单页视口沿装订边展开第一弯曲模态。近根部先保持接触，弯曲随书口传入的力矩向内传播。
-        const { angle, bend } = samplePaper(track, offset);
-        const lift = angle === Math.PI ? 0 : Math.sin(angle);
-        const early = Math.max(0, 1 - 2 * angle / Math.PI) ** 2;
-        const unload = Math.max(0, Math.min(1, (angle - 1.52) / .46));
-        const root = angle - (.84 + .13 * early + .064 * unload) * lift;
-        // 纸面刚脱离时只让实际挠度抬起自由边，防止倒翻最后两帧仍被整张抬高。
-        const tension = smooth(Math.min(1, angle / .4));
-        const curve = (1.15 + .94 * early) * (bend + .485 * tension * (lift - bend));
-        const angleAt = fraction => Math.min(Math.PI, root + curve * fraction ** (1 + 2 * early));
+        const { lift, angleAt } = mobileSection(samplePaper(track, offset));
         const shadeAt = fraction => .27 * Math.sin(Math.min(Math.PI / 2, angleAt(fraction))) ** 2;
         let leftShade = shadeAt(0);
         let x = 0;

@@ -25,7 +25,7 @@ import {
 } from './book-snapshot.mjs?v=2.1.159';
 import { createTurnPlayback } from './book-motion.mjs?v=2.1.159';
 import { bindRibbon } from './book-ribbon.mjs?v=2.1.159';
-import { mountDesktopTurn, mountMobileTurn, readPaperProjection } from './book-pages.mjs?v=2.1.159';
+import { holdPaper, mountDesktopTurn, mountMobileTurn, readPaperProjection } from './book-pages.mjs?v=2.1.159';
 import { createPaper, samplePaper, solvePaper } from './paper-model.mjs?v=2.1.159';
 import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=2.1.159';
 import { enhanceCustomSelects } from './custom-select.js?v=2.1.159';
@@ -608,9 +608,49 @@ function bindGlobalEvents() {
     });
 }
 
+// 详情页的相邻入口、方向键和拖动使用相同的目的页与历史策略。
+function adjacentPage(target) {
+    const openTrip = target.closest('[data-action="open-trip"]');
+    if (openTrip?.dataset.tripKey) {
+        return { route: { name: 'trip', params: { id: openTrip.dataset.tripKey } }, options: {} };
+    }
+    const entryNav = target.closest('[data-action="entry-prev"], [data-action="entry-next"]');
+    if (entryNav) {
+        const id = entryNav.getAttribute('data-entry-id');
+        if (id) return {
+            route: { name: 'entry', params: { id } },
+            options: { replace: true, direction: entryNav.dataset.action === 'entry-prev' ? 'back' : 'forward' }
+        };
+    }
+    const placeNav = target.closest('[data-action="place-prev"], [data-action="place-next"]');
+    if (placeNav) {
+        const country = placeNav.getAttribute('data-country-key');
+        const area = placeNav.getAttribute('data-admin-area');
+        const locality = placeNav.getAttribute('data-locality') || '';
+        if (country) return {
+            route: { name: 'place', params: { country, area, locality } },
+            options: { replace: true, direction: placeNav.dataset.action === 'place-prev' ? 'back' : 'forward' }
+        };
+    }
+}
+
 function beginBookDrag(event) {
     if (!event.isPrimary || !travelModel || pageTurnCleanup || isMobileContextPanelOpen || photoViewerState
         || event.target.closest('dialog, [inert]')) return;
+    const corner = event.target.closest('.detail-page-turn:enabled');
+    if (corner) {
+        const next = adjacentPage(corner);
+        if (!next) return;
+        const previous = corner.classList.contains('detail-page-turn-prev');
+        const bounds = () => {
+            const page = isMobileLayout() ? refs.spread : previous ? refs.leftPage : refs.rightPage;
+            return page.getBoundingClientRect();
+        };
+        bookDrag.press(event, previous ? 1 : -1, bounds, hand => {
+            previewBookTurn(serializeRoute(next.route), hand, next.options);
+        });
+        return;
+    }
     const opening = activeRoute?.name === 'cover';
     const handle = event.target.closest(opening ? '#closedBookCover' : '.brand-lockup');
     if (!handle) return;
@@ -626,11 +666,11 @@ function beginBookDrag(event) {
 }
 
 // 拖动时先铺目标纸面，只有松手并确认越过书脊才写历史。取消不调用 history.back，以免跳出站点。
-function previewBookTurn(hash, hand) {
+function previewBookTurn(hash, hand, options) {
     cancelTouchPress?.();
-    if (prefersReducedMotion() || !refs.closedBookCover?.animate) {
+    if (prefersReducedMotion() || !(options ? refs.spread : refs.closedBookCover)?.animate) {
         hand.wake = () => {
-            if (hand.released && completesSwipe(hand)) navigateTo(hash);
+            if (hand.released && completesSwipe(hand)) navigateTo(hash, options);
         };
         return;
     }
@@ -643,7 +683,8 @@ function previewBookTurn(hash, hand) {
         settle(accepted) {
             hand.wake = null;
             if (accepted) {
-                history.pushState(null, document.title, serializeRoute(route));
+                if (options?.replace) history.replaceState(null, document.title, serializeRoute(route));
+                else history.pushState(null, document.title, serializeRoute(route));
             } else {
                 activeRoute = origin;
                 lastLedgerView = ledgerView;
@@ -651,7 +692,7 @@ function previewBookTurn(hash, hand) {
             }
         }
     };
-    renderRoute(route, { preview });
+    renderRoute(route, { ...options, preview });
 }
 
 // 部分触屏要到抬手时才匹配 :active。只补按住时的外观，让浏览器处理点击、滚动和缩放。
@@ -857,7 +898,7 @@ function appendLedgerFilterParams(params, key, values) {
 
 function syncRouteFromHash(options = {}) {
     bookDrag.cancel();
-    if (coverTurn?.held) clearPageTurn();
+    if (coverTurn?.held || pageFlight?.held) clearPageTurn();
     clearSearchRouteTimer();
     isSearchComposing = false;
     if (!travelModel) return;
@@ -1008,6 +1049,7 @@ function renderRoute(route, options = {}) {
     }
     renderWithPageTurn(render, {
         animate: shouldAnimate,
+        preview: options.preview,
         targetHash,
         position,
         direction: options.direction || getTurnDirection(renderedPageHash ? parseRoute(renderedPageHash) : previousRoute, route)
@@ -1075,10 +1117,11 @@ function rememberTurningPage() {
         pendingPageFocus = null;
         if (document.activeElement !== document.body && document.activeElement !== refs.stage) return;
         if (focusId) restoreFocus({ focusId, searchInputState });
-        else if (previousCorner != null) {
-            const side = previousCorner ? 'prev' : 'next';
-            refs.pageTurns?.querySelector(`.detail-page-turn-${side}:not(:disabled)`)?.focus({ preventScroll: true });
-        } else if (route.name === activeRoute?.name) pendingPageFocus = { route: activeRoute, anchor: position.anchor };
+        else if (route.name === activeRoute?.name) {
+            // 页角还被翻动样式隐藏。等 clearPageTurn 移除样式后再归还焦点。
+            const corner = previousCorner == null ? null : previousCorner ? 'prev' : 'next';
+            pendingPageFocus = { route: activeRoute, anchor: position.anchor, corner };
+        }
     };
 }
 
@@ -3991,7 +4034,8 @@ function focusReadingPage() {
     const { href, row } = request.anchor || {};
     const scope = (row && document.getElementById(row)) || refs.spread;
     const link = href && scope?.querySelector(`a[href="${CSS.escape(href)}"]`);
-    (link || refs.stage)?.focus({ preventScroll: true });
+    const corner = request.corner && refs.pageTurns?.querySelector(`.detail-page-turn-${request.corner}:not(:disabled)`);
+    (corner || link || refs.stage)?.focus({ preventScroll: true });
 }
 
 // 保留当前曲面和阴影，只加快剩余落页。连续请求合并为最新目标。
@@ -4282,22 +4326,30 @@ function renderWithPageTurn(renderFn, options = {}) {
     const pixelRatio = window.devicePixelRatio || 1;
     const overlap = Math.max(1, (mobile ? 2 : 1) / pixelRatio);
     const sourceHash = renderedPageHash;
-    const paper = createPaper({ from: sourceHash ? physicalPosition(parseRoute(sourceHash)) : 0,
+    let preview = options.preview;
+    const paper = createPaper({ grip: preview?.hand.grip, from: sourceHash ? physicalPosition(parseRoute(sourceHash)) : 0,
         to: options.position, backwards });
     const restoreSource = options.targetHash && sourceHash && rememberTurningPage();
     const chapters = !mobile ? prepareChapterTabs(refs.spine, paper.from, paper.to) : null;
     if (!mobile) ribbonBinding?.begin();
     const mount = mobile ? mountMobileTurn : mountDesktopTurn;
-    const surface = mount(refs, renderFn, { paper, backwards, pixelRatio, overlap,
+    const surface = mount(refs, renderFn, { paper, backwards, pixelRatio, overlap, held: Boolean(preview),
         previousYearScroll: getYearBookmarksScrollLeft(), getYearBookmarksScrollLeft, stripCount: getPageCurlStripCount });
     if (!mobile) setBookSection(refs.spread.parentElement, paper.from);
 
     let playback = createTurnPlayback(clearPageTurn);
     let track, duration, reversed;
     let returning = false;
-    if (restoreSource) pageFlight = { sourceHash, targetHash: options.targetHash, redirect };
+    if (restoreSource) pageFlight = {
+        sourceHash, targetHash: options.targetHash, redirect,
+        get held() { return Boolean(preview); }
+    };
     pageTurnCleanup = landed => {
         pageFlight = null;
+        if (preview) {
+            decide(false);
+            bookDrag.cancel();
+        }
         playback.stop();
         chapters?.clear();
         surface.clear();
@@ -4307,6 +4359,22 @@ function renderWithPageTurn(renderFn, options = {}) {
             ribbonBinding?.end(landed);
         }
     };
+
+    function decide(accepted) {
+        preview.settle(accepted);
+        preview = null;
+        returning = !accepted;
+    }
+
+    // 等待资源期间也允许立即回落。已经举起纸面后再按角动量和材料约束接续。
+    if (preview) {
+        const { hand } = preview;
+        hand.wake = () => {
+            if (!hand.released) return;
+            decide(completesSwipe(hand));
+            if (returning) clearPageTurn();
+        };
+    }
 
     function play(initial, phase, displayed) {
         // 手机沿同一左侧装订边展开新页。首次返回反放原曲面，接手后按实际角度与速度正向积分。
@@ -4350,7 +4418,16 @@ function renderWithPageTurn(renderFn, options = {}) {
         playback.run(() => play(initial, phase, displayed));
     }
 
-    playback.wait(ready => waitForPageTurnAssets([refs.leftPage, refs.rightPage], ready), () => play());
+    playback.wait(ready => waitForPageTurnAssets([refs.leftPage, refs.rightPage], ready), () => {
+        if (!preview) return play();
+        holdPaper(surface, paper, preview.hand, playback, {
+            chapters, ribbon: mobile ? null : ribbonBinding, abort: clearPageTurn,
+            release(accepted, state) {
+                decide(accepted);
+                play(state, 0);
+            }
+        });
+    });
 }
 
 function isConstrainedDevice() {
@@ -4460,10 +4537,10 @@ function handleDocumentClick(event) {
         dataTransfer.chooseRecordExport(travelModel.records.filter(record => getVisitKey(record) === exportTrip.dataset.tripKey).map(record => record.desc_md));
         return;
     }
-    const openTrip = event.target.closest('[data-action="open-trip"]');
-    if (openTrip) {
+    const adjacent = adjacentPage(event.target);
+    if (adjacent) {
         event.preventDefault();
-        navigateTo({ name: 'trip', params: { id: openTrip.dataset.tripKey } });
+        navigateTo(adjacent.route, adjacent.options);
         return;
     }
     if (event.target.closest('[data-action="import-records"]')) {
@@ -4614,34 +4691,6 @@ function handleDocumentClick(event) {
         return;
     }
 
-    const entryNav = event.target.closest('[data-action="entry-prev"], [data-action="entry-next"]');
-    if (entryNav) {
-        event.preventDefault();
-        const nextId = entryNav.getAttribute('data-entry-id');
-        if (nextId) {
-            navigateTo(
-                { name: 'entry', params: { id: nextId } },
-                { replace: true, direction: entryNav.dataset.action === 'entry-prev' ? 'back' : 'forward' }
-            );
-        }
-        return;
-    }
-
-    const placeNav = event.target.closest('[data-action="place-prev"], [data-action="place-next"]');
-    if (placeNav) {
-        event.preventDefault();
-        const countryKey = placeNav.getAttribute('data-country-key');
-        const adminArea = placeNav.getAttribute('data-admin-area');
-        const locality = placeNav.getAttribute('data-locality') || '';
-        if (countryKey) {
-            navigateTo(
-                { name: 'place', params: { country: countryKey, area: adminArea, locality } },
-                { replace: true, direction: placeNav.dataset.action === 'place-prev' ? 'back' : 'forward' }
-            );
-        }
-        return;
-    }
-
     const resetLedgerFilters = event.target.closest('[data-action="reset-ledger-filters"]');
     if (resetLedgerFilters) {
         event.preventDefault();
@@ -4727,6 +4776,11 @@ function handleDocumentKeydown(event) {
         || event.target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="listbox"], [role="slider"]'))) return;
     // 仅当前查看器接收快捷键，其他原生对话框仍独占键盘操作。
     if (document.querySelector('dialog[open]') && !event.target?.closest?.('[data-photo-viewer]')) return;
+    if (pageFlight?.held && event.key === 'Escape') {
+        event.preventDefault();
+        bookDrag.cancel();
+        return;
+    }
     if (coverTurn && ['Escape', 'Enter', ' '].includes(event.key)
         && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
         event.preventDefault();

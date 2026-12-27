@@ -1,6 +1,56 @@
 import { captureMobilePage, cloneTurningPage, isolateTransitionIds, prepareTransitionClone, restoreYearBookmarks } from './book-snapshot.mjs?v=2.1.159';
 import { createClipFrames, createMobilePageCurlFrames, createPageCurlFrames, createStackFrames,
-    getCurlDimensions, mobileStripCuts, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.1.159';
+    getCurlDimensions, mobileStripCuts, paperGrip, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.1.159';
+import { advancePaper, paperState, releasedPaper } from './paper-model.mjs?v=2.1.159';
+import { fallsOpen, followHand } from './book-drag.mjs?v=2.1.159';
+
+// 手持时沿同一分界线只投影当前姿态。松手交给同一组纸带继续播放，正文不随指针重排。
+export function holdPaper(surface, paper, hand, playback, { chapters, ribbon, release, abort }) {
+    const { geometry } = surface;
+    const { backwards, cuts } = geometry;
+    const reversed = Boolean(backwards && cuts);
+    const state = paperState(reversed);
+    const goal = paperGrip(paper, geometry, hand);
+    const motion = { from: paper.from, to: paper.to, backwards };
+    const held = { poses: [state] };
+    let angle, bend;
+
+    function step() {
+        advancePaper(paper, state, goal(hand.progress), { held: true });
+        const tabsStill = chapters?.step(state) ?? true;
+        const tailStill = ribbon?.step(state, motion) ?? true;
+        return state.quiet === 3 && tabsStill && tailStill;
+    }
+
+    function draw(node, [key]) {
+        if (key.transform != null) node.style.transform = key.transform;
+        if (key.opacity != null) node.style.opacity = key.opacity;
+    }
+
+    function paint() {
+        if (angle !== state.angle || bend !== state.bend) {
+            angle = state.angle;
+            bend = state.bend;
+            const phase = reversed ? 1 - angle / Math.PI : angle / Math.PI;
+            if (!surface.project(held, draw, false, phase)) return abort();
+        }
+        chapters?.paint();
+        ribbon?.paint();
+        return true;
+    }
+
+    chapters?.step(state);
+    if (!paint()) return;
+    surface.reveal();
+    followHand(hand, playback, {
+        step, paint,
+        release() {
+            const free = releasedPaper(paper, state, goal(hand.progress));
+            const forward = fallsOpen(paper, free, advancePaper) !== reversed;
+            release(!hand.cancelled && forward, state);
+        }
+    });
+}
 
 // 曲面由多条纸带组成。只在已裁剪的内容中分离金属件，卡纸继续作为纸面纹理。
 // 等待首帧时旧页仍可见，活动副本不能从这张旧页上提前拿走回形针。
@@ -68,7 +118,14 @@ function opacityAt(keys, phase) {
 function pageControls(node, source) {
     const fade = [{ opacity: 1 }, { opacity: 0, offset: .16 }, { opacity: 0 }];
     let keys, reverse;
-    return (apply, returning, phase) => {
+    return (apply, returning, phase, held) => {
+        if (held) {
+            const progress = source ? phase : 1 - phase;
+            keys = [{ opacity: Math.max(0, 1 - progress / .16) }];
+            reverse = false;
+            apply(node, keys);
+            return;
+        }
         if (phase == null) keys = fade;
         else {
             const opacity = opacityAt(keys, reverse ? 1 - phase : phase);
@@ -178,13 +235,14 @@ export function mountMobileTurn(refs, renderFn, { backwards, pixelRatio, overlap
             apply(shade, keys.map(frame => frame.light));
         });
         apply(shadow, frames[0].map(frame => frame.shadow));
-        controls.forEach(update => update(apply, returning, phase));
+        controls.forEach(update => update(apply, returning, phase, track.poses.length === 1));
         if (backwards) fadePage(oldPage, apply, returning, phase);
         return true;
     }
 
     return {
         project,
+        geometry: { width: bounds.width, height: bounds.height, count, cuts, backwards, perspective: MOBILE_PAGE_PERSPECTIVE },
         reveal: () => startingPage.remove(),
         clear() {
             viewport.remove();
@@ -193,10 +251,12 @@ export function mountMobileTurn(refs, renderFn, { backwards, pixelRatio, overlap
     };
 }
 
-export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, previousYearScroll, getYearBookmarksScrollLeft, stripCount }) {
+export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, previousYearScroll, getYearBookmarksScrollLeft, stripCount, held }) {
     const turningPage = backwards ? refs.leftPage : refs.rightPage;
     const restingPage = backwards ? refs.rightPage : refs.leftPage;
     const { width, height } = turningPage.getBoundingClientRect();
+    const perspective = held ? parseFloat(getComputedStyle(refs.spread).perspective) || Infinity : Infinity;
+    const dimensions = getCurlDimensions(width, height);
     const pageInert = [refs.leftPage.inert, refs.rightPage.inert];
     const frontClips = [], backClips = [];
     const front = cloneTurningPage(turningPage, frontClips);
@@ -240,7 +300,7 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, pr
         const back = cloneTurningPage(reversePage, backClips);
         const reverseScroll = reversePage.scrollTop;
         const yearScroll = backwards ? previousYearScroll : getYearBookmarksScrollLeft();
-        const { extent, stripHeight, lightWidth, lightHeight, sampleBounds } = getCurlDimensions(width, height);
+        const { extent, stripHeight, lightWidth, lightHeight, sampleBounds } = dimensions;
         const stripWidth = extent / frames.length;
         const surfaces = [];
         const binding = { leaf, frames, mounts, width, backwards };
@@ -323,6 +383,7 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, pr
 
     return {
         project,
+        geometry: { width, height, count, backwards, dimensions, perspective },
         reveal() {
             refs.spread.classList.remove('book-turn-preparing');
             front.remove();

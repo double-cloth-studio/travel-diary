@@ -993,6 +993,8 @@ test('相册和媒体整理搜索分别关联自己的标签，虚拟相纸按�
 });
 
 test('手机翻页区拦住纸面下的误触，按钮避开安全区且装饰不截获点按', () => {
+    assert.match(journalCss, /\.detail-page-turn\s*\{[^}]*touch-action: pan-y pinch-zoom;/);
+    assert.match(appJs, /const corner = event\.target\.closest\('\.detail-page-turn:enabled'\)/);
     assert.match(journalCss, /\.detail-page-turns\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*auto 0 0;[^}]*height:\s*calc\(\d+px \+ env\(safe-area-inset-bottom\)\)/);
     assert.match(journalCss, /\.detail-page-turns:has\(:enabled\)\s*\{[^}]*pointer-events:\s*auto/);
     assert.match(journalCss, /\.detail-page-turn\s*\{[^}]*bottom:\s*calc\(\d+px \+ env\(safe-area-inset-bottom\)\)/);

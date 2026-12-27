@@ -204,11 +204,20 @@ export function advanceClasp(body, state, release, dt = BOOK_STEP) {
     if (state.flap === 0 || state.flap === limitAngle) state.flapSpeed = 0;
 }
 
+const HAND_LIMIT = 160, HAND_GAIN = 29, HAND_DAMPING = 74;
+
 // 有限速度和加速度的手持约束。角误差用弧度，角速度为 rad/s，最终外力由各材料单独限幅。
 export function handAcceleration(error, velocity) {
-    const brake = Math.sqrt(1.46 * 160 * Math.abs(error));
-    const target = Math.sign(error) * Math.min(13, Math.abs(error) * 29, brake);
-    return limit((target - velocity) * 74, -160, 160);
+    const brake = Math.sqrt(1.46 * HAND_LIMIT * Math.abs(error));
+    const target = Math.sign(error) * Math.min(13, Math.abs(error) * HAND_GAIN, brake);
+    return limit((target - velocity) * HAND_DAMPING, -HAND_LIMIT, HAND_LIMIT);
+}
+
+// 静止约束先线性增力，再受材料与手力上限截断。积分为带方向的单位惯量做功，量纲为 rad²/s²。
+export function gripWork(error, maximum) {
+    const strength = limit(handAcceleration(error, 0), -maximum, maximum);
+    const ramp = Math.abs(strength) / (HAND_GAIN * HAND_DAMPING);
+    return strength * (Math.abs(error) - ramp / 2);
 }
 
 // 半隐式积分。驱动器在正常重力下托住板重，手力、阻尼和摩擦都在同一个角动量方程内。
@@ -373,6 +382,20 @@ export function coverPlane({ section: { board, left, right } }, angle) {
     return board + right + (left - right) * (angle / PI);
 }
 
+// 封板和纸页都按单调投影查找实际抓点，跨过视口边缘时限制到两个接触端点。
+export function gripAngle(positions, x) {
+    const count = positions.length - 1;
+    if (x >= positions[0]) return 0;
+    if (x <= positions[count]) return PI;
+    let a = 0, b = count;
+    while (b - a > 1) {
+        const i = (a + b) >> 1;
+        if (positions[i] > x) a = i;
+        else b = i;
+    }
+    return PI * (a + (positions[a] - x) / (positions[a] - positions[b])) / count;
+}
+
 // 一次抓握只建一条投影反查表。实际封板上选中的点绕铰轴走圆弧，透视和镜头位移只影响取样坐标。
 export function coverGrip({ body, cover, target, mobile, scale }, { grip, y, span, startX }, closing) {
     const count = 48;
@@ -402,14 +425,7 @@ export function coverGrip({ body, cover, target, mobile, scale }, { grip, y, spa
             x -= Math.max(0, startX - span * .81 - upright) * smooth(ratio((progress - .54) / .27));
         }
         if (x >= positions[0]) return closing ? 0 : .001;
-        if (x <= positions[count]) return PI;
-        let a = 0, b = count;
-        while (b - a > 1) {
-            const i = (a + b) >> 1;
-            if (positions[i] > x) a = i;
-            else b = i;
-        }
-        return PI * (a + (positions[a] - x) / (positions[a] - positions[b])) / count;
+        return gripAngle(positions, x);
     };
 }
 
