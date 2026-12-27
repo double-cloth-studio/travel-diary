@@ -1,10 +1,11 @@
-import { BOOK, BOOK_STEP, bookSection } from './book-model.mjs?v=2.1.159';
+import { BOOK, BOOK_STEP, bookSection, spineOpening } from './book-model.mjs?v=2.1.159';
 
 // 一条织带从堵头布缝入，斜穿最后几层纸，沿后封板伸出。夹持段不设活动节点。
 // 质量用 kg/m，抗弯刚度用 N·m²。只解外露段的横向一阶弯曲和离桌高度。
 const { PI, sin, cos, sqrt, abs } = Math;
 const limit = (x, a, b) => Math.min(b, Math.max(a, x));
 const { board, closed } = bookSection(0);
+const slideLimit = .00045;
 export const RIBBON_PANELS = 5;
 
 export function createRibbon({ free = BOOK.ribbonTail, damping = .49 } = {}) {
@@ -13,7 +14,8 @@ export function createRibbon({ free = BOOK.ribbonTail, damping = .49 } = {}) {
     const density = .00127, rigidity = 4.9e-9;
     const inertia = density * span ** 3 / 3;
     const spring = rigidity / span;
-    const diagonal = Math.hypot(BOOK.height - 2 * BOOK.overhang, .009);
+    // 书槽完全打开、带身向外滑到限位时，夹持段最长。
+    const diagonal = Math.hypot(BOOK.height - 2 * BOOK.overhang, BOOK.joint + slideLimit);
     const length = diagonal + BOOK.overhang + .015;
     return { length, held: length - span, span, width, gauge, density, inertia, spring, damping };
 }
@@ -22,11 +24,16 @@ export function createRibbon({ free = BOOK.ribbonTail, damping = .49 } = {}) {
 export function ribbonAnchor(body, open, position, slide = 0) {
     const ratio = limit(position / BOOK.sheets, 0, 1);
     const pressure = 1 - open * (.36 + .48 * ratio);
-    const slip = limit(slide * (1 - pressure), -.00045, .00045);
-    const x = .0023 + .0015 * open + .0009 * ratio * open;
+    const slip = limit(slide * (1 - pressure), -slideLimit, slideLimit);
+    // 合书时从堵头布中央穿出。展开后缝合点随书沟展开，出口仍夹在右肩内侧。
+    const gap = spineOpening(PI * open);
+    const center = BOOK.endband / 2;
+    const x = center - gap;
+    const margin = body.width / 2 + slideLimit;
+    const outlet = center - (center - margin) * open * (1 - ratio);
     const z = board + body.gauge / 2 + Math.min(BOOK.paper * 2, (1 - ratio) * BOOK.sheets * BOOK.paper);
     const head = { x, y: BOOK.overhang, z };
-    const exit = { x: x + .009 + slip, y: BOOK.height - BOOK.overhang, z };
+    const exit = { x: outlet + slip, y: BOOK.height - BOOK.overhang, z };
     const lip = { ...exit, y: BOOK.height };
     const fold = body.held - Math.hypot(exit.x - x, exit.y - head.y) - BOOK.overhang;
     return { head, exit, lip, open, pressure, slip, fold };

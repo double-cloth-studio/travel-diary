@@ -27,6 +27,10 @@ test('从装订头到桌面的织带等长等宽，压紧点、扭转边缘和�
                     near(head.y, BOOK.overhang);
                     near(exit.y, BOOK.height - BOOK.overhang);
                     near(lip.y, BOOK.height);
+                    assert.ok(lip.x - body.width / 2 >= -1e-12, '右肩托住带身整幅');
+                    assert.ok(lip.x + body.width / 2 <= BOOK.endband, '出口不偏离装订带宽度');
+                    if (open === 0) near(head.x, BOOK.endband / 2);
+                    if (open === 1) near(head.x, -BOOK.joint / 2);
                     let length = norm(vector(head, exit)) + norm(vector(exit, lip)) + fold;
                     near(length, body.held);
                     let last = lip;
