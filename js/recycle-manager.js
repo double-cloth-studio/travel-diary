@@ -1,4 +1,5 @@
 import { escapeHtml, getMediaFileUrl, formatFileSize } from './utils.js?v=2.1.159';
+import { bindManagementSearch } from './management-search.js?v=2.1.159';
 import { createPasswordGate } from './record-password.js?v=2.1.159';
 import { detectWriterCapability } from './writer-capability.js?v=2.1.159';
 import { confirmFeedback } from './feedback-dialog.js?v=2.1.159';
@@ -50,6 +51,9 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
     let report;
     let grouping = { groups: [], recordsByItem: new Map() };
     let busy = false;
+    const search = bindManagementSearch(dialog, {
+        clearButton: '[data-recycle-reset]', busy: () => busy, update: () => { if (report) render(); }
+    });
     let stale = true;
     let clearSupported = false;
     let selectionSupported = false;
@@ -73,7 +77,7 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
     const notice = message => { dialog.querySelector('[data-recycle-notice]').textContent = message; };
     const types = { record: '日记', files: '文件', version: '旧版本', snapshot: '整站数据' };
     function filteredItems() {
-        const query = dialog.querySelector('[data-recycle-search]').value.trim().toLowerCase();
+        const query = search.query;
         return (report?.items || []).filter(item => [item.title, types[item.kind], new Date(item.createdAt).toLocaleString(),
             ...item.files.flatMap(file => [file.path, recycleFileType(file.path, mediaKind)]), ...(grouping.recordsByItem.get(item.id) || []).flatMap(record => [record.title, record.date, record.country, record.admin_area, record.locality])]
             .some(value => String(value || '').toLowerCase().includes(query)));
@@ -259,13 +263,13 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
         return partGroups.get(item);
     }
     function directoryKey(id, name) {
-        return JSON.stringify([id, dialog.querySelector('[data-recycle-search]').value.trim().toLowerCase(), name]);
+        return JSON.stringify([id, search.query, name]);
     }
     function loadItemContents(id) {
         const item = report.items.find(item => item.id === id);
         const list = dialog.querySelector(`[data-recycle-item="${id}"] [data-recycle-files]`);
         if (!list) return;
-        if (!trees.has(id)) trees.set(id, buildRecycleTree(item.files, dialog.querySelector('[data-recycle-search]').value, { records: item.records, mediaReferences: item.mediaReferences, displayRecords: grouping.recordsByItem.get(id), mediaKind, groupSingleRecord: item.kind === 'snapshot', includeEmptyRecords: true, includeEmptyProfile: item.kind === 'snapshot', preserveProfileGroup: true }));
+        if (!trees.has(id)) trees.set(id, buildRecycleTree(item.files, search.query, { records: item.records, mediaReferences: item.mediaReferences, displayRecords: grouping.recordsByItem.get(id), mediaKind, groupSingleRecord: item.kind === 'snapshot', includeEmptyRecords: true, includeEmptyProfile: item.kind === 'snapshot', preserveProfileGroup: true }));
         void loadContents(list, item, previews);
     }
     async function loadContents(list, item, scope) {
@@ -339,7 +343,6 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
         trees.clear();
         const items = filteredItems();
         dialog.querySelector('[data-recycle-status]').textContent = `显示 ${items.length} / ${report.items.length} 个回收项目 · 共 ${formatFileSize(report.totalBytes)}`;
-        dialog.querySelector('[data-recycle-reset]').hidden = !dialog.querySelector('[data-recycle-search]').value;
         const itemMarkup = (item, grouped = false) => {
             const records = grouping.recordsByItem.get(item.id) || [];
             const summaries = grouped || item.kind === 'snapshot' || records.length > 1 ? [] : records;
@@ -538,11 +541,6 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
     }
     dialog.addEventListener('keydown', event => event.stopPropagation());
     dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
-    function searchRecycledItems(event) {
-        if (event.target.matches('[data-recycle-search]') && !event.isComposing && report && !busy) render();
-    }
-    dialog.addEventListener('input', searchRecycledItems);
-    dialog.addEventListener('compositionend', searchRecycledItems);
     dialog.addEventListener('change', event => {
         if (busy || stale) return;
         if (event.target.matches('[data-recycle-select]')) {
@@ -596,13 +594,13 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
         }
         if (event.target.closest('[data-recycle-close]')) { close(); return; }
         if (event.target.closest('[data-recycle-refresh]')) { await request(); return; }
-        if (event.target.closest('[data-recycle-reset]')) { dialog.querySelector('[data-recycle-search]').value = ''; render(); dialog.querySelector('[data-recycle-search]').focus(); return; }
+        if (search.clearFrom(event.target)) return;
         if (event.target.closest('[data-recycle-none]')) {
             selected.clear();
             partSelections.clear();
             render();
             const all = dialog.querySelector('[data-recycle-all]');
-            (all.disabled ? dialog.querySelector('[data-recycle-search]') : all).focus({ preventScroll: true });
+            (all.disabled ? search.input : all).focus({ preventScroll: true });
             return;
         }
         if (stale || !report) return;
@@ -665,8 +663,7 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
         trees.clear();
         returnFocus = undefined;
         stale = true;
-        dialog.querySelector('[data-recycle-search]').value = '';
-        dialog.querySelector('[data-recycle-reset]').hidden = true;
+        search.reset();
         dialog.querySelector('[data-recycle-status]').textContent = '';
         dialog.querySelector('[data-recycle-list]').replaceChildren();
         dialog.showModal();

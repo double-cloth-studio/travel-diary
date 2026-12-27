@@ -1,4 +1,5 @@
 import { escapeHtml, getMediaFileUrl } from './utils.js?v=2.1.159';
+import { bindManagementSearch } from './management-search.js?v=2.1.159';
 import { createPasswordGate } from './record-password.js?v=2.1.159';
 import { detectWriterCapability, probeWriterService } from './writer-capability.js?v=2.1.159';
 import { createOperationProgress, downloadWithProgress, uploadWithProgress } from './operation-progress.js?v=2.1.159';
@@ -53,6 +54,9 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
     let mode;
     let trigger;
     let busy = false;
+    const search = bindManagementSearch(dialog, {
+        clearButton: '[data-record-transfer-reset]', busy: () => busy, update: searchRecords
+    });
     let comparisons = new Map();
     let importAuthorization;
     let importProgress;
@@ -103,7 +107,7 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
     }
 
     function filteredRecords() {
-        const query = dialog.querySelector('input[type="search"]').value.trim().toLowerCase();
+        const query = search.query;
         if (!query) return records;
         return records.filter(record => [record.date, record.descTitle, record.country, record.admin_area, record.locality, record.desc_md]
             .some(value => String(value || '').toLowerCase().includes(query)));
@@ -155,7 +159,6 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
         const hidden = selected.size - filtered.filter(record => selected.has(record.desc_md)).length;
         const limit = selected.size > MAXIMUM_RECORDS ? ` · 每次最多选择 ${MAXIMUM_RECORDS} 篇，请分批操作。` : '';
         dialog.querySelector('[data-record-transfer-count]').textContent = `显示 ${filtered.length} / ${records.length} 篇 · 已选 ${selected.size} 篇${hidden ? `（含筛选外 ${hidden} 篇）` : ''}${limit}`;
-        dialog.querySelector('[data-record-transfer-reset]').hidden = !dialog.querySelector('input[type="search"]').value;
         dialog.querySelector('[data-record-transfer-submit]').disabled = !canSubmit();
         const all = dialog.querySelector('[data-record-transfer-all]');
         const clear = dialog.querySelector('[data-record-transfer-clear]');
@@ -164,7 +167,7 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
         all.disabled = busy || !filtered.some(record => !selected.has(record.desc_md) && (mode !== 'import' || comparisons.get(record.desc_md)?.status !== 'conflict'));
         if (focused === all && all.disabled && !clear.disabled) clear.focus({ preventScroll: true });
         if (focused === clear && clear.disabled && !busy) {
-            (all.disabled ? dialog.querySelector('input[type="search"]') : all).focus({ preventScroll: true });
+            (all.disabled ? search.input : all).focus({ preventScroll: true });
         }
         dialog.querySelector('[data-record-transfer-changes]').disabled = busy || !records.length;
     }
@@ -180,8 +183,8 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
             const available = new Set(records.map(record => record.desc_md));
             for (const path of paths) if (available.has(path)) selected.add(path);
         }
-        dialog.querySelector('input[type="search"]').value = '';
-        dialog.querySelector('input[type="search"]').placeholder = mode === 'delete' ? '筛选要删除的日记' : mode === 'export' ? '筛选要备份的日记' : '筛选要导入的日记';
+        search.reset();
+        search.input.placeholder = mode === 'delete' ? '筛选要删除的日记' : mode === 'export' ? '筛选要备份的日记' : '筛选要导入的日记';
         dialog.querySelector('#recordTransferTitle').textContent = mode === 'delete' ? '批量删除日记' : mode === 'export' ? '导出部分记录' : '导入部分记录';
         dialog.querySelector('[data-record-transfer-note]').textContent = mode === 'delete' ? '勾选要删除的日记。正文和独有附件会移入回收站，共用附件保留在原位置。'
             : mode === 'export'
@@ -193,7 +196,7 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
         error('');
         render();
         dialog.showModal();
-        if (!window.matchMedia?.('(pointer: coarse)').matches) dialog.querySelector('input[type="search"]').focus();
+        if (!window.matchMedia?.('(pointer: coarse)').matches) search.input.focus();
     }
 
     async function requireService() {
@@ -446,8 +449,7 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
         finally { setBusy(false); }
     }
 
-    function searchRecords(event) {
-        if (event.target.type !== 'search' || event.isComposing || busy) return;
+    function searchRecords() {
         const filtered = filteredRecords();
         if (filtered.length === visibleRecords.length && filtered.every((record, index) => record === visibleRecords[index])) {
             updateSelection(filtered);
@@ -463,8 +465,6 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
         updateSelection(visibleRecords);
     }
 
-    dialog.addEventListener('input', searchRecords);
-    dialog.addEventListener('compositionend', searchRecords);
     dialog.addEventListener('change', event => {
         if (event.target.type !== 'checkbox') return;
         if (event.target.checked) selected.add(event.target.value);
@@ -487,7 +487,7 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
             return;
         }
         if (event.target.closest('[data-record-transfer-cancel]')) { importAuthorization = undefined; close(); }
-        if (event.target.closest('[data-record-transfer-reset]')) { dialog.querySelector('input[type="search"]').value = ''; render(); dialog.querySelector('input[type="search"]').focus(); }
+        if (search.clearFrom(event.target)) return;
         if (event.target.closest('[data-record-transfer-all]')) {
             for (const record of visibleRecords) {
                 if (mode !== 'import' || comparisons.get(record.desc_md)?.status !== 'conflict') selected.add(record.desc_md);

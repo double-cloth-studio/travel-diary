@@ -6,6 +6,7 @@ import { loadBrowserModule } from './helpers/browser-modules.mjs';
 
 const { checkMediaSelection, readSelectedMedia } = await loadBrowserModule(new URL('../js/record-editor.js', import.meta.url),
     'export { checkMediaSelection, readSelectedMedia };');
+const { bindManagementSearch } = await loadBrowserModule(new URL('../js/management-search.js', import.meta.url));
 const { createRecordTransfer } = await loadBrowserModule(new URL('../js/record-transfer.js', import.meta.url));
 const readFiles = (files, selection) => readSelectedMedia(files, selection, { update() {}, throwIfCancelled() {} }, () => {});
 const image = new File(['GIF89a1'], 'first.gif');
@@ -134,6 +135,76 @@ test('备份搜索等待输入法确认，同结果与勾选变更保留列表�
     assert.equal(check.checked, false);
     assert.equal(document.activeElement, all);
     assert.equal(list.innerHTML, '保留已展开的内容');
+});
+
+test('管理搜索同值只刷新一次，空白输入可清空，忙碌或无关控件不更改结果', () => {
+    const input = { type: 'search', value: '', focus() { this.focused = true; } };
+    const button = { hidden: true };
+    const events = {};
+    const dialog = {
+        querySelector: selector => selector === 'input[type="search"]' ? input : button,
+        addEventListener(name, handler) { events[name] = handler; }
+    };
+    let busy = false;
+    const queries = [];
+    const search = bindManagementSearch(dialog, {
+        clearButton: '[data-clear]', busy: () => busy, update: () => queries.push(search.query)
+    });
+    const event = { target: input };
+    input.value = ' 云南.JPG ';
+    events.input({ target: { type: 'checkbox' } });
+    assert.deepEqual(queries, []);
+    events.compositionend(event);
+    events.input(event);
+    input.value = '云南.jpg';
+    events.input(event);
+    assert.deepEqual(queries, ['云南.jpg']);
+    assert.equal(button.hidden, false);
+    busy = true;
+    const target = { closest: selector => selector === '[data-clear]' };
+    assert.equal(search.clearFrom(target), false);
+    assert.equal(input.value, '云南.jpg');
+    busy = false;
+    input.value = ' ';
+    events.input(event);
+    assert.equal(button.hidden, false);
+    assert.equal(search.clearFrom(target), true);
+    assert.equal(input.focused, true);
+    assert.equal(button.hidden, true);
+    assert.deepEqual(queries, ['云南.jpg', '']);
+    events.compositionstart(event);
+    search.reset();
+    input.value = '杭州';
+    events.input(event);
+    assert.deepEqual(queries, ['云南.jpg', '', '杭州'], '重新打开时不沿用输入法状态');
+});
+
+test('管理搜索在输入法漏报组合标记时等到确认，清空后重输同一内容仍生效', async t => {
+    const records = ['上海', '杭州'].map((locality, index) => ({ locality, desc_md: `data/travel-diary/2026/${index}.md` }));
+    const { transfer, dialog } = transferFixture(t, records);
+    await transfer.chooseExport([]);
+    const input = dialog.querySelector('input[type="search"]');
+    const list = dialog.querySelector('[data-record-transfer-list]');
+    input.type = 'search';
+    const event = { target: input };
+    const initial = list.innerHTML;
+    dialog.events.compositionstart(event);
+    input.value = 'shang';
+    dialog.events.input(event);
+    assert.equal(list.innerHTML, initial, '候选词不是已提交搜索');
+    input.value = '上海';
+    dialog.events.compositionend(event);
+    const filtered = list.innerHTML;
+    assert.match(filtered, /上海/);
+    assert.doesNotMatch(filtered, /杭州/);
+    input.focus = () => { document.activeElement = input; };
+    dialog.click('[data-record-transfer-reset]');
+    assert.equal(input.value, '');
+    assert.equal(list.innerHTML, initial);
+    assert.equal(document.activeElement, input);
+    input.value = '上海';
+    dialog.events.input(event);
+    assert.equal(list.innerHTML, filtered);
 });
 
 test('批量删除按勾选顺序发送原始记录快照，排除页面标题等展示字段', async t => {

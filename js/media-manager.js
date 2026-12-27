@@ -1,4 +1,5 @@
 import { escapeHtml, getMediaFileUrl, formatFileSize } from './utils.js?v=2.1.159';
+import { bindManagementSearch } from './management-search.js?v=2.1.159';
 import { createPasswordGate } from './record-password.js?v=2.1.159';
 import { detectWriterCapability } from './writer-capability.js?v=2.1.159';
 import { createMediaFileLink, showMediaFilePreviewError } from './media-file-link.js?v=2.1.159';
@@ -36,6 +37,9 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
     let capability;
     let trigger;
     let busy = false;
+    const search = bindManagementSearch(dialog, {
+        clearButton: '[data-media-reset]', busy: () => busy, update: searchMedia
+    });
     let stale = true;
     let suspended = false;
     let scrollPosition;
@@ -52,7 +56,7 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
     function filteredFiles() {
         if (!report) return [];
         const filter = dialog.querySelector('[data-media-filter]').value;
-        const query = dialog.querySelector('[data-media-search]').value.trim().toLowerCase();
+        const query = search.query;
         return (filter === 'missing' ? report.missing : report.files.filter(file => {
             if (filter === 'used') return file.records.length > 0;
             if (filter === 'shared') return file.records.length > 1;
@@ -87,7 +91,6 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
         dialog.querySelector('.media-selection-note').textContent = missing ? '从所有关联日记中删除所选缺失文件的引用，保留其他附件及正文。' : '移入后仍占用空间，可在工具箱的回收站恢复或永久删除。';
         dialog.querySelector('[data-media-clear]').disabled = !(selected.size || selectedMissing.size) || busy;
         dialog.querySelector('[data-media-all]').disabled = busy || stale || !visible.some(file => selectable(file) && !selection.has(file.path));
-        dialog.querySelector('[data-media-reset]').hidden = !dialog.querySelector('[data-media-search]').value;
         dialog.querySelectorAll('[data-media-path]').forEach(element => {
             const checked = selection.has(element.value);
             if (element.checked !== checked) element.checked = checked;
@@ -216,7 +219,7 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
                 shared: '没有多篇共用的文件。',
                 all: '还没有图片或视频。'
             }[filter];
-            list.innerHTML = `<li class="media-empty" role="status">${dialog.querySelector('[data-media-search]').value.trim() ? '没有匹配的文件，请清除搜索或切换分类。' : emptyMessage}</li>`;
+            list.innerHTML = `<li class="media-empty" role="status">${search.query ? '没有匹配的文件，请清除搜索或切换分类。' : emptyMessage}</li>`;
         }
         dialog.querySelector('[data-media-hint]').hidden = !files.length;
         count();
@@ -287,18 +290,16 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
             count();
         }
     });
-    function searchMedia(event) {
-        if (event.isComposing || !event.target.matches('[data-media-search]') || !report || busy) return;
+    function searchMedia(input) {
+        if (!report) return;
         renderFiles();
         if (stale) syncControls();
         const empty = dialog.querySelector('.media-empty');
-        if (empty && document.activeElement === event.target) {
+        if (empty && document.activeElement === input) {
             empty.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-            event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            input.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         }
     }
-    dialog.addEventListener('input', searchMedia);
-    dialog.addEventListener('compositionend', searchMedia);
     dialog.addEventListener('click', async event => {
         if (busy) return;
         if (event.target.closest('[data-media-close]')) { close(); return; }
@@ -310,7 +311,7 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
         }
         if (event.target.closest('[data-media-refresh]')) { await request(); return; }
         if (!report) return;
-        if (event.target.closest('[data-media-reset]')) { dialog.querySelector('[data-media-search]').value = ''; renderFiles(); if (stale) syncControls(); dialog.querySelector('[data-media-search]').focus(); }
+        if (search.clearFrom(event.target)) return;
         if (event.target.closest('[data-media-all]') && !stale) {
             filteredFiles().filter(selectable).forEach(file => {
                 currentSelection().add(file.path);
@@ -325,7 +326,7 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
             selectedMissing.clear();
             count();
             const all = dialog.querySelector('[data-media-all]');
-            (all.disabled ? dialog.querySelector('[data-media-search]') : all).focus({ preventScroll: true });
+            (all.disabled ? search.input : all).focus({ preventScroll: true });
         }
         let payload;
         if (event.target.closest('[data-media-trash]') && currentSelection().size && !stale) {
@@ -358,8 +359,7 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
         selectedMissing.clear();
         expandedGroups.clear();
         returnFocus = undefined;
-        dialog.querySelector('[data-media-search]').value = '';
-        dialog.querySelector('[data-media-reset]').hidden = true;
+        search.reset();
         dialog.querySelector('[data-media-filter]').value = 'unused';
         dialog.querySelector('[data-media-space]').hidden = true;
         dialog.querySelector('[data-media-selection]').hidden = true;
