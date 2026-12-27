@@ -1,12 +1,12 @@
-import { escapeHtml, getMediaFileUrl, formatFileSize } from './utils.js?v=2.1.158';
-import { createPasswordGate } from './record-password.js?v=2.1.158';
-import { detectWriterCapability } from './writer-capability.js?v=2.1.158';
-import { confirmFeedback } from './feedback-dialog.js?v=2.1.158';
-import { createContentPreviewScope, mediaKind } from './content-preview.js?v=2.1.158';
-import { enhanceCustomSelects } from './custom-select.js?v=2.1.158';
-import { renderRecordDifference, loadDifferenceMedia } from './record-diff-view.js?v=2.1.158';
-import { recordIdentity } from './record-identity.mjs?v=2.1.158';
-import { buildRecycleTree, buildRestorePreviewTree, groupRecycleItems, recycleRestoreConflicts, recycleRecordLabel, recycleFileType, recycleSelectionGroups, selectRecycleParts } from './recycle-tree.mjs?v=2.1.158';
+import { escapeHtml, getMediaFileUrl, formatFileSize } from './utils.js?v=2.1.159';
+import { createPasswordGate } from './record-password.js?v=2.1.159';
+import { detectWriterCapability } from './writer-capability.js?v=2.1.159';
+import { confirmFeedback } from './feedback-dialog.js?v=2.1.159';
+import { createContentPreviewScope, mediaKind } from './content-preview.js?v=2.1.159';
+import { enhanceCustomSelects } from './custom-select.js?v=2.1.159';
+import { renderRecordDifference, loadDifferenceMedia } from './record-diff-view.js?v=2.1.159';
+import { recordIdentity } from './record-identity.mjs?v=2.1.159';
+import { buildRecycleTree, buildRestorePreviewTree, groupRecycleItems, recycleRestoreConflicts, recycleRecordLabel, recycleFileType, recycleSelectionGroups, selectRecycleParts } from './recycle-tree.mjs?v=2.1.159';
 
 function restoreChangeTitle(record, comparison) {
     const diary = record.date ? record : comparison.previous?.date ? comparison.previous : null;
@@ -38,11 +38,13 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
     dialog.className = 'record-transfer recycle-manager management-dialog entry-sheet';
     dialog.setAttribute('aria-labelledby', 'recycleManagerTitle');
     dialog.innerHTML = `<div class="record-transfer-card">
-        <header class="management-heading"><div><h2 id="recycleManagerTitle">回收站</h2><p>勾选内容后，可预览恢复变化、恢复或永久清除。</p></div><button class="paper-button management-secondary" type="button" data-recycle-close>关闭</button></header>
-        <div class="recycle-toolbar"><p data-recycle-status></p><div class="recycle-toolbar-actions"><button class="paper-button management-secondary" type="button" data-recycle-refresh>刷新</button><button class="paper-button recycle-purge" type="button" data-recycle-clear disabled>清空回收站</button></div></div>
-        <div class="recycle-filter-bar"><div class="recycle-search-field"><label class="field-label" for="recycleSearch">筛选回收内容</label><div class="management-search"><input id="recycleSearch" type="search" autocomplete="off" data-recycle-search placeholder="搜索标题、类型、地点或文件路径"><button class="media-text-button" type="button" data-recycle-reset hidden>清除搜索</button></div></div><div class="media-selection-tools"><button class="paper-button management-secondary" type="button" data-recycle-all disabled>全选当前结果</button><button class="paper-button management-secondary" type="button" data-recycle-none disabled>取消选择</button></div></div>
-        <p class="recycle-notice" data-recycle-notice role="status" aria-live="polite"></p><p data-recycle-error role="alert"></p>
-        <ul class="recycle-list" data-recycle-list tabindex="0" aria-label="回收内容"></ul>
+        <div class="management-scroll">
+            <header class="management-heading"><div><h2 id="recycleManagerTitle">回收站</h2><p>勾选内容后，可预览恢复变化、恢复或永久清除。</p></div><button class="paper-button management-secondary" type="button" data-recycle-close>关闭</button></header>
+            <div class="recycle-toolbar"><p data-recycle-status></p><div class="recycle-toolbar-actions"><button class="paper-button management-secondary" type="button" data-recycle-refresh>刷新</button><button class="paper-button recycle-purge" type="button" data-recycle-clear disabled>清空回收站</button></div></div>
+            <div class="recycle-filter-bar"><div class="recycle-search-field"><label class="field-label" for="recycleSearch">筛选回收内容</label><div class="management-search"><input id="recycleSearch" type="search" autocomplete="off" data-recycle-search placeholder="搜索标题、类型、地点或文件路径"><button class="media-text-button" type="button" data-recycle-reset hidden aria-label="清除搜索" title="清除搜索">×</button></div></div><div class="media-selection-tools"><button class="paper-button management-secondary" type="button" data-recycle-all disabled>全选当前结果</button><button class="paper-button management-secondary" type="button" data-recycle-none disabled>取消选择</button></div></div>
+            <p class="recycle-notice" data-recycle-notice role="status" aria-live="polite"></p><p data-recycle-error role="alert"></p>
+            <ul class="recycle-list" data-recycle-list tabindex="0" aria-label="回收内容"></ul>
+        </div>
         <footer class="management-footer recycle-selection"><p data-recycle-count role="status" aria-live="polite">尚未选择内容</p><div class="recycle-selection-actions"><button class="paper-button recycle-restore" type="button" data-recycle-restore disabled>恢复所选内容</button><button class="paper-button recycle-purge" type="button" data-recycle-purge-selected disabled>永久清除所选</button></div><p class="recycle-selection-note" data-recycle-selection-note>恢复前可展开预览；清除所选内容后无法找回。</p></footer></div>`;
     document.body.append(dialog);
     let report;
@@ -536,9 +538,11 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
     }
     dialog.addEventListener('keydown', event => event.stopPropagation());
     dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
-    dialog.addEventListener('input', event => {
-        if (event.target.matches('[data-recycle-search]') && report && !busy) render();
-    });
+    function searchRecycledItems(event) {
+        if (event.target.matches('[data-recycle-search]') && !event.isComposing && report && !busy) render();
+    }
+    dialog.addEventListener('input', searchRecycledItems);
+    dialog.addEventListener('compositionend', searchRecycledItems);
     dialog.addEventListener('change', event => {
         if (busy || stale) return;
         if (event.target.matches('[data-recycle-select]')) {
@@ -593,11 +597,19 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
         if (event.target.closest('[data-recycle-close]')) { close(); return; }
         if (event.target.closest('[data-recycle-refresh]')) { await request(); return; }
         if (event.target.closest('[data-recycle-reset]')) { dialog.querySelector('[data-recycle-search]').value = ''; render(); dialog.querySelector('[data-recycle-search]').focus(); return; }
-        if (event.target.closest('[data-recycle-none]')) { selected.clear(); partSelections.clear(); render(); return; }
+        if (event.target.closest('[data-recycle-none]')) {
+            selected.clear();
+            partSelections.clear();
+            render();
+            const all = dialog.querySelector('[data-recycle-all]');
+            (all.disabled ? dialog.querySelector('[data-recycle-search]') : all).focus({ preventScroll: true });
+            return;
+        }
         if (stale || !report) return;
         if (event.target.closest('[data-recycle-all]')) {
             filteredItems().filter(item => !selected.has(item.id)).forEach(selectItem);
             syncControls();
+            dialog.querySelector('[data-recycle-none]').focus({ preventScroll: true });
             return;
         }
         const retry = event.target.closest('[data-recycle-retry]');

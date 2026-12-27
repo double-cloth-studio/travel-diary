@@ -1044,6 +1044,7 @@ test('照片全集页打开照片查看器时不会挂载到隐藏的笔记弹�
     assert.doesNotMatch(appJs, /entry-sheet-root-open/);
     assert.match(appJs, /return document\.body;/);
     assert.match(appJs, /const root = getPhotoViewerRoot\(\);[\s\S]*root\.insertAdjacentHTML\('beforeend'/);
+    assert.match(appJs, /root\.insertAdjacentHTML\('beforeend', viewerHtml\.trim\(\)\)/, '关闭后不能在宿主中留下查看器两端的空白文本');
     assert.match(appJs, /getPhotoViewerRoot\(\)\?\.querySelector\('\[data-photo-viewer-image\]'\)/);
     assert.match(journalCss, /\.photo-viewer\s*{[\s\S]*position: fixed;/);
 });

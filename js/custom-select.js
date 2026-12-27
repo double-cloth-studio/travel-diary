@@ -2,6 +2,7 @@ let customSelectId = 0;
 let documentEventsBound = false;
 let placementUpdateFrame = 0;
 const POINTER_MOVE_TOLERANCE = 8;
+const EAGER_OPTION_LIMIT = 64;
 
 function pointerMoved(start, event) {
     return Math.abs(event.clientX - start.x) > POINTER_MOVE_TOLERANCE
@@ -9,6 +10,7 @@ function pointerMoved(start, event) {
 }
 
 function getOptions(wrapper) {
+    if (wrapper.dataset.optionsPending) renderCustomSelect(wrapper, true);
     return [...wrapper.querySelectorAll('[data-custom-select-option]')]
         .filter(option => !option.hidden && option.getAttribute('aria-disabled') !== 'true');
 }
@@ -59,7 +61,11 @@ export function updateCustomSelectPlacement(wrapper) {
         };
     const usesBoundedMenu = Boolean(wrapper.closest('.ledger-feature-filters, .media-filters'));
     const gap = 8;
-    const visibleTop = Math.max(top + 8, boundaryRect.top);
+    // 手机索引夹层的固定标题包含关闭按钮。向上展开时，菜单只占用标题以下的可视纸面。
+    const heading = boundary.matches?.('.context-panel') && boundary.querySelector('.context-panel-heading');
+    const headerBottom = heading && window.getComputedStyle(heading).position === 'sticky'
+        ? heading.getBoundingClientRect().bottom : boundaryRect.top;
+    const visibleTop = Math.max(top + 8, boundaryRect.top, headerBottom);
     const visibleBottom = Math.min(top + (viewport?.height ?? window.innerHeight) - 8, boundaryRect.bottom);
     const spaceBelow = Math.max(0, visibleBottom - triggerRect.bottom - gap);
     const spaceAbove = Math.max(0, triggerRect.top - visibleTop - gap);
@@ -78,7 +84,9 @@ export function updateCustomSelectPlacement(wrapper) {
         menu.style.right = 'auto';
     }
 
-    const menuHeight = Math.min(menu.scrollHeight, 272);
+    // 长菜单必然占满上限，不为判断方向额外排版每一行。
+    const menuHeight = menu.childElementCount > EAGER_OPTION_LIMIT && !menu.querySelector('[hidden]')
+        ? 272 : Math.min(menu.scrollHeight, 272);
     const opensUpward = menuHeight > spaceBelow && spaceAbove > spaceBelow;
     menu.style.maxHeight = `${Math.min(272, opensUpward ? spaceAbove : spaceBelow)}px`;
     wrapper.classList.toggle('is-open-upward', opensUpward);
@@ -102,7 +110,7 @@ function openCustomSelect(wrapper, activeIndex = -1) {
     menu.hidden = false;
     updateCustomSelectPlacement(wrapper);
     trigger.setAttribute('aria-expanded', 'true');
-    // 多选会重绘整个筛选面板。取消勾选后仍要停在本次操作的选项。
+    // 上级筛选可能重建下级菜单。取消勾选后仍要停在本次操作的选项。
     const restored = wrapper.dataset.customSelectActiveValue;
     const cursor = activeIndex >= 0 ? activeIndex : options.findIndex(option => option.dataset.customSelectValue === restored);
     const selected = cursor >= 0 ? cursor : options.findIndex(option => option.getAttribute('aria-selected') === 'true');
@@ -115,7 +123,7 @@ function openCustomSelect(wrapper, activeIndex = -1) {
     }
 }
 
-function renderCustomSelect(wrapper) {
+function renderCustomSelect(wrapper, opening = false) {
     const select = wrapper.querySelector('select');
     const triggerLabel = wrapper.querySelector('[data-custom-select-label]');
     const menu = wrapper.querySelector('[data-custom-select-menu]');
@@ -129,9 +137,55 @@ function renderCustomSelect(wrapper) {
     wrapper.classList.toggle('is-multiple', select.multiple);
     if (select.multiple) menu.setAttribute('aria-multiselectable', 'true');
     else menu.removeAttribute('aria-multiselectable');
+    const selected = [...select.selectedOptions].filter(option => option.value !== 'all');
+    const defaultLabel = select.multiple && !selected.length
+        ? Array.prototype.find.call(select.options, option => option.value === 'all')?.textContent || '' : '';
+    triggerLabel.textContent = select.multiple
+        ? (selected.length > 1 ? `${selected[0].textContent} 等 ${selected.length} 项` : (selected[0]?.textContent || defaultLabel))
+        : (select.options[select.selectedIndex]?.textContent || '');
+
+    // 原生选项始终是值的来源，数千个城市只在真正展开时生成可交互副本。
+    if (!opening && menu.hidden && select.options.length > EAGER_OPTION_LIMIT) {
+        wrapper.dataset.optionsPending = 'true';
+        menu.innerHTML = '';
+        return;
+    }
+    delete wrapper.dataset.optionsPending;
+    // 隐藏菜单没有可还原的滚动位置。读取 scrollTop 会在目录尚未挂载完时强制整页排版。
+    if (menu.hidden) {
+        menu.innerHTML = '';
+        appendCustomOptions(wrapper, select, trigger, menu);
+        return;
+    }
+    // 只变更选中值时保留菜单和键盘光标。外部重载了选项、名称或可用性时仍重建。
+    if (select.multiple && syncMultipleOptions(wrapper, select, trigger, menu)) return;
     const previousScrollTop = menu.scrollTop;
     wrapper.dataset.customSelectScrollTop = String(previousScrollTop);
     menu.innerHTML = '';
+    appendCustomOptions(wrapper, select, trigger, menu);
+    if (previousScrollTop) menu.scrollTop = previousScrollTop;
+}
+
+function syncMultipleOptions(wrapper, select, trigger, menu) {
+    if (menu.children.length !== select.options.length) return false;
+    const options = [...menu.children];
+    const native = [...select.options];
+    if (options.some((option, i) => option.dataset.customSelectValue !== native[i].value
+        || option.textContent !== native[i].textContent || option.hidden !== native[i].hidden
+        || option.getAttribute('aria-disabled') !== String(native[i].disabled || native[i].parentElement?.disabled || false))) return false;
+
+    wrapper.dataset.customSelectScrollTop = String(menu.scrollTop);
+    options.forEach((option, i) => {
+        const selected = String(native[i].selected);
+        if (option.getAttribute('aria-selected') !== selected) option.setAttribute('aria-selected', selected);
+        const active = native[i].value === wrapper.dataset.customSelectActiveValue;
+        option.classList.toggle('is-active', active);
+        if (active) trigger.setAttribute('aria-activedescendant', option.id);
+    });
+    return true;
+}
+
+function appendCustomOptions(wrapper, select, trigger, menu) {
     [...select.options].forEach((nativeOption, index) => {
         const option = document.createElement('span');
         option.id = `${menu.id}-option-${index}`;
@@ -148,12 +202,6 @@ function renderCustomSelect(wrapper) {
         }
         menu.append(option);
     });
-    const selected = [...select.selectedOptions].filter(option => option.value !== 'all');
-    const defaultLabel = [...select.options].find(option => option.value === 'all')?.textContent || '';
-    triggerLabel.textContent = select.multiple
-        ? (selected.length > 1 ? `${selected[0].textContent} 等 ${selected.length} 项` : (selected[0]?.textContent || defaultLabel))
-        : (select.options[select.selectedIndex]?.textContent || '');
-    if (previousScrollTop) menu.scrollTop = previousScrollTop;
 }
 
 function selectCustomOption(wrapper, option) {

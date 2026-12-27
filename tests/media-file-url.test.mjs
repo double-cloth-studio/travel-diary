@@ -2,7 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadBrowserModule } from './helpers/browser-modules.mjs';
 
-const { getMediaFileUrl, formatFileSize } = await loadBrowserModule(new URL('../js/utils.js', import.meta.url));
+const { escapeHtml, getMediaFileUrl, formatFileSize } = await loadBrowserModule(new URL('../js/utils.js', import.meta.url));
+
+test('转义日记和附件名称的五类特殊字符，保留普通文字和数字', () => {
+    assert.equal(escapeHtml('渔港 · 第三站'), '渔港 · 第三站');
+    assert.equal(escapeHtml(0), '0');
+    assert.equal(escapeHtml(`<海风 & "'夜航'"> &amp;`), '&lt;海风 &amp; &quot;&#39;夜航&#39;&quot;&gt; &amp;amp;');
+});
 
 test('媒体查看链接编码文件名，保留项目相对目录', () => {
     assert.equal(getMediaFileUrl('data/photos/trip/照片 #1?.jpg'), 'data/photos/trip/%E7%85%A7%E7%89%87%20%231%3F.jpg');

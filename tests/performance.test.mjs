@@ -117,6 +117,21 @@ test('手机纸芯和纸影以可见轮廓为界，完全翻过装订边后不�
     }
 });
 
+test('手机半程时可见折线在中部，四分之三处仍有纸面，反向不空等', () => {
+    for (const [width, count, ratio] of [[320, 12, 2], [390, 18, 3], [667, 24, 1.25], [760, 12, 1]]) {
+        const strips = createMobilePageCurlFrames(width, count, ratio);
+        const [frames] = strips;
+        const tip = strips.at(-1);
+        assert.ok(tip[1].last.z > 0 && tip[1].last.z < width * .005, '自由端起手不突跳，倒放时平稳贴合');
+        assert.ok(tip[2].last.z > 2 * tip[1].last.z, '最初阶段由静止逐渐加速');
+        const edge = index => Number(frames[index].shadow.transform.match(/translateX\(([^)]+)px/)[1]) / width;
+        assert.ok(edge(12) < 1 && edge(12) > .8);
+        assert.ok(edge(24) > .4 && edge(24) < .6);
+        assert.ok(edge(36) > .025 && edge(36) < .2);
+        assert.equal(edge(46), 0);
+    }
+});
+
 test('手机光带两端连续，纸影随自由边移动，起点终点完全消隐', () => {
     const frames = createMobilePageCurlFrames(390, 18);
     assert.equal(frames[0].length, 49);

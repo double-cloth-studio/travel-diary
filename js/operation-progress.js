@@ -69,6 +69,7 @@ export function createOperationProgress(title) {
     const detail = root.querySelector('[data-progress-detail]');
     const dismiss = root.querySelector('[data-progress-dismiss]');
     const cancelButton = root.querySelector('[data-progress-cancel]');
+    const trigger = document.activeElement;
     const controller = new AbortController();
     let timer;
     let finished = false;
@@ -109,7 +110,14 @@ export function createOperationProgress(title) {
         if (typeof root.showPopover === 'function') root.setAttribute('popover', 'manual');
         moveToPage();
     }
-    function remove() { removed = true; clearTimeout(timer); releaseModal(); root.remove?.(); }
+    function remove() {
+        const returnFocus = document.activeElement === dismiss || document.activeElement === cancelButton;
+        removed = true;
+        clearTimeout(timer);
+        releaseModal();
+        root.remove?.();
+        if (returnFocus && trigger?.isConnected && !trigger.disabled) trigger.focus({ preventScroll: true });
+    }
     dismiss.addEventListener('click', remove);
     function setCancelable(value, reason = '服务器正在处理，暂不能取消。') {
         cancelButton.disabled = !value || controller.signal.aborted || finished;
@@ -117,6 +125,9 @@ export function createOperationProgress(title) {
     }
     function cancel() {
         if (finished || cancelButton.disabled) return;
+        if (document.activeElement === cancelButton && trigger?.isConnected && !trigger.disabled) {
+            trigger.focus({ preventScroll: true });
+        }
         controller.abort(new DOMException('操作已取消。', 'AbortError'));
         cancelButton.disabled = true;
         announce('正在取消…');
@@ -292,6 +303,7 @@ function startNativeDownload(url, name) {
 
 export async function downloadWithProgress(url, name, progress, options = {}) {
     let monitor;
+    let preparation;
     const cancellation = AbortSignal.any([progress.signal, options.signal].filter(Boolean));
     try {
         cancellation.throwIfAborted();
@@ -299,6 +311,8 @@ export async function downloadWithProgress(url, name, progress, options = {}) {
         monitor = monitorTransfer({ ...options, signal: cancellation }, '下载准备中断，请检查网络后重新下载。', url);
         monitor.signal.throwIfAborted();
         monitor.touch(options.responseTimeout);
+        // 文件预检通常瞬间完成。慢响应才展开可取消的纸条，接管后只提示到浏览器查看。
+        preparation = setTimeout(() => progress.phase('正在确认文件和下载权限…'), 600);
         const response = await monitor.wait(fetch(url, { ...options, credentials: 'same-origin', method: 'HEAD', signal: monitor.signal }));
         monitor.signal.throwIfAborted();
         if (!response.ok) throw new Error(`下载准备失败（HTTP ${response.status}），请确认文件可用及登录状态后重试。`);
@@ -313,6 +327,7 @@ export async function downloadWithProgress(url, name, progress, options = {}) {
         if (cancellation.aborted) return { cancelled: true };
         throw error;
     } finally {
+        clearTimeout(preparation);
         monitor?.dispose();
     }
 }

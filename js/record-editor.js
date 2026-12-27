@@ -1,7 +1,7 @@
-import { createMediaPreview, saveMediaPreview } from './media-preview.mjs?v=2.1.158';
-import { escapeHtml, getMediaFileUrl } from './utils.js?v=2.1.158';
-import { createMediaFileLink, mediaOrderIcon } from './media-file-link.js?v=2.1.158';
-import { markdownHighlightChange, splitMarkdown, previewHtml, previewToMarkdown } from './markdown-editor.js?v=2.1.158';
+import { createMediaPreview, saveMediaPreview } from './media-preview.mjs?v=2.1.159';
+import { escapeHtml, getMediaFileUrl } from './utils.js?v=2.1.159';
+import { createMediaFileLink, mediaOrderIcon } from './media-file-link.js?v=2.1.159';
+import { markdownHighlightChange, splitMarkdown, previewHtml, previewToMarkdown } from './markdown-editor.js?v=2.1.159';
 import {
     MAXIMUM_IMAGE_FILE_BYTES,
     MAXIMUM_MEDIA_BATCH_BYTES,
@@ -10,18 +10,19 @@ import {
     mediaBytes,
     readUploads,
     sameMediaContent
-} from './photo-uploads.mjs?v=2.1.158';
-import { DRAFT_FORMAT, RECORD_FIELDS, buildMarkdown, defaultMarkdownPath, prepareRecord, readDraft, recordSlug } from './record-input.mjs?v=2.1.158';
-import { getRecordAutofill, getRecordOptions, suggestedMarkdownPath, suggestedTripId } from './record-suggestions.mjs?v=2.1.158';
-import { createDraftBlob, readRecordSource } from './draft-archive.mjs?v=2.1.158';
-import { fetchMediaTime, readMediaTime, sortMediaByTime } from './media-time.mjs?v=2.1.158';
-import { orderMedia } from './media-order.mjs?v=2.1.158';
-import { detectWriterCapability } from './writer-capability.js?v=2.1.158';
-import { enhanceCustomSelects, updateCustomSelectPlacement } from './custom-select.js?v=2.1.158';
-import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=2.1.158';
+} from './photo-uploads.mjs?v=2.1.159';
+import { DRAFT_FORMAT, RECORD_FIELDS, buildMarkdown, defaultMarkdownPath, prepareRecord, readDraft, recordSlug } from './record-input.mjs?v=2.1.159';
+import { getRecordAutofill, getRecordOptions, suggestedMarkdownPath, suggestedTripId } from './record-suggestions.mjs?v=2.1.159';
+import { createDraftBlob, readRecordSource } from './draft-archive.mjs?v=2.1.159';
+import { fetchMediaTime, readMediaTime, sortMediaByTime } from './media-time.mjs?v=2.1.159';
+import { orderMedia } from './media-order.mjs?v=2.1.159';
+import { detectWriterCapability } from './writer-capability.js?v=2.1.159';
+import { createPasswordGate } from './record-password.js?v=2.1.159';
+import { enhanceCustomSelects, updateCustomSelectPlacement } from './custom-select.js?v=2.1.159';
+import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=2.1.159';
 import { ByteSource, sourceOf } from './zip-stream.mjs';
-import { MAXIMUM_JSON_DRAFT_BYTES, MAXIMUM_RECORD_ARCHIVE_BYTES, MAXIMUM_RECORD_MEDIA_ITEMS } from './file-limits.mjs?v=2.1.158';
-import { createOperationProgress, saveBlobDownload, uploadWithProgress } from './operation-progress.js?v=2.1.158';
+import { MAXIMUM_JSON_DRAFT_BYTES, MAXIMUM_RECORD_ARCHIVE_BYTES, MAXIMUM_RECORD_MEDIA_ITEMS } from './file-limits.mjs?v=2.1.159';
+import { createOperationProgress, saveBlobDownload, uploadWithProgress } from './operation-progress.js?v=2.1.159';
 
 const POINTER_MOVE_TOLERANCE = 8;
 const PHOTO_PREVIEW_WIDTH = 320;
@@ -156,7 +157,8 @@ function restoreEditorAction(dialog, selector) {
     if (!dialog.open) return;
     const action = dialog.querySelector(selector);
     const active = document.activeElement;
-    if (!action || action.disabled || (active !== document.body && active !== dialog && active !== action)) return;
+    if (!action || action.disabled || (active !== document.body && active !== dialog && active !== action
+        && !active?.closest?.('dialog:not([open])'))) return;
     if (active !== action) action.focus({ preventScroll: true });
     // 窄屏状态文字换行后会挤压附件区，只滚动到能看清操作和焦点框的位置。
     if (action.closest('.record-editor-scroll')) {
@@ -184,6 +186,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
     let countries = [];
     let chinaLocations = {};
     let token = '';
+    let requestReauthorization;
     let writerMethods = new Set();
     let requestId = '';
     let busy = false;
@@ -195,6 +198,8 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
     let originalDerivedLocation = null;
     let derivedPathsActivated = false;
     let bodyView = 'source';
+    let firstInvalidField;
+    let previewOrigin = null;
     let highlightLines = [];
     let wordCountTimer;
     let bodyFullscreen = false;
@@ -214,6 +219,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
     const photoPreviewTasks = new Map();
     const mediaSourceUrls = new Map();
     let trigger;
+    let autocompleteValues = {};
     let autocompletePointer = null;
     let suppressAutocompleteClick = false;
     let mediaDrag = null;
@@ -340,7 +346,14 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             }
             token = capability.token;
             hint.textContent = '服务器写入可用 · 保存后写入项目文件。';
-            dialog.querySelector('[data-editor-save]').disabled = saved;
+            const save = dialog.querySelector('[data-editor-save]');
+            save.disabled = saved;
+            if (save.hidden) {
+                dialog.querySelector('[data-editor-reauthorize]').hidden = true;
+                save.hidden = false;
+                status('已重新验证。草稿仍在本页，请核对后再次保存。');
+                save.focus({ preventScroll: true });
+            }
         } catch {
             hint.textContent = '当前站点为只读模式 · 可先导出草稿，再到可写站点导入并保存。';
         }
@@ -360,25 +373,25 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             </header>
             <form>
                 <div class="record-editor-scroll">
-                    <p class="record-editor-mode" data-editor-mode></p>
+                    <p class="record-editor-mode"><span data-editor-mode role="status"></span><span class="record-editor-draft-hint">关闭后草稿留在本页，刷新前请保存或导出。</span></p>
                     <div class="record-editor-layout">
                         <section class="record-editor-section" aria-labelledby="${editorId('LocationTitle')}">
                             <h3 id="${editorId('LocationTitle')}"><span>01</span> 行程与地点</h3>
                             <div class="record-editor-fields">
                                 <div class="record-editor-grid">
                                     <label>旅行日期 <span>必填</span><input name="date" type="date" value="${date}" required></label>
-                                    <label>旅行标识 <span>选填</span><span class="record-editor-autocomplete"><input name="trip_id" maxlength="200" data-editor-autocomplete="trip_id" placeholder="填写地点后自动生成" aria-describedby="${editorId('TripHelp')}" aria-autocomplete="list" aria-controls="${editorId('TripOptions')}" aria-expanded="false" autocomplete="off"><span class="record-editor-autocomplete-chevron" aria-hidden="true"></span><span class="record-editor-autocomplete-menu" id="${editorId('TripOptions')}" role="listbox" data-editor-autocomplete-menu hidden></span></span></label>
+                                    <label>旅行标识 <span>选填</span><span class="record-editor-autocomplete"><input name="trip_id" maxlength="200" data-editor-autocomplete="trip_id" placeholder="自动生成" aria-describedby="${editorId('TripHelp')}" role="combobox" aria-autocomplete="list" aria-controls="${editorId('TripOptions')}" aria-expanded="false" autocomplete="off"><span class="record-editor-autocomplete-chevron" aria-hidden="true"></span><span class="record-editor-autocomplete-menu" id="${editorId('TripOptions')}" role="listbox" data-editor-autocomplete-menu hidden></span></span></label>
                                 </div>
                                 <p class="record-editor-note" id="${editorId('TripHelp')}">按日期与地点自动生成，空白时按 Tab 填入灰色建议值。同一次旅行可沿用下拉列表中的已有标识。</p>
                                 <div class="record-editor-grid">
                                     <label>国家 / 地区 <span>必填</span><span class="custom-select"><select name="country_code" data-custom-select aria-label="国家 / 地区" required>
                                         ${countries.map(country => `<option value="${escapeHtml(country.code)}" ${country.code === 'CN' ? 'selected' : ''}>${escapeHtml(country.code)} · ${escapeHtml(country.name_zh)}</option>`).join('')}
                                     </select></span></label>
-                                    <label>国家显示名称 <span>选填</span><span class="record-editor-autocomplete"><input name="country" maxlength="200" data-editor-autocomplete="country" placeholder="留空使用目录名称" aria-autocomplete="list" aria-controls="${editorId('CountryOptions')}" aria-expanded="false" autocomplete="off"><span class="record-editor-autocomplete-chevron" aria-hidden="true"></span><span class="record-editor-autocomplete-menu" id="${editorId('CountryOptions')}" role="listbox" data-editor-autocomplete-menu hidden></span></span></label>
-                                    <label><span class="record-editor-field-name" data-editor-area>一级行政区</span> <span>选填</span><span class="record-editor-autocomplete"><input name="admin_area" maxlength="200" data-editor-autocomplete="admin_area" placeholder="例如：江苏省" aria-autocomplete="list" aria-controls="${editorId('AdminAreaOptions')}" aria-expanded="false" autocomplete="off"><span class="record-editor-autocomplete-chevron" aria-hidden="true"></span><span class="record-editor-autocomplete-menu" id="${editorId('AdminAreaOptions')}" role="listbox" data-editor-autocomplete-menu hidden></span></span></label>
-                                    <label>行政区类型 <span>选填</span><span class="record-editor-autocomplete"><input name="admin_area_type" maxlength="200" data-editor-autocomplete="admin_area_type" placeholder="例如：省、州" aria-autocomplete="list" aria-controls="${editorId('AdminAreaTypeOptions')}" aria-expanded="false" autocomplete="off"><span class="record-editor-autocomplete-chevron" aria-hidden="true"></span><span class="record-editor-autocomplete-menu" id="${editorId('AdminAreaTypeOptions')}" role="listbox" data-editor-autocomplete-menu hidden></span></span></label>
-                                    <label>城市 / 目的地 <span>必填</span><span class="record-editor-autocomplete"><input name="locality" maxlength="200" data-editor-autocomplete="locality" required placeholder="例如：苏州市" aria-autocomplete="list" aria-controls="${editorId('LocalityOptions')}" aria-expanded="false" autocomplete="off"><span class="record-editor-autocomplete-chevron" aria-hidden="true"></span><span class="record-editor-autocomplete-menu" id="${editorId('LocalityOptions')}" role="listbox" data-editor-autocomplete-menu hidden></span></span></label>
-                                    <label>目的地类型 <span>选填</span><span class="record-editor-autocomplete"><input name="locality_type" maxlength="200" data-editor-autocomplete="locality_type" placeholder="例如：城市、岛屿" aria-autocomplete="list" aria-controls="${editorId('LocalityTypeOptions')}" aria-expanded="false" autocomplete="off"><span class="record-editor-autocomplete-chevron" aria-hidden="true"></span><span class="record-editor-autocomplete-menu" id="${editorId('LocalityTypeOptions')}" role="listbox" data-editor-autocomplete-menu hidden></span></span></label>
+                                    <label>国家显示名称 <span>选填</span><span class="record-editor-autocomplete"><input name="country" maxlength="200" data-editor-autocomplete="country" placeholder="留空使用目录名称" role="combobox" aria-autocomplete="list" aria-controls="${editorId('CountryOptions')}" aria-expanded="false" autocomplete="off"><span class="record-editor-autocomplete-chevron" aria-hidden="true"></span><span class="record-editor-autocomplete-menu" id="${editorId('CountryOptions')}" role="listbox" data-editor-autocomplete-menu hidden></span></span></label>
+                                    <label><span class="record-editor-field-name" data-editor-area>一级行政区</span> <span>选填</span><span class="record-editor-autocomplete"><input name="admin_area" maxlength="200" data-editor-autocomplete="admin_area" placeholder="如江苏省" role="combobox" aria-autocomplete="list" aria-controls="${editorId('AdminAreaOptions')}" aria-expanded="false" autocomplete="off"><span class="record-editor-autocomplete-chevron" aria-hidden="true"></span><span class="record-editor-autocomplete-menu" id="${editorId('AdminAreaOptions')}" role="listbox" data-editor-autocomplete-menu hidden></span></span></label>
+                                    <label>行政区类型 <span>选填</span><span class="record-editor-autocomplete"><input name="admin_area_type" maxlength="200" data-editor-autocomplete="admin_area_type" placeholder="省、州" role="combobox" aria-autocomplete="list" aria-controls="${editorId('AdminAreaTypeOptions')}" aria-expanded="false" autocomplete="off"><span class="record-editor-autocomplete-chevron" aria-hidden="true"></span><span class="record-editor-autocomplete-menu" id="${editorId('AdminAreaTypeOptions')}" role="listbox" data-editor-autocomplete-menu hidden></span></span></label>
+                                    <label>城市 / 目的地 <span>必填</span><span class="record-editor-autocomplete"><input name="locality" maxlength="200" data-editor-autocomplete="locality" required placeholder="如苏州市" role="combobox" aria-autocomplete="list" aria-controls="${editorId('LocalityOptions')}" aria-expanded="false" autocomplete="off"><span class="record-editor-autocomplete-chevron" aria-hidden="true"></span><span class="record-editor-autocomplete-menu" id="${editorId('LocalityOptions')}" role="listbox" data-editor-autocomplete-menu hidden></span></span></label>
+                                    <label>目的地类型 <span>选填</span><span class="record-editor-autocomplete"><input name="locality_type" maxlength="200" data-editor-autocomplete="locality_type" placeholder="城市、岛屿" role="combobox" aria-autocomplete="list" aria-controls="${editorId('LocalityTypeOptions')}" aria-expanded="false" autocomplete="off"><span class="record-editor-autocomplete-chevron" aria-hidden="true"></span><span class="record-editor-autocomplete-menu" id="${editorId('LocalityTypeOptions')}" role="listbox" data-editor-autocomplete-menu hidden></span></span></label>
                                 </div>
                                 <p class="record-editor-note record-editor-autofill" data-editor-autofill>中国填写行政区或目的地后会互相补全，内容仍可修改。</p>
                                 <div data-editor-option-lists hidden></div>
@@ -494,11 +507,12 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
                     <p class="record-editor-status" data-editor-status role="status" aria-live="polite"></p>
                     <div class="record-editor-actions">
                         <div class="record-editor-exports">
-                            <button class="paper-button" type="button" data-editor-import>导入草稿</button>
-                            <button class="paper-button" type="button" data-editor-download>导出草稿</button>
+                            <button class="paper-button" type="button" data-editor-import aria-label="导入草稿">导入<span>草稿</span></button>
+                            <button class="paper-button" type="button" data-editor-download aria-label="导出草稿">导出<span>草稿</span></button>
                             <button class="paper-button" type="button" data-editor-clear>清空编辑器</button>
                         </div>
-                        <button class="brass-button" type="submit" data-editor-save disabled>${editing ? '保存修改' : '保存旅行记录'}</button>
+                        <button class="brass-button" type="button" data-editor-reauthorize hidden>重新验证</button>
+                        <button class="brass-button" type="submit" data-editor-save disabled aria-label="${editing ? '保存修改' : '保存旅行记录'}">保存<span>${editing ? '修改' : '旅行记录'}</span></button>
                         <input type="file" accept=".zip,.json,application/zip,application/json" data-editor-file hidden aria-label="选择草稿 ZIP 或旧版 JSON 文件">
                     </div>
                     <p class="record-editor-note">草稿仅保留在本页，刷新或离开前请保存或导出。</p>
@@ -863,12 +877,10 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         }
         if (changed) {
             dirty = true;
-            renderPhotos();
+            renderPhotos(`已调整 ${drag.keys.size} 项的顺序，保存后生效。`);
             updatePhotoStatus();
-        }
-        if (drag.active) {
-            dialog.querySelector('[data-editor-media-announcement]').textContent = changed
-                ? `已调整 ${drag.keys.size} 项的顺序，保存后生效。` : '顺序未更改。';
+        } else if (drag.active) {
+            dialog.querySelector('[data-editor-media-announcement]').textContent = '顺序未更改。';
         }
         const focus = mediaHandleFor(drag.key);
         focus?.focus({ preventScroll: true });
@@ -951,10 +963,9 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             ['photo', 'video'].forEach(syncExistingOrder);
         }
         dirty = true;
-        renderPhotos();
+        renderPhotos(action === 'remove'
+            ? `已将 ${keys.size} 项列入「待移除」，保存前可恢复。` : '所选文件已调整顺序，保存后生效。');
         updatePhotoStatus();
-        dialog.querySelector('[data-editor-media-announcement]').textContent = action === 'remove'
-            ? `已移除 ${keys.size} 项，可在下方恢复。保存前不会删除文件。` : '所选文件已调整顺序，保存后生效。';
     }
 
     function renderRemovedMedia() {
@@ -1028,10 +1039,9 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             syncExistingOrder(item.type);
             selectedRemovedMedia.delete(item.orderKey);
         }
-        renderPhotos();
+        renderPhotos(`已将 ${items.length} 项恢复到附件列表。`);
         updatePhotoStatus();
         dirty = true;
-        dialog.querySelector('[data-editor-media-announcement]').textContent = `已恢复 ${items.length} 项，文件已回到上方列表。`;
         const row = [...dialog.querySelectorAll('[data-media-key]')].find(row => row.dataset.mediaKey === items[0]?.orderKey);
         (row?.querySelector('a, [data-media-select]') || dialog.querySelector('[data-editor-upload]')).focus();
     }
@@ -1077,7 +1087,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         dialog.querySelector('[data-editor-photo-path-preview]').textContent = photoPath;
         dialog.querySelector('[data-editor-video-path-preview]').textContent = videoPath;
         const tripId = suggestedTripId(getDraft().input);
-        field('trip_id').placeholder = tripId || '填写地点后自动生成';
+        field('trip_id').placeholder = tripId || '自动生成';
         field('trip_id').dataset.editorSuggestion = tripId;
     }
 
@@ -1137,23 +1147,11 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         if (derivedLocationChanged()) derivedPathsActivated = true;
         regenerateDerivedPaths();
         updatePathHint();
-        renderOptionLists(getRecordOptions(getDraft().input, countries, records, chinaLocations));
+        autocompleteValues = getRecordOptions(getDraft().input, countries, records, chinaLocations);
         const hint = dialog.querySelector('[data-editor-autofill]');
         hint.textContent = filled.length
             ? `已补全：${filled.join('、')}。如有需要可直接修改。`
             : '会结合地点和历史记录补全空白项，内容仍可修改。';
-    }
-
-    function renderOptionLists(options) {
-        dialog.querySelectorAll('[data-editor-autocomplete]').forEach(input => {
-            const menu = input.closest('.record-editor-autocomplete')?.querySelector('[data-editor-autocomplete-menu]');
-            if (!menu) return;
-            menu.innerHTML = (options[input.dataset.editorAutocomplete] || []).map((value, index) => `
-                <span id="${menu.id}-option-${index}" role="option" data-autocomplete-value="${escapeHtml(value)}">${escapeHtml(value)}</span>`).join('');
-            menu.hidden = true;
-            input.setAttribute('aria-expanded', 'false');
-            input.removeAttribute('aria-activedescendant');
-        });
     }
 
     function autocompleteOptions(input) {
@@ -1183,16 +1181,16 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         const menu = wrapper?.querySelector('[data-editor-autocomplete-menu]');
         if (!menu) return;
         const query = input.name === 'trip_id' ? '' : input.value.trim().toLocaleLowerCase();
-        const options = [...menu.querySelectorAll('[role="option"]')];
-        options.forEach(option => {
-            option.hidden = Boolean(query) && !option.textContent.toLocaleLowerCase().includes(query);
-            option.classList.remove('is-active');
-        });
-        const visible = options.filter(option => !option.hidden);
+        // 只为当前打开的字段构建匹配项，避免每次输入都重建六个下拉列表。
+        const values = autocompleteValues[input.name] || [];
+        const visible = query ? values.filter(value => value.toLocaleLowerCase().includes(query)) : values;
         if (!visible.length) {
+            menu.replaceChildren();
             closeAutocomplete(input);
             return;
         }
+        menu.innerHTML = visible.map((value, index) => `
+            <span id="${menu.id}-option-${index}" role="option" aria-selected="${value === input.value}" data-autocomplete-value="${escapeHtml(value)}">${escapeHtml(value)}</span>`).join('');
         closeOtherAutocompletes(input);
         menu.hidden = false;
         input.setAttribute('aria-expanded', 'true');
@@ -1247,14 +1245,30 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
     }
 
     function updateBodyView(view) {
+        const source = dialog.querySelector('[data-editor-source]');
+        const rich = dialog.querySelector('[data-editor-rich]');
+        const previous = bodyView === 'source' ? source : rich;
+        const switching = bodyView !== view;
+        const range = switching ? previous.scrollHeight - previous.clientHeight : 0;
+        let ratio = range > 0 ? previous.scrollTop / range : null;
+        // 预览字形替换时浏览器会修正滚动锚点。一个字以内的偏差仍回到原处，不累积漂移。
+        if (switching && view === 'source' && previewOrigin !== null
+            && (ratio === null || Math.abs(ratio - previewOrigin) * range < 16)) ratio = previewOrigin;
+        if (switching && view === 'preview') previewOrigin = ratio;
         bodyView = view;
         const input = { title: field('title').value, body: field('body').value };
         const markdown = buildMarkdown(input);
-        const preview = view === 'preview' ? dialog.querySelector('[data-editor-rich]') : null;
+        const preview = view === 'preview' ? rich : null;
         if (preview) preview.innerHTML = previewHtml(markdown, input.title);
-        if (view === 'source') {
-            dialog.querySelector('[data-editor-source]').value = markdown;
-            updateMarkdownHighlight(markdown);
+        else {
+            // 只查看预览时不重写源码。保留段首空格、未完成的换行、反向选区和原生撤销栈。
+            const current = switching && splitMarkdown(source.value, input.title);
+            if (!current || current.title !== input.title || current.body !== input.body) {
+                const { selectionStart, selectionEnd, selectionDirection } = source;
+                if (source.value !== markdown) source.value = markdown;
+                if (switching) source.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+                updateMarkdownHighlight(markdown);
+            }
         }
         dialog.querySelectorAll('[data-editor-view]').forEach(button => {
             const active = button.dataset.editorView === view;
@@ -1262,6 +1276,10 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             button.tabIndex = active ? 0 : -1;
         });
         dialog.querySelectorAll('[data-editor-panel]').forEach(panel => { panel.hidden = panel.dataset.editorPanel !== view; });
+        if (ratio !== null) {
+            const next = preview || source;
+            next.scrollTop = ratio * (next.scrollHeight - next.clientHeight);
+        }
         updateWordCount(preview);
     }
 
@@ -1279,6 +1297,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
     function syncMarkdown(source) {
         const input = splitMarkdown(source, field('title').value);
         field('title').value = input.title;
+        if (input.title.trim()) clearFieldError(field('title'));
         field('body').value = input.body;
         if (bodyView === 'source') updateMarkdownHighlight(source);
         // 表单值每次同步。长文连续输入时合并仅用于显示的字数统计，避免反复构建预览。
@@ -1305,9 +1324,10 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         syncMarkdown(previewToMarkdown(dialog.querySelector('[data-editor-rich]')));
     }
 
-    function renderPhotos() {
+    function renderPhotos(announcement = '') {
         releasePhotoPreviews(new Set([...uploads.map(photo => photo.id), ...removedMedia.filter(item => item.upload).map(item => item.upload.id)]));
         renderExistingMedia();
+        dialog.querySelector('[data-editor-media-announcement]').textContent = announcement;
     }
 
     function updatePhotoStatus() {
@@ -1335,6 +1355,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         selectedRemovedMedia.clear();
         mediaReferenceEdits.clear();
         for (const key of RECORD_FIELDS) field(key).value = '';
+        dialog.querySelectorAll('[required]').forEach(clearFieldError);
         field('country_code').selectedIndex = -1;
         field('country_code').dispatchEvent(new Event('change', { bubbles: true }));
         dialog.querySelector('[data-editor-file]').value = '';
@@ -1351,7 +1372,6 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         updatePathHint();
         updateAutofill();
         renderPhotos();
-        renderExistingMedia();
         status('编辑器已清空，可以重新填写内容。');
         field('date').focus();
     }
@@ -1440,8 +1460,57 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         }
         event.stopPropagation();
     });
+    const fieldErrors = {
+        date: '请填写有效的旅行日期。',
+        country_code: '请选择国家或地区。',
+        locality: '请填写城市或目的地。',
+        title: '请填写日记标题。'
+    };
+
+    function clearFieldError(input) {
+        if (!input.hasAttribute('aria-invalid')) return;
+        const target = input.closest('.custom-select')?.querySelector('[data-custom-select-trigger]') || input;
+        for (const control of new Set([input, target])) {
+            control.removeAttribute('aria-invalid');
+            control.removeAttribute('aria-describedby');
+        }
+        input.closest('label').querySelector('.record-editor-field-error')?.remove();
+    }
+
+    function showFieldError(input) {
+        const target = input.closest('.custom-select')?.querySelector('[data-custom-select-trigger]') || input;
+        closeOtherAutocompletes();
+        const label = input.closest('label');
+        let error = label.querySelector('.record-editor-field-error');
+        if (!error) {
+            error = document.createElement('span');
+            error.className = 'record-editor-field-error';
+            error.id = editorId(`${input.name}Error`);
+            label.append(error);
+        }
+        error.textContent = fieldErrors[input.name];
+        for (const control of new Set([input, target])) {
+            control.setAttribute('aria-invalid', 'true');
+            control.setAttribute('aria-describedby', error.id);
+        }
+        // 一次提交可能触发多个 invalid，只在所有提示就位后定位第一个字段。
+        if (firstInvalidField) return;
+        firstInvalidField = target;
+        requestAnimationFrame(() => {
+            firstInvalidField = null;
+            if (!dialog.open || !target.isConnected) return;
+            target.focus({ preventScroll: true });
+            label.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        });
+    }
+
+    dialog.addEventListener('invalid', event => {
+        if (!event.target.required || !fieldErrors[event.target.name]) return;
+        event.preventDefault();
+        showFieldError(event.target);
+    }, true);
     dialog.addEventListener('focusin', event => {
-        if (event.target.matches('[data-editor-autocomplete]')) showAutocomplete(event.target);
+        if (event.target.matches('[data-editor-autocomplete]:not([aria-invalid])')) showAutocomplete(event.target);
     });
     dialog.addEventListener('focusout', event => {
         if (!event.target.matches('[data-editor-autocomplete]')) return;
@@ -1462,7 +1531,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             return;
         }
         const input = event.target.closest('[data-editor-autocomplete]');
-        if (!input) return;
+        if (!input || event.isComposing) return;
         if (event.key === 'ArrowDown') {
             event.preventDefault();
             moveAutocompleteSelection(input, 1);
@@ -1480,7 +1549,16 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             closeAutocomplete(input);
         }
     });
+    dialog.addEventListener('compositionstart', event => {
+        if (event.target.matches('[data-editor-autocomplete]')) closeAutocomplete(event.target);
+    });
+    dialog.addEventListener('compositionend', event => {
+        if (!event.target.matches('[data-editor-autocomplete]') || document.activeElement !== event.target) return;
+        if (['admin_area', 'locality'].includes(event.target.name)) updateAutofill();
+        showAutocomplete(event.target);
+    });
     dialog.addEventListener('input', event => {
+        if (event.target.required && event.target.value.trim()) clearFieldError(event.target);
         if (event.target.matches('[data-editor-source]')) syncMarkdown(event.target.value);
         if (event.target.closest('[data-editor-rich]')) syncPreview();
         if (!saved && (RECORD_FIELDS.includes(event.target.name) || event.target.name === 'syncMediaFiles')) dirty = true;
@@ -1489,8 +1567,11 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             autoFilledValues.delete(event.target.name);
         }
         if (['desc_md', 'photo_folder', 'video_folder'].includes(event.target.name)) userEditedPaths.add(event.target.name);
-        if (['country_code', 'date', 'admin_area', 'locality'].includes(event.target.name)) updateAutofill();
+        if (!event.isComposing && ['country_code', 'date', 'admin_area', 'locality'].includes(event.target.name)) updateAutofill();
         if (event.target.name === 'title') updateBodyView(bodyView);
+        if (event.target.matches('[data-editor-autocomplete]') && document.activeElement === event.target && !event.isComposing) {
+            showAutocomplete(event.target);
+        }
         if (['photos', 'videos'].includes(event.target.name)) {
             const type = event.target.name === 'photos' ? 'photo' : 'video';
             syncAdvancedMediaOrder(type);
@@ -1598,6 +1679,22 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
     dialog.addEventListener('click', async event => {
         if (event.target.closest('[data-editor-close]')) close();
         if (busy || readingPhotos) return;
+        const verify = event.target.closest('[data-editor-reauthorize]');
+        if (verify) {
+            // 沿用原有验证流程，只更新写入能力。保留编辑中的字段和上传队列，不自动重发。
+            requestReauthorization ||= createPasswordGate(detectWriter, {
+                title: '重新验证访问密码',
+                description: '验证后可以继续保存这份草稿。'
+            });
+            busy = true;
+            verify.setAttribute('aria-busy', 'true');
+            try { await requestReauthorization(); }
+            finally {
+                busy = false;
+                verify.removeAttribute('aria-busy');
+            }
+            return;
+        }
         if (event.target.closest('[data-media-sort-time]') && !saved) {
             await sortMediaTime();
             return;
@@ -1701,6 +1798,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         if (event.target.closest('[data-editor-import]')) dialog.querySelector('[data-editor-file]').click();
     });
     dialog.addEventListener('change', async event => {
+        if (event.target.required && event.target.value.trim()) clearFieldError(event.target);
         if (['photos', 'videos'].includes(event.target.name)) {
             mediaReferenceEdits.delete(event.target.name === 'photos' ? 'photo' : 'video');
         }
@@ -1788,9 +1886,8 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             updateAutofill();
             updateBodyView(bodyView);
             removedMedia = [];
-            renderPhotos();
             dialog.querySelector('.record-editor-files').open = false;
-            renderExistingMedia();
+            renderPhotos();
             message = '草稿和媒体已导入，请核对后保存。';
         } catch (error) {
             message = operationProgress.signal.aborted ? '草稿导入已取消。'
@@ -1805,6 +1902,11 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         if (busy || saved || readingPhotos || !token) return;
         if (editingRecord && !writerMethods.has('PUT')) {
             status('服务器写入服务版本过旧，请更新或重新启动服务后再修改记录。');
+            return;
+        }
+        const missing = ['locality', 'title'].find(name => !field(name).value.trim());
+        if (missing) {
+            showFieldError(field(missing));
             return;
         }
         const draft = getDraft();
@@ -1888,7 +1990,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
                 response = await sendRecord(result.confirmation);
                 result = await response.json();
             }
-            if (!response.ok || !result.saved) throw Object.assign(new Error(result.error || '未收到服务器的成功响应。'), { code: result.code });
+            if (!response.ok || !result.saved) throw Object.assign(new Error(result.error || '未收到服务器的成功响应。'), { code: result.code, status: response.status });
             saved = true;
             for (const type of ['photo', 'video']) {
                 for (const [index, item] of orderedMedia(type).entries()) {
@@ -1909,7 +2011,13 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             try { await onSaved(result.record, { mode: editingRecord ? 'edit' : 'create', originalRecord: editingRecord }); }
             catch { status(`记录已保存：${result.record.desc_md}。页面数据刷新失败，请手动刷新后查看。`); }
         } catch (error) {
-            if (error.code === 'DUPLICATE_MEDIA') {
+            if (error.code === 'AUTH_REQUIRED' || error.status === 401 || error.status === 403) {
+                token = '';
+                dialog.querySelector('[data-editor-save]').hidden = true;
+                dialog.querySelector('[data-editor-reauthorize]').hidden = false;
+                dialog.querySelector('[data-editor-mode]').textContent = '写入需要重新验证。';
+                status(`${error.message} 草稿仍在本页，可重新验证或导出。`);
+            } else if (error.code === 'DUPLICATE_MEDIA') {
                 const message = `${error.message} 请移除重复文件后保存。`;
                 status(message);
                 operationProgress.remove();
@@ -1930,8 +2038,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             dialog.querySelector('[data-editor-rich]').contentEditable = String(!saved);
             dialog.querySelector('[data-editor-source]').readOnly = saved;
             renderPhotos();
-            renderExistingMedia();
-            restoreEditorAction(dialog, saved ? '[data-editor-close]' : '[data-editor-save]');
+            restoreEditorAction(dialog, saved ? '[data-editor-close]' : token ? '[data-editor-save]' : '[data-editor-reauthorize]');
         }
     });
     window.addEventListener('beforeunload', event => {

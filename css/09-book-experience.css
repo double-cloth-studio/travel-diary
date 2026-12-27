@@ -1,16 +1,21 @@
 /* 合盖时山景原图铺满封板右侧，额外的宽度留给圆脊。展开后复用同一块封板。 */
 .closed-book-cover,
+.book-transition-overlay {
+    --cover-radius: 2.4% 3% 3% 2% / 3.4% 2% 2% 3%;
+}
+
+.closed-book-cover,
 .book-transition-rim {
-    --block-shadow: 3px 4px #bf9f6e, 4px 6px #f0d9ab, 5px 7px #c8ab7b, 6px 9px #e1c496,
-        7px 10px #967450, 8px 13px #452919, 8px 15px 3px #11060475,
-        11px 20px 16px #10050278, 17px 32px 45px #10060475;
+    --block-shadow: 2px 3px #a9875a, 3px 5px #ead3a8, 4px 6px #b49668, 5px 8px #d7bd94,
+        6px 9px #8c704b, 7px 12px #48281a, 7px 14px 3px #12080596,
+        11px 19px 11px #0e060377, 18px 33px 40px #0f060371;
 }
 
 .closed-book-cover {
     --cover-leather: url("../assets/images/pages/leather-mountain-cover.webp");
     --cover-width: min(calc(var(--book-height) * .71), calc(100vw - 116px));
-    --cover-inset: inset 1px 1px 1px #ffdda85c, inset -2px -3px 3px #1b0908a8,
-        inset 0 0 0 3px #c07d4142, inset 0 0 13px #2a130c91;
+    --cover-inset: inset 1px 1px 1px #ffdda86b, inset -2px -3px 3px #1b0908a8,
+        inset 0 0 0 3px #bd7a3d47, inset 0 0 15px #29110b80;
     position: absolute;
     z-index: 30;
     inset: 0;
@@ -21,10 +26,10 @@
     margin: auto;
     padding: 0;
     border: 1px solid #392016;
-    border-radius: 2.4% 3% 3% 2% / 3.4% 2% 2% 3%;
+    border-radius: var(--cover-radius);
     color: #efd39b;
     background:
-        linear-gradient(102deg, #ffd2940f, transparent 51%, #250c081a),
+        linear-gradient(123deg, #ffd39413, #5122110a 37%, #230a0724 91%, #441b0d18),
         var(--cover-leather) right center / auto 100% no-repeat,
         var(--leather-dark);
     box-shadow: var(--cover-inset);
@@ -48,8 +53,8 @@
 
 .closed-book-cover::before {
     background:
-        linear-gradient(90deg, #59281847, transparent 12%, transparent 98%, #fbc4811f),
-        radial-gradient(ellipse at 50% 90%, #230f0a80, transparent 26%);
+        linear-gradient(90deg, #59281847, #260e0a57 9%, #eaaa6433 9.6%, transparent 12%, transparent 98%, #fbc4811f),
+        radial-gradient(ellipse at 54% 90%, #230f0ab0, transparent 28%);
     box-shadow: 1px 2px #5a3421, 2px 3px #301b12;
 }
 
@@ -91,7 +96,7 @@
 .closed-book-spine i::before {
     left: -212%;
     border-image: var(--cover-leather) 206 0 931 310 / 0 0 0 100% stretch round;
-    opacity: .74;
+    opacity: .62;
 }
 
 .closed-book-spine i::after {
@@ -99,8 +104,8 @@
     background:
         radial-gradient(ellipse 46% 6% at 25% 2%, #ffcc8859, transparent),
         radial-gradient(ellipse 86% 11% at 24% 98%, #e091481c, transparent),
-        linear-gradient(90deg, #250d08b5, #8b43180a 9%, #fca56337 21%, #ffcd852b 29%,
-            #a2561e0c 48%, #20080261 78%, #100504ba 93%, #28110961 98%, #ffc78432),
+        linear-gradient(90deg, #280e08c4, #a253271c 8%, #ffc78350 21%, #ffd99930 31%,
+            #a2561e0c 48%, #20080276 75%, #100504c9 91%, #28110970 97%, #ffc78454),
         linear-gradient(165deg, transparent, #210c0733);
     box-shadow: inset 1px 1px 1px #ffdaa479, inset 0 -3px 3px #27110caa;
 }
@@ -112,15 +117,15 @@
     position: absolute;
     left: -2%;
     width: 99%;
-    height: 1.46%;
+    height: 1.58%;
     border-radius: 44% 49% 42% 33% / 44% 25% 28% 23%;
     background:
         linear-gradient(90deg, #270e08b3, transparent 15%, #ffcc8c26 27%, #22090030 60%, #190902c2 98%),
         linear-gradient(#18090473, #ffdc9a61 22%, #ffa85b54 34%, transparent 57%, #180804ce),
         var(--cover-leather) 27% 22% / 1120% auto var(--leather-dark);
     box-shadow: inset 0 1px #ffc78a63, 0 1px 2px #150703db, 0 -1px 2px #200a0380,
-        0 -.52cqw #452011ab, 0 calc(-.52cqw - 1px) #e8b967bd,
-        0 .52cqw #331305ad, 0 calc(.52cqw + 1px) #dba959d9, 0 .72cqw 2px #210c076e;
+        0 -.5cqw #452011b8, 0 calc(-.5cqw - 1px) #e9c483c9,
+        0 .5cqw #331305cd, 0 calc(.5cqw + 1px) #cba569bf, 1px .8cqw 3px #210c078f;
 }
 
 .closed-book-spine::before { top: 12%; }
@@ -130,17 +135,17 @@
     position: absolute;
     z-index: 2;
     inset: 1.55% 2% 1.55% 11%;
-    border: 1px dashed #dfb07870;
+    border: 1px dashed #edbc8180;
     border-left-color: #d8a26359;
     border-radius: .6cqw 1.5cqw 1.5cqw .6cqw;
-    box-shadow: 0 1px #250d0733;
+    box-shadow: 0 1px #250d074f, inset 1px 1px 1px #230c052e;
 }
 
 .closed-book-title,
 .closed-book-subtitle,
 .closed-book-invitation {
     position: absolute;
-    left: 54%;
+    left: 54.4%;
     display: block;
     transform: translateX(-50%);
     z-index: 4;
@@ -151,7 +156,7 @@
 }
 
 .closed-book-title {
-    top: 20.6%;
+    top: 20%;
     padding: .05em 0 .05em .16em;
     font-size: clamp(22px, 11.4cqw, 67px);
     font-weight: 700;
@@ -159,32 +164,31 @@
 }
 
 .closed-book-subtitle {
-    top: 33.4%;
-    padding-left: .4em;
-    font-family: var(--font-code);
-    font-size: clamp(9px, 2.55cqw, 15px);
-    letter-spacing: .4em;
+    top: 33%;
+    padding-left: .32em;
+    font: 700 clamp(11px, 3.25cqw, 20px)/1.2 "Archive Seal", Georgia, serif;
+    letter-spacing: .32em;
     color: #dfbe83;
 }
 
 @supports (background-clip: text) {
     .closed-book-title,
     .closed-book-subtitle {
-        background: linear-gradient(122deg, #c69450, #fbe0a1 16%, #e1af66 35%,
-            #ffe8a9 50%, #c8954b 67%, #f1d38f 85%, #dfb775);
+        background: linear-gradient(118deg, #c79855, #f8e3a8 17%, #d9aa63 34%, #ffedb8 47%,
+            #f0cd87 52%, #c69a5a 68%, #f9db96 86%, #d6af70);
         background-clip: text;
         color: transparent;
-        text-shadow: 0 1px #fff3bf26;
-        filter: drop-shadow(0 -1px .5px #270b06) drop-shadow(.5px 1px .5px #ffd78b42);
+        text-shadow: 0 1px #fff1bf21;
+        filter: drop-shadow(0 -1px .55px #220906) drop-shadow(.5px 1px .45px #fbd48a40);
     }
 }
 
 .closed-book-invitation {
     bottom: 10.6%;
-    color: #eed2a1;
+    color: #f7dfb3;
     padding-left: .17em;
     letter-spacing: .17em;
-    font-size: clamp(10px, 2.75cqw, 15px);
+    font-size: clamp(11px, 3.25cqw, 16px);
     text-shadow: 0 1px 2px #180600, 1px 2px 5px #1a0906;
 }
 
@@ -196,7 +200,7 @@
     width: 4.5cqw;
     height: 1px;
     margin: 0 .8em;
-    background: #f3d08a88;
+    background: #eccc88ad;
 }
 
 .closed-book-clasp {
@@ -256,7 +260,7 @@
     position: absolute;
     inset: 17%;
     border-radius: 50%;
-    background: var(--brass-rivet);
+    background: radial-gradient(ellipse at 27% 22%, #fff6d5, #eac37f 31%, #9f743d 73%, #69421d);
     box-shadow: 0 -1px #65451f, 0 1px #fff4b17d;
 }
 
@@ -264,10 +268,10 @@
     position: absolute;
     right: -1px;
     z-index: 5;
-    width: 8.4%;
+    width: 8.8%;
     aspect-ratio: 1;
-    background: linear-gradient(135deg, var(--brass-300), var(--brass-100) 14%, #a98047 30%,
-        var(--brass-glint) 42%, #c99e5a 52%, #916937 65%, #e6c286 82%, var(--brass-patina));
+    background: linear-gradient(132deg, var(--brass-300), var(--brass-100) 12%, #ab8249 27%,
+        var(--brass-glint) 39%, #cba363 50%, #8b6335 65%, #debd80 81%, var(--brass-patina));
     box-shadow: inset 1px 1px #ffe7a58c, inset -1px -1px #522e14, inset 0 0 0 3px #66442057;
 }
 
@@ -296,14 +300,14 @@
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
     body[data-route='cover'] .closed-book-cover:hover {
-        transform: translateY(-3px) rotateY(-1.8deg);
+        transform: translateY(-2px) rotateY(-1.4deg);
     }
     body[data-route='cover'] .closed-book-cover::after {
         transform-origin: left top;
         transition: transform 220ms var(--ease-settle);
     }
     body[data-route='cover'] .closed-book-cover:hover::after {
-        transform: translate(1px, 3px) scale(1.003, 1.002);
+        transform: translate(1px, 2px) scale(1.002, 1.001);
     }
     body[data-route='cover'] .closed-book-cover:is(:active, [data-touch-press])::after {
         transform: translateY(-1px);
@@ -345,7 +349,23 @@
     }
 }
 
+/* 在入口模块分辨封面与深链接之前，不绘制空书或下载内页底图。 */
+body:not([data-route]) .journal-shell { display: none; }
 body[data-route="cover"] .closed-book-cover { display: block; }
+body[data-route="cover"] .page-spread { display: none; }
+.closed-book-cover[aria-busy="true"] { cursor: progress; }
+.closed-book-cover[aria-busy="true"] .closed-book-invitation span:first-child,
+.closed-book-cover:not([aria-busy="true"]) .closed-book-invitation span:last-child { display: none; }
+
+@media (forced-colors: active) {
+    .closed-book-title, .closed-book-subtitle, .closed-book-invitation {
+        color: ButtonText;
+        background: ButtonFace;
+        filter: none;
+        text-shadow: none;
+    }
+}
+
 body[data-route="cover"] .journal-spine { visibility: hidden; pointer-events: none; }
 body[data-route="cover"] .notebook {
     border-color: transparent;
@@ -357,8 +377,7 @@ body[data-route="cover"] .notebook::after,
 body[data-route="cover"] .book-page-stack,
 body[data-route="cover"] .book-endbands,
 body[data-route="cover"] .book-corner-hardware,
-body[data-route="cover"] .book-ribbon,
-body[data-route="cover"] .page-spread { visibility: hidden; }
+body[data-route="cover"] .book-ribbon { visibility: hidden; }
 
 /* 日记详情现在是书内页：左页负责索引信息，右页承担连续正文。 */
 .entry-book-index {
@@ -382,7 +401,8 @@ body[data-route="cover"] .page-spread { visibility: hidden; }
     width: fit-content;
     color: var(--ink-soft);
     font-family: var(--font-code);
-    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    font-size: 14px;
     letter-spacing: 0.08em;
 }
 

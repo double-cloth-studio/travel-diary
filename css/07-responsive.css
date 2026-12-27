@@ -163,6 +163,7 @@
     body:is([data-route="archive"], [data-route="preface"])::after {
         --page-art: url("../assets/images/pages/left-page-profile-travel-diary.webp");
     }
+    body:is([data-route="loading"], [data-route="error"]) { --page-art: none; }
     body[data-route]:not([data-route="cover"])::after {
         content: "";
         position: fixed;
@@ -170,7 +171,7 @@
         z-index: 0;
         pointer-events: none;
         background:
-            linear-gradient(rgba(249, 239, 223, 0.58), rgba(244, 232, 215, 0.65)),
+            linear-gradient(rgba(250, 241, 226, 0.72), rgba(247, 236, 217, 0.78)),
             var(--page-art, url("../assets/images/pages/left-page-ledger-travel-diary.webp")) center / cover,
             var(--paper-grain),
             #f3e8cf;
@@ -234,12 +235,30 @@
     }
 
     body[data-route="photos"] .entry-photos-summary {
-        display: block;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        column-gap: 8px;
         order: 0;
         padding: clamp(16px, 4.5vw, 20px) var(--mobile-gutter) 12px;
     }
 
-    .media-overview { margin-top: 16px; border-bottom: 1px solid var(--line); }
+    .entry-photos-summary > :is(h1, .place-count, .media-filters, .media-overview) { grid-column: 1 / -1; }
+    .entry-photos-summary > .journal-label { margin: 0 0 14px; }
+    .entry-photos-summary .media-filters {
+        grid-template-columns: minmax(0, 1fr) clamp(90px, 27vw, 146px);
+        margin-top: 0;
+        gap: 10px;
+    }
+    .media-filters .media-filter-field { gap: 5px; }
+    .media-filters .custom-select-trigger { min-height: 48px; padding-inline: 10px 32px; }
+    .media-filters .ink-field input { padding-inline: 10px 0; }
+    @media (max-width: 359px) {
+        .media-filters .search-field { padding-left: 0; }
+        .media-filters .search-field::before,
+        .media-filters .search-field::after { display: none; }
+    }
+    .media-overview { margin-top: 12px; border-bottom: 1px solid var(--line); }
     .media-overview[open] { padding-bottom: 16px; }
 
     body[data-route="entry"] .page-spread > .paper-page-right,
@@ -360,7 +379,7 @@
         border-bottom: 1px solid rgba(76, 49, 26, 0.18);
         background:
             linear-gradient(180deg, rgba(255, 246, 222, 0.96), rgba(222, 194, 138, 0.88)),
-            url("../assets/textures/paper-grain.png"),
+            var(--paper-grain),
             #d8bd82;
         box-shadow: 0 8px 14px rgba(52, 31, 14, 0.1);
     }
@@ -454,7 +473,7 @@
         margin-bottom: 16px;
     }
 
-    .place-page .place-count {
+    .place-page :is(.place-summary, .entry-photos-summary) > .place-count {
         margin: 10px 0 12px;
     }
 
@@ -497,7 +516,7 @@
         padding: 6px 6px 23px;
     }
 
-    .photo-sleeve-kind { right: 8px; bottom: 4px; font-size: 11px; }
+    .photo-sleeve-kind { right: 8px; bottom: 4px; font-size: 12px; }
 
     .photo-sleeve-index {
         left: 9px;
@@ -525,6 +544,8 @@
         padding: 8px 48px 8px 8px;
     }
 
+    .photo-viewer-info { position: relative; flex-shrink: 0; left: auto; }
+    .photo-viewer-nav-group { margin-inline: auto; }
     .photo-viewer-control-group {
         flex: 0 1 auto;
         justify-content: center;
@@ -551,6 +572,7 @@
         min-width: 48px;
     }
 
+    .photo-viewer-count { padding-inline: 6px; letter-spacing: 0; }
     .photo-viewer-stage { border-width: 3px; }
 
     .photo-viewer-controls {
@@ -715,6 +737,15 @@
 
 /* 320px 左右的设备没有足够空间容纳桌面端标签的最小宽度，保持三项完整可见。 */
 @media (max-width: 360px) {
+    /* 四位数计数仍留出切换与关闭按钮之间的空隙，更长的计数允许在斜线旁换行。 */
+    .photo-viewer-count {
+        max-width: calc(100vw - 236px);
+        padding-inline: 3px;
+        font-size: 12px;
+        line-height: 1.2;
+        word-spacing: -.12em;
+        white-space: normal;
+    }
     .photo-viewer-image-controls { padding-inline: 4px; }
     .photo-viewer-image-secondary-controls,
     .photo-viewer-image-tail-controls,

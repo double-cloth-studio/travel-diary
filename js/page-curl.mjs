@@ -40,12 +40,13 @@ export function createPageCurlFrames(width, height, backwards, count = 18) {
     const mirror = backwards ? -1 : 1;
     for (let frame = 0; frame <= SAMPLES; frame += 1) {
         const offset = frame / SAMPLES;
-        const progress = smooth(offset);
+        // 下角先受力，越过中缝后逐渐卸力。尾端速度仍为零，正反向共用弧长和折线。
+        const progress = smooth(offset) + .24 * offset * (1 - offset) ** 2;
         const tilt = initialTilt * (1 - progress) ** 1.45;
         const c = Math.cos(tilt);
         const s = Math.sin(tilt);
         const lift = frame === SAMPLES ? 0 : Math.sin(Math.PI * progress);
-        const radius = Math.min(width * .151, height * .18) * lift ** .78;
+        const radius = Math.min(width * .16, height * .19) * lift ** .86;
         const boundary = (c * width + s * height) * (1 - progress) ** 1.22 - Math.PI * radius * .76 * progress ** 2;
         const origin = curlPoint(0, boundary, radius);
         const point = u => {
@@ -61,11 +62,11 @@ export function createPageCurlFrames(width, height, backwards, count = 18) {
         const backLight = light(!backwards);
         const crest = point(boundary + Math.PI * radius / 2);
         const heightRatio = Math.max(0, (2 * radius - origin.z) / width);
-        const contactScale = .44 + 1.4 * heightRatio;
-        const ambientScale = .47 + 2.35 * heightRatio;
-        const contact = { offset, opacity: (.84 - heightRatio) * lift ** .54,
+        const contactScale = .36 + 1.55 * heightRatio;
+        const ambientScale = .52 + 2.2 * heightRatio;
+        const contact = { offset, opacity: (.87 - 1.36 * heightRatio) * lift ** .62,
             transform: band(crest.u - width * .044 * contactScale, contactScale, mirror, width) };
-        const ambient = { offset, opacity: (.81 - heightRatio) * lift ** .66,
+        const ambient = { offset, opacity: (.78 - .72 * heightRatio) * lift ** .74,
             transform: band(crest.u - width * (.15 * ambientScale - .42 * heightRatio * mirror), ambientScale, mirror, width) };
         let first = point(0);
         for (let index = 0; index < count; index += 1) {
@@ -82,7 +83,7 @@ export function createPageCurlFrames(width, height, backwards, count = 18) {
                 return `matrix(${c * sign},${-s * sign},${s},${c},${(flipped ? c * width : 0) - u},${padding - (flipped ? s * width : 0)})`;
             };
             frames[index].push({ offset, transform, front: sample(backwards), back: sample(!backwards),
-                frontLight, backLight, intensity: Math.min(1, lift * 2.7), contact, ambient, first, last, tilt });
+                frontLight, backLight, intensity: smooth(Math.min(1, lift * 1.9)), contact, ambient, first, last, tilt });
             first = last;
         }
     }
@@ -99,14 +100,18 @@ export function createMobilePageCurlFrames(width, count = 18, pixelRatio = 1) {
     const frames = Array.from({ length: count }, () => []);
     for (let frame = 0; frame <= SAMPLES; frame += 1) {
         const offset = frame / SAMPLES;
-        const progress = smooth(offset) ** 1.15;
+        // 透视投影使侧转后的纸页提早退出左边界。将越过中线的时刻放在半程，
+        // 把最后一段不可见的转角压到末尾，返回时不必先等待近三分之一的空行程。
+        // 起手从静止逐渐加力；同组帧倒放时，最后几帧也能放缓贴回纸面。
+        const takeoff = smooth(Math.min(1, 3 * offset));
+        const progress = takeoff * offset * (1 - .3 * offset + .3 * offset ** 10);
         const lift = frame === SAMPLES ? 0 : Math.sin(Math.PI * progress);
         const early = Math.max(0, 1 - 2 * progress) ** 2;
         const angleAt = fraction => {
             const bend = (1.15 + .94 * early) * fraction ** (1 + early * 2) - .86 - .13 * early;
             return Math.PI * progress + lift * bend;
         };
-        const shadeAt = fraction => .24 * Math.sin(Math.min(Math.PI / 2, angleAt(fraction))) ** 2;
+        const shadeAt = fraction => .27 * Math.sin(Math.min(Math.PI / 2, angleAt(fraction))) ** 2;
         let leftShade = shadeAt(0);
         let x = 0;
         let z = 0;
@@ -127,7 +132,7 @@ export function createMobilePageCurlFrames(width, count = 18, pixelRatio = 1) {
             const last = { x, z };
             // 右端固定为该点的明暗值，向左拉伸线性渐变，使交界处与前一段连续。
             const rightShade = shadeAt(end / span);
-            const scale = Math.min(48, Math.max(1, rightShade / Math.max(.0001, rightShade - leftShade)));
+            const scale = Math.min(54, Math.max(1, rightShade / Math.max(.0001, rightShade - leftShade)));
             frames[index].push({ offset,
                 transform: `matrix3d(${c},0,${s},0,0,1,0,0,${-s},0,${c},0,${first.x},0,${first.z},1)`,
                 light: { offset, transform: `scaleX(${scale})`, opacity: rightShade }, first, last });
@@ -135,7 +140,7 @@ export function createMobilePageCurlFrames(width, count = 18, pixelRatio = 1) {
             leftShade = rightShade;
         }
         // 卷起时纸芯不透底，轮廓收回装订边的最后 16px 内随纸影淡出。
-        frames[0].at(-1).shadow = { offset, opacity: Math.min(1, 1.6 * lift, outer / 16),
+        frames[0].at(-1).shadow = { offset, opacity: Math.min(1, 1.8 * lift, outer / 22),
             transform: `translateX(${outer}px) scaleX(${.5 + z / span})` };
     }
     return frames;

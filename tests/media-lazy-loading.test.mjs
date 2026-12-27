@@ -313,6 +313,40 @@ test('可见性同时考虑屏幕边界、隐藏祖先和滚动容器裁切', as
     assert.equal(preview.isMediaPreviewVisible(target), false);
 });
 
+test('倾斜相纸在边界提前触发相交后，真正进入视口仍能开始加载', async t => {
+    let update;
+    const preview = await previewModule(t, {
+        innerWidth: 390, innerHeight: 844,
+        IntersectionObserver: class {
+            constructor(callback, { threshold }) {
+                let previous = -1;
+                update = (target, ratio) => {
+                    if (threshold.some(value => previous < value && ratio >= value)) {
+                        callback([{ target, isIntersecting: true, intersectionRatio: ratio }]);
+                    }
+                    previous = ratio;
+                };
+            }
+            observe() {}
+            unobserve() {}
+            disconnect() {}
+        }
+    });
+    // 旋转后的相交比例有取整误差，实际矩形此时还没有越过上边缘。
+    let bottom = -.001;
+    const image = { isConnected: true, getBoundingClientRect: () => ({
+        width: 146, height: 109, left: 24, right: 170, top: bottom - 109, bottom
+    }) };
+    let loads = 0;
+    const stop = preview.observeMediaVisibility(image, () => loads++);
+    update(image, .0024);
+    assert.equal(loads, 0);
+    bottom = 35;
+    update(image, .32);
+    assert.equal(loads, 1);
+    stop();
+});
+
 test('共用观察器只启动可见项，删除旧 DOM 后解除观察，空闲时释放观察器', async t => {
     const observers = [], mutations = [];
     const preview = await previewModule(t, {

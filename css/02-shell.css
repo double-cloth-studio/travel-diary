@@ -230,13 +230,13 @@
 .notebook::after,
 .book-turn-shadow,
 .book-curl-surface::after {
-    --binding-half: 42px;
+    --binding-half: clamp(28px, 3vw, 40px);
     --binding-strip: var(--binding-anchor, center) / calc(2 * var(--binding-half)) 100% no-repeat;
     background:
-        radial-gradient(ellipse 13px 17% at 50% 0, #31140591, transparent) var(--binding-strip),
-        radial-gradient(ellipse 12px 16% at 50% 100%, #471f0e7a, transparent) var(--binding-strip),
-        linear-gradient(90deg, transparent, #74431909 18%, #67301225 37%, #46251061 46%,
-            #361b0d91 48.7%, #291106bb 50%, #41200b69 51.6%, #6034152b 58%, #8c56120a 76%, transparent) var(--binding-strip),
+        radial-gradient(ellipse 12px 16% at 50% 0, #46210b6b, transparent) var(--binding-strip),
+        radial-gradient(ellipse 12px 16% at 50% 100%, #48241262, transparent) var(--binding-strip),
+        linear-gradient(90deg, transparent, #74431907 18%, #6c361620 36%, #4f2c1347 45%,
+            #47251278 48%, #391c0ead 50%, #48260d62 52.5%, #67391927 59%, #8c561209 78%, transparent) var(--binding-strip),
         var(--paper-shoulder, none), var(--page-tint, none);
 }
 
@@ -255,10 +255,10 @@
 
 .book-ribbon {
     position: absolute;
-    bottom: -21px;
+    bottom: -18px;
     left: calc(50% + 36px);
     width: 18px;
-    height: 54px;
+    height: 51px;
     background:
         linear-gradient(#36170f 0 22%, #43190eb5 32%, transparent 57%, #ffcfab18 86%, #2b090721),
         repeating-linear-gradient(90deg, #ffcfbc26 0 1px, transparent 1px 2px),
@@ -311,16 +311,16 @@
 .turn-back .book-curl-front .book-curl-surface::after,
 .turn-forward .book-curl-back .book-curl-surface::after {
     --binding-side: right;
-    --paper-shoulder: linear-gradient(90deg, #8f5b2021, transparent 22px, transparent calc(100% - 53px),
-        #fffcf04a calc(100% - 35px), #74471914 calc(100% - 13px), #502c123d);
+    --paper-shoulder: linear-gradient(90deg, #8f5b201a, transparent 20px, transparent calc(100% - 50px),
+        #fffdf055 calc(100% - 31px), #7447190f calc(100% - 12px), #502c1231);
     box-shadow: inset 0 1px #fff6d8ad, inset 0 -1px #9166355e;
 }
 
 .page-spread::after,
 .book-curl-surface::after {
     --binding-side: left;
-    --paper-shoulder: linear-gradient(90deg, #5b331830, #7447190a 12px, #fffae463 27px, transparent 53px,
-        transparent calc(100% - 25px), #804e2421);
+    --paper-shoulder: linear-gradient(90deg, #5b331823, #74471908 12px, #fffbe960 26px, transparent 48px,
+        transparent calc(100% - 24px), #804e241c);
     box-shadow: inset 0 1px #fff6d8a1, inset 0 -1px #9166356b;
 }
 
@@ -401,13 +401,14 @@
         --page-art: url("../assets/images/pages/left-page-ledger-travel-diary.webp");
         --page-focus: 15% 22%;
         --page-wash: radial-gradient(ellipse 68% 74% at 51% 46%,
-            #fbf2dfef 7%, #f7edd8e0 66%, #eedbbdab);
+            #fbf3e3f2 7%, #f8eedbe7 66%, #eedfc4bd);
         background:
             linear-gradient(112deg, #fffcf12b, transparent 52%, #8e612908),
             var(--page-wash), var(--paper-grain),
             var(--page-art) var(--page-focus) / cover var(--paper-100);
-        box-shadow: inset -13px 0 19px -17px #542d177a;
+        box-shadow: inset -12px 0 17px -16px #542d174f;
     }
+    body:is([data-route="loading"], [data-route="error"]) .paper-page { --page-art: none; }
     body[data-route='archive'] .paper-page-left,
     body[data-route='preface'] .paper-page-left {
         --page-art: url("../assets/images/pages/left-page-profile-travel-diary.webp");
@@ -415,8 +416,8 @@
     .paper-page-right {
         --page-focus: 90% 77%;
         --page-wash: radial-gradient(ellipse 68% 76% at 47% 51%,
-            #faf1dfed 10%, #f8eedde3 68%, #edddc3b5);
-        box-shadow: inset 13px 0 18px -16px #502e1975;
+            #fbf3e2f3 10%, #f9efdfea 68%, #efe0c7c7);
+        box-shadow: inset 12px 0 17px -16px #502e1950;
     }
 }
 
@@ -449,6 +450,9 @@
     line-height: 1.22;
     letter-spacing: 0;
 }
+
+.loading-page .page-copy { margin-bottom: 22px; overflow-wrap: anywhere; }
+body[data-route="error"] .journal-spine { opacity: .72; }
 
 .page-copy {
     max-width: 44em;

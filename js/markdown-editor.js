@@ -1,5 +1,5 @@
-import { markdownToHtml, getSafeInlineUrl } from './data.js?v=2.1.158';
-import { escapeHtml } from './utils.js?v=2.1.158';
+import { markdownToHtml, getSafeInlineUrl, MARKDOWN_FENCE_PATTERN } from './data.js?v=2.1.159';
+import { escapeHtml } from './utils.js?v=2.1.159';
 
 export function splitMarkdown(source, fallbackTitle = '') {
     const normalized = source.replace(/\r\n?/g, '\n');
@@ -11,7 +11,8 @@ export function splitMarkdown(source, fallbackTitle = '') {
 
 export function previewHtml(markdown, title) {
     // 标题由编辑器单独维护。即使标题为空，也不能把下一行正文当作标题吞掉。
-    const bodyHtml = markdownToHtml(splitMarkdown(markdown).body);
+    const bodyHtml = markdownToHtml(splitMarkdown(markdown).body)
+        .replaceAll('<pre ', '<pre contenteditable="false" title="请在源码中编辑代码块" ');
     return `<h1>${escapeHtml(title)}</h1>${bodyHtml || '<p><br></p>'}`;
 }
 
@@ -87,12 +88,35 @@ export function previewToMarkdown(root) {
         }
         if (tag === 'br') return '\n';
         if (/^h[1-6]$/.test(tag)) return `\n\n${'#'.repeat(Number(tag[1]))} ${tag === 'h1' ? node.textContent : content.trim()}\n\n`;
-        if (tag === 'li') return `- ${content.trim()}\n`;
+        if (tag === 'hr') return '\n\n---\n\n';
+        if (tag === 'li') {
+            const number = node.getAttribute('value');
+            const prefix = /^\d{1,9}$/.test(number) ? `${number}.` : '-';
+            return `${prefix} ${content.trim()}\n`;
+        }
         if (tag === 'ul' || tag === 'ol') return content + '\n';
         if (tag === 'blockquote') return '\n\n' + content.trim().replace(/^/gm, '> ') + '\n\n';
         if (tag === 'p' || tag === 'div') return '\n\n' + content.trim() + '\n\n';
         return content;
     };
-    const source = [...root.childNodes].map(walk).join('').replace(/\n{3,}/g, '\n\n').trim();
+    // 预览中的围栏只读。仅归并普通段落间的空行，代码缩进和连续空行逐字保留。
+    const parts = [];
+    let paragraphs = '';
+    const flushParagraphs = () => {
+        if (paragraphs) parts.push(paragraphs.replace(/\n{3,}/g, '\n\n').trim());
+        paragraphs = '';
+    };
+    for (const node of root.childNodes) {
+        const start = node.tagName === 'PRE' && node.getAttribute('data-fence');
+        const fence = start && start.match(MARKDOWN_FENCE_PATTERN);
+        if (start === '' || fence) {
+            flushParagraphs();
+            parts.push(fence ? `${start}\n${node.textContent}\n${fence[1]}` : node.textContent);
+        } else {
+            paragraphs += walk(node);
+        }
+    }
+    flushParagraphs();
+    const source = parts.filter(Boolean).join('\n\n');
     return source === '#' && root.childNodes[0]?.tagName === 'H1' ? '# ' : source;
 }

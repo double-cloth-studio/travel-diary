@@ -5,7 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Travel Diary</title>
     <link rel="icon" type="image/svg+xml" href="assets/images/icons/travel-diary.svg">
-    <link rel="stylesheet" href="css/journal.css?v=2.1.158">
+    <link rel="modulepreload" href="js/app.js?v=2.1.159">
+    <link rel="stylesheet" href="css/journal.css?v=2.1.159">
 </head>
 <body>
     <a class="skip-link" href="#journalStage">跳到档案内容</a>
@@ -43,7 +44,8 @@
         </header>
 
         <main class="journal-stage" id="journalStage" tabindex="-1">
-            <section class="notebook" aria-live="polite">
+            <p id="journalStatus" class="sr-only" role="status"></p>
+            <section class="notebook">
                 <span class="book-corner-hardware book-corner-top-left" aria-hidden="true"></span>
                 <span class="book-corner-hardware book-corner-top-right" aria-hidden="true"></span>
                 <span class="book-corner-hardware book-corner-bottom-left" aria-hidden="true"></span>
@@ -59,7 +61,7 @@
                     <span class="closed-book-corner closed-book-corner-bottom" aria-hidden="true"></span>
                     <span class="closed-book-title">旅行笔记</span>
                     <span class="closed-book-subtitle">TRAVEL DIARY</span>
-                    <span class="closed-book-invitation">所行之处，皆有所记</span>
+                    <span class="closed-book-invitation"><span>所行之处，皆有所记</span><span>正在整理旅行档案…</span></span>
                     <span class="closed-book-clasp" aria-hidden="true"><i></i></span>
                 </button>
                 <div class="page-spread" id="pageSpread">
@@ -71,6 +73,6 @@
         </main>
     </div>
 
-    <script type="module" src="js/app.js?v=2.1.158"></script>
+    <script type="module" src="js/app.js?v=2.1.159"></script>
 </body>
 </html>

@@ -107,6 +107,39 @@ function virtualSleeveFixture(t) {
     return { sleeve, page, frames, listeners, tick, advance: ms => { now += ms; } };
 }
 
+test('相册仅在同宽、字体就绪且首行身份一致时复用标题高度', t => {
+    const { sleeve } = virtualSleeveFixture(t);
+    const media = Array.from({ length: 80 }, (_, recordId) => ({ recordId }));
+    const style = globalThis.getComputedStyle;
+    let measured = 0;
+    globalThis.getComputedStyle = node => {
+        if (node === sleeve) return { ...style(node), width: `${sleeve.clientWidth}px` };
+        if (node.parent?.className === 'photo-sleeve-virtual-probe' && !node.images.length) measured++;
+        return style(node);
+    };
+    document.fonts = { status: 'loaded', ready: Promise.resolve(), addEventListener() {}, removeEventListener() {} };
+    const mount = items => {
+        measured = 0;
+        const dispose = mountVirtualPhotoSleeve(sleeve, {
+            media: items, grouped: true,
+            renderItem: (_item, index) => `<img data-index="${index}">`,
+            renderHeading: item => `<h2>日记 ${item.recordId}</h2>`,
+            mountMedia() {}, releaseMedia() {}
+        });
+        const height = sleeve.children.at(-1).style.height;
+        dispose();
+        return { measured, height };
+    };
+    const first = mount(media);
+    assert.equal(first.measured, 80);
+    assert.deepEqual(mount(media), { measured: 0, height: first.height });
+    assert.equal(mount(media.slice(1)).measured, 1, '筛选后的首个标题要重新测量');
+    sleeve.clientWidth = 310;
+    assert.equal(mount(media).measured, 80);
+    document.fonts.status = 'loading';
+    assert.equal(mount(media).measured, 80);
+});
+
 test('万项附件连续快速滚动仍在下一帧覆盖视口，挂载数量有界且释放旧行', t => {
     const { sleeve, page, listeners, tick } = virtualSleeveFixture(t);
     let mounted = 0, released = 0;
@@ -131,6 +164,65 @@ test('万项附件连续快速滚动仍在下一帧覆盖视口，挂载数量�
     assert.equal(mounted, released);
     assert.equal(content.children.length, 0);
     assert.equal(listeners.size, 0);
+});
+
+test('手机快速滑动时把缓冲留给前方，反向也能换边，挂载总数不扩大', t => {
+    const { sleeve, page, listeners, tick, advance } = virtualSleeveFixture(t);
+    page.mobile = true;
+    const dispose = mountVirtualPhotoSleeve(sleeve, {
+        media: Array.from({ length: 1000 }, () => ({})), grouped: false,
+        renderItem: (_item, index) => `<img data-index="${index}">`,
+        mountMedia() {}, releaseMedia() {}
+    });
+    const viewport = innerHeight - 112;
+    const move = position => {
+        window.scrollY = position;
+        advance(16);
+        listeners.get('scroll')({ target: document });
+        tick();
+        const rows = sleeve.children[0].children;
+        const top = window.scrollY - 620 + 112;
+        const before = top - parseFloat(rows[0].style.top);
+        const after = parseFloat(rows.at(-1).style.top) + 100 - top - viewport;
+        assert.ok(rows.length <= Math.ceil(5 * viewport / 110) + 1);
+        return { before, after };
+    };
+    move(0);
+    const down = move(5500);
+    assert.ok(down.after >= 3 * viewport && down.before >= viewport / 2);
+    const up = move(5100);
+    assert.ok(up.before >= 3 * viewport && up.after >= viewport / 2);
+    dispose();
+});
+
+test('长时间掠过相册，首次显示的等待随旧行释放，不累积已经离开的图片', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { sleeve, page, listeners, tick, advance } = virtualSleeveFixture(t);
+    const pending = new Set();
+    const dispose = mountVirtualPhotoSleeve(sleeve, {
+        media: Array.from({ length: 10000 }, () => ({})), grouped: false,
+        renderItem: (_item, index) => `<img data-index="${index}">`,
+        mountMedia: async (image, wait) => {
+            pending.add(image);
+            await wait(image);
+            pending.delete(image);
+        },
+        releaseMedia() {}
+    });
+    listeners.get('scroll')({ target: page });
+    for (let i = 0; i < 40; i++) {
+        page.scrollTop += 3000;
+        advance(16);
+        listeners.get('scroll')({ target: page });
+        tick();
+        await Promise.resolve();
+        const current = sleeve.children[0].children.flatMap(row => row.images);
+        assert.equal(pending.size, current.length);
+        assert.ok(current.every(image => pending.has(image)));
+    }
+    dispose();
+    await Promise.resolve();
+    assert.equal(pending.size, 0);
 });
 
 test('虚拟相册跨滚动容器换列时跟随可见焦点，滚离后保留阅读行及行内偏移', t => {

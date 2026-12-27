@@ -5,8 +5,8 @@ import { normalizeTravelLocation } from '../js/location.mjs';
 
 globalThis.document = { addEventListener() {} };
 const app = await loadBrowserModule(new URL('../js/app.js', import.meta.url), `
-export { getRecordMedia, parseRoute, deriveTravelModel, normalizePhotoIndex, hasRecordNoteContent, renderMediaOverview,
-    renderLedgerGroups, restoreYearBookmarks, bindGlobalEvents, beginTouchPress, loadJournalFonts, renderWithPageTurn, renderWithBookCover, clearPageTurn, waitForPageTurnAssets, freezeMobilePaperBackground, cloneTurningPage, cloneTransitionContent, createTransitionMediaImage, observePhotoSleeveMedia, createPageCurlFrames, createMobilePageCurlFrames, getTurnDirection, scheduleSearchRouteUpdate, syncRouteFromHash,
+export { getRecordMedia, buildMediaGallery, renderPhotoSleeveItem, parseRoute, deriveTravelModel, normalizePhotoIndex, hasRecordNoteContent, renderMediaOverview,
+    renderLedgerGroups, restoreYearBookmarks, bindGlobalEvents, scheduleSheetViewport, beginTouchPress, loadJournalFonts, renderWithPageTurn, renderWithBookCover, clearPageTurn, waitForPageTurnAssets, freezeMobilePaperBackground, cloneTurningPage, cloneTransitionContent, cloneTransitionYears, createTransitionMediaImage, observePhotoSleeveMedia, createPageCurlFrames, createMobilePageCurlFrames, getTurnDirection, scheduleSearchRouteUpdate, syncRouteFromHash,
     applySearchRouteUpdate, syncPhotoSleevePreviewRows, syncProfilePictureImages, isMobileContextPanelDismissTarget, isolateTransitionIds, createCoverMotion, settleBookRibbon, getEntryTitleSize,
     deleteTravelRecord, renderEmptyArchiveState, matchesMediaFilter, formatMediaReferenceError, trapPanelFocus, handleDocumentClick,
     restoreFocus, handleDocumentKeydown, updateLedgerRoute, serializeRoute, getRememberedLedgerView, rememberLedgerView, getTripRoutePlaces,
@@ -120,7 +120,7 @@ export function stubReadingRoutes() {
     const originals = { renderLedger, renderCover, renderPreface, renderEntryRoute, renderEntryPhotosRoute,
         renderWithPageTurn, clearPageTurn, updateChapterTabs, restoreFocus,
         restoreReadingScrollPosition, travelModel, activeRoute, renderedPageHash, lastReadingHash,
-        shell: refs.shell, lastLedgerView };
+        shell: refs.shell, lastLedgerView, pageTurnCleanup, pendingPageTurn, pendingPageFocus };
     const calls = [];
     const turns = [];
     let deferred = false;
@@ -151,12 +151,16 @@ export function stubReadingRoutes() {
         defer: () => { deferred = true; },
         finish: () => pending?.(),
         render: renderRoute,
+        navigate: navigateTo,
+        moving: () => { pageTurnCleanup = () => {}; },
+        queue: () => { pendingPageTurn = { renderFn: () => calls.push('queued') }; },
+        queued: () => Boolean(pendingPageTurn),
         invalidate: () => { renderedPageHash = ''; },
         restore() {
             ({ renderLedger, renderCover, renderPreface, renderEntryRoute, renderEntryPhotosRoute,
                 renderWithPageTurn, clearPageTurn, updateChapterTabs, restoreFocus,
                 restoreReadingScrollPosition, travelModel, activeRoute, renderedPageHash,
-                lastReadingHash, lastLedgerView } = originals);
+                lastReadingHash, lastLedgerView, pageTurnCleanup, pendingPageTurn, pendingPageFocus } = originals);
             refs.shell = originals.shell;
         }
     };
@@ -173,7 +177,16 @@ export function setTestState(values) {
     if (values.observer) photoSleeveResizeObserver = values.observer;
     if (values.sleeve) observedPhotoSleeves.add(values.sleeve);
 }
-export { refreshTravelModel, focusMobileContextPanel };
+export { refreshTravelModel, focusMobileContextPanel, captureReadingAnchor, restoreReadingAnchor };
+export function stubReadingStack(stack) {
+    const saved = { readingStack, readingAnchor, spine: refs.spine };
+    readingStack = () => stack;
+    refs.spine = { getBoundingClientRect: () => ({ bottom: 84 }) };
+    return () => {
+        ({ readingStack, readingAnchor } = saved);
+        refs.spine = saved.spine;
+    };
+}
 export function getTestJournal() { return { travelModel, profileOwnerName }; }
 export function stubContextPanel(panel) {
     const previous = { panel: refs.rightPage, isMobileContextPanelOpen };
@@ -232,6 +245,18 @@ export function stubBookReadingRoutes() {
 `);
 delete globalThis.document;
 
+test('章节链接只在有查询时添加问号，地点与筛选中的保留符号完整往返', () => {
+    assert.equal(app.serializeRoute({ name: 'archive', params: {} }), '#archive');
+    assert.equal(app.serializeRoute({ name: 'entry', params: { id: 'a &+?#' } }), '#entry?id=a+%26%2B%3F%23');
+    const place = { country: 'CN', area: '上海', locality: '外滩 + #1' };
+    assert.deepEqual(app.parseRoute(app.serializeRoute({ name: 'place', params: place })).params, place);
+    const params = { q: '海 & 风+#', year: ['2024', '2025'], view: 'notes' };
+    const link = app.serializeRoute({ name: 'ledger', params });
+    assert.equal(app.parseRoute(link).params.q, params.q);
+    assert.deepEqual(app.parseRoute(link).params.year, params.year);
+    assert.equal(app.serializeRoute({ name: 'unknown', params }), '#cover');
+});
+
 test('媒体概览仅统计可展示的附件，日期按日记排序并链接到媒体最多的一篇', () => {
     const records = app.deriveTravelModel([
         { date: '2026-10-02', descTitle: '河边 <散步>', photo_folder: 'data/photos/a', photos: ['a.jpg', 'b.jpg'], video_folder: 'data/videos/a', videos: ['a.mp4'], locality: '南京市' },
@@ -250,6 +275,18 @@ test('媒体概览仅统计可展示的附件，日期按日记排序并链接�
     assert.match(html, /河边 &lt;散步&gt;/);
     assert.match(html, new RegExp(`href="#entry\\?id=${encodeURIComponent(records.find(record => record.descTitle === '河边 <散步>').id)}"`));
     assert.doesNotMatch(html, /2026-09-01|2026-08-01|NaN|Infinity/);
+});
+
+test('筛选和虚拟行重挂载不会改变相纸朝向或混用查看器序号', () => {
+    const { media } = app.buildMediaGallery([
+        { photo_folder: 'data/photos/a', photos: ['one.jpg', 'two.jpg'] },
+        { video_folder: 'data/videos/b', videos: ['lake.webm'] }
+    ], true);
+    assert.deepEqual(media.map(item => item.albumIndex), [0, 1, 2]);
+    const result = app.renderPhotoSleeveItem(media[2], 0);
+    assert.match(result, /data-media-index="0" data-album-index="2"/);
+    assert.equal(app.renderPhotoSleeveItem(media[2], 0), result);
+    assert.doesNotMatch(app.renderPhotoSleeveItem(media[2], 2), /data-album-index/);
 });
 
 test('单篇和空媒体概览不产生误导的比例或最多日记', () => {
@@ -501,6 +538,21 @@ test('点击年份筛选纳入尚未完成防抖的搜索，重置仍清空全�
     assert.equal(navigation.calls[1].next.params.q, '');
 });
 
+test('独立条件保留目录菜单，切换国家与行政区或重置必须重建依赖选项', t => {
+    const previous = globalThis.document;
+    const navigation = app.stubSearchNavigation({ name: 'ledger', params: {} });
+    globalThis.document = { getElementById: () => null };
+    t.after(() => { globalThis.document = previous; navigation.restore(); });
+    for (const key of ['locality', 'month', 'media', 'visit', 'note', 'view', 'sort', 'year', 'q']) {
+        app.updateLedgerRoute({ [key]: '' });
+        assert.equal(navigation.calls.at(-1).options.updateLedgerList, true, key);
+    }
+    for (const params of [{ country: ['CN'] }, { area: ['云南省'] }, { country: [], area: [], locality: [] }]) {
+        app.updateLedgerRoute(params);
+        assert.equal(navigation.calls.at(-1).options.updateLedgerList, false);
+    }
+});
+
 test('原生对话框打开时媒体和夹层的 Escape 快捷键不响应', t => {
     const previous = globalThis.document;
     globalThis.document = { querySelector: selector => selector === 'dialog[open]' ? {} : null };
@@ -674,6 +726,21 @@ test('日记方向键调用可用的翻页按钮，并保留输入框和修饰�
     app.handleDocumentKeydown({ ...event, ctrlKey: true });
     app.handleDocumentKeydown({ ...event, target: { closest: selector => selector.includes('input') ? {} : null } });
     assert.deepEqual(calls, ['prevent', 'next']);
+});
+
+test('拖选目录文字不触发整行跳转，保留原生复制行为', t => {
+    const previous = globalThis.document;
+    const entry = { dataset: { openEntry: 'a' } };
+    const navigation = app.stubSearchNavigation({ name: 'ledger', params: {} });
+    globalThis.document = { getSelection: () => ({
+        type: 'Range', containsNode: (node, partial) => node === entry && partial
+    }) };
+    t.after(() => { globalThis.document = previous; navigation.restore(); });
+    app.handleDocumentClick({
+        preventDefault: () => assert.fail('选中文字时不能拦截原生操作'),
+        target: { closest: selector => selector === '[data-open-entry]' ? entry : null }
+    });
+    assert.equal(navigation.calls.length, 0);
 });
 
 test('跳到内容直接聚焦正文，不改变章节路由', t => {
@@ -896,6 +963,21 @@ test('长短篇详情正文只渲染一次，左页相邻篇目与管理入口�
         assert.doesNotMatch(result.right, /没有图片或视频附件/);
         assert.match(result.right, /02 \/ 3/);
     }
+});
+
+test('单篇导出明确指向当前记录，未写正文与正文加载失败使用不同操作', t => {
+    const previous = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = () => 1;
+    t.after(() => { globalThis.requestAnimationFrame = previous; });
+    const record = normalizeTravelLocation({ id: 'note', date: '2026-11-04', country_code: 'CN', locality: '大理市', photos: [], videos: [] });
+    const position = { index: 0, total: 1 };
+    const blank = app.renderTestEntry(record, position);
+    assert.match(blank.left, /data-action="export-record" data-record-id="note"/);
+    assert.match(blank.right, /这篇日记还没有正文/);
+    assert.doesNotMatch(blank.right, /retry-markdown/);
+    const failed = app.renderTestEntry({ ...record, descLoadFailed: true, descBodyHtml: '<p>读取失败</p>' }, position);
+    assert.match(failed.right, /读取失败[\s\S]*data-action="retry-markdown"/);
+    assert.doesNotMatch(failed.right, /这篇日记还没有正文/);
 });
 
 test('日记返回入口按来源命名，缺失日记与管理页面来源保持相同返回目标', t => {
@@ -1888,6 +1970,34 @@ test('桌面连续翻页加速落稳后衔接最新目标，取消会清理副�
     assert.equal(leftPage.inert, false);
 });
 
+test('翻页时横向年份只复制可见按钮及相邻两枚，保留两端宽度和真实滚动位置', () => {
+    const copied = [];
+    const group = {
+        parentElement: { clientWidth: 168, scrollWidth: 2000, scrollLeft: 615,
+            getBoundingClientRect: () => ({ left: 0, right: 168 }) },
+        children: Array.from({ length: 24 }, (_, index) => ({
+            getBoundingClientRect: () => ({ left: index * 80 - 615, right: index * 80 - 547 }),
+            cloneNode(deep) {
+                assert.equal(deep, true);
+                copied.push(index);
+                return { style: {} };
+            }
+        })),
+        cloneNode(deep) {
+            assert.equal(deep, false);
+            return { style: {}, appendChild(child) { this.firstElementChild ??= child; this.lastElementChild = child; } };
+        }
+    };
+    const copy = app.cloneTransitionYears(group);
+    assert.deepEqual(copied, [6, 7, 8, 9, 10]);
+    assert.equal(copy.firstElementChild.style.marginInlineStart, '480px');
+    assert.equal(copy.lastElementChild.style.marginInlineEnd, '1040px');
+    assert.equal(copy.style.flexWrap, 'nowrap');
+    assert.equal(group.parentElement.scrollLeft, 615);
+    group.parentElement.scrollWidth = group.parentElement.clientWidth;
+    assert.equal(app.cloneTransitionYears(group), undefined, '完整显示或自然换行时沿用原结构');
+});
+
 test('翻页复制前裁掉屏外记录，保持占位且不深拷贝屏外媒体', t => {
     const previous = globalThis.getComputedStyle;
     t.after(() => { globalThis.getComputedStyle = previous; });
@@ -2254,11 +2364,13 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     const nodes = new Set();
     const animations = [];
     const frames = [];
+    const swaps = [];
     const createNode = () => ({
         inert: false, scrollTop: 80, style: { setProperty() {} }, attributes: new Map(),
         classList: { values: new Set(), add(...names) { names.forEach(name => this.values.add(name)); },
             remove(...names) { names.forEach(name => this.values.delete(name)); } },
         cloneNode: createNode, querySelectorAll: () => [], querySelector: () => createNode(),
+        replaceWith(next) { swaps.push([this, next]); },
         getBoundingClientRect: () => ({ top: 0, left: 0, width: 560, height: 800, bottom: 800 }),
         setAttribute(name, value) { this.attributes.set(name, value); },
         removeAttribute(name) { this.attributes.delete(name); },
@@ -2299,6 +2411,9 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     frames.shift()();
     assert.equal(animations.length, 8);
     assert.equal(animations[1].timing.direction, 'reverse');
+    assert.equal(swaps.length, 4);
+    assert.equal(swaps[2][1], swaps[0][0], '内衬接收原有的左页副本');
+    assert.equal(swaps[3][1], swaps[1][0], '纸芯保留原有的右页副本');
     assert.deepEqual(animations[6].keyframes.map(frame => frame.opacity), [1, 1, 0, 0], '书口只在合起时可见');
     assert.ok(animations[6].keyframes[2].offset < .5, '露出内衬前撤掉封皮下方的书口');
     assert.deepEqual(animations[0].keyframes, animations[2].keyframes, '封皮与纸芯必须共用书脊位移');
@@ -2334,12 +2449,14 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     closedBookCover.getBoundingClientRect = () => ({ width: 0, height: 0 });
     leftPage.getBoundingClientRect = () => ({ top: 112, left: 0, width: 390, height: 5000 });
     spread.parentElement.getBoundingClientRect = leftPage.getBoundingClientRect;
+    swaps.length = 0;
     app.renderWithBookCover(() => { renders += 1; }, 'opening');
     assert.equal(renders, 4, '开书时立即在静态封面下绘制新页');
     const mobileOverlay = [...nodes].find(node => node.className === 'book-transition-overlay');
     assert.ok(mobileOverlay);
     assert.equal([...nodes].findLast(node => node.className === 'book-transition-scene').style.width, '342px');
     frames.shift()(performance.now() + 1000);
+    assert.equal(swaps.length, 0, '连续纸面不拆开内容');
     const mobileScaleY = Number(animations.at(-8).keyframes[0].transform.match(/scale\([^,]+, ([^)]+)\)/)[1]);
     assert.ok(mobileScaleY > .5 && mobileScaleY < 2, '连续滚动的手机书页不能把封皮拉伸到整页高度');
     assert.equal(animations.at(-8).timing.duration, 1040, '手机开书应以稍慢于原版的节奏完成');
@@ -2374,6 +2491,15 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     assert.equal(frames.length, frameCount + 1);
     frames.pop()(performance.now() + 1000);
     assert.equal(animations.length, animationCount + 8);
+    app.clearPageTurn();
+
+    globalThis.document.fonts = undefined;
+    app.renderWithBookCover(() => {}, 'opening');
+    const start = performance.now();
+    for (const time of [0, 35, 39]) frames.shift()(start + time);
+    assert.equal(animations.length, animationCount + 8, '慢帧后需重新累计稳定帧');
+    frames.shift()(start + 43);
+    assert.equal(animations.length, animationCount + 16, '资源齐全且手机连续两帧稳定即开始');
     app.clearPageTurn();
 
     globalThis.document.fonts = { ready: new Promise(resolve => { finishFonts = resolve; }) };
@@ -2529,6 +2655,104 @@ test('扉页弹窗路由沿用现有纸页，数据刷新或跨页返回仍重�
     assert.deepEqual(scenario.calls.slice(-2), ['turn', 'preface'], '从其他章节进入仍渲染扉页');
 });
 
+test('手机已在页首时省去换页后的滚动写入，深滚动仍回到新章节顶部', t => {
+    const previous = { document: globalThis.document, window: globalThis.window };
+    const scrolls = [];
+    globalThis.window = { scrollY: 0, matchMedia: () => ({ matches: true }), scrollTo: options => scrolls.push(options) };
+    globalThis.document = { body: { dataset: {} } };
+    const scenario = app.stubReadingRoutes();
+    t.after(() => { scenario.restore(); Object.assign(globalThis, previous); });
+    scenario.render(app.parseRoute('#preface'), { initial: true });
+    scenario.render(app.parseRoute('#ledger'));
+    assert.deepEqual(scrolls, []);
+    window.scrollY = 580;
+    scenario.render(app.parseRoute('#preface'));
+    assert.deepEqual(scrolls, [{ top: 0, behavior: 'instant' }]);
+});
+
+test('覆盖式键盘按帧同步弹窗高度与偏移，收起或手势缩放时还原纸面', t => {
+    const previous = { window: globalThis.window, document: globalThis.document, requestAnimationFrame: globalThis.requestAnimationFrame };
+    t.after(() => Object.assign(globalThis, previous));
+    const frames = [];
+    const values = new Map();
+    const viewport = { scale: 1, height: 230, offsetTop: 0 };
+    const moves = [];
+    let sheetOpen = false;
+    globalThis.requestAnimationFrame = callback => frames.push(callback);
+    globalThis.window = { innerHeight: 375, visualViewport: viewport };
+    globalThis.document = {
+        documentElement: {
+            hasAttribute: key => values.has(key),
+            getAttribute: key => values.get(key),
+            setAttribute: (key, value) => values.set(key, value),
+            removeAttribute: key => values.delete(key),
+            style: { setProperty: (key, value) => values.set(key, value), removeProperty: key => values.delete(key) }
+        },
+        querySelector: () => sheetOpen,
+        activeElement: { matches: () => true, closest: () => sheetOpen, scrollIntoView: options => moves.push(options) }
+    };
+
+    app.scheduleSheetViewport();
+    assert.equal(frames.length, 0);
+    sheetOpen = true;
+    app.scheduleSheetViewport();
+    Object.assign(viewport, { height: 201, offsetTop: 42 });
+    app.scheduleSheetViewport();
+    assert.equal(frames.length, 1);
+    frames.shift()();
+    assert.equal(values.get('data-keyboard'), 'short');
+    assert.equal(values.get('--sheet-visible-height'), '201px');
+    assert.equal(values.get('--sheet-visible-top'), '42px');
+    assert.deepEqual(moves, [{ block: 'nearest', inline: 'nearest' }]);
+
+    viewport.scale = 1.5;
+    app.scheduleSheetViewport();
+    frames.shift()();
+    assert.equal(values.size, 0);
+    assert.equal(moves.length, 1);
+    globalThis.window.innerHeight = 844;
+    Object.assign(viewport, { scale: 1, height: 438, offsetTop: 0 });
+    app.scheduleSheetViewport();
+    frames.shift()();
+    assert.equal(values.get('data-keyboard'), '');
+    sheetOpen = false;
+    viewport.height = 844;
+    app.scheduleSheetViewport();
+    frames.shift()();
+    assert.equal(values.size, 0);
+    assert.equal(moves.length, 2);
+});
+
+test('在双页与连续纸面间切换保留首个可见条目和段内比例，忽略失效的阅读位置', t => {
+    const previous = globalThis.window;
+    const moves = [];
+    globalThis.window = { innerWidth: 761, scrollBy: options => moves.push(options.top) };
+    const page = { scrollTop: 134, getBoundingClientRect: () => ({ top: 60 }) };
+    const row = (top, height, children = []) => ({
+        children, matches: () => children.length > 0,
+        getBoundingClientRect: () => ({ top, bottom: top + height, height })
+    });
+    const list = row(-140, 720, [row(-140, 160), row(20, 160), row(180, 400)]);
+    const stack = { ...row(-160, 740, [list]), closest: () => page };
+    const restore = app.stubReadingStack(stack);
+    t.after(() => { restore(); globalThis.window = previous; });
+    const anchor = app.captureReadingAnchor();
+    assert.deepEqual(anchor.path, [0, 1]);
+    assert.equal(anchor.fraction, .25);
+    window.innerWidth = 760;
+    list.children[1] = row(210, 240);
+    app.restoreReadingAnchor(anchor);
+    assert.deepEqual(moves, [210 - 84 + 60]);
+    app.restoreReadingAnchor({ ...anchor, hash: '#stale' });
+    list.children.length = 1;
+    app.restoreReadingAnchor(anchor);
+    assert.equal(moves.length, 1);
+    window.innerWidth = 1360;
+    list.children.push(row(170, 120));
+    app.restoreReadingAnchor(anchor);
+    assert.equal(page.scrollTop, 134 + 170 - 60 + 30);
+});
+
 test('合书后重开保留筛选、详情与附件位置，且不覆盖详情返回目录的位置', t => {
     const previous = { document: globalThis.document, window: globalThis.window };
     globalThis.window = { scrollY: 0, matchMedia: () => ({ matches: false }),
@@ -2633,6 +2857,24 @@ test('返回目录先还原离屏年份的布局高度，视口和分组改变�
         if (restore) assert.equal(groups[1].style.containIntrinsicBlockSize, 'auto 832px');
         assert.deepEqual(scenario.getPosition(), [6690, 0, 0]);
     }
+});
+
+test('翻页期间重复选择同一章节不写历史，选回已显示页面只撤销候选', t => {
+    const previous = { document: globalThis.document, window: globalThis.window, history: globalThis.history };
+    globalThis.window = { matchMedia: () => ({ matches: false }), location: { hash: '#ledger?view=notes' } };
+    globalThis.document = { body: { dataset: {} } };
+    globalThis.history = { pushState() { assert.fail('不应追加同一目标'); } };
+    const scenario = app.stubReadingRoutes();
+    t.after(() => { scenario.restore(); Object.assign(globalThis, previous); });
+    scenario.render(app.parseRoute(window.location.hash), { initial: true });
+    scenario.moving();
+    const rendered = [...scenario.calls];
+    scenario.navigate('#ledger');
+    scenario.navigate('#ledger?view=notes');
+    scenario.queue();
+    scenario.render(app.parseRoute('#ledger?view=notes'));
+    assert.equal(scenario.queued(), false);
+    assert.deepEqual(scenario.calls, rendered);
 });
 
 test('合并连续导航时以实际显示的页面计算翻页方向', t => {

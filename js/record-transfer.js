@@ -1,17 +1,17 @@
-import { escapeHtml, getMediaFileUrl } from './utils.js?v=2.1.158';
-import { createPasswordGate } from './record-password.js?v=2.1.158';
-import { detectWriterCapability, probeWriterService } from './writer-capability.js?v=2.1.158';
-import { createOperationProgress, downloadWithProgress, uploadWithProgress } from './operation-progress.js?v=2.1.158';
+import { escapeHtml, getMediaFileUrl } from './utils.js?v=2.1.159';
+import { createPasswordGate } from './record-password.js?v=2.1.159';
+import { detectWriterCapability, probeWriterService } from './writer-capability.js?v=2.1.159';
+import { createOperationProgress, downloadWithProgress, uploadWithProgress } from './operation-progress.js?v=2.1.159';
 import { readZipSource, createZipBlob, readSourceText, sourceOf } from './zip-stream.mjs';
-import { readBackupRecords, selectBackupRecords, recordBackupEntries, sortBackupRecords } from './record-backup.mjs?v=2.1.158';
-import { verifyBackupPassword } from './backup-password.js?v=2.1.158';
-import { MAXIMUM_ARCHIVE_BYTES, MAXIMUM_RECORDS } from './file-limits.mjs?v=2.1.158';
-import { compareBackup, fileSignature } from './record-diff.mjs?v=2.1.158';
-import { recordIdentity } from './record-identity.mjs?v=2.1.158';
-import { createContentPreviewScope } from './content-preview.js?v=2.1.158';
-import { confirmFeedback } from './feedback-dialog.js?v=2.1.158';
+import { readBackupRecords, selectBackupRecords, recordBackupEntries, sortBackupRecords } from './record-backup.mjs?v=2.1.159';
+import { verifyBackupPassword } from './backup-password.js?v=2.1.159';
+import { MAXIMUM_ARCHIVE_BYTES, MAXIMUM_RECORDS } from './file-limits.mjs?v=2.1.159';
+import { compareBackup, fileSignature } from './record-diff.mjs?v=2.1.159';
+import { recordIdentity } from './record-identity.mjs?v=2.1.159';
+import { createContentPreviewScope } from './content-preview.js?v=2.1.159';
+import { confirmFeedback } from './feedback-dialog.js?v=2.1.159';
 
-import { renderRecordDifference, loadDifferenceMedia } from './record-diff-view.js?v=2.1.158';
+import { renderRecordDifference, loadDifferenceMedia } from './record-diff-view.js?v=2.1.159';
 
 
 export function createRecordTransfer(onImported, getRecords, { isDeleteActive = () => true, onDeleteClose = () => {}, onExportClose = () => {} } = {}) {
@@ -20,17 +20,19 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
     dialog.setAttribute('aria-labelledby', 'recordTransferTitle');
     dialog.innerHTML = `
         <div class="record-transfer-card">
-            <header class="management-heading"><div><h2 id="recordTransferTitle"></h2><p data-record-transfer-note></p></div><button class="paper-button management-secondary" type="button" data-record-transfer-cancel>关闭</button></header>
-            <label class="field-label" for="recordTransferSearch">搜索日期、地点或文件名</label>
-            <div class="management-search"><input id="recordTransferSearch" type="search" autocomplete="off" placeholder="筛选要备份的日记"><button class="media-text-button" type="button" data-record-transfer-reset hidden>清除搜索</button></div>
-            <div class="record-transfer-toolbar">
-                <button class="paper-button management-secondary" type="button" data-record-transfer-all>全选筛选结果</button>
-                <button class="paper-button management-secondary" type="button" data-record-transfer-clear>清空全部选择</button>
-                <button class="paper-button management-secondary" type="button" data-record-transfer-changes>选中新增和修改的记录</button>
+            <div class="management-scroll">
+                <header class="management-heading"><div><h2 id="recordTransferTitle"></h2><p data-record-transfer-note></p></div><button class="paper-button management-secondary" type="button" data-record-transfer-cancel>关闭</button></header>
+                <label class="field-label" for="recordTransferSearch">搜索日期、地点或文件名</label>
+                <div class="management-search"><input id="recordTransferSearch" type="search" autocomplete="off" placeholder="筛选要备份的日记"><button class="media-text-button" type="button" data-record-transfer-reset hidden aria-label="清除搜索" title="清除搜索">×</button></div>
+                <div class="record-transfer-toolbar">
+                    <button class="paper-button management-secondary" type="button" data-record-transfer-all>全选筛选结果</button>
+                    <button class="paper-button management-secondary" type="button" data-record-transfer-clear>清空全部选择</button>
+                    <button class="paper-button management-secondary" type="button" data-record-transfer-changes>选中新增和修改的记录</button>
+                </div>
+                <ul class="record-transfer-list" data-record-transfer-list aria-label="选择旅行记录"></ul>
+                <p class="management-empty" data-record-transfer-empty role="status" hidden></p>
+                <p data-record-transfer-error role="alert"></p>
             </div>
-            <ul class="record-transfer-list" data-record-transfer-list aria-label="选择旅行记录"></ul>
-            <p class="management-empty" data-record-transfer-empty role="status" hidden></p>
-            <p data-record-transfer-error role="alert"></p>
             <div class="management-footer">
                 <p data-record-transfer-count role="status" aria-live="polite"></p>
                 <button class="paper-button" type="button" data-record-transfer-submit disabled></button>
@@ -45,6 +47,8 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
     document.body.append(input);
     const selected = new Set();
     let records = [];
+    let visibleRecords = [];
+    let busyTrigger;
     let entries;
     let mode;
     let trigger;
@@ -80,12 +84,22 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
         return importProgress = createOperationProgress('导入部分记录');
     }
     function setBusy(value) {
+        // 禁用表单前记住触发位置。确认窗退出时原按钮可能仍禁用，等解除忙碌后再归还焦点。
+        if (value && !busy && dialog.open) busyTrigger = document.activeElement;
         busy = value;
         dialog.setAttribute('aria-busy', String(value));
         dialog.querySelectorAll('button, input').forEach(control => {
             control.disabled = value || (control.type === 'checkbox' && mode === 'import' && comparisons.get(control.value)?.status === 'conflict');
         });
         updateSelection();
+        if (!busy) {
+            if (dialog.open && busyTrigger?.isConnected && !busyTrigger.disabled
+                && (document.activeElement === document.body || document.activeElement === dialog
+                    || document.activeElement?.closest('dialog:not([open])'))) {
+                busyTrigger.focus({ preventScroll: true });
+            }
+            busyTrigger = null;
+        }
     }
 
     function filteredRecords() {
@@ -95,10 +109,10 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
             .some(value => String(value || '').toLowerCase().includes(query)));
     }
 
-    function render() {
+    function render(filtered = filteredRecords()) {
         previews.dispose();
         previews = createContentPreviewScope();
-        const filtered = filteredRecords();
+        visibleRecords = filtered;
         dialog.querySelector('[data-record-transfer-list]').innerHTML = filtered.map(record => {
             const comparison = comparisons.get(record.desc_md);
             const unavailable = mode === 'import' && comparison?.status === 'conflict';
@@ -117,7 +131,7 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
         dialog.querySelector('[data-record-transfer-empty]').hidden = filtered.length > 0;
         dialog.querySelector('[data-record-transfer-list]').hidden = !filtered.length;
         dialog.querySelector('[data-record-transfer-empty]').textContent = records.length ? '没有匹配的日记，清除搜索后可查看全部记录。' : mode === 'delete' ? '还没有可删除的日记。' : mode === 'export' ? '还没有可导出的日记，新增日记后再来备份。' : '备份中没有可导入的日记，请重新选择备份。';
-        dialog.querySelectorAll('input').forEach(control => { if (busy) control.disabled = true; });
+        if (busy) dialog.querySelectorAll('input').forEach(control => { control.disabled = true; });
         updateSelection(filtered);
     }
 
@@ -143,8 +157,15 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
         dialog.querySelector('[data-record-transfer-count]').textContent = `显示 ${filtered.length} / ${records.length} 篇 · 已选 ${selected.size} 篇${hidden ? `（含筛选外 ${hidden} 篇）` : ''}${limit}`;
         dialog.querySelector('[data-record-transfer-reset]').hidden = !dialog.querySelector('input[type="search"]').value;
         dialog.querySelector('[data-record-transfer-submit]').disabled = !canSubmit();
-        dialog.querySelector('[data-record-transfer-clear]').disabled = busy || selected.size === 0;
-        dialog.querySelector('[data-record-transfer-all]').disabled = busy || !filtered.some(record => !selected.has(record.desc_md) && (mode !== 'import' || comparisons.get(record.desc_md)?.status !== 'conflict'));
+        const all = dialog.querySelector('[data-record-transfer-all]');
+        const clear = dialog.querySelector('[data-record-transfer-clear]');
+        const focused = document.activeElement;
+        clear.disabled = busy || selected.size === 0;
+        all.disabled = busy || !filtered.some(record => !selected.has(record.desc_md) && (mode !== 'import' || comparisons.get(record.desc_md)?.status !== 'conflict'));
+        if (focused === all && all.disabled && !clear.disabled) clear.focus({ preventScroll: true });
+        if (focused === clear && clear.disabled && !busy) {
+            (all.disabled ? dialog.querySelector('input[type="search"]') : all).focus({ preventScroll: true });
+        }
         dialog.querySelector('[data-record-transfer-changes]').disabled = busy || !records.length;
     }
 
@@ -172,7 +193,7 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
         error('');
         render();
         dialog.showModal();
-        dialog.querySelector('input[type="search"]').focus();
+        if (!window.matchMedia?.('(pointer: coarse)').matches) dialog.querySelector('input[type="search"]').focus();
     }
 
     async function requireService() {
@@ -425,9 +446,25 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
         finally { setBusy(false); }
     }
 
-    dialog.addEventListener('input', event => {
-        if (event.target.type === 'search') render();
-    });
+    function searchRecords(event) {
+        if (event.target.type !== 'search' || event.isComposing || busy) return;
+        const filtered = filteredRecords();
+        if (filtered.length === visibleRecords.length && filtered.every((record, index) => record === visibleRecords[index])) {
+            updateSelection(filtered);
+        } else render(filtered);
+    }
+
+    function syncCheckedRecords() {
+        // 批量操作不重新挂载差异预览，保留已经展开的附件、列表位置和焦点。
+        for (const input of dialog.querySelectorAll('input[type="checkbox"]')) {
+            const checked = selected.has(input.value);
+            if (input.checked !== checked) input.checked = checked;
+        }
+        updateSelection(visibleRecords);
+    }
+
+    dialog.addEventListener('input', searchRecords);
+    dialog.addEventListener('compositionend', searchRecords);
     dialog.addEventListener('change', event => {
         if (event.target.type !== 'checkbox') return;
         if (event.target.checked) selected.add(event.target.value);
@@ -451,8 +488,16 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
         }
         if (event.target.closest('[data-record-transfer-cancel]')) { importAuthorization = undefined; close(); }
         if (event.target.closest('[data-record-transfer-reset]')) { dialog.querySelector('input[type="search"]').value = ''; render(); dialog.querySelector('input[type="search"]').focus(); }
-        if (event.target.closest('[data-record-transfer-all]')) { filteredRecords().filter(record => mode !== 'import' || comparisons.get(record.desc_md)?.status !== 'conflict').forEach(record => selected.add(record.desc_md)); render(); }
-        if (event.target.closest('[data-record-transfer-clear]')) { selected.clear(); render(); }
+        if (event.target.closest('[data-record-transfer-all]')) {
+            for (const record of visibleRecords) {
+                if (mode !== 'import' || comparisons.get(record.desc_md)?.status !== 'conflict') selected.add(record.desc_md);
+            }
+            syncCheckedRecords();
+        }
+        if (event.target.closest('[data-record-transfer-clear]')) {
+            selected.clear();
+            syncCheckedRecords();
+        }
         if (event.target.closest('[data-record-transfer-changes]')) {
             if (busy) return;
             setBusy(true);

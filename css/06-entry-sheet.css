@@ -85,7 +85,7 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 
 .sheet-record-actions .paper-button {
     width: auto;
-    min-height: 38px;
+    min-height: 40px;
     padding: 7px 13px;
     font-size: 13px;
 }
@@ -98,14 +98,15 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 
 /* 阅读页保留本地楷体。控制行长，链接、长数字与媒体路径都可以在纸面内折行。 */
 .markdown-content {
-    color: #39291e;
+    color: var(--ink);
     font-size: 18px;
-    line-height: 1.96;
+    line-height: var(--reading-leading);
     overflow-wrap: anywhere;
     line-break: strict;
 }
 
-.markdown-content :is(p, ul, blockquote) { margin: 0 0 1.12em; }
+.markdown-content :is(p, ol, ul, blockquote, pre) { margin: 0 0 1em; }
+.markdown-content p { text-wrap: pretty; }
 .markdown-content :is(h2, h3, h4, h5, h6) {
     margin: 1.35em 0 .6em;
     color: var(--ink);
@@ -116,10 +117,14 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 }
 
 .markdown-content h2 { font-size: 1.32em; }
-.markdown-content h3 { font-size: 1.17em; }
+.markdown-content h3 { font-size: 1.2em; }
+.markdown-content h5 { font-size: 1.04em; }
+.markdown-content h6 { font-size: 1em; color: var(--ink-soft); }
 .markdown-content > :first-child { margin-top: 0; }
 .markdown-content > :last-child { margin-bottom: 0; }
 .markdown-content ul { padding-left: 1.42em; }
+.markdown-content ol { padding-left: 2.2em; }
+.markdown-content ol li::marker { font-size: .94em; font-variant-numeric: tabular-nums; }
 .markdown-content li { padding-left: .12em; }
 .markdown-content li + li { margin-top: .24em; }
 .markdown-content li::marker { color: var(--stamp); font-size: .78em; }
@@ -128,6 +133,12 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     text-decoration: underline;
     text-decoration-color: #3553448f;
     text-underline-offset: .2em;
+}
+
+.markdown-content a:is(:hover, :focus-visible, :active) {
+    color: var(--stamp);
+    text-decoration-color: currentColor;
+    text-decoration-thickness: 2px;
 }
 
 .markdown-content code {
@@ -141,24 +152,50 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     box-decoration-break: clone;
 }
 
-.markdown-content blockquote {
-    padding: .36em .9em;
-    border-inline-start: 2px solid #99463494;
-    color: #59402e;
-    background: linear-gradient(90deg, #a8652611, transparent);
+.markdown-content pre {
+    max-width: 100%;
+    padding: .75em 1em;
+    border-block: 1px solid var(--line);
+    background: #8650210d;
+    white-space: pre-wrap;
+    font: .88em/1.65 var(--font-code);
+    tab-size: 4;
+    overflow-wrap: anywhere;
 }
+
+.markdown-content pre code { padding: 0; background: none; color: inherit; font: inherit; }
+.markdown-content hr {
+    width: 38%;
+    margin: 1.65em auto;
+    border: 0;
+    border-top: 1px solid #a37448aa;
+}
+
+.markdown-content blockquote {
+    padding: .4em .95em;
+    border-inline-start: 2px solid #99463494;
+    color: var(--ink-soft);
+    background: linear-gradient(90deg, #a8652614, transparent);
+}
+
+.markdown-load-error { color: var(--warning); }
+.entry-book-article .markdown-content:focus-visible {
+    outline: 2px solid var(--stamp);
+    outline-offset: 6px;
+}
+.entry-book-article .retry-markdown { align-self: flex-start; min-width: 10em; }
+.retry-markdown[aria-disabled="true"] { cursor: progress; }
 
 .photo-sleeve {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
     gap: 16px;
-    margin-top: 24px;
+    margin-top: 20px;
     padding: 14px;
-    --album-line: #76522e70;
+    --album-line: #76522e61;
     border: 1px dashed var(--album-line);
     border-radius: 3px;
-    background: #a572310b;
-    box-shadow: inset 1px 2px 4px #66441a0e, 0 1px #fffbea91;
+    background: #92642b08;
 }
 
 /* 仅将桌面有限高度的滚动纸页独立合成，避免重绘整本笔记或合成手机超长纸面。 */
@@ -232,15 +269,17 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 }
 
 .photo-sleeve-group-heading time {
-    color: var(--ink-muted);
+    color: var(--stamp);
     font-family: var(--font-code);
-    font-size: 12px;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
 }
 
 .photo-sleeve-group-heading h2 {
     margin: 0;
     color: var(--ink);
-    font-size: 19px;
+    font-size: 20px;
+    font-weight: 500;
     line-height: 1.4;
 }
 
@@ -254,20 +293,22 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     border-radius: 2px;
     cursor: zoom-in;
     color: var(--ink);
-    background: linear-gradient(152deg, #fffefaf2, #fffaf0e0 58%, #f5ebd4ce), var(--paper-grain);
-    box-shadow: inset 0 1px #fff, inset 0 -1px #dfcea8a1, 0 1px #d3bd96,
-        1px 2px 2px #4e32174a, 2px 6px 8px #57372025;
-    transform: rotate(-.45deg);
+    background: linear-gradient(150deg, #fffef8, #fffaf0 65%, #f8f0dc);
+    box-shadow: inset 0 1px #fff, 0 1px #e5d5b6, 0 2px #ba9e75,
+        1px 3px 3px #4e321737, 2px 6px 8px #5737201c;
+    transform: rotate(-.55deg);
     transition: transform var(--switch-duration) var(--ease-settle);
 }
 
 .photo-sleeve-button[hidden] { display: none; }
 
-/* 虚拟行挂载时兄弟顺序会变，按相册中的固定序号决定轻微错位。 */
-.photo-sleeve-button:is([data-media-index$="1"], [data-media-index$="4"], [data-media-index$="8"]) {
-    transform: rotate(.68deg);
+/* 搜索会改变结果序号，虚拟滚动会改变兄弟顺序。相纸仍按原序号摆放。 */
+.photo-sleeve-button:is([data-media-index$="1"], [data-media-index$="4"], [data-media-index$="8"]):not([data-album-index]),
+.photo-sleeve-button:is([data-album-index$="1"], [data-album-index$="4"], [data-album-index$="8"]) {
+    transform: rotate(.74deg);
 }
-.photo-sleeve-button:is([data-media-index$="2"], [data-media-index$="6"]) { transform: rotate(.12deg); }
+.photo-sleeve-button:is([data-media-index$="2"], [data-media-index$="6"]):not([data-album-index]),
+.photo-sleeve-button:is([data-album-index$="2"], [data-album-index$="6"]) { transform: rotate(.12deg); }
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
     .photo-sleeve-button:not(:disabled):hover {
@@ -280,6 +321,7 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 .photo-sleeve-button:enabled:is(:active, [data-touch-press]) {
     border-color: #835733;
     box-shadow: inset 0 1px 3px #54321536, 0 1px 2px #4e32174a;
+    transition-duration: var(--press-duration);
 }
 
 .photo-sleeve-button:focus-visible {
@@ -308,6 +350,17 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     visibility: hidden;
 }
 
+/* 卷动中的虚拟行不另起淡入动画，首屏少量相片在解码后短暂显影。 */
+@media (prefers-reduced-motion: no-preference) {
+    .photo-sleeve-preview .is-media-ready > img { animation: photo-develop 160ms ease-out; }
+    .photo-sleeve-button:enabled:is(:active, [data-touch-press]) { transform: translateY(1px); }
+}
+
+@keyframes photo-develop {
+    from { opacity: .55; }
+    to { opacity: 1; }
+}
+
 .photo-sleeve-loading {
     grid-area: 1 / 1;
     display: grid;
@@ -316,8 +369,8 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     aspect-ratio: 4 / 3;
     border-radius: 1px;
     color: var(--ink-soft);
-    background: linear-gradient(138deg, #ede3cf, #f6eedf);
-    font-size: 12px;
+    background: linear-gradient(138deg, #e6dbc5, #f6eedf);
+    font-size: 13px;
     pointer-events: none;
 }
 
@@ -411,8 +464,8 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     border: 1px solid rgba(255, 247, 223, 0.68);
     border-radius: 50%;
     color: #fff7df;
-    background: rgba(32, 21, 13, 0.76);
-    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
+    background: #2a1b12d4;
+    box-shadow: inset 0 0 0 3px #27150e70, 0 2px 6px #26150650;
     transform: translate(-50%, -50%);
     pointer-events: none;
 }
@@ -448,10 +501,19 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     margin-top: 20px;
 }
 
-.media-filters .place-count { margin: 0; }
+.media-filters .place-count {
+    grid-column: 1 / -1;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    color: var(--ink-soft);
+    font-size: 13px;
+}
+
+.media-filters .custom-select-trigger { min-height: 44px; }
 
 .media-overview {
-    margin-top: 28px;
+    margin-top: 20px;
     border-top: 1px solid var(--line);
     color: var(--ink);
     overflow-wrap: anywhere;
@@ -540,7 +602,7 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 
 .photo-viewer {
     /* 中等明度的暖灰衬底，让深色与浅色媒体都能显出边界。 */
-    --viewer-screen: #b8b5ad;
+    --viewer-screen: #585650;
     --viewer-paper-face: var(--paper-grain), linear-gradient(135deg, #fff8e7, #ead7b8);
     position: fixed;
     inset: 0;
@@ -553,7 +615,7 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 .photo-viewer-backdrop {
     position: absolute;
     inset: 0;
-    background: radial-gradient(ellipse at 48% 42%, #201209ad, #130904e0);
+    background: #150e09da;
 }
 
 .photo-viewer:fullscreen {
@@ -573,9 +635,9 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     min-width: 0;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto auto;
-    gap: 12px;
-    width: min(1080px, 100%);
-    height: min(760px, 100%);
+    gap: 9px;
+    width: min(1160px, 100%);
+    height: min(850px, 100%);
     max-height: calc(100vh - 40px);
     outline: none;
     isolation: isolate;
@@ -619,8 +681,8 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 .photo-viewer-control {
     display: inline-grid;
     place-items: center;
-    min-width: 38px;
-    height: 36px;
+    min-width: 40px;
+    height: 38px;
     padding: 0 10px;
     border: 1px solid var(--metal-edge);
     border-radius: 5px;
@@ -636,7 +698,7 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 @media (hover: hover) and (pointer: fine) {
     .photo-viewer-control:enabled:hover {
         border-color: #805b31;
-        translate: 0 -1px;
+        color: var(--stamp);
     }
 }
 .photo-viewer-control:focus-visible {
@@ -651,8 +713,10 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 
 .photo-viewer-control:disabled {
     cursor: default;
-    filter: saturate(0.35);
-    opacity: 0.48;
+    background: #e9dcc4;
+    color: #6b5946;
+    box-shadow: inset 0 1px 2px #63431e25;
+    text-shadow: none;
 }
 
 .photo-viewer-control-icon {
@@ -665,6 +729,31 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     stroke-linejoin: round;
     stroke-width: 1.9;
 }
+
+.photo-viewer-info { position: absolute; left: 8px; }
+.photo-viewer-info summary { list-style: none; }
+.photo-viewer-info summary::-webkit-details-marker { display: none; }
+.photo-viewer-info[open] summary { color: var(--stamp); box-shadow: inset 0 1px 4px #63361340; }
+.photo-viewer-description {
+    position: absolute;
+    top: calc(100% + 10px);
+    left: 0;
+    z-index: 3;
+    display: grid;
+    gap: 6px;
+    width: min(340px, 100vw - 56px);
+    max-height: min(40dvh, 260px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 14px 16px;
+    border: 1px solid var(--metal-edge);
+    border-radius: 3px;
+    background: var(--viewer-paper-face);
+    box-shadow: 0 2px #90734f, 0 5px 12px #25130440;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+.photo-viewer-description span { text-wrap: balance; color: var(--ink-soft); font: 13px/1.6 var(--font-code); }
 
 .photo-viewer-close {
     position: absolute;
@@ -725,8 +814,9 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     cursor: grabbing;
 }
 
-.photo-viewer-stage.is-media-error { cursor: default; }
+.photo-viewer-stage.is-media-error { cursor: default; touch-action: pan-y; }
 
+.photo-viewer-backing,
 .photo-viewer-preview {
     position: absolute;
     inset: 0;
@@ -736,25 +826,38 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     pointer-events: none;
 }
 
+.photo-viewer-notice,
 .photo-viewer-loading {
     position: absolute;
     left: 50%;
     top: 50%;
     z-index: 2;
-    padding: 20px 32px;
-    border: 1px solid var(--stamp);
+    padding: 9px 18px;
+    border: 1px solid #8e6b43;
     border-radius: 3px;
     color: var(--ink);
     background: var(--paper-50);
-    box-shadow: 0 8px 24px #21150c66, 0 0 0 100vmax #21150c66;
-    font-size: 18px;
-    font-weight: 700;
+    box-shadow: 0 3px 10px #21150c66;
+    font-size: 15px;
+    font-weight: 500;
     line-height: 1.5;
     white-space: nowrap;
     pointer-events: none;
     transform: translate(-50%, -50%);
 }
 
+.photo-viewer-notice {
+    top: auto;
+    bottom: 12px;
+    width: max-content;
+    max-width: calc(100% - 24px);
+    white-space: normal;
+    text-align: center;
+    transform: translateX(-50%);
+}
+
+.photo-viewer-notice:empty,
+.is-media-error .photo-viewer-notice,
 .photo-viewer-loading[hidden] { display: none; }
 
 .photo-viewer-media-error {
@@ -763,14 +866,19 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     top: 50%;
     display: grid;
     place-items: center;
-    width: min(520px, calc(100% - 36px));
-    padding: 24px;
+    width: min(520px, calc(100% - 24px));
+    max-height: calc(100% - 24px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: 14px;
+    padding: clamp(12px, 2vw, 24px);
     border: 1px solid #997444;
     border-radius: 2px;
     color: #4c2d20;
     background:
         linear-gradient(180deg, rgba(255, 255, 255, 0.34), transparent 32%),
-        url("../assets/textures/paper-grain.png"),
+        var(--paper-grain),
         #e8d6ad;
     background-blend-mode: screen, multiply, normal;
     box-shadow: inset 0 0 0 2px rgba(255, 249, 224, 0.56), 0 3px 0 #5f4024, 0 12px 24px rgba(0, 0, 0, 0.36);
@@ -778,10 +886,17 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     line-height: 1.8;
     text-align: center;
     text-shadow: 0 1px rgba(255, 252, 232, 0.72);
-    transform: translate(-50%, -50%) rotate(-0.35deg);
-    word-break: break-word;
+    transform: translate(-50%, -50%);
+    overflow-wrap: anywhere;
 }
 
+.photo-viewer-media-error > span {
+    min-height: 0;
+    overflow-y: auto;
+    width: 100%;
+    white-space: pre-line;
+}
+.photo-viewer-media-error > button { min-height: 44px; }
 .photo-viewer-media-error[hidden] { display: none; }
 .photo-viewer-controls[hidden],
 .photo-viewer-caption[hidden] { display: none; }
@@ -826,6 +941,7 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 
 .video-viewer-big-play {
     position: absolute;
+    z-index: 1;
     left: 50%;
     top: 50%;
     display: grid;
@@ -838,16 +954,20 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     cursor: pointer;
     color: #513824;
     background: var(--control-face);
-    box-shadow: var(--control-shadow), 0 10px 24px #150b0666;
+    box-shadow: var(--control-shadow), 0 5px 12px #150b065c;
     transform: translate(-50%, -50%);
-    transition: filter 150ms ease;
+    transition: translate var(--release-duration) var(--ease-settle);
 }
 
 @media (hover: hover) and (pointer: fine) {
-    .video-viewer-big-play:hover { filter: brightness(1.06); }
+    .video-viewer-big-play:hover { color: var(--stamp); border-color: var(--stamp); }
+}
+.video-viewer-big-play:is(:active, [data-touch-press]) {
+    translate: 0 1px;
+    transition-duration: var(--press-duration);
+    box-shadow: inset 0 2px 4px #4c301a40, 0 1px #fff7df;
 }
 .video-viewer-big-play:focus-visible {
-    filter: brightness(1.06);
     outline: 2px solid var(--paper-50);
     outline-offset: 3px;
 }
@@ -1185,11 +1305,11 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     min-width: 0;
     min-height: 26px;
     width: 100%;
-    max-width: 88%;
+    max-width: 96%;
     margin: 0;
-    padding: 5px 18px 4px;
-    color: var(--ink-soft);
-    font-size: 13px;
+    padding: 4px 12px;
+    color: var(--ink);
+    font-size: 14px;
     text-align: center;
     word-break: break-word;
 }
@@ -1226,6 +1346,7 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 
 .photo-viewer-file-size {
     font-variant-numeric: tabular-nums;
+    color: var(--ink-soft);
 }
 
 /* 翻动层只包含不可交互的纸页副本，真实页面与导航始终可用。 */
@@ -1307,13 +1428,13 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     inset: 0 auto auto var(--curl-inset);
     transform-origin: 0 0;
     pointer-events: none;
-    background: linear-gradient(90deg, transparent, #fff4c911 10%, #fffcdb52 21%, #eab87010 31%,
-        #62311412 35%, #45240933 45%, #391d0b54 50%, #49280d24 68%, transparent);
+    background: linear-gradient(90deg, transparent, #fff4d409 9%, #fffce64c 20%, #fff3c926 26%,
+        #92551e09 33%, #5f331328 43%, #3c1c0d56 50%, #48231025 63%, transparent);
 }
 
 .book-curl-back .book-curl-shade {
-    background: linear-gradient(90deg, transparent, #44200d30 39%, #391d0b54 50%,
-        #4223092b 57%, #6640160c 68%, #fff3c82e 77%, transparent 95%);
+    background: linear-gradient(90deg, transparent, #44200d30 39%, #3c1c0d56 50%,
+        #48231138 55%, #6640160e 66%, #fff3cd3b 75%, #fffada1b 82%, transparent 98%);
 }
 
 .book-turn-shadow {
@@ -1334,8 +1455,8 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 
 .book-curl-contact {
     width: 6%;
-    background: linear-gradient(90deg, transparent, #32170816 21%, #2b13099c 38%,
-        #401e0c5c 57%, #461e0c1f 77%, transparent);
+    background: linear-gradient(90deg, transparent, #32170813 18%, #2b130994 38%,
+        #401e0c56 55%, #461e0c21 74%, transparent);
 }
 
 .book-curl-ambient {
@@ -1359,7 +1480,7 @@ dialog.record-editor[open] { display: flex; flex-direction: column; }
     justify-content: space-between;
     gap: 16px;
     flex-shrink: 0;
-    padding: 21px 28px 16px;
+    padding: 15px 28px 14px;
     border-bottom: 3px double var(--hairline);
     background: linear-gradient(100deg, #f4dca75c, transparent);
 }
@@ -1368,19 +1489,33 @@ dialog.record-editor[open] { display: flex; flex-direction: column; }
 .record-editor-heading .journal-label { margin: 0; }
 .record-editor-heading button { flex-shrink: 0; width: auto; }
 .record-editor form { display: flex; flex-direction: column; min-height: 0; }
-.record-editor-scroll { padding: 0 28px 24px; overflow-y: auto; scroll-padding-block: 6px; overscroll-behavior: contain; }
-.record-editor-mode { margin: 16px 0 24px; color: var(--ink-soft); font-size: 13px; line-height: 1.7; }
+.record-editor-scroll { padding: 0 28px 24px; overflow-y: auto; scroll-padding-block: 14px; overscroll-behavior: contain; }
+.record-editor-mode { margin: 15px 0 20px; color: var(--ink-soft); font-size: 14px; line-height: 1.6; }
+.record-editor-draft-hint { display: none; }
+.record-editor-mode [data-editor-mode]::before {
+    content: "";
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin: 0 8px 2px 1px;
+    border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 0 2px #415d3826;
+}
+.record-editor:has([data-editor-save]:disabled) [data-editor-mode]::before { background: var(--warning); }
 .record-editor-layout { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.2fr); gap: 28px; }
 .record-editor-section { min-width: 0; }
 .record-editor-section + .record-editor-section { padding-left: 28px; border-left: 1px dashed var(--hairline); }
-.record-editor-section > h3 { margin: 0 0 20px; font-size: 19px; }
+.record-editor-section > h3 { margin: 0 0 16px; font-size: 20px; }
 .record-editor-section > h3 span,
 .record-editor-media-heading h3 span,
 .record-editor-files summary b { margin-right: 10px; color: var(--stamp); font: 13px var(--font-code); }
 .record-editor-fields { display: grid; gap: 14px; min-width: 0; }
 .record-editor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
-.record-editor label { display: block; min-width: 0; color: var(--ink-soft); font-size: 14px; }
-.record-editor label span { font-size: 12px; color: var(--ink-muted); }
+.record-editor label { display: block; min-width: 0; color: var(--ink); font-size: 15px; }
+.record-editor label > span { font-size: 12px; color: var(--ink-muted); }
+.record-editor label:has([required]) > span:not([class]) { color: var(--stamp); }
+.record-editor label .record-editor-field-error { display: block; margin-top: 5px; color: var(--danger); font-size: 14px; line-height: 1.5; }
 .record-editor label .record-editor-field-name { color: inherit; font-size: inherit; }
 .record-editor input:not([type="file"]),
 .record-editor select,
@@ -1388,46 +1523,46 @@ dialog.record-editor[open] { display: flex; flex-direction: column; }
     display: block;
     width: 100%;
     min-width: 0;
-    min-height: 42px;
+    min-height: 44px;
     margin-top: 7px;
-    padding: 10px;
-    border: 1px solid var(--hairline);
-    border-radius: 5px;
+    padding: 9px 11px;
+    border: 1px solid var(--field-edge);
+    border-radius: 4px;
     color: var(--ink);
-    background: rgba(255, 251, 235, 0.5);
+    background: #fffbebe0;
     font: inherit;
 }
-.record-editor-autocomplete {
+.record-editor label .record-editor-autocomplete {
     position: relative;
     display: block;
     margin-top: 7px;
     color: inherit;
     font-size: inherit;
 }
-.record-editor-autocomplete > input {
-    margin-top: 0 !important;
-    padding-right: 40px !important;
-    outline: none;
-    transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+.record-editor .record-editor-autocomplete input:not([type="file"]) { margin-top: 0; padding-right: 31px; }
+.record-editor :is(input:not([type="file"], [type="checkbox"]), textarea:not([data-editor-source])) {
+    box-shadow: inset 1px 2px 4px #6f441314;
+    transition: border-color var(--release-duration), box-shadow var(--release-duration);
 }
-.record-editor-autocomplete > input:focus {
-    border-color: rgba(143, 91, 42, 0.52);
-    background: rgba(255, 251, 235, 0.78);
-    box-shadow: 0 0 0 3px rgba(183, 138, 69, 0.15);
+.record-editor :is(input:not([type="file"], [type="checkbox"]), textarea:not([data-editor-source])):focus {
+    border-color: var(--focus);
+    background: #fffdf1;
+    box-shadow: var(--ring);
 }
+.record-editor label [aria-invalid="true"] { border-color: var(--danger); background: #ffebe0; }
 .record-editor textarea { resize: vertical; line-height: 1.7; }
 .record-editor-workbench {
-    --editor-font-size: 15px;
-    margin: 18px 0 10px;
-    border: 1px solid var(--hairline);
-    border-radius: 6px;
+    --editor-font-size: 16px;
+    margin: 16px 0 8px;
+    border: 1px solid var(--field-edge);
+    border-radius: 4px;
     overflow: hidden;
     background: #fffbeb80;
 }
 .record-editor-toolbar { display: flex; align-items: center; border-bottom: 1px solid var(--hairline); background: rgba(142, 102, 52, 0.08); }
 .record-editor-toolbar .record-editor-tabs { flex: 1; min-width: 0; border-bottom: 0; background: transparent; }
 .record-editor-toolbar > button { flex-shrink: 0; width: auto; min-height: 36px; margin: 6px; padding: 6px 12px; font-size: 13px; }
-.record-editor-word-count { display: block; padding: 6px 16px; border-top: 1px solid var(--hairline); color: var(--ink-soft); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; background: rgba(142, 102, 52, 0.08); }
+.record-editor-word-count { display: block; padding: 7px 16px; border-top: 1px solid var(--hairline); color: var(--ink-soft); font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; background: rgba(142, 102, 52, 0.08); }
 .record-editor-tabs { display: flex; align-items: stretch; gap: 4px; padding: 6px; background: rgba(142, 102, 52, 0.08); border-bottom: 1px solid var(--hairline); }
 .record-editor-tabs button { position: relative; min-height: 36px; padding: 6px 14px; border: 1px solid transparent; border-radius: 4px; color: var(--ink-soft); background: transparent; cursor: pointer; }
 .record-editor-tabs button[aria-selected="true"] { color: var(--stamp); background: var(--paper-50); border-color: var(--hairline); box-shadow: 0 2px 4px rgba(78, 48, 19, 0.1); }
@@ -1448,7 +1583,7 @@ dialog.record-editor[open] { display: flex; flex-direction: column; }
     .record-editor-formatting button:enabled:hover { background: #8e663415; }
 }
 .record-editor-format { margin: auto 5px auto auto; color: var(--ink-muted); font: 11px var(--font-code); }
-.record-editor-workbench [data-editor-panel] { height: 320px; }
+.record-editor-workbench [data-editor-panel] { height: clamp(280px, 40dvh, 480px); }
 .record-editor-workbench [data-editor-panel="preview"]:not([hidden]) { display: flex; flex-direction: column; }
 .record-editor-source-layer { position: relative; height: 100%; }
 /* 输入、着色和可编辑预览共用字形度量与滚动槽。只有源码的两层需要逐字重合。 */
@@ -1505,7 +1640,7 @@ dialog.record-editor[open] { display: flex; flex-direction: column; }
 .record-editor-source-layer .md-marker,
 .record-editor-source-layer .md-fence { color: #9a342d; }
 .record-editor-source-layer .md-heading { color: #71372e; }
-.record-editor-source-layer .md-emphasis { color: #9a5a16; }
+.record-editor-source-layer .md-emphasis { color: #854912; }
 .record-editor-source-layer .md-link { color: #276174; text-decoration: underline; text-decoration-thickness: 1px; }
 .record-editor-source-layer .md-code { color: #355b39; background: rgba(60, 103, 65, 0.08); }
 .record-editor-source-layer .md-meta { color: var(--ink-muted); }
@@ -1518,7 +1653,10 @@ dialog.record-editor[open] { display: flex; flex-direction: column; }
 .record-editor-preview[contenteditable="true"] { cursor: text; }
 .record-editor-formatting { display: flex; flex-shrink: 0; align-items: center; gap: 2px; min-height: 42px; padding: 4px; border-bottom: 1px solid var(--hairline); }
 .record-editor-formatting button { flex: 0 1 60px; min-width: 0; min-height: 32px; padding: 4px 2px; border-radius: 4px; background: transparent; color: var(--ink-soft); cursor: pointer; font-size: 13px; }
-.record-editor-formatting button:disabled { cursor: default; opacity: 0.5; }
+.record-editor-formatting button:disabled { cursor: default; color: var(--ink-muted); }
+.record-editor-formatting button:enabled:active,
+.record-editor-tabs button:active { background: #e2c79e; box-shadow: inset 0 1px 3px #5a30162b; }
+.record-editor-formatting button:focus-visible { outline-offset: -2px; }
 @media (max-width: 760px), (pointer: coarse) {
     .record-editor-workbench { --editor-font-size: 16px; }
     .record-editor input:not([type="file"]),
@@ -1530,7 +1668,7 @@ dialog.record-editor[open] { display: flex; flex-direction: column; }
     .record-editor-tabs button { padding-inline: 10px; }
     .record-editor-formatting { gap: 1px; }
 }
-dialog.record-editor.is-body-fullscreen { --editor-page-inset: 28px; inset: 0; width: 100%; max-width: none; height: 100dvh; max-height: none; margin: 0; border: 0; border-radius: 0; box-shadow: none; translate: none; }
+dialog.record-editor.is-body-fullscreen { --editor-page-inset: max(28px, (100vw - 780px) / 2); inset: 0; width: 100%; max-width: none; height: 100dvh; max-height: none; margin: 0; border: 0; border-radius: 0; box-shadow: none; translate: none; }
 .record-editor.is-body-fullscreen > .record-editor-heading,
 .record-editor.is-body-fullscreen .record-editor-footer,
 .record-editor.is-body-fullscreen .record-editor-scroll > :not(.record-editor-layout),
@@ -1549,21 +1687,23 @@ dialog.record-editor.is-body-fullscreen { --editor-page-inset: 28px; inset: 0; w
 .record-editor.is-body-fullscreen .record-editor-word-count { padding-bottom: calc(6px + env(safe-area-inset-bottom)); }
 .record-editor.is-body-fullscreen .record-editor-source-layer pre,
 .record-editor.is-body-fullscreen .record-editor-source-layer textarea,
-.record-editor.is-body-fullscreen .record-editor-preview { padding: var(--editor-page-inset) max(var(--editor-page-inset), env(safe-area-inset-right)) var(--editor-page-inset) max(var(--editor-page-inset), env(safe-area-inset-left)); }
+.record-editor.is-body-fullscreen .record-editor-preview { padding: clamp(14px, 3dvh, 28px) max(var(--editor-page-inset), env(safe-area-inset-right)) clamp(14px, 3dvh, 28px) max(var(--editor-page-inset), env(safe-area-inset-left)); }
 .record-editor.is-body-fullscreen [data-editor-panel] { flex: 1; min-height: 0; }
 .record-editor-files { margin-top: 24px; border-top: 1px dashed var(--hairline); }
 .record-editor-files summary { padding: 18px 0; cursor: pointer; color: var(--ink-soft); font-size: 17px; }
 .record-editor-files summary > span:last-child { margin-left: 10px; font-size: 12px; color: var(--ink-muted); }
-.record-editor-note { margin: 0; color: var(--ink-muted); font-size: 12px; line-height: 1.7; }
+.record-editor-note { margin: 0; color: var(--ink-muted); font-size: 13px; line-height: 1.7; }
 .record-editor-autofill { padding: 9px 11px; border-left: 3px solid rgba(139, 52, 45, 0.42); background: rgba(142, 102, 52, 0.07); }
 .record-editor-note output { color: var(--ink-soft); font-family: var(--font-code); overflow-wrap: anywhere; }
 .record-editor-footer { flex-shrink: 0; padding: 14px 28px; border-top: 1px solid var(--hairline); background: rgba(234, 214, 175, 0.7); }
 .record-editor-actions,
 .record-editor-exports { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .record-editor-actions { justify-content: space-between; }
-.record-editor-actions button { width: auto; padding: 9px 14px; font-size: 14px; }
+.record-editor-actions button { width: auto; gap: 0; min-height: 44px; padding: 9px 14px; font-size: 14px; }
+.record-editor-actions [data-editor-clear] { color: var(--danger); border-color: #a76449; background: #faedd7; }
+.record-editor-actions :is([data-editor-save], [data-editor-reauthorize]) { min-width: 150px; font-size: 16px; }
 .record-editor-footer > .record-editor-note { margin-top: 10px; }
-.record-editor-status { margin: 0 0 12px; color: var(--stamp); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; max-height: 90px; overflow: auto; }
+.record-editor-status { margin: 0 0 10px; color: var(--stamp); font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; max-height: min(90px, 18dvh); overflow: auto; }
 .record-editor-status:empty { display: none; }
 
 .record-editor-scroll,
@@ -1583,7 +1723,12 @@ dialog.record-editor.is-body-fullscreen { --editor-page-inset: 28px; inset: 0; w
 .record-editor-sync-setting { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--hairline); }
 .record-editor-sync-setting > p { margin-left: 28px; color: var(--ink-soft); }
 .record-editor-upload-zone { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 8px 16px; padding: 16px; border: 1px dashed rgba(127, 88, 43, 0.5); border-radius: 5px; background: rgba(255, 249, 229, 0.35); }
-.record-editor-upload-zone.is-dragging { background: var(--paper-50); box-shadow: var(--ring); }
+.record-editor-upload-zone.is-dragging {
+    border-color: var(--green);
+    outline: 2px solid var(--green);
+    outline-offset: 2px;
+    background: #e1e8c9;
+}
 .record-editor-upload-zone button { width: auto; min-height: 44px; }
 .record-editor-upload-zone p { margin: 0; padding-block: 11px; color: var(--ink-soft); font-size: 13px; }
 .record-editor-upload-help { padding: 10px 0; border: 0; color: var(--ink-soft); background: transparent; font: inherit; font-size: 12px; line-height: 1.7; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
@@ -1611,7 +1756,14 @@ dialog.record-editor.is-body-fullscreen { --editor-page-inset: 28px; inset: 0; w
 .record-editor-removed-group { padding-top: 16px; border-top: 1px dashed var(--hairline); }
 .record-editor-removed-group h4 { color: var(--stamp); }
 .record-editor-removed-group .record-editor-media-batch { margin: 12px 0 4px; }
-.record-editor-media-announcement { margin: 12px 0 0; color: var(--ink-soft); font-size: 13px; line-height: 1.7; }
+.record-editor-media-announcement {
+    margin: 12px 0 0;
+    padding: 8px 12px;
+    background: #4359330d;
+    color: var(--green);
+    font-size: 14px;
+    line-height: 1.7;
+}
 .record-editor-media-announcement:empty { display: none; }
 .media-file-list { margin: 0; padding: 0; list-style: none; }
 .media-file-list:empty { display: none; }
@@ -1646,7 +1798,14 @@ a.media-file-link:hover .media-file-name { text-decoration: underline; text-unde
 .record-editor-existing-media > li { position: relative; }
 .record-editor-existing-media > li:has([data-media-drag-end]) .media-file-actions { position: static; }
 .record-editor [data-media-drag-end] { top: 0; transform: none; }
-.record-editor [data-media-drag-group] { color: var(--stamp); border-color: currentColor; }
+.record-editor [data-media-drag-group] {
+    color: var(--stamp);
+    border-color: currentColor;
+    background: linear-gradient(90deg, #95642f20, #fffcdd5e 45%, #95642f18);
+    box-shadow: inset 0 0 0 3px #fff9e457;
+}
+/* 连续选中项比滚动区域更高时，六点标记仍留在可见部分。 */
+.record-editor [data-media-drag-end] svg { position: sticky; inset-block: 12px; }
 .record-editor .media-file-drag svg { flex-shrink: 0; width: 20px; height: 20px; fill: currentColor; stroke: none; }
 .record-editor .media-file-drag[hidden] { display: none; }
 .record-editor .media-file-drag:active:not(:disabled),
@@ -1695,7 +1854,8 @@ a.media-file-link:hover .media-file-name { text-decoration: underline; text-unde
 .record-transfer.entry-sheet { width: min(680px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); margin: auto; padding: 0; overflow-y: auto; }
 .record-transfer-card { padding: clamp(20px, 5vw, 36px); }
 .management-dialog .record-transfer-card { display: flex; flex-direction: column; max-height: calc(100dvh - 34px); }
-.management-dialog .record-transfer-card > * { flex-shrink: 0; }
+.management-scroll { display: contents; }
+.management-dialog :is(.record-transfer-card, .management-scroll) > * { flex-shrink: 0; }
 .management-heading { display: flex; align-items: start; justify-content: space-between; gap: 20px; margin-bottom: 18px; }
 .management-heading > div { min-width: 0; overflow-wrap: anywhere; }
 .management-dialog .management-heading h2 {
@@ -1705,21 +1865,31 @@ a.media-file-link:hover .media-file-name { text-decoration: underline; text-unde
     line-height: 1.25;
     letter-spacing: .045em;
 }
-.management-dialog .management-heading p { margin: 0; }
+.management-dialog .management-heading p { margin: 0; text-wrap: pretty; }
 .management-heading > button { flex-shrink: 0; }
 .management-dialog .paper-button { width: auto; min-width: 44px; min-height: 44px; padding: 8px 14px; font: inherit; font-size: 14px; }
 .management-dialog .management-secondary:enabled {
     background: #fffdf04f;
-    border-color: #a88b6580;
+    border-color: #a17c50;
     box-shadow: inset 0 1px #fffdf0cc, 0 1px #b0905d;
 }
 .management-dialog .management-secondary:is(:active, [data-touch-press]):enabled {
     box-shadow: inset 0 2px 3px #4d341b2b;
     background: #e1cda661;
 }
-.management-search { display: flex; align-items: center; gap: 12px; }
+.management-search { position: relative; display: flex; align-items: center; }
 .management-search > input { min-width: 0; flex: 1; }
-.management-search > button { flex-shrink: 0; }
+.management-search .media-text-button {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 44px;
+    padding: 0;
+    font: 22px/1 var(--font-code);
+    color: var(--ink-soft);
+}
+.management-search .media-text-button:hover:enabled { color: var(--stamp); text-decoration: none; }
+.management-search .media-text-button:focus-visible { outline-offset: -4px; }
+.management-search > input::-webkit-search-cancel-button { appearance: none; }
 .management-dialog .management-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding-top: 16px; border-top: 1px solid var(--hairline); }
 .management-dialog .management-footer > p { margin: 0; font-size: 13px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .management-dialog .record-transfer-list { flex-shrink: 1; min-height: 80px; max-height: none; overflow-y: auto; overscroll-behavior: contain; margin-bottom: 0; }
@@ -1734,8 +1904,8 @@ a.media-file-link:hover .media-file-name { text-decoration: underline; text-unde
 .record-transfer-card input[type="search"] {
     width: 100%;
     min-height: 44px;
-    padding: 8px 12px;
-    border: 1px solid #ad9168;
+    padding: 8px 44px 8px 12px;
+    border: 1px solid var(--field-edge);
     border-radius: 4px;
     color: var(--ink);
     background: linear-gradient(#ddc4983d, transparent 40%), #fff9e9;
@@ -1748,13 +1918,28 @@ a.media-file-link:hover .media-file-name { text-decoration: underline; text-unde
 .record-transfer-toolbar span { color: var(--ink-soft); font-size: 13px; }
 .record-transfer-list { max-height: 42dvh; overflow-y: auto; overscroll-behavior: contain; list-style: none; margin: 0 0 20px; padding: 0; }
 .record-transfer-list li { border-bottom: 1px solid var(--hairline); }
+[data-record-transfer-list] > li:has(> :is(.record-transfer-entry-row, label) input:checked) {
+    background: linear-gradient(90deg, #cca27042, #e9d3a42e);
+    box-shadow: inset 3px 0 var(--stamp);
+}
+[data-record-transfer-list] > li:focus-within { background-color: #fff9e7; }
+@media (hover: hover) and (pointer: fine) {
+    [data-record-transfer-list] > li:hover { background-color: #e3c8974f; }
+}
+@supports (content-visibility: auto) {
+    .record-transfer:not(.record-transfer-import) [data-record-transfer-list] > li {
+        content-visibility: auto;
+        contain-intrinsic-size: auto 74px;
+    }
+}
 .record-transfer-list label { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 4px; cursor: pointer; }
 .record-transfer-list input { flex: 0 0 20px; width: 20px; height: 20px; margin: 0; accent-color: var(--stamp); }
 .record-transfer-list label > span { display: grid; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
 .record-transfer-list strong { color: var(--ink); font-size: 16px; }
-.record-transfer-list small { color: var(--ink-soft); font-size: 12px; line-height: 1.6; }
-.record-transfer-entry-row { display: flex; align-items: center; gap: 12px; cursor: pointer; }
-.record-transfer-entry-row > label { flex: 0 0 32px; justify-content: center; }
+.record-transfer-list small { color: var(--ink-soft); font-size: 13px; line-height: 1.6; }
+.record-transfer-entry-row { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+.record-transfer-entry-row > label { flex: 0 0 44px; justify-content: center; }
+.record-transfer-entry-row > label:has(:focus-visible) { outline: 2px solid var(--stamp); outline-offset: -3px; }
 .record-transfer-entry-row > span { display: grid; gap: 5px; min-width: 0; padding-block: 10px; overflow-wrap: anywhere; }
 .record-transfer-entry-row a { color: var(--stamp); text-decoration: underline; text-underline-offset: 3px; }
 .record-transfer [data-record-transfer-error] { color: var(--stamp); }
@@ -1768,7 +1953,7 @@ a.media-file-link:hover .media-file-name { text-decoration: underline; text-unde
 .record-diff[open] > summary::before { transform: rotate(45deg); }
 .record-diff > summary small { color: var(--ink-soft); font-size: 12px; }
 .record-diff-body { padding: 4px 0 12px; border-top: 1px dashed var(--hairline); }
-.record-diff .record-diff-note { margin: 8px 0 18px; font-size: 12px; }
+.record-diff .record-diff-note { margin: 8px 0 16px; font-size: 14px; }
 .record-diff-section + .record-diff-section { margin-top: 24px; }
 .record-diff-section > h3 { display: flex; align-items: baseline; gap: 10px; margin: 0 0 10px; font-size: 16px; }
 .record-diff-section > h3 small { color: var(--ink-soft); font-size: 12px; font-weight: 400; }
@@ -1777,7 +1962,7 @@ a.media-file-link:hover .media-file-name { text-decoration: underline; text-unde
 .record-diff dt { margin-bottom: 8px; color: var(--ink-soft); font-size: 12px; }
 .record-diff dd { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; line-height: 1.7; }
 .record-diff-value { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; }
-.record-diff-value > small { font-size: 11px; }
+.record-diff-value > small { font-size: 13px; }
 .record-diff-before { background: rgba(145, 66, 44, 0.06); }
 .record-diff-after { background: rgba(56, 69, 43, 0.07); }
 .record-diff-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
@@ -1785,7 +1970,7 @@ a.media-file-link:hover .media-file-name { text-decoration: underline; text-unde
 .record-diff-columns h4 { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 0; padding: 8px 12px; border-bottom: 1px solid var(--hairline); font-size: 12px; }
 .record-diff-columns h4 small { color: var(--ink-soft); font-weight: 400; }
 .record-diff pre { margin: 0; max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 13px; line-height: 1.8; padding: 12px; }
-.record-diff-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0 0 10px; font-size: 12px; }
+.record-diff-legend { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 0 0 10px; font-size: 14px; }
 .record-diff-legend > span { padding: 2px 6px; }
 .record-diff-unified { min-width: 0; border: 1px solid var(--hairline); font-size: 13px; line-height: 1.8; }
 .record-diff-range { margin: 0; padding: 6px 10px; color: var(--ink-soft); background: rgba(91, 75, 53, 0.05); font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -1801,8 +1986,8 @@ a.media-file-link:hover .media-file-name { text-decoration: underline; text-unde
 .record-diff-foldable > summary:hover .record-diff-field-toggle { text-decoration: underline; }
 .record-diff-foldable[open] > summary .record-diff-field-expand,
 .record-diff-foldable:not([open]) > summary .record-diff-field-collapse { display: none; }
-.record-diff-line { display: grid; grid-template-columns: 4ch 4ch 2ch minmax(0, 1fr); padding: 3px 10px 3px 4px; }
-.record-diff-line-number { text-align: right; padding-right: 6px; font-size: 11px; font-variant-numeric: tabular-nums; user-select: none; }
+.record-diff-line { display: grid; grid-template-columns: 4ch 4ch 2ch minmax(0, 1fr); padding: 4px 10px 4px 4px; font-size: 14px; }
+.record-diff-line-number { text-align: right; padding-right: 6px; font-size: 12px; font-variant-numeric: tabular-nums; user-select: none; }
 .record-diff-line-sign { text-align: center; user-select: none; }
 .record-diff-line code { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; tab-size: 4; }
 .record-diff-removed { color: #873d2c; background: rgba(170, 61, 43, 0.10); }
@@ -2004,8 +2189,7 @@ a.media-file-link:hover .media-file-name { text-decoration: underline; text-unde
 .recycle-manager summary { -webkit-tap-highlight-color: rgba(145, 66, 44, 0.12); }
 .recycle-list details small { color: var(--ink-soft); }
 .recycle-manager .paper-button { width: auto; min-width: 44px; min-height: 44px; padding: 8px 14px; font: inherit; font-size: 14px; line-height: 1.5; }
-.recycle-manager .recycle-restore:not(:disabled) { color: var(--paper-50); background: var(--stamp); border-color: var(--stamp); box-shadow: none; }
-.recycle-manager .recycle-restore:hover:not(:disabled) { background: var(--ink); border-color: var(--ink); }
+
 .record-transfer .recycle-purge { color: var(--stamp); border-color: rgba(145, 66, 44, 0.4); background: transparent; box-shadow: none; }
 .record-transfer .recycle-purge:hover:not(:disabled) { background: rgba(145, 66, 44, 0.06); }
 .recycle-manager .paper-button:disabled { cursor: not-allowed; transform: none; }
@@ -2086,7 +2270,7 @@ a.media-file-link:hover .media-file-name { text-decoration: underline; text-unde
 .media-text-button:disabled { color: var(--ink-soft); opacity: 0.5; cursor: default; }
 .media-manager-filters { display: grid; grid-template-columns: minmax(0, 240px) minmax(0, 1fr); align-items: start; gap: 16px; margin-top: 16px; }
 .media-filter-field { display: grid; min-width: 0; gap: 8px; }
-.media-filter-field .field-label { margin: 0; color: var(--ink-soft); font-size: 12px; line-height: 1.6; }
+.media-filter-field .field-label { margin: 0; color: var(--ink-soft); font-size: 14px; line-height: 1.5; }
 .media-manager .media-filter-hint { margin: 12px 0; font-size: 13px; overflow-wrap: anywhere; }
 .media-manager .media-diary-list .media-file-list { min-height: 0; max-height: none; overflow: visible; }
 .media-manager .media-special-group > .recycle-diary-history > summary { color: var(--ink); background: rgba(145, 66, 44, 0.06); }
@@ -2109,7 +2293,7 @@ a.media-file-link:hover .media-file-name { text-decoration: underline; text-unde
 .media-manager [data-media-record] { color: var(--stamp); text-underline-offset: 3px; }
 .media-manager [data-media-error] { color: var(--stamp); }
 .media-manager [data-media-error]:empty { display: none; }
-.media-manager .media-empty { display: grid; place-items: center; min-height: 120px; padding: 24px 16px; border-bottom: 0; color: var(--ink-soft); font-size: 14px; line-height: 1.8; text-align: center; overflow-wrap: anywhere; }
+.media-manager .media-empty { display: grid; place-items: center; min-height: min(90px, 14dvh); padding: 12px 6px; border-bottom: 0; color: var(--ink-soft); font-size: 14px; line-height: 1.8; text-align: center; overflow-wrap: anywhere; }
 .media-manager .record-transfer-list label { min-width: 44px; min-height: 44px; justify-content: center; padding: 0; }
 .media-manager .paper-button { width: auto; min-width: 0; min-height: 44px; }
 .media-manager .custom-select-trigger { min-height: 44px; }
@@ -2160,7 +2344,7 @@ a.media-file-link:hover .media-file-name { text-decoration: underline; text-unde
     .management-dialog .management-heading p { line-height: 1.35; }
     .management-dialog .record-transfer-toolbar { margin: 6px 0; }
     .management-dialog .management-footer > button { width: auto; }
-    .management-dialog .record-transfer-card > .field-label { margin: 0 0 4px; }
+    .management-dialog .management-scroll > .field-label { margin: 0 0 4px; }
     .management-dialog:where(:not(.media-manager)) .record-transfer-list,
     .recycle-manager [data-recycle-list] { min-height: 66px; }
     .recycle-manager .media-empty { padding-block: 16px; }
@@ -2232,9 +2416,13 @@ dialog.feedback-dialog.entry-sheet {
     padding: 0;
     overflow: auto;
 }
-.record-password-card { position: relative; padding: 32px 38px 36px; text-align: center; }
-.record-password-close { position: absolute; top: 18px; right: 18px; width: auto; padding: 7px 11px; font-size: 12px; }
-.record-password-seal {
+.record-password-card { position: relative; }
+.record-password .record-password-close { position: absolute; top: 16px; right: 16px; min-width: 44px; min-height: 44px; width: auto; padding: 7px 11px; font-size: 14px; }
+.record-password-seal,
+.data-import-confirm-seal,
+.record-delete-dialog-seal,
+.feedback-dialog-seal,
+.profile-owner-dialog-seal {
     display: grid;
     place-items: center;
     width: 58px;
@@ -2247,16 +2435,25 @@ dialog.feedback-dialog.entry-sheet {
     box-shadow: inset 0 0 0 4px rgba(143, 53, 39, 0.07);
     transform: rotate(-3deg);
 }
-.record-password-seal svg { width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.record-password-seal svg,
+.data-import-confirm-seal svg,
+.record-delete-dialog-seal svg,
+.feedback-dialog-seal svg,
+.profile-owner-dialog-seal svg { width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .record-password .journal-label { margin: 0 0 8px; }
-.record-password h2 { margin: 0; color: var(--ink); font-size: 27px; line-height: 1.25; }
+.record-password h2,
+.data-import-confirm h2,
+.data-import-success h2,
+.record-delete-dialog h2,
+.feedback-dialog h2,
+.profile-owner-dialog h2 { margin: 0; color: var(--ink); font-size: 27px; line-height: 1.25; }
 .record-password-note { margin: 9px 0 22px; color: var(--ink-soft); font-size: 14px; line-height: 1.7; }
 .record-password-digits { display: grid; grid-template-columns: repeat(6, 1fr); gap: 9px; width: min(290px, 100%); margin: 0 auto; }
 .record-password-digits span {
     position: relative;
     height: 42px;
-    border: 1px solid #aa85534f;
-    border-bottom: 2px solid #7957348f;
+    border: 1px solid #a48154;
+    border-bottom: 2px solid #795734;
     border-radius: 3px;
     background: #fff9e8a8;
     box-shadow: inset 1px 2px 4px #68421d1e, 0 1px #fffaf1;
@@ -2277,7 +2474,7 @@ dialog.feedback-dialog.entry-sheet {
 }
 .record-password-digits span.is-filled { border-color: var(--stamp); background: rgba(143, 53, 39, 0.045); }
 .record-password-digits span.is-filled::after { opacity: 1; transform: translate(-50%, -35%) scale(1); }
-.record-password-status { min-height: 22px; margin: 10px 0 8px; color: var(--stamp); font-size: 13px; line-height: 1.6; }
+.record-password-status { min-height: 23px; margin: 10px 0 8px; color: var(--stamp); font-size: 14px; line-height: 1.6; }
 .record-password-keypad { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; width: min(300px, 100%); margin: 0 auto; }
 .record-password-keypad button {
     display: grid;
@@ -2309,7 +2506,7 @@ dialog.feedback-dialog.entry-sheet {
     box-shadow: none;
     transition: none;
 }
-.record-password-keypad .record-password-command { color: var(--ink-soft); font: 13px var(--font-serif); }
+.record-password-keypad .record-password-command { color: var(--ink-soft); font: 14px var(--font-serif); }
 .record-password-delete svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .record-password-error .record-password-digits span { border-color: var(--stamp); }
 @media (prefers-reduced-motion: no-preference) {
@@ -2317,24 +2514,20 @@ dialog.feedback-dialog.entry-sheet {
     .record-password-error .record-password-digits { animation: passwordShake 210ms ease-out both; }
 }
 
-.data-import-confirm-card { padding: 32px 38px 36px; text-align: center; }
-.data-import-confirm-seal {
-    display: grid;
-    place-items: center;
-    width: 58px;
-    height: 58px;
-    margin: 2px auto 18px;
-    border: 2px solid rgba(143, 53, 39, 0.76);
-    border-radius: 50%;
-    color: var(--stamp);
-    background: rgba(143, 53, 39, 0.06);
-    box-shadow: inset 0 0 0 4px rgba(143, 53, 39, 0.07);
-    transform: rotate(-3deg);
-}
-.data-import-confirm-seal svg { width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.data-import-confirm .journal-label { margin: 0 auto 8px; }
-.data-import-confirm h2 { margin: 0; color: var(--ink); font-size: 27px; line-height: 1.25; }
-.data-import-confirm-note { margin: 10px 0 18px; color: var(--ink-soft); font-size: 14px; line-height: 1.8; }
+.record-password-card,
+.data-import-confirm-card,
+.data-import-success-card,
+.record-delete-dialog-card,
+.feedback-dialog-card,
+.profile-owner-dialog-card { padding: 32px 38px 36px; text-align: center; }
+.data-import-confirm .journal-label,
+.data-import-success .journal-label,
+.record-delete-dialog .journal-label,
+.feedback-dialog .journal-label,
+.profile-owner-dialog .journal-label { margin: 0 auto 8px; }
+.data-import-confirm-note,
+.record-delete-dialog-note,
+.profile-owner-dialog-note { margin: 10px 0 18px; color: var(--ink-soft); font-size: 14px; line-height: 1.8; }
 .data-import-confirm-file {
     margin: 0 0 22px;
     padding: 9px 12px;
@@ -2347,10 +2540,11 @@ dialog.feedback-dialog.entry-sheet {
 }
 .data-import-confirm-file strong { color: var(--ink-soft); font-family: var(--font-code); }
 .data-import-confirm-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.data-import-confirm-actions .paper-button { min-width: 0; padding-inline: 12px; }
-.data-import-confirm-actions .data-import-confirm-submit { color: var(--paper-50); border-color: rgba(91, 27, 20, 0.52); background: linear-gradient(180deg, #a84a39, #76271e); }
+.data-import-confirm-actions .paper-button,
+.record-delete-dialog-actions .paper-button,
+.feedback-dialog-actions button,
+.profile-owner-dialog-actions button { min-width: 0; padding-inline: 12px; }
 
-.data-import-success-card { padding: 32px 38px 36px; text-align: center; }
 .data-import-success-seal {
     display: grid;
     place-items: center;
@@ -2365,28 +2559,11 @@ dialog.feedback-dialog.entry-sheet {
     transform: rotate(3deg);
 }
 .data-import-success-seal svg { width: 32px; height: 32px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.data-import-success .journal-label { margin: 0 auto 8px; }
-.data-import-success h2 { margin: 0; color: var(--ink); font-size: 27px; line-height: 1.25; }
 .data-import-success-note { margin: 10px 0 22px; color: var(--ink-soft); font-size: 14px; line-height: 1.8; }
 .data-import-success-actions { display: grid; }
 .data-import-success-actions .data-import-success-close,
 .record-delete-dialog-success .record-delete-dialog-close { color: var(--paper-50); border-color: rgba(45, 56, 34, 0.56); background: linear-gradient(180deg, #596747, #35422b); }
 
-.record-delete-dialog-card { padding: 32px 38px 36px; text-align: center; }
-.record-delete-dialog-seal {
-    display: grid;
-    place-items: center;
-    width: 58px;
-    height: 58px;
-    margin: 2px auto 18px;
-    border: 2px solid rgba(143, 53, 39, 0.76);
-    border-radius: 50%;
-    color: var(--stamp);
-    background: rgba(143, 53, 39, 0.06);
-    box-shadow: inset 0 0 0 4px rgba(143, 53, 39, 0.07);
-    transform: rotate(-3deg);
-}
-.record-delete-dialog-seal svg { width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .record-delete-dialog-seal [data-delete-success-icon],
 .record-delete-dialog-seal [data-delete-error-icon],
 .record-delete-dialog-success .record-delete-dialog-seal [data-delete-warning-icon],
@@ -2394,36 +2571,13 @@ dialog.feedback-dialog.entry-sheet {
 .record-delete-dialog-success .record-delete-dialog-seal [data-delete-success-icon],
 .record-delete-dialog-error .record-delete-dialog-seal [data-delete-error-icon] { display: block; }
 .record-delete-dialog-success .record-delete-dialog-seal { color: var(--green); border-color: rgba(56, 69, 43, 0.74); background: rgba(56, 69, 43, 0.07); box-shadow: inset 0 0 0 4px rgba(56, 69, 43, 0.07); transform: rotate(3deg); }
-.record-delete-dialog .journal-label { margin: 0 auto 8px; }
-.record-delete-dialog h2 { margin: 0; color: var(--ink); font-size: 27px; line-height: 1.25; }
-.record-delete-dialog-note { margin: 10px 0 18px; color: var(--ink-soft); font-size: 14px; line-height: 1.8; }
-.record-delete-dialog-record { margin: 0 0 22px; padding: 9px 12px; border: 1px dashed rgba(88, 58, 28, 0.3); color: var(--ink-muted); background: rgba(255, 246, 222, 0.45); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+.record-delete-dialog-record { margin: 0 0 22px; padding: 10px 12px; border: 1px dashed #ad815b; color: var(--ink-soft); background: #fff6de96; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
 .record-delete-dialog-record strong { color: var(--ink-soft); font-family: var(--font-code); }
 .record-delete-dialog-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .record-delete-dialog-actions[hidden] { display: none; }
-.record-delete-dialog-actions .paper-button { min-width: 0; padding-inline: 12px; }
-.record-delete-dialog-actions .record-delete-dialog-submit { color: var(--paper-50); border-color: rgba(91, 27, 20, 0.52); background: linear-gradient(180deg, #a84a39, #76271e); }
 .record-delete-dialog-result .record-delete-dialog-note { margin-bottom: 22px; }
 .record-delete-dialog-result .record-delete-dialog-actions { grid-template-columns: minmax(0, 1fr); }
-.record-delete-dialog-error .record-delete-dialog-close { color: var(--paper-50); border-color: rgba(91, 27, 20, 0.52); background: linear-gradient(180deg, #a84a39, #76271e); }
 
-.feedback-dialog-card { padding: 32px 38px 36px; text-align: center; }
-.feedback-dialog-seal {
-    display: grid;
-    place-items: center;
-    width: 58px;
-    height: 58px;
-    margin: 2px auto 18px;
-    border: 2px solid rgba(143, 53, 39, 0.76);
-    border-radius: 50%;
-    color: var(--stamp);
-    background: rgba(143, 53, 39, 0.06);
-    box-shadow: inset 0 0 0 4px rgba(143, 53, 39, 0.07);
-    transform: rotate(-3deg);
-}
-.feedback-dialog-seal svg { width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.feedback-dialog .journal-label { margin: 0 auto 8px; }
-.feedback-dialog h2 { margin: 0; color: var(--ink); font-size: 27px; line-height: 1.25; }
 .feedback-dialog-message { margin: 10px 0 22px; color: var(--ink-soft); font-size: 14px; line-height: 1.8; overflow-wrap: anywhere; }
 .feedback-dialog-files { margin: 0 0 22px; text-align: left; color: var(--ink); font-size: 14px; line-height: 1.7; }
 .feedback-dialog-files[hidden] { display: none; }
@@ -2458,33 +2612,34 @@ dialog.feedback-dialog-with-guide.entry-sheet { width: min(560px, calc(100% - 32
 .feedback-dialog-guide .feedback-dialog-guide-note { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--hairline); font-size: 12px; }
 .feedback-dialog-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .feedback-dialog-confirmation .feedback-dialog-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.feedback-dialog-actions button { min-width: 0; padding-inline: 12px; }
 .feedback-dialog-actions .feedback-dialog-cancel[hidden] { display: none; }
-.feedback-dialog-actions .feedback-dialog-confirm { color: var(--paper-50); border-color: rgba(45, 56, 34, 0.56); background: linear-gradient(180deg, #596747, #35422b); }
-.feedback-dialog-danger .feedback-dialog-actions .feedback-dialog-confirm { border-color: rgba(91, 27, 20, 0.52); background: linear-gradient(180deg, #a84a39, #76271e); }
-
-.profile-owner-dialog-card { padding: 32px 38px 36px; text-align: center; }
-.profile-owner-dialog-seal {
-    display: grid;
-    place-items: center;
-    width: 58px;
-    height: 58px;
-    margin: 2px auto 18px;
-    border: 2px solid rgba(143, 53, 39, 0.76);
-    border-radius: 50%;
-    color: var(--stamp);
-    background: rgba(143, 53, 39, 0.06);
-    box-shadow: inset 0 0 0 4px rgba(143, 53, 39, 0.07);
-    transform: rotate(-3deg);
+/* 复核前的可恢复操作保留纸按钮，最后的写入、恢复用墨绿，移除与替换用朱红。 */
+.management-footer [data-record-transfer-submit]:enabled:not(.recycle-purge),
+.recycle-manager .recycle-restore:enabled,
+.profile-owner-dialog-actions .profile-owner-dialog-submit,
+.feedback-dialog-actions .feedback-dialog-confirm {
+    color: var(--paper-50);
+    border-color: #354829;
+    background: linear-gradient(180deg, #566743, #35422b);
+    text-shadow: 0 1px #12200b;
 }
-.profile-owner-dialog-seal svg { width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.profile-owner-dialog .journal-label { margin: 0 auto 8px; }
-.profile-owner-dialog h2 { margin: 0; color: var(--ink); font-size: 27px; line-height: 1.25; }
-.profile-owner-dialog-note { margin: 10px 0 18px; color: var(--ink-soft); font-size: 14px; line-height: 1.8; }
+.management-footer [data-media-trash]:enabled,
+.management-footer [data-record-transfer-submit].recycle-purge:enabled,
+.data-import-confirm-actions .data-import-confirm-submit,
+.record-delete-dialog-actions .record-delete-dialog-submit,
+.record-delete-dialog-error .record-delete-dialog-close,
+.feedback-dialog-danger .feedback-dialog-actions .feedback-dialog-confirm {
+    color: var(--paper-50);
+    border-color: #65281d;
+    background: linear-gradient(180deg, #a84a39, #76271e);
+    text-shadow: 0 1px #4b1912;
+}
+
 .profile-owner-dialog-input {
     width: 100%;
+    min-height: 44px;
     padding: 11px 14px;
-    border: 1px solid rgba(102, 68, 36, 0.34);
+    border: 1px solid var(--field-edge);
     border-radius: 6px;
     color: var(--ink);
     background: rgba(255, 251, 235, 0.7);
@@ -2492,11 +2647,10 @@ dialog.feedback-dialog-with-guide.entry-sheet { width: min(560px, calc(100% - 32
     font: 16px var(--font-serif);
     text-align: center;
 }
+.profile-owner-dialog-input[aria-invalid] { border-color: var(--danger); background: #ffebe0; }
 .profile-owner-dialog-input:focus-visible { outline: 2px solid var(--stamp); outline-offset: 2px; }
 .profile-owner-dialog-error { min-height: 20px; margin: 8px 0 0; color: var(--stamp); font-size: 13px; line-height: 1.5; }
 .profile-owner-dialog-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
-.profile-owner-dialog-actions button { min-width: 0; padding-inline: 12px; }
-.profile-owner-dialog-actions .profile-owner-dialog-submit { color: var(--paper-50); border-color: rgba(45, 56, 34, 0.56); background: linear-gradient(180deg, #596747, #35422b); }
 
 .operation-progress {
     position: relative;
@@ -2576,7 +2730,7 @@ dialog.feedback-dialog-with-guide.entry-sheet { width: min(560px, calc(100% - 32
     68% { transform: translateX(2px); }
 }
 
-@media (max-width: 800px) {
+@media (max-width: 916px) {
     .record-editor-layout { grid-template-columns: minmax(0, 1fr); gap: 24px; }
     .record-editor-section + .record-editor-section { padding: 20px 0 0; border-left: 0; border-top: 1px dashed var(--hairline); }
 }
@@ -2589,40 +2743,43 @@ dialog.feedback-dialog-with-guide.entry-sheet { width: min(560px, calc(100% - 32
     dialog.record-delete-dialog.entry-sheet,
     dialog.profile-owner-dialog.entry-sheet,
     dialog.feedback-dialog.entry-sheet { width: calc(100% - 24px); }
-    .record-password-card { padding: 28px 24px 26px; }
-    .record-password .record-password-close { top: 14px; right: 14px; width: auto; padding: 7px 11px; }
-    .record-password-seal { width: 52px; height: 52px; margin-bottom: 14px; }
-    .record-password h2 { font-size: 24px; }
+    .record-password-card,
+    .data-import-confirm-card,
+    .data-import-success-card,
+    .record-delete-dialog-card,
+    .feedback-dialog-card,
+    .profile-owner-dialog-card { padding: 28px 24px 26px; }
+    .record-password .record-password-close { top: 14px; right: 14px; }
+    .record-password-seal,
+    .data-import-confirm-seal,
+    .data-import-success-seal,
+    .record-delete-dialog-seal,
+    .feedback-dialog-seal,
+    .profile-owner-dialog-seal { width: 52px; height: 52px; margin-bottom: 14px; }
+    .record-password h2,
+    .data-import-confirm h2,
+    .data-import-success h2,
+    .record-delete-dialog h2,
+    .feedback-dialog h2,
+    .profile-owner-dialog h2 { font-size: 24px; }
     .record-password-note { margin-bottom: 16px; }
     .record-password-keypad button { height: 52px; }
-    .data-import-confirm-card { padding: 28px 24px 26px; }
-    .data-import-confirm-seal { width: 52px; height: 52px; margin-bottom: 14px; }
-    .data-import-confirm h2 { font-size: 24px; }
-    .data-import-success-card { padding: 28px 24px 26px; }
-    .data-import-success-seal { width: 52px; height: 52px; margin-bottom: 14px; }
-    .feedback-dialog-card { padding: 28px 24px 26px; }
-    .feedback-dialog-seal { width: 52px; height: 52px; margin-bottom: 14px; }
-    .feedback-dialog h2 { font-size: 24px; }
-    .profile-owner-dialog-card { padding: 28px 24px 26px; }
-    .profile-owner-dialog-seal { width: 52px; height: 52px; margin-bottom: 14px; }
-    .profile-owner-dialog h2 { font-size: 24px; }
     .feedback-dialog-confirmation .feedback-dialog-actions { grid-template-columns: minmax(0, 1fr); }
-    .data-import-success h2 { font-size: 24px; }
-    .record-delete-dialog-card { padding: 28px 24px 26px; }
-    .record-delete-dialog-seal { width: 52px; height: 52px; margin-bottom: 14px; }
-    .record-delete-dialog h2 { font-size: 24px; }
-    .record-editor-heading { padding: 16px; }
-    .record-editor-heading > div { gap: 6px; }
+    dialog.record-editor { width: calc(100% - 12px); max-width: none; max-height: calc(100dvh - 16px); }
+    .record-editor-heading { padding: 10px 14px; }
     .record-editor-heading .journal-label { display: none; }
-    .record-editor-heading h2 { font-size: 22px; }
-    .record-editor-scroll { padding: 0 16px 20px; }
-    .record-editor-section > h3 { margin-bottom: 16px; }
-    .record-editor-footer { padding: 12px 16px; }
-    .record-editor-actions { gap: 10px; }
-    .record-editor-actions > button,
-    .record-editor-exports { width: 100%; }
-    .record-editor-exports { gap: 6px; }
-    .record-editor-exports button { flex: 1; padding: 8px 4px; font-size: 12px; }
+    .record-editor-heading h2 { font-size: 21px; }
+    .record-editor-heading button { padding-inline: 14px; }
+    .record-editor-scroll { padding: 0 14px 20px; }
+    .record-editor-mode { margin: 12px 0 16px; font-size: 13px; }
+    .record-editor-section > h3 { margin-bottom: 12px; }
+    .record-editor-footer { padding: 10px 12px max(10px, env(safe-area-inset-bottom)); }
+    .record-editor-actions { flex-wrap: nowrap; gap: 10px; }
+    .record-editor-exports { flex-wrap: nowrap; gap: 6px; }
+    .record-editor-exports button { padding: 8px 6px; font-size: 13px; white-space: nowrap; }
+    .record-editor-actions :is([data-editor-save], [data-editor-reauthorize]) { flex: 1; min-width: 62px; padding-inline: 4px; }
+    .record-editor-actions [data-editor-save] span { display: none; }
+    .record-editor-actions [data-editor-reauthorize] { min-width: 70px; font-size: 14px; }
     .record-editor-files summary > span:last-child { display: block; margin: 6px 0 0 28px; }
     .record-editor-files-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
     .record-editor-upload-zone { gap: 6px 12px; padding: 12px; }
@@ -2667,6 +2824,24 @@ dialog.feedback-dialog-with-guide.entry-sheet { width: min(560px, calc(100% - 32
     .record-editor-upload-help { grid-column: 2; grid-row: 1; }
     .record-editor-upload-limits { grid-row: 2; }
     .record-editor-footer > .record-editor-note { display: none; }
+    .record-editor-draft-hint { display: block; color: var(--ink-muted); }
+}
+
+@media (max-width: 374px) {
+    .record-editor-exports button { min-width: 48px; }
+    .record-editor-exports span { display: none; }
+    .record-editor .media-file-list > li { column-gap: 5px; }
+    .record-editor .media-file-link {
+        display: grid;
+        grid-template-columns: 48px minmax(0, 1fr);
+        gap: 7px 9px;
+        padding: 2px 0;
+    }
+    .record-editor .media-file-thumbnail { height: 44px; }
+    .record-editor .media-file-description { display: contents; }
+    .record-editor .media-file-detail { grid-column: 1 / -1; }
+    .record-editor [data-editor-existing-group] > [data-media-viewer-group] { padding-right: 50px; }
+    .record-editor [data-media-drag] { right: -50px; }
 }
 
 @media (max-width: 360px) {
@@ -2694,10 +2869,129 @@ dialog.feedback-dialog-with-guide.entry-sheet { width: min(560px, calc(100% - 32
     .record-password-keypad button { height: clamp(44px, 13dvh, 54px); }
 }
 
+@media (max-height: 480px) {
+    .profile-owner-dialog-card,
+    .data-import-confirm-card,
+    .data-import-success-card,
+    .record-delete-dialog-card,
+    .feedback-dialog-card { padding: 18px 26px 20px; }
+    .profile-owner-dialog-seal,
+    .data-import-confirm-seal,
+    .data-import-success-seal,
+    .record-delete-dialog-seal,
+    .feedback-dialog-seal { width: 44px; height: 44px; margin: 0 auto 8px; }
+    .entry-sheet :is(.profile-owner-dialog-card, .data-import-confirm-card, .data-import-success-card, .record-delete-dialog-card, .feedback-dialog-card) h2 {
+        font-size: 22px;
+    }
+    .profile-owner-dialog-note,
+    .record-delete-dialog-note,
+    .feedback-dialog-message { margin: 6px 0 12px; line-height: 1.6; }
+    .profile-owner-dialog-actions { margin-top: 6px; }
+    .feedback-dialog-with-files .feedback-dialog-card { padding: 14px 20px; }
+    .feedback-dialog-with-files .feedback-dialog-message { margin: 6px 0; }
+    .feedback-dialog-with-files .feedback-dialog-actions { margin-top: 8px; padding-top: 8px; }
+}
+
 @media (max-height: 520px) {
-    .record-editor-heading { padding-block: 8px; }
+    .record-editor-heading { padding-block: 6px; }
+    .record-editor-mode { margin-block: 8px; }
+    .record-editor-draft-hint { display: block; }
+    .record-editor-workbench [data-editor-panel] { height: clamp(165px, 50dvh, 260px); }
     .record-editor-footer > .record-editor-note { display: none; }
     .record-editor-footer { padding-block: 8px; }
+}
+
+/* 软键盘覆盖布局视口时，模态纸页仍在键盘上方居中。 */
+[data-keyboard] dialog.entry-sheet[open] {
+    inset-block: var(--sheet-visible-top) calc(100dvh - var(--sheet-visible-top) - var(--sheet-visible-height));
+    max-height: calc(var(--sheet-visible-height) - 12px);
+}
+[data-keyboard] .profile-owner-dialog-card { padding: 9px 20px; }
+[data-keyboard] .profile-owner-dialog-seal,
+[data-keyboard] .profile-owner-dialog .journal-label { display: none; }
+[data-keyboard] .profile-owner-dialog-error:empty { min-height: 0; margin: 0; }
+[data-keyboard] .profile-owner-dialog-note { margin: 4px 0 9px; line-height: 1.45; }
+[data-keyboard] .profile-owner-dialog-actions { margin-top: 9px; }
+
+[data-keyboard] dialog.record-editor.is-body-fullscreen { max-height: var(--sheet-visible-height); }
+[data-keyboard] .record-editor-heading { padding-block: 5px; }
+[data-keyboard] .record-editor-footer { padding-block: 6px; }
+[data-keyboard] .record-editor-footer > .record-editor-note { display: none; }
+[data-keyboard] .record-editor-status { margin-bottom: 2px; max-height: 2em; }
+[data-keyboard] .record-editor-scroll { scroll-padding-block: 6px; }
+[data-keyboard] .record-editor-workbench [data-editor-panel] { height: min(280px, var(--sheet-visible-height) * .48); }
+
+@media (min-width: 541px) {
+    /* 横屏只剩几行时，标题沿左侧装订边竖排，给输入框、候选项和保存按钮留出高度。 */
+    [data-keyboard="short"] dialog.record-editor[open]:not(.is-body-fullscreen) { flex-direction: row; }
+    [data-keyboard="short"] .record-editor-heading {
+        flex-direction: column;
+        gap: 5px;
+        padding: 8px 8px 6px;
+        border-right: 3px double var(--hairline);
+        border-bottom: 0;
+    }
+    [data-keyboard="short"] .record-editor-heading .journal-label { display: none; }
+    [data-keyboard="short"] .record-editor-heading h2 {
+        writing-mode: vertical-rl;
+        max-height: calc(var(--sheet-visible-height) - 84px);
+        font-size: 16px;
+        letter-spacing: .08em;
+        text-wrap: balance;
+    }
+    [data-keyboard="short"] .record-editor-heading button { padding-inline: 10px; }
+    [data-keyboard="short"] .record-editor form { flex: 1; min-width: 0; }
+    [data-keyboard="short"] .record-editor-footer { padding-inline: 12px; }
+    [data-keyboard="short"] .record-editor:not(.is-body-fullscreen) .record-editor-scroll { padding-inline: 14px; }
+}
+
+/* 搜索区和结果共用剩余高度，底部操作及风险提示按实际行数占位。 */
+[data-keyboard] .management-dialog .record-transfer-card {
+    padding: 8px 14px;
+    max-height: calc(var(--sheet-visible-height) - 16px);
+}
+[data-keyboard] .management-dialog .management-heading { gap: 8px; margin-bottom: 6px; }
+[data-keyboard] .management-dialog .management-heading h2 { margin-bottom: 3px; font-size: 20px; }
+[data-keyboard] .management-dialog .management-heading p { font-size: 13px; line-height: 1.4; }
+[data-keyboard] .management-dialog .management-footer { gap: 6px 8px; padding-top: 6px; }
+[data-keyboard] .management-dialog .management-footer > p { line-height: 1.35; }
+[data-keyboard] .management-dialog .management-footer > p:first-child { flex: 1; min-width: 0; }
+[data-keyboard] .management-dialog .management-footer > button { width: auto; }
+[data-keyboard] .management-dialog .management-scroll {
+    display: block;
+    flex-shrink: 1;
+    min-height: 76px;
+    overflow-y: auto;
+    scroll-padding-block: 8px;
+    overscroll-behavior: contain;
+    padding-inline: 4px;
+    margin-inline: -4px;
+}
+[data-keyboard] .management-dialog :is([data-record-transfer-list], [data-recycle-list]) {
+    max-height: max(128px, var(--sheet-visible-height) * .5);
+    overscroll-behavior: auto;
+}
+[data-keyboard] .management-dialog .record-transfer-toolbar { gap: 6px; margin: 8px 0; }
+[data-keyboard] .recycle-manager .recycle-filter-bar { gap: 6px; padding-block: 6px; }
+[data-keyboard] .media-manager .media-manager-scroll { min-height: 96px; scroll-padding-block: 8px; }
+@media (max-height: 430px) and (min-width: 541px) {
+    [data-keyboard] .media-manager .record-transfer-card {
+        grid-template-columns: 45% minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr);
+    }
+    [data-keyboard] .media-manager .media-selection { align-self: start; row-gap: 2px; }
+}
+
+@media (max-height: 320px) {
+    .profile-owner-dialog-seal,
+    .profile-owner-dialog .journal-label { display: none; }
+    .profile-owner-dialog-card { padding-block: 12px; }
+    dialog.record-editor { width: 100%; max-width: none; max-height: 100dvh; }
+    .record-editor-heading { padding-block: 4px; }
+    .record-editor-footer { padding-block: 5px; }
+    .record-editor-scroll { scroll-padding-block: 6px; }
+    .record-editor-status { margin-bottom: 2px; max-height: 2em; }
+    .record-editor-workbench [data-editor-panel] { height: max(96px, 100dvh - 136px); }
 }
 
 .media-batch-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }

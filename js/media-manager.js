@@ -1,8 +1,8 @@
-import { escapeHtml, getMediaFileUrl, formatFileSize } from './utils.js?v=2.1.158';
-import { createPasswordGate } from './record-password.js?v=2.1.158';
-import { detectWriterCapability } from './writer-capability.js?v=2.1.158';
-import { createMediaFileLink, showMediaFilePreviewError } from './media-file-link.js?v=2.1.158';
-import { enhanceCustomSelects } from './custom-select.js?v=2.1.158';
+import { escapeHtml, getMediaFileUrl, formatFileSize } from './utils.js?v=2.1.159';
+import { createPasswordGate } from './record-password.js?v=2.1.159';
+import { detectWriterCapability } from './writer-capability.js?v=2.1.159';
+import { createMediaFileLink, showMediaFilePreviewError } from './media-file-link.js?v=2.1.159';
+import { enhanceCustomSelects } from './custom-select.js?v=2.1.159';
 
 function mediaGroupKey(file) {
     if (!file.records.length) return 'unused';
@@ -23,7 +23,7 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
         <section id="mediaFilesPanel" class="media-files-section" aria-labelledby="mediaFilesTitle">
         <div class="media-manager-filters">
             <div class="media-filter-field"><label for="mediaFilterButton" class="field-label">查看</label><select id="mediaFilter" data-custom-select data-media-filter aria-label="文件分类"><option value="unused">未被日记使用</option><option value="used">被日记使用</option><option value="missing">日记中的缺失文件</option><option value="shared">多篇日记共用</option><option value="all">全部现有文件</option></select></div>
-            <div class="media-filter-field"><label class="field-label" for="mediaManagerSearch">搜索文件名、路径或日记地点</label><div class="management-search"><input id="mediaManagerSearch" type="search" autocomplete="off" data-media-search placeholder="筛选当前分类的文件"><button class="media-text-button" type="button" data-media-reset hidden>清除搜索</button></div></div>
+            <div class="media-filter-field"><label class="field-label" for="mediaManagerSearch">搜索文件名、路径或日记地点</label><div class="management-search"><input id="mediaManagerSearch" type="search" autocomplete="off" data-media-search placeholder="筛选当前分类的文件"><button class="media-text-button" type="button" data-media-reset hidden aria-label="清除搜索" title="清除搜索">×</button></div></div>
         </div>
         <p class="media-filter-hint" data-media-hint></p>
         <div class="media-selection-tools" data-media-select-tools><button class="paper-button management-secondary" type="button" data-media-all>全选可选结果</button><button class="paper-button management-secondary" type="button" data-media-clear disabled>清空全部选择</button></div>
@@ -75,6 +75,10 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
         const missing = isMissing();
         const files = (missing ? report.missing : report.files).filter(file => selection.has(file.path));
         const visible = filteredFiles();
+        const filter = dialog.querySelector('[data-media-filter]').value;
+        const canSelect = filter !== 'used' && filter !== 'shared' && (selection.size > 0 || visible.some(selectable));
+        dialog.querySelector('[data-media-selection]').hidden = !canSelect;
+        dialog.querySelector('[data-media-select-tools]').hidden = !canSelect;
         const hidden = files.length - visible.filter(file => selection.has(file.path)).length;
         dialog.querySelector('[data-media-count]').textContent = `显示 ${visible.length} 个 · 已选 ${files.length} 个${missing ? '缺失文件' : '文件'}${hidden ? `（含筛选外 ${hidden} 个）` : ''}${missing ? '' : ` · ${formatFileSize(files.reduce((sum, file) => sum + file.size, 0))}`}`;
         const action = dialog.querySelector('[data-media-trash]');
@@ -84,7 +88,10 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
         dialog.querySelector('[data-media-clear]').disabled = !(selected.size || selectedMissing.size) || busy;
         dialog.querySelector('[data-media-all]').disabled = busy || stale || !visible.some(file => selectable(file) && !selection.has(file.path));
         dialog.querySelector('[data-media-reset]').hidden = !dialog.querySelector('[data-media-search]').value;
-        dialog.querySelectorAll('[data-media-path]').forEach(element => { element.checked = selection.has(element.value); });
+        dialog.querySelectorAll('[data-media-path]').forEach(element => {
+            const checked = selection.has(element.value);
+            if (element.checked !== checked) element.checked = checked;
+        });
     }
 
     function render() {
@@ -209,11 +216,9 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
                 shared: '没有多篇共用的文件。',
                 all: '还没有图片或视频。'
             }[filter];
-            list.innerHTML = `<li class="media-empty">${dialog.querySelector('[data-media-search]').value.trim() ? '没有匹配的文件，请清除搜索或切换分类。' : emptyMessage}</li>`;
+            list.innerHTML = `<li class="media-empty" role="status">${dialog.querySelector('[data-media-search]').value.trim() ? '没有匹配的文件，请清除搜索或切换分类。' : emptyMessage}</li>`;
         }
-        const canSelect = filter !== 'used' && filter !== 'shared' && (currentSelection().size > 0 || files.some(selectable));
-        dialog.querySelector('[data-media-selection]').hidden = !canSelect;
-        dialog.querySelector('[data-media-select-tools]').hidden = !canSelect;
+        dialog.querySelector('[data-media-hint]').hidden = !files.length;
         count();
     }
 
@@ -282,9 +287,18 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
             count();
         }
     });
-    dialog.addEventListener('input', event => {
-        if (event.target.matches('[data-media-search]') && report && !busy) { renderFiles(); syncControls(); }
-    });
+    function searchMedia(event) {
+        if (event.isComposing || !event.target.matches('[data-media-search]') || !report || busy) return;
+        renderFiles();
+        if (stale) syncControls();
+        const empty = dialog.querySelector('.media-empty');
+        if (empty && document.activeElement === event.target) {
+            empty.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+    }
+    dialog.addEventListener('input', searchMedia);
+    dialog.addEventListener('compositionend', searchMedia);
     dialog.addEventListener('click', async event => {
         if (busy) return;
         if (event.target.closest('[data-media-close]')) { close(); return; }
@@ -296,7 +310,7 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
         }
         if (event.target.closest('[data-media-refresh]')) { await request(); return; }
         if (!report) return;
-        if (event.target.closest('[data-media-reset]')) { dialog.querySelector('[data-media-search]').value = ''; renderFiles(); dialog.querySelector('[data-media-search]').focus(); }
+        if (event.target.closest('[data-media-reset]')) { dialog.querySelector('[data-media-search]').value = ''; renderFiles(); if (stale) syncControls(); dialog.querySelector('[data-media-search]').focus(); }
         if (event.target.closest('[data-media-all]') && !stale) {
             filteredFiles().filter(selectable).forEach(file => {
                 currentSelection().add(file.path);
@@ -304,8 +318,15 @@ export function createMediaManager(onReferencesRemoved = async () => {}, { onClo
             });
             renderFiles();
             count();
+            dialog.querySelector('[data-media-clear]').focus({ preventScroll: true });
         }
-        if (event.target.closest('[data-media-clear]')) { selected.clear(); selectedMissing.clear(); renderFiles(); count(); }
+        if (event.target.closest('[data-media-clear]')) {
+            selected.clear();
+            selectedMissing.clear();
+            count();
+            const all = dialog.querySelector('[data-media-all]');
+            (all.disabled ? dialog.querySelector('[data-media-search]') : all).focus({ preventScroll: true });
+        }
         let payload;
         if (event.target.closest('[data-media-trash]') && currentSelection().size && !stale) {
             payload = { action: isMissing() ? 'remove-missing' : 'trash', paths: [...currentSelection()] };

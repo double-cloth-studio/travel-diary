@@ -1,14 +1,15 @@
-import { buildFallbackTitle, escapeHtml, getMarkdownFileUrl } from './utils.js?v=2.1.158';
-import { isValidDateString } from './analytics.mjs?v=2.1.158';
-import { recordIdentity, validRecordIdentity } from './record-identity.mjs?v=2.1.158';
+import { buildFallbackTitle, escapeHtml, getMarkdownFileUrl } from './utils.js?v=2.1.159';
+import { isValidDateString } from './analytics.mjs?v=2.1.159';
+import { recordIdentity, validRecordIdentity } from './record-identity.mjs?v=2.1.159';
 import {
     configureCountryCatalog,
     getLocationSearchValues,
     normalizeTravelLocation
-} from './location.mjs?v=2.1.158';
+} from './location.mjs?v=2.1.159';
 
 const LOAD_TIMEOUT_MS = 20000;
 const MARKDOWN_CONCURRENCY = 8;
+export const MARKDOWN_FENCE_PATTERN = /^(`{3,}|~{3,})[ \t]*[\w.+#-]*$/;
 
 function fetchContent(url, signal) {
     const timeout = AbortSignal.timeout(LOAD_TIMEOUT_MS);
@@ -111,7 +112,7 @@ export async function loadTravelRecords(records, cacheKey = '', signal) {
                 descMarkdown: '',
                 descLoadFailed: true,
                 descTitle: fallbackTitle,
-                descBodyHtml: `<p class="markdown-load-error" role="status">正文暂时无法加载，请检查网络或正文文件后重新加载页面。${escapeHtml(record.desc_md || '')}</p>`,
+                descBodyHtml: `<p class="markdown-load-error" role="status">正文暂时无法加载。请检查网络或正文文件，重试或重新加载页面。${escapeHtml(record.desc_md || '')}</p>`,
                 searchText: fallbackSearchText
             };
         }
@@ -177,6 +178,8 @@ export function markdownToHtml(markdown) {
     const htmlParts = [];
     let paragraphLines = [];
     let listItems = [];
+    let listTag = 'ul';
+    let fence = null;
 
     const flushParagraph = () => {
         if (!paragraphLines.length) {
@@ -202,12 +205,37 @@ export function markdownToHtml(markdown) {
             return;
         }
 
-        htmlParts.push(`<ul>${listItems.map(item => `<li>${formatInlineMarkdown(item)}</li>`).join('')}</ul>`);
+        htmlParts.push(`<${listTag}>${listItems.join('')}</${listTag}>`);
         listItems = [];
     };
 
     lines.forEach((line) => {
         const trimmed = line.trim();
+
+        // 围栏中的标题、链接和 HTML 都是原文。按行扫描，避免长篇日记反复匹配全文。
+        if (fence) {
+            if (trimmed === fence.marker) {
+                htmlParts.push(`<pre data-fence="${escapeHtml(fence.start)}"><code>${escapeHtml(fence.lines.join('\n'))}</code></pre>`);
+                fence = null;
+            } else {
+                fence.lines.push(line);
+            }
+            return;
+        }
+        const opening = trimmed.match(MARKDOWN_FENCE_PATTERN);
+        if (opening) {
+            flushParagraph();
+            flushList();
+            fence = { marker: opening[1], start: trimmed, lines: [] };
+            return;
+        }
+
+        if (trimmed === '---') {
+            flushParagraph();
+            flushList();
+            htmlParts.push('<hr>');
+            return;
+        }
 
         if (!trimmed) {
             flushParagraph();
@@ -224,19 +252,27 @@ export function markdownToHtml(markdown) {
             return;
         }
 
-        if (trimmed.startsWith('- ')) {
+        const number = trimmed.match(/^(\d{1,9})\.\s+(.+)/);
+        if (number || trimmed.startsWith('- ')) {
             flushParagraph();
-            listItems.push(trimmed.slice(2).trim());
+            const tag = number ? 'ol' : 'ul';
+            if (tag !== listTag) flushList();
+            listTag = tag;
+            const value = number ? ` value="${number[1]}"` : '';
+            const text = number ? number[2] : trimmed.slice(2).trim();
+            listItems.push(`<li${value}>${formatInlineMarkdown(text)}</li>`);
             return;
         }
 
-        if (listItems.length) {
-            flushList();
-        }
-
+        flushList();
         paragraphLines.push(trimmed);
     });
 
+    // 写到一半的围栏仍显示起始标记和原文，切换预览不会补写结束标记。
+    if (fence) {
+        const original = [fence.start, ...fence.lines].join('\n');
+        htmlParts.push(`<pre data-fence=""><code>${escapeHtml(original)}</code></pre>`);
+    }
     flushParagraph();
     flushList();
 

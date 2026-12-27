@@ -15,7 +15,7 @@
     gap: 10px;
     min-height: 44px;
     padding: 10px 18px;
-    border: 1px solid #99734c;
+    border: 1px solid var(--field-edge);
     border-radius: 4px;
     color: #49311e;
     background: var(--paper-grain), linear-gradient(164deg, #fff9e7, #f7ebce 55%, #ebd8ae);
@@ -29,9 +29,13 @@
 
 .paper-page .paper-button,
 .paper-page .ribbon-back {
-    min-height: 38px;
+    min-height: 40px;
     padding: 8px 12px;
-    font-size: 13px;
+    font-size: 14px;
+}
+
+@media (pointer: coarse), (max-width: 760px) {
+    .paper-page :is(.paper-button, .ribbon-back) { min-height: 44px; }
 }
 
 .brass-button,
@@ -90,4 +94,11 @@
     transition: none;
 }
 
-.paper-page .sheet-delete-button { color: var(--stamp); }
+.paper-page .sheet-delete-button { color: var(--danger); }
+
+/* 等待模块或保存时保留按钮的标签、宽度和焦点。 */
+button[aria-busy="true"]:not(.closed-book-cover) {
+    cursor: progress;
+    text-decoration: underline dotted;
+    text-underline-offset: .3em;
+}

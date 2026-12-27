@@ -4,35 +4,39 @@
     --font-code: "Archive Code", "Diary Kai", monospace;
 
     --tray-900: #211711;
-    --ink: #2e2017;
-    --ink-soft: #584639;
-    --ink-muted: #705b49;
+    --ink: #30231b;
+    --ink-soft: #514134;
+    --ink-muted: #66513f;
     --paper-50: #fcf6e8;
-    --paper-100: #f4e9d2;
+    --paper-100: #f5ebd6;
     --paper-200: #dfcdab;
     --paper-edge: #bfa780;
-    --stamp: #933b2a;
-    --green: #355344;
+    --stamp: #8e3627;
+    --green: #304f40;
+    --focus: #804522;
+    --field-edge: #977247;
+    --warning: #824319;
+    --danger: #902e21;
     --line: #55361b29;
     --hairline: #55361b38;
 
     /* 光从左上照入。皮革纹理沿脊背压细，纸纤维则保留原始尺度。 */
-    --desk: radial-gradient(ellipse at 44% 39%, #ffd89514, transparent 51%, #150c073d 100%),
+    --desk: radial-gradient(ellipse at 44% 39%, #ffd8950c, #160d080a 49%, #11090569 100%),
         url("../assets/images/backgrounds/body-background-travel-diary.webp") center / cover no-repeat #352119;
     --paper-grain: url("../assets/textures/paper-grain.png");
     --leather-grain: var(--paper-grain) 0 0 / 76px 98px,
         repeating-linear-gradient(114deg, #ffe6a908 0 1px, #2e100609 1px 3px, transparent 3px 6px);
     --leather-light: #885237;
     --leather-dark: #43271c;
-    --brass-glint: #fff0b9;
-    --brass-100: #ebca83;
-    --brass-200: #bb904d;
-    --brass-300: #775129;
-    --brass-patina: #69603b;
+    --brass-glint: #ffefc7;
+    --brass-100: #e8c78a;
+    --brass-200: #b3884c;
+    --brass-300: #714c28;
+    --brass-patina: #695d3d;
     --metal-edge: #866138;
-    --brass-rivet: radial-gradient(circle at 32% 24%, #fff9db 0 7%, var(--brass-100) 27%,
+    --brass-rivet: radial-gradient(circle at 30% 24%, #fff8df 0 4%, var(--brass-100) 24%,
         var(--brass-200) 49%, var(--brass-300) 69%, var(--brass-patina) 84%, #50361d);
-    --plaque-face: linear-gradient(122deg, #efd8a8, #caa563 19%, #fae5b5 34%, #debd81 70%, #ac824b);
+    --plaque-face: linear-gradient(122deg, #e6c58c, #c9a468 18%, #f7e2b5 33%, #dfc085 51%, #d3b47d 74%, #b18a51 94%, #dabb82);
     --plaque-edge: #79552e;
     --cloth-red: #983e32;
     --stitch: #e9c38c99;
@@ -40,18 +44,19 @@
     --shadow-lift: 2px 4px 4px #42261029, 4px 8px 13px #3e210e21;
     --soft-shadow: 2px 9px 21px #2913072e;
     --deep-shadow: 2px 5px 9px #190d0838, 7px 24px 52px #12090559;
-    --ring: 0 0 0 3px #913c2b38;
+    --ring: 0 0 0 3px #91441f33;
     --press-depth: 1.5px;
     --press-duration: 80ms;
     --release-duration: 150ms;
     --switch-duration: 210ms;
     --ease-settle: cubic-bezier(.22, .76, .28, 1);
-    --scrollbar-thumb: #9b7a50;
-    --scrollbar-thumb-hover: #82603a;
-    --scrollbar-thumb-active: var(--brass-300);
+    --scrollbar-thumb: #92704b;
+    --scrollbar-thumb-hover: #785532;
+    --scrollbar-thumb-active: #5a3b22;
     --scrollbar-track: rgba(130, 91, 46, 0.08);
     --scrollbar-track-hover: rgba(130, 91, 46, 0.14);
-    --page-turn-ms: 920ms;
+    --reading-size: clamp(16px, 3.75cqw, 18px);
+    --reading-leading: 1.88;
 }
 
 * {
@@ -120,6 +125,13 @@
 }
 
 @media (forced-colors: active) {
+    /* 系统会替换颜色和渐变，却保留位图。收起桌面与纸纹，避免浅底盖住浅色图标。 */
+    :root {
+        --desk: Canvas;
+        --paper-grain: none;
+        --leather-grain: none;
+    }
+    :focus-visible { outline-color: Highlight; }
     *,
     *:hover,
     *:active { scrollbar-color: auto; }
@@ -152,7 +164,6 @@ body {
 
 html {
     color-scheme: light;
-    scroll-behavior: smooth;
 }
 
 body {
@@ -169,6 +180,29 @@ input,
 select,
 textarea {
     font: inherit;
+}
+
+button, input, select, textarea, summary {
+    accent-color: var(--stamp);
+}
+input, textarea { caret-color: var(--stamp); }
+::placeholder { color: var(--ink-muted); opacity: 1; }
+::selection { background-color: #bf782f47; }
+
+:where(h1, h2, h3, h4) {
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+}
+:where(time, output, progress) { font-variant-numeric: tabular-nums; }
+:where(p, li, dd) { line-break: strict; }
+:where(button, a, summary, input, select, textarea) { scroll-margin-block: 12px; }
+
+@media (forced-colors: none) {
+    input:autofill {
+        color: var(--ink);
+        -webkit-text-fill-color: var(--ink);
+        box-shadow: inset 0 0 0 2.5em var(--paper-50);
+    }
 }
 
 /* 覆盖浏览器为语义化代码元素设置的系统等宽字体。 */
@@ -195,7 +229,7 @@ button {
 
 /* 实体按键有自己的投影，焦点描边应独立于投影。 */
 :focus-visible {
-    outline: 2px solid var(--stamp);
+    outline: 2px solid var(--focus);
     outline-offset: 2px;
 }
 

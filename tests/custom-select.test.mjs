@@ -135,6 +135,35 @@ test('菜单获得焦点后仍可键盘导航，Escape 关闭并恢复按钮焦�
     assert.equal(menu.hidden, true);
 });
 
+test('隐藏菜单不读取滚动位置，长选项首次展开时生成并保留原生选择', t => {
+    const { wrapper, trigger, menu } = createSelectFixture(t);
+    const select = wrapper.querySelector('select');
+    const label = wrapper.querySelector('[data-custom-select-label]');
+    Object.defineProperty(menu, 'scrollTop', {
+        get() { assert.equal(menu.hidden, false, '隐藏菜单不应触发同步布局'); return 0; }
+    });
+    customSelect.enhanceCustomSelect(select);
+    assert.equal(menu.children.length, 1);
+    select.options[0].selected = false;
+    for (let i = 1; i <= 1000; i++) {
+        select.options.push({ value: String(i), textContent: `城市 ${i}`, selected: i === 808 });
+    }
+    select.selectedIndex = 808;
+    customSelect.enhanceCustomSelect(select);
+    assert.equal(menu.children.length, 0);
+    assert.equal(label.textContent, '城市 808');
+    trigger.emit('click');
+    assert.equal(menu.children.length, 1001);
+    assert.equal(trigger.getAttribute('aria-activedescendant'), menu.children[808].id);
+    trigger.emit('keydown', { key: 'Escape' });
+    select.selectedIndex = 701;
+    select.options[808].selected = false;
+    select.options[701].selected = true;
+    select.emit('change');
+    assert.equal(menu.children.length, 0);
+    assert.equal(label.textContent, '城市 701');
+});
+
 test('关闭的选择框不测量布局，打开后随滚动与缩放更新方向', () => {
     const originals = { document: globalThis.document, window: globalThis.window, requestAnimationFrame: globalThis.requestAnimationFrame };
     const events = {};
@@ -251,6 +280,22 @@ test('打开的菜单按滚动容器可用宽度定位，排除边框与滚动�
     assert.equal(menu.style.maxHeight, '272px');
 });
 
+test('横屏筛选菜单向上展开时为夹层的粘性标题和关闭按钮留出空间', t => {
+    const { wrapper, trigger, menu } = createSelectFixture(t);
+    const header = { getBoundingClientRect: () => ({ bottom: 72 }) };
+    wrapper.parentElement = {
+        handlers: {}, clientLeft: 0, clientTop: 0, clientWidth: 628, clientHeight: 350,
+        getBoundingClientRect: () => ({ left: 18, top: 10 }),
+        matches: selector => selector === '.context-panel',
+        querySelector: selector => selector === '.context-panel-heading' ? header : null
+    };
+    globalThis.window.getComputedStyle = el => el === header ? { position: 'sticky' } : { overflowY: 'auto' };
+    trigger.getBoundingClientRect = () => ({ top: 250, bottom: 294, left: 34, right: 620, width: 586 });
+    trigger.emit('click');
+    assert.ok(wrapper.classList.contains('is-open-upward'));
+    assert.equal(menu.style.maxHeight, '170px');
+});
+
 test('软键盘挤压可视区时，上拉菜单与编辑建议都留在可见纸面内', t => {
     const { wrapper, trigger, menu } = createSelectFixture(t);
     globalThis.window.visualViewport = { width: 224, height: 300, offsetTop: 70, offsetLeft: 25 };
@@ -286,9 +331,13 @@ test('多选的原生值、取消勾选后的键盘位置和滚动位置独立�
     assert.equal(menu.getAttribute('aria-multiselectable'), 'true');
     trigger.emit('click');
     menu.scrollTop = 60;
+    const activeItem = menu.children[1];
     assert.equal(trigger.getAttribute('aria-activedescendant'), menu.children[1].id);
     trigger.emit('keydown', { key: ' ' });
     assert.deepEqual(select.selectedOptions.map(o => o.value), ['丙']);
+    assert.equal(menu.children[1], activeItem, '勾选变化不替换已滚到的选项');
+    assert.equal(activeItem.getAttribute('aria-selected'), 'false');
+    assert.equal(menu.children[3].getAttribute('aria-selected'), 'true');
     assert.equal(menu.scrollTop, 60);
     assert.ok(menu.children[1].classList.contains('is-active'));
     const value = wrapper.dataset.customSelectActiveValue;

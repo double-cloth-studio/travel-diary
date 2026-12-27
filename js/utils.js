@@ -1,5 +1,7 @@
 export function escapeHtml(text) {
-    return String(text)
+    const value = String(text);
+    if (!/[&<>"']/.test(value)) return value;
+    return value
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')

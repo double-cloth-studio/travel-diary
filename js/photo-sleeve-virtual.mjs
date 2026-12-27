@@ -15,6 +15,9 @@ export function buildPhotoSleeveRows(media, columns, grouped) {
     return rows;
 }
 
+// 同一相册的筛选共用媒体对象。关闭相册后，标题尺寸随媒体对象一起释放。
+const measuredHeadings = new WeakMap();
+
 export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, renderHeading, mountMedia, releaseMedia }) {
     const content = document.createElement('div');
     content.className = 'photo-sleeve-virtual-content';
@@ -35,12 +38,13 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
     let displayTimer;
     let lastScrollPosition;
     let displayAfter = 0;
-    const displayWaiters = new Set();
+    let scrollDirection = 0;
+    const displayWaiters = new Map();
 
     function flushDisplay() {
         displayFrame = undefined;
         displayTimer = undefined;
-        for (const resolve of displayWaiters) resolve();
+        for (const resolve of displayWaiters.values()) resolve();
         displayWaiters.clear();
     }
 
@@ -54,11 +58,12 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
         else displayFrame = requestAnimationFrame(flushDisplay);
     }
 
-    function waitForDisplayFrame() {
+    function waitForDisplayFrame(image) {
         if (disposed) return Promise.resolve();
         // 共用的两项解码队列按帧放行；快速掠过时先等待短暂空隙再处理当前窗口。
         return new Promise(resolve => {
-            displayWaiters.add(resolve);
+            // 首次挂载按图片登记，可随虚拟行提前释放。解码队列的等待各自独立。
+            displayWaiters.set(image ?? resolve, resolve);
             scheduleDisplay();
         });
     }
@@ -71,6 +76,7 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
         const delta = Math.abs(position - lastScrollPosition);
         if (delta >= 80) {
             // 高速掠过时仍更新行窗口，仅将预读和纹理上传推迟到最后一次快速滚动后的短暂空隙。
+            scrollDirection = Math.sign(position - lastScrollPosition);
             displayAfter = now + 100;
             cancelAnimationFrame(displayFrame);
             displayFrame = undefined;
@@ -104,13 +110,18 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
     }
 
     function removeRow(index, node) {
-        node.querySelectorAll('img').forEach(releaseMedia);
+        node.querySelectorAll('img').forEach(image => {
+            displayWaiters.get(image)?.();
+            displayWaiters.delete(image);
+            releaseMedia(image);
+        });
         node.remove();
         mounted.delete(index);
     }
 
     function layout() {
         const style = getComputedStyle(sleeve);
+        const measuredWidth = style.width;
         const nextColumns = style.gridTemplateColumns.split(' ').filter(Boolean).length || 1;
         const gap = parseFloat(style.rowGap) || 0;
         if (columns !== nextColumns) {
@@ -118,23 +129,37 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
             columns = nextColumns;
         }
         content.style.setProperty('--photo-columns', columns);
+        const reuseHeadings = !rows.length && document.fonts?.status === 'loaded';
         rows = buildPhotoSleeveRows(media, columns, grouped);
         // 一次批量测量当前列宽下的按钮和各组标题，长标题换行也参与总高度。
         const probe = document.createElement('div');
         probe.className = 'photo-sleeve-virtual-probe';
         const sample = createRow({ start: 0, end: 1, heading: false });
-        const headings = rows.filter(row => row.heading).map(createRow);
+        // 只在同宽、同为首行或同为普通标题时复用。字体加载和换列仍按新纸面实测。
+        const pending = rows.filter(row => {
+            if (!row.heading) return false;
+            const saved = reuseHeadings && measuredHeadings.get(media[row.start]);
+            if (!saved || saved.width !== measuredWidth || saved.first !== (row.start === 0)) return true;
+            row.height = saved.height;
+            return false;
+        });
+        const headings = pending.map(createRow);
         probe.append(sample, ...headings);
         content.append(probe);
         // 纸页动画可能缩放祖先元素，使用未经过变换的布局高度计算滚动范围。
         const itemHeight = parseFloat(getComputedStyle(sample).height);
-        const headingHeights = headings.map(node => parseFloat(getComputedStyle(node).height));
+        const fontsReady = document.fonts?.status === 'loaded';
+        pending.forEach((row, index) => {
+            row.height = parseFloat(getComputedStyle(headings[index]).height);
+            if (fontsReady) measuredHeadings.set(media[row.start], {
+                width: measuredWidth, first: row.start === 0, height: row.height
+            });
+        });
         probe.remove();
         let top = 0;
-        let headingIndex = 0;
         for (const row of rows) {
             row.top = top;
-            row.height = row.heading ? headingHeights[headingIndex++] : itemHeight;
+            if (!row.heading) row.height = itemHeight;
             top += row.height + gap;
         }
         for (const [index, node] of mounted) node.style.top = `${rows[index].top}px`;
@@ -205,11 +230,14 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
         const visibleFrom = top - contentTop;
         const visibleTo = bottom - contentTop;
         previousView = { from: visibleFrom, to: visibleTo, clipped };
-        // 保留已挂载的窗口，接近其边缘才批量移动；逐行滑动不再反复创建/销毁合成层。
-        if (visibleFrom >= windowFrom + viewport / 2 && visibleTo <= windowTo - viewport / 2) return;
+        // 手机惯性滑动时，把原有的四屏缓冲向前移一屏多，反向仍留相框。桌面和慢滑保持对称。
+        const direction = !clipped && displayAfter > performance.now() ? scrollDirection : 0;
         const overscan = viewport * 2;
-        const from = top - contentTop - overscan;
-        const to = bottom - contentTop + overscan;
+        if (visibleFrom >= windowFrom + (direction < 0 ? overscan : viewport / 2)
+            && visibleTo <= windowTo - (direction > 0 ? overscan : viewport / 2)) return;
+        const lead = direction * viewport * 1.25;
+        const from = visibleFrom - overscan + lead;
+        const to = visibleTo + overscan + lead;
         windowFrom = from;
         windowTo = to;
         const needed = new Set();
@@ -270,7 +298,8 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(scheduleUpdate) : null;
     observer?.observe(sleeve);
     document.fonts?.addEventListener('loadingdone', invalidateLayout);
-    document.fonts?.ready.then(invalidateLayout);
+    // 首次测量时字体已就绪，无需紧接着再排一次全部标题。迟到字形由 loadingdone 处理。
+    if (document.fonts?.status === 'loading') document.fonts.ready.then(invalidateLayout);
     update();
     return () => {
         disposed = true;

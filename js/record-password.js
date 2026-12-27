@@ -1,5 +1,5 @@
-import { showFeedback } from './feedback-dialog.js?v=2.1.158';
-import { authenticateWriter, changeWriterPassword, initializeWriterPassword, probeWriterService } from './writer-capability.js?v=2.1.158';
+import { showFeedback } from './feedback-dialog.js?v=2.1.159';
+import { authenticateWriter, changeWriterPassword, initializeWriterPassword, probeWriterService } from './writer-capability.js?v=2.1.159';
 
 const PASSWORD_LENGTH = 6;
 let passwordGateSequence = 0;
@@ -58,10 +58,6 @@ export function createPasswordGate(onVerified, options = {}) {
     const dialog = document.createElement('dialog');
     dialog.className = 'record-password entry-sheet';
     dialog.setAttribute('aria-labelledby', titleId);
-    dialog.innerHTML = passwordKeypadMarkup(titleId);
-    document.body.append(dialog);
-    dialog.querySelector(`#${titleId}`).textContent = copy.title;
-    dialog.querySelector('[data-password-note]').textContent = copy.description;
 
     let enteredPassword = '';
     let firstPassword = '';
@@ -230,7 +226,7 @@ export function createPasswordGate(onVerified, options = {}) {
         } else if (event.key === 'Backspace' || event.key === 'Delete') {
             event.preventDefault();
             deleteDigit();
-        } else if (event.key === 'Enter') {
+        } else if (event.key === 'Enter' && !event.target.closest('button')) {
             event.preventDefault();
             void verify();
         }
@@ -268,6 +264,11 @@ export function createPasswordGate(onVerified, options = {}) {
             }
         } finally {
             probing = false;
+        }
+        // 多个入口各自保留验证上下文，只有需要输入密码时才装入键盘。
+        if (!dialog.isConnected) {
+            dialog.innerHTML = passwordKeypadMarkup(titleId);
+            document.body.append(dialog);
         }
         pendingContext = context;
         firstPassword = '';
@@ -430,7 +431,7 @@ export function createPasswordChangeDialog(onChanged) {
         } else if (event.key === 'Backspace' || event.key === 'Delete') {
             event.preventDefault();
             deleteDigit();
-        } else if (event.key === 'Enter') {
+        } else if (event.key === 'Enter' && !event.target.closest('button')) {
             event.preventDefault();
             void submit();
         }

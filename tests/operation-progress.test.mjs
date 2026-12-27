@@ -601,6 +601,28 @@ test('预检失败、断网或取消不触发浏览器下载，也不报告完�
     assert.equal(listeners.size, 0);
 });
 
+test('慢速下载预检只在等待时提供取消，退出后不再触发下载或延迟提示', async t => {
+    const nodes = installEnvironment(t);
+    const listeners = installNetworkEvents();
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let complete;
+    globalThis.fetch = () => new Promise(resolve => { complete = resolve; });
+    const progress = createOperationProgress('导出记录');
+    const pending = downloadWithProgress('/backup', 'backup.zip', progress);
+    const message = nodes[0].querySelector('[data-progress-message]');
+    t.mock.timers.tick(400);
+    assert.ok(!message.textContent);
+    t.mock.timers.tick(300);
+    assert.match(message.textContent, /确认文件和下载权限/);
+    progress.cancel();
+    assert.deepEqual(await pending, { cancelled: true });
+    complete(new Response(null));
+    t.mock.timers.tick(7000);
+    assert.equal(message.textContent, '操作已取消。');
+    assert.equal(listeners.size, 0);
+    assert.equal(nodes.some(node => node.clicked), false);
+});
+
 test('备份预检允许较长准备，浏览器接管后释放网页监听及计时器', async t => {
     const nodes = installEnvironment(t);
     const listeners = installNetworkEvents();

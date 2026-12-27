@@ -138,11 +138,12 @@ function checkVisibleTasks(targets) {
 // 所有缩略图共用观察器；DOM 被替换时及时解除观察，旧列表不继续读取。
 export function observeMediaVisibility(target, task) {
     if (!visibilityObserver && typeof IntersectionObserver === 'function') {
+        // 倾斜的相纸可能在实际矩形仍贴边时就被报告为相交。再进入一小段时复查，已加载项已解除观察。
         visibilityObserver = new IntersectionObserver(entries => {
             for (const entry of entries) {
                 if (entry.isIntersecting && isMediaPreviewVisible(entry.target)) visibleTasks.get(entry.target)?.();
             }
-        }, { rootMargin: '0px', threshold: [0, 0.0001] });
+        }, { rootMargin: '0px', threshold: [0, 0.0001, 0.02] });
     }
     const stop = () => {
         if (visibleTasks.get(target) !== start) return;

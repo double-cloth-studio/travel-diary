@@ -1,5 +1,5 @@
-import { getMediaFileUrl } from './utils.js?v=2.1.158';
-import { createMediaFileLink } from './media-file-link.js?v=2.1.158';
+import { getMediaFileUrl } from './utils.js?v=2.1.159';
+import { createMediaFileLink } from './media-file-link.js?v=2.1.159';
 
 let feedbackDialog;
 let feedbackResolver;
@@ -41,7 +41,8 @@ function getFeedbackDialog() {
         const resolve = feedbackResolver;
         feedbackResolver = null;
         feedbackDialog.close();
-        if (feedbackTrigger?.isConnected) feedbackTrigger.focus();
+        if (feedbackTrigger?.isConnected) feedbackTrigger.focus({ preventScroll: true });
+        feedbackTrigger = null;
         resolve(confirmed);
     };
 

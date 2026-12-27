@@ -60,7 +60,7 @@ HTML 和数据路径相对项目根目录。`css/` 下图像与纹理引用使�
 
 ## 字体
 
-当前使用 LXGW WenKai Mono 常规 / Medium 和 Source Code Pro 常规 / Bold，扉页印章使用 Cormorant SC Bold。`assets/fonts/` 保留 TTF 源文件与许可证，生成的完整 WOFF2、两种字重的 `*-core.woff2`、`diary-kai-core.css` 和校验元数据统一保存在 `.cache/fonts/`，由 Git 忽略且不进入备份。
+当前使用 LXGW WenKai Mono 常规 / Medium 和 Source Code Pro 常规 / Bold，封面英文副题与扉页印章共用 Cormorant SC Bold。`assets/fonts/` 保留 TTF 源文件与许可证，生成的完整 WOFF2、两种字重的 `*-core.woff2`、`diary-kai-core.css` 和校验元数据统一保存在 `.cache/fonts/`，由 Git 忽略且不进入备份。
 
 印章字体来自 Google Fonts 的 Cormorant SC，采用 SIL Open Font License 1.1，许可保存为 `assets/fonts/CormorantSC-OFL.txt`。
 
@@ -70,7 +70,7 @@ HTML 和数据路径相对项目根目录。`css/` 下图像与纹理引用使�
 
 字体工具通过 Node.js 内置 API 加载 `assets/wasm/` 的 HarfBuzz 与 WOFF2 WASM，无需安装 npm 依赖、外部命令或联网。字体 CSS 优先声明完整字库，再按实际 cmap 声明轻量字集的 `unicode-range`，轻量字体 URL 带内容哈希。新增文字刷新轻量字集，轻量字集以外的字符按需请求完整字库。拼音字典、全国地点目录、缓存、回收站、日志及测试输出不纳入首屏文字收集。
 
-页面启动时并行请求本地字体样式和旅行索引。所有字重使用 `font-display: swap`，等待时可用系统字体阅读。字体样式到达后，翻页准备会继续等待当前字形，与首屏图片共用两秒上限。
+页面以 `modulepreload` 预加载入口模块 `js/app.js`，启动时并行请求本地字体样式和旅行索引。打开封面链接时可以先显示封板，纸面在进入相应章节时再加载。编辑器模块在首次使用时动态导入，更新资源版本时也要同步这个地址。所有字重使用 `font-display: swap`，等待时可用系统字体阅读。字体样式到达后，翻页准备会继续等待当前字形，与首屏图片共用两秒上限。
 
 缺失字体先由服务自动生成。轻量字集生成失败时 CSS 仍声明完整字体，字体请求生成失败后浏览器继续尝试完整 WOFF2、同字重 TTF 源文件，最终使用系统字体。字体 CSS 无法落盘时仍可返回本次生成的样式。源字体本身没有的字符由字体栈继续回退。
 

@@ -105,6 +105,37 @@ test('老站超限预选保留已选和筛选外的记录，减少至上限后�
     assert.match(count.textContent, /已选 0 篇/);
 });
 
+test('备份搜索等待输入法确认，同结果与勾选变更保留列表和可用操作焦点', async t => {
+    const records = [0, 1].map(index => ({ desc_md: `data/travel-diary/2026/${index}.md` }));
+    const { transfer, dialog } = transferFixture(t, records);
+    await transfer.chooseExport([]);
+    const input = dialog.querySelector('input[type="search"]');
+    const list = dialog.querySelector('[data-record-transfer-list]');
+    const all = dialog.querySelector('[data-record-transfer-all]');
+    const clear = dialog.querySelector('[data-record-transfer-clear]');
+    input.type = 'search';
+    input.value = '/0';
+    const initial = list.innerHTML;
+    dialog.events.input({ target: input, isComposing: true });
+    assert.equal(list.innerHTML, initial);
+    dialog.events.compositionend({ target: input });
+    assert.notEqual(list.innerHTML, initial);
+    const check = { value: records[0].desc_md, checked: false };
+    dialog.querySelectorAll = selector => selector === 'input[type="checkbox"]' ? [check] : [];
+    list.innerHTML = '保留已展开的内容';
+    input.value = '/0.md';
+    dialog.events.input({ target: input });
+    all.focus = clear.focus = function () { document.activeElement = this; };
+    all.focus();
+    dialog.click('[data-record-transfer-all]');
+    assert.equal(check.checked, true);
+    assert.equal(document.activeElement, clear);
+    dialog.click('[data-record-transfer-clear]');
+    assert.equal(check.checked, false);
+    assert.equal(document.activeElement, all);
+    assert.equal(list.innerHTML, '保留已展开的内容');
+});
+
 test('批量删除按勾选顺序发送原始记录快照，排除页面标题等展示字段', async t => {
     const records = ['a', 'b', 'c'].map(name => ({ desc_md: `data/travel-diary/2026/${name}.md` }));
     const { transfer, dialog, dialogs, requests } = transferFixture(t, records);

@@ -39,6 +39,35 @@ test('可编辑预览序列化标题、段落、行内格式及列表，文字�
     assert.match(html, /和 \*\*字面星号\*\*/);
 });
 
+test('正文与预览区分序号、无序列表和分隔线，代码块保留缩进、空行与字面标记', () => {
+    const code = '  <script>示例</script>\n\n\n    [链接](file:demo)\n# 标题\n---';
+    const nodes = [
+        element('H1', [text('海岸')]),
+        element('OL', [element('LI', [text('甲')], { value: '3' }), element('LI', [text('乙')], { value: '7' })]),
+        element('UL', [element('LI', [text('丙')])]),
+        element('HR', []),
+        element('PRE', [element('CODE', [text(code)])], { 'data-fence': '~~~js' }),
+        element('P', [text('末段')])
+    ];
+    const markdown = previewToMarkdown({ childNodes: nodes });
+    assert.ok(markdown.includes('3. 甲\n7. 乙'));
+    assert.ok(markdown.includes('~~~js\n' + code + '\n~~~'));
+    const html = previewHtml(markdown, '海岸');
+    assert.match(html, /<ol><li value="3">甲<\/li><li value="7">乙<\/li><\/ol><ul><li>丙<\/li><\/ul><hr>/);
+    assert.match(html, /<pre contenteditable="false"[^>]+data-fence="~~~js"><code>  &lt;script&gt;示例&lt;\/script&gt;\n\n\n    \[链接\]/);
+    assert.match(html, /# 标题\n---<\/code><\/pre><p>末段<\/p>$/);
+    assert.doesNotMatch(html, /<script>|<a /);
+});
+
+test('未闭合围栏显示原文，预览反写不会自动结束代码块或引入标签', () => {
+    const original = '```\n    <span>**原样**</span>\n\n\n尾行';
+    const html = previewHtml(original, '未完稿');
+    assert.match(html, /data-fence=""><code>```\n    &lt;span&gt;/);
+    assert.doesNotMatch(html, /<strong>|<span>/);
+    const source = previewToMarkdown({ childNodes: [element('PRE', [text(original)], { 'data-fence': '' })] });
+    assert.equal(source, original);
+});
+
 test('整段引用保留行内标记和换行，正文中的比较符不会被误判', () => {
     const quote = element('BLOCKQUOTE', [text('湖边'), element('BR', []), element('EM', [text('一阵风')])]);
     const source = previewToMarkdown({ childNodes: [quote, element('P', [text('2 > 1')])] });

@@ -1,31 +1,30 @@
-import { buildMediaGallery, getRecordMedia } from './media-gallery.js?v=2.1.158';
-import { createRecycleManager } from './recycle-manager.js?v=2.1.158';
-import { loadTravelData, loadTravelRecords } from './data.js?v=2.1.158';
-import { createRecordEditor } from './record-editor.js?v=2.1.158';
-import { createPasswordChangeDialog, createPasswordGate } from './record-password.js?v=2.1.158';
-import { createDataTransfer } from './data-transfer.js?v=2.1.158';
-import { createMediaManager } from './media-manager.js?v=2.1.158';
-import { detectWriterCapability } from './writer-capability.js?v=2.1.158';
-import { createRecordDeleteDialog } from './record-delete-dialog.js?v=2.1.158';
-import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=2.1.158';
-import { prepareProfilePicture, uploadProfilePicture } from './profile-picture.js?v=2.1.158';
-import { DEFAULT_OWNER_NAME, loadOwnerName, saveOwnerName } from './profile-owner.js?v=2.1.158';
-import { createOwnerNameDialog } from './profile-owner-dialog.js?v=2.1.158';
-import { createOperationProgress, downloadWithProgress, saveBlobDownload } from './operation-progress.js?v=2.1.158';
-import { buildLedgerIndex, compareLedgerRecords, legacyRecordIds, resolveLedgerLocations, resolvePlace } from './ledger-index.mjs?v=2.1.158';
-import { buildRecordSetSnapshot, deriveOverviewAnalytics } from './analytics.mjs?v=2.1.158';
-import { buildFallbackTitle, escapeHtml } from './utils.js?v=2.1.158';
-import { createMediaPreview, getMediaPreviewUrl, loadMediaPreview, releaseMediaPreview, saveMediaPreview, clearMediaPreviewCache, observeMediaVisibility, isMediaPreviewVisible, prefetchMediaPreview } from './media-preview.mjs?v=2.1.158';
-import { loadOriginalImage, releaseOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=2.1.158';
-import { createMobilePageCurlFrames, createPageCurlFrames, getCurlDimensions, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.1.158';
-import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=2.1.158';
-import { enhanceCustomSelects } from './custom-select.js?v=2.1.158';
-import { buildItineraryGroups, countDistinctVisits, getVisitKey } from './visits.mjs?v=2.1.158';
+import { buildMediaGallery, getRecordMedia } from './media-gallery.js?v=2.1.159';
+import { createRecycleManager } from './recycle-manager.js?v=2.1.159';
+import { loadTravelData, loadTravelRecords } from './data.js?v=2.1.159';
+import { createPasswordChangeDialog, createPasswordGate } from './record-password.js?v=2.1.159';
+import { createDataTransfer } from './data-transfer.js?v=2.1.159';
+import { createMediaManager } from './media-manager.js?v=2.1.159';
+import { detectWriterCapability } from './writer-capability.js?v=2.1.159';
+import { createRecordDeleteDialog } from './record-delete-dialog.js?v=2.1.159';
+import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=2.1.159';
+import { prepareProfilePicture, uploadProfilePicture } from './profile-picture.js?v=2.1.159';
+import { DEFAULT_OWNER_NAME, loadOwnerName, saveOwnerName } from './profile-owner.js?v=2.1.159';
+import { createOwnerNameDialog } from './profile-owner-dialog.js?v=2.1.159';
+import { createOperationProgress, downloadWithProgress, saveBlobDownload } from './operation-progress.js?v=2.1.159';
+import { buildLedgerIndex, compareLedgerRecords, legacyRecordIds, resolveLedgerLocations, resolvePlace } from './ledger-index.mjs?v=2.1.159';
+import { buildRecordSetSnapshot, deriveOverviewAnalytics } from './analytics.mjs?v=2.1.159';
+import { buildFallbackTitle, escapeHtml } from './utils.js?v=2.1.159';
+import { createMediaPreview, getMediaPreviewUrl, loadMediaPreview, releaseMediaPreview, saveMediaPreview, clearMediaPreviewCache, observeMediaVisibility, isMediaPreviewVisible, prefetchMediaPreview } from './media-preview.mjs?v=2.1.159';
+import { loadOriginalImage, releaseOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=2.1.159';
+import { createMobilePageCurlFrames, createPageCurlFrames, getCurlDimensions, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.1.159';
+import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=2.1.159';
+import { enhanceCustomSelects } from './custom-select.js?v=2.1.159';
+import { buildItineraryGroups, countDistinctVisits, getVisitKey } from './visits.mjs?v=2.1.159';
 import {
     formatLocationText,
     getAdminAreaFilterLabel,
     isDomesticLocation
-} from './location.mjs?v=2.1.158';
+} from './location.mjs?v=2.1.159';
 import {
     constrainPhotoViewerTranslate,
     getInitialPhotoScale as calculateInitialPhotoScale,
@@ -34,7 +33,7 @@ import {
     getPhotoViewerBounds as calculatePhotoViewerBounds,
     getPhotoViewerRenderMetrics,
     getPhotoViewerZoomTranslate
-} from './photo-viewer-transform.mjs?v=2.1.158';
+} from './photo-viewer-transform.mjs?v=2.1.159';
 
 const DEFAULT_LEDGER_SORT = 'desc';
 const LEDGER_VIEW_STORAGE_KEY = 'travel-diary-ledger-view';
@@ -61,6 +60,7 @@ const MOBILE_BOOK_COVER_CLOSE_MS = 920;
 const MOBILE_BOOK_COVER_PAINT_WAIT_MS = 240;
 const SEARCH_UPDATE_DELAY_MS = 180;
 const LEDGER_BLOCK_SIZE = 64;
+const ledgerRowsByList = new WeakMap();
 const ENTRY_PHOTO_PREVIEW_ROWS = 3;
 const MOBILE_CONTEXT_PANEL_QUERY = '(max-width: 760px)';
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
@@ -89,6 +89,7 @@ let pendingFontStyles = null;
 let activeRoute = null;
 let lastLedgerView = 'notes';
 let cancelTouchPress = null;
+let mousePressPoint = null;
 let pageTurnTimer = null;
 let pageTurnCleanup = null;
 let pageTurnInterrupt = null;
@@ -96,7 +97,13 @@ let pendingPageTurn = null;
 let lastReadingHash = '#ledger';
 let renderedPageHash = '';
 let lastReadingScrollPosition = null;
+let readingAnchor = null;
+let readingResizeFrame = 0;
+let indexPosition = null;
+let albumPosition = null;
+let pendingPageFocus = null;
 let closedBookReadingContext = null;
+let pendingEntryRetry = null;
 let searchRouteTimer = null;
 let isSearchComposing = false;
 let isMobileContextPanelOpen = false;
@@ -189,45 +196,72 @@ function loadJournalFonts(href) {
 }
 
 async function initApp() {
-    loadJournalFonts(new URL('../.cache/fonts/diary-kai-core.css?v=2.1.158', import.meta.url));
+    loadJournalFonts(new URL('../.cache/fonts/diary-kai-core.css?v=2.1.159', import.meta.url));
     cacheRefs();
     bindGlobalEvents();
     syncProfilePictureImages(refs.spine);
     const recordDeleteDialog = createRecordDeleteDialog();
-    const handleRecordSaved = async (savedRecord, context = {}) => {
-        if (!await refreshTravelModel(getRefreshKey())) return;
-        if (context.mode === 'edit') {
-            const updatedRecord = travelModel.records.find(record => record.desc_md === savedRecord.desc_md);
-            window.location.hash = updatedRecord
-                ? serializeRoute({ name: 'entry', params: { id: updatedRecord.id } })
-                : (lastReadingHash || '#ledger');
-        } else {
-            window.location.hash = '#ledger';
-        }
-        syncRouteFromHash({ initial: true });
-    };
     const getRecords = () => travelModel?.records || [];
-    const openCreateEditor = createRecordEditor(handleRecordSaved, getRecords);
-    const openUpdateEditor = createRecordEditor(handleRecordSaved, getRecords);
-    const requestCreateAuthorization = createPasswordGate(
-        capability => openCreateEditor(null, capability, true),
-        {
-            title: '新增记录验证',
-            description: '输入 6 位数字密码后继续。',
-            verifying: '正在验证并打开编辑器…',
-            actionError: '无法打开编辑器，请重试。',
-            beforePrompt: () => openCreateEditor.beforePrompt(),
+    // 阅读无需下载 Markdown 工具、草稿解析器和拼音字典。首次写作才建立两份独立草稿。
+    let loadingEditor = false;
+    async function prepareEditor(record) {
+        if (loadingEditor) return;
+        loadingEditor = true;
+        const route = activeRoute;
+        const trigger = document.activeElement;
+        trigger?.setAttribute('aria-busy', 'true');
+        refs.status.textContent = '正在打开日记编辑器…';
+        try {
+            const editor = await import('./record-editor.js?v=2.1.159');
+            initializeEditors(editor);
+        } catch (error) {
+            throw new Error('日记编辑器加载失败，请检查网络后重试。', { cause: error });
+        } finally {
+            loadingEditor = false;
+            trigger?.removeAttribute('aria-busy');
+            refs.status.textContent = '';
         }
-    );
-    openRecordEditor = requestCreateAuthorization;
-    const requestEditAuthorization = createPasswordGate((capability, record) => openUpdateEditor(record, capability, true), {
-        title: '修改记录验证',
-        description: '输入 6 位数字密码后修改这条旅行记录。',
-        verifying: '正在验证并打开编辑器…',
-        actionError: '无法打开修改窗口，请重试。',
-        beforePrompt: record => openUpdateEditor.beforePrompt(record),
-    });
-    openEditRecord = requestEditAuthorization;
+        if (route !== activeRoute) return;
+        return record ? openEditRecord(record) : openRecordEditor();
+    }
+    openRecordEditor = openEditRecord = prepareEditor;
+
+    function initializeEditors({ createRecordEditor }) {
+        const handleRecordSaved = async (savedRecord, context = {}) => {
+            if (!await refreshTravelModel(getRefreshKey())) return;
+            if (context.mode === 'edit') {
+                const updatedRecord = travelModel.records.find(record => record.desc_md === savedRecord.desc_md);
+                window.location.hash = updatedRecord
+                    ? serializeRoute({ name: 'entry', params: { id: updatedRecord.id } })
+                    : (lastReadingHash || '#ledger');
+            } else {
+                window.location.hash = '#ledger';
+            }
+            syncRouteFromHash({ initial: true });
+        };
+        const openCreateEditor = createRecordEditor(handleRecordSaved, getRecords);
+        const openUpdateEditor = createRecordEditor(handleRecordSaved, getRecords);
+        const requestCreateAuthorization = createPasswordGate(
+            capability => openCreateEditor(null, capability, true),
+            {
+                title: '新增记录验证',
+                description: '输入 6 位数字密码后继续。',
+                verifying: '正在验证并打开编辑器…',
+                actionError: '无法打开编辑器，请重试。',
+                beforePrompt: () => openCreateEditor.beforePrompt(),
+            }
+        );
+        openRecordEditor = requestCreateAuthorization;
+        const requestEditAuthorization = createPasswordGate((capability, record) => openUpdateEditor(record, capability, true), {
+            title: '修改记录验证',
+            description: '输入 6 位数字密码后修改这条旅行记录。',
+            verifying: '正在验证并打开编辑器…',
+            actionError: '无法打开修改窗口，请重试。',
+            beforePrompt: record => openUpdateEditor.beforePrompt(record),
+        });
+        openEditRecord = requestEditAuthorization;
+    }
+
     const requestDeleteAuthorization = createPasswordGate(async (capability, record) => {
         try {
             if (!record) throw new Error('要删除的旅行记录已失效，请重新打开后再试。');
@@ -356,7 +390,8 @@ async function initApp() {
         verifying: '正在验证当前密码…',
         actionError: '无法开始修改密码，请重试。',
     });
-    renderLoading();
+    const onCover = parseRoute().name === 'cover';
+    renderLoading(onCover);
 
     try {
         const [ownerName, hydratedRecords] = await Promise.all([
@@ -365,7 +400,10 @@ async function initApp() {
         ]);
         profileOwnerName = ownerName;
         travelModel = deriveTravelModel(hydratedRecords);
-        syncRouteFromHash({ initial: true });
+        refs.status.textContent = '';
+        refs.closedBookCover.removeAttribute('aria-busy');
+        // 资料加载期间已按封面时，沿用正常开书路径，并以最新的地址为准。
+        syncRouteFromHash({ initial: !onCover || !activeRoute });
     } catch (error) {
         renderFatalError(error);
     }
@@ -373,6 +411,7 @@ async function initApp() {
 
 function cacheRefs() {
     refs.shell = document.getElementById('appShell');
+    refs.status = document.getElementById('journalStatus');
     refs.spine = document.querySelector('.journal-spine');
     refs.stage = document.getElementById('journalStage');
     refs.spread = document.getElementById('pageSpread');
@@ -462,6 +501,8 @@ async function handleProfilePictureSelection(input) {
         });
         return;
     }
+    const trigger = document.activeElement;
+    let failure;
     const profilePictureButtons = [...document.querySelectorAll('[data-action="upload-profile-picture"]')];
     profilePictureButtons.forEach((button) => {
         button.setAttribute('aria-busy', 'true');
@@ -484,20 +525,30 @@ async function handleProfilePictureSelection(input) {
         try { await saveMediaPreview('data/profile/profile-picture.png', await createMediaPreview(file, 'image')); }
         catch { /* 头像已保存，缓存失败可用批量命令补齐。 */ }
         refreshProfilePicture();
-        progress.complete('新头像已保存。');
-        void showFeedback('新头像已保存。', { label: '个人头像', title: '头像更新成功' });
     } catch (error) {
-        progress.fail(error);
-        if (progress.signal.aborted) return;
-        void showFeedback(error?.message || '头像处理失败，请换一张图片后重试。', {
-            label: '个人头像',
-            title: '无法使用这张图片'
-        });
+        failure = error;
     } finally {
+        // 更新结果由对话框播报，避免同一消息同时出现在进度浮层和对话框中。
+        if (progress.signal.aborted) progress.fail(failure);
+        else progress.remove();
         profilePictureButtons.forEach((button) => {
             button.removeAttribute('aria-busy');
             button.disabled = false;
         });
+    }
+    if (document.activeElement === document.body) {
+        const button = profilePictureButtons.includes(trigger) ? trigger
+            : profilePictureButtons.find(item => item.getClientRects().length && !item.closest('[inert]'));
+        button?.focus({ preventScroll: true });
+    }
+    if (progress.signal.aborted) return;
+    if (failure) {
+        void showFeedback(failure.message || '头像处理失败，请换一张图片后重试。', {
+            label: '个人头像',
+            title: '无法使用这张图片'
+        });
+    } else {
+        void showFeedback('新头像已保存。', { label: '个人头像', title: '头像更新成功' });
     }
 }
 
@@ -509,7 +560,11 @@ function bindGlobalEvents() {
     document.addEventListener('change', handleDocumentChange);
     document.addEventListener('compositionstart', handleSearchCompositionStart);
     document.addEventListener('compositionend', handleSearchCompositionEnd);
-    document.addEventListener('pointerdown', beginTouchPress, { capture: true, passive: true });
+    document.addEventListener('pointerdown', event => {
+        // 点击已有选区时，部分浏览器在 click 后才清除它。仅记录坐标以区分单击和本次拖选。
+        mousePressPoint = event.pointerType === 'mouse' ? { x: event.clientX, y: event.clientY } : null;
+        beginTouchPress(event);
+    }, { capture: true, passive: true });
     document.addEventListener('pointerdown', handlePhotoPointerDown);
     document.addEventListener('pointermove', handlePhotoPointerMove);
     document.addEventListener('pointerup', handlePhotoPointerEnd);
@@ -519,6 +574,9 @@ function bindGlobalEvents() {
     document.addEventListener('fullscreenchange', handlePhotoViewerFullscreenChange);
     window.addEventListener('hashchange', () => syncRouteFromHash());
     window.addEventListener('resize', handleViewportResize);
+    document.addEventListener('onscrollend' in document ? 'scrollend' : 'scroll', rememberReadingAnchor, { capture: true, passive: true });
+    window.visualViewport?.addEventListener('resize', scheduleSheetViewport);
+    window.visualViewport?.addEventListener('scroll', scheduleSheetViewport, { passive: true });
     window.matchMedia(REDUCED_MOTION_QUERY).addEventListener('change', event => {
         if (event.matches) finishReadingMotion();
     });
@@ -691,22 +749,22 @@ function serializeRoute(route) {
                 params.set('view', ledgerParams.view);
                 if (ledgerParams.sort !== DEFAULT_LEDGER_SORT) params.set('sort', ledgerParams.sort);
             }
-            return `#ledger${params.toString() ? `?${params}` : ''}`;
+            break;
         case 'archive':
             if (route.params.q) params.set('q', route.params.q);
-            return `#archive${params.toString() ? `?${params}` : ''}`;
+            break;
         case 'place':
             if (route.params.country) params.set('country', route.params.country);
             if (route.params.area) params.set('area', route.params.area);
             if (route.params.locality) params.set('locality', route.params.locality);
-            return `#place${params.toString() ? `?${params}` : ''}`;
+            break;
         case 'trip':
             if (route.params.id) params.set('id', route.params.id);
-            return `#trip${params.toString() ? `?${params}` : ''}`;
+            break;
         case 'entry':
             if (route.params.id) params.set('id', route.params.id);
             if (['recycle', 'media', 'delete', 'export'].includes(route.params.from)) params.set('from', route.params.from);
-            return `#entry${params.toString() ? `?${params}` : ''}`;
+            break;
         case 'photos':
             if (route.params.id) params.set('id', route.params.id);
             else if (route.params.trip) params.set('trip', route.params.trip);
@@ -720,6 +778,9 @@ function serializeRoute(route) {
         default:
             return '#cover';
     }
+    // 一张日记卡片会生成多种链接，集中编码一次，尤其避免重复处理较长的地点参数。
+    const query = params.toString();
+    return query ? `#${route.name}?${query}` : `#${route.name}`;
 }
 
 function appendLedgerFilterParams(params, key, values) {
@@ -756,6 +817,8 @@ function syncRouteFromHash(options = {}) {
 function navigateTo(route, options = {}) {
     clearSearchRouteTimer();
     const nextHash = typeof route === 'string' ? route : serializeRoute(route);
+    // 章节链接可能省略目录视图。只合并过渡中的同一目标，保留筛选更新和历史导航。
+    if (pageTurnCleanup && options.animate !== false && serializeRoute(parseRoute(nextHash)) === window.location.hash) return;
 
     if (options.replace) {
         history.replaceState(null, document.title, nextHash);
@@ -768,22 +831,40 @@ function navigateTo(route, options = {}) {
 
 function renderRoute(route, options = {}) {
     cancelTouchPress?.();
+    pendingEntryRetry?.abort();
+    pendingEntryRetry = null;
     if (photoViewerState) closePhotoViewerDialog();
     const previousRoute = activeRoute;
+    const targetHash = serializeRoute(route);
+    // 落稳前又选回正在显示的页面时，撤回候选页即可，避免把同一张纸再翻一次。
+    if (pendingPageTurn && options.animate !== false && targetHash === renderedPageHash) {
+        pendingPageTurn = null;
+        activeRoute = route;
+        if (pendingPageFocus) pendingPageFocus.route = route;
+        return;
+    }
+    const fromIndex = ['ledger', 'archive'].includes(previousRoute?.name);
+    const fromDetail = ['trip', 'place'].includes(previousRoute?.name);
+    const toDetail = ['trip', 'place'].includes(route.name);
+    if (fromIndex && toDetail) {
+        indexPosition = captureReadingPosition();
+    } else if (toDetail && !fromDetail && previousRoute?.name !== 'cover'
+        && targetHash !== lastReadingHash && targetHash !== albumPosition?.hash) {
+        indexPosition = null;
+    }
+    if (route.name === 'photos' && previousRoute && previousRoute.name !== 'cover' && previousRoute.name !== 'photos') {
+        albumPosition = captureReadingPosition();
+    }
+    const returnPosition = fromDetail && targetHash === indexPosition?.hash ? indexPosition
+        : previousRoute?.name === 'photos' && targetHash === albumPosition?.hash ? albumPosition : null;
     const shouldRestoreReadingScroll = isReturningToReadingBackground(previousRoute, route);
     if (route.name === 'cover' && previousRoute?.name !== 'cover'
         && renderedPageHash && renderedPageHash !== '#cover') {
         // 合书位置独立于详情页的返回目录，避免覆盖原有阅读上下文。
-        closedBookReadingContext = {
-            hash: renderedPageHash,
-            left: refs.leftPage?.scrollTop || 0,
-            right: refs.rightPage?.scrollTop || 0,
-            ledger: captureLedgerLayout(),
-            windowY: isMobileContextPageScrollLocked ? mobileContextScrollY : (window.scrollY || 0)
-        };
+        closedBookReadingContext = captureReadingPosition();
     }
     const reopeningPosition = previousRoute?.name === 'cover'
-        && serializeRoute(route) === closedBookReadingContext?.hash
+        && targetHash === closedBookReadingContext?.hash
         ? closedBookReadingContext : null;
     activeRoute = route;
     if (route.name === 'ledger') rememberLedgerView(route.params.view);
@@ -792,7 +873,7 @@ function renderRoute(route, options = {}) {
     if (route.name === 'preface' && previousRoute?.name === 'preface'
         && renderedPageHash === serializeRoute(previousRoute)
         && previousRoute.params.panel !== route.params.panel) {
-        renderedPageHash = serializeRoute(route);
+        renderedPageHash = targetHash;
         restoreFocus(options);
         return;
     }
@@ -805,9 +886,15 @@ function renderRoute(route, options = {}) {
     }
     const isSameChapter = previousRoute?.name === route.name
         && ['cover', 'preface', 'ledger', 'archive'].includes(route.name);
+    const crossesCover = previousRoute && (previousRoute.name === 'cover' || route.name === 'cover')
+        && previousRoute.name !== route.name;
     const render = () => {
+        // 写入新纸面后再滚动会立即触发布局。夹层锁定时，解锁仍可能带回旧位置。
+        const resetMobileScroll = !isSameChapter && !options.initial && isMobileLayout()
+            && (isMobileContextPageScrollLocked || window.scrollY !== 0);
         refs.shell.dataset.route = route.name;
         document.body.dataset.route = route.name;
+        readingAnchor = null;
         updateChapterTabs(route.name);
         switch (route.name) {
             case 'cover':
@@ -820,7 +907,7 @@ function renderRoute(route, options = {}) {
                 renderLedger(route.params, options);
                 break;
             case 'archive':
-                renderArchive(route.params);
+                renderArchive(route.params, options);
                 break;
             case 'place':
                 renderPlace(route.params);
@@ -837,19 +924,21 @@ function renderRoute(route, options = {}) {
             default:
                 renderCover();
         }
-        renderedPageHash = serializeRoute(route);
+        renderedPageHash = targetHash;
         if (shouldRestoreReadingScroll) {
             restoreReadingScrollPosition();
-        } else if (reopeningPosition) {
-            restoreReadingScrollPosition(reopeningPosition);
-        } else if (!isSameChapter && !options.initial && isMobileLayout()) {
+        } else if (reopeningPosition || returnPosition) {
+            restoreReadingScrollPosition(reopeningPosition || returnPosition);
+        } else if (resetMobileScroll) {
             window.scrollTo({ top: 0, behavior: 'instant' });
+        }
+        if (!isSameChapter && !options.initial && !options.focusId && !route.params?.panel && !crossesCover) {
+            const position = shouldRestoreReadingScroll ? lastReadingScrollPosition : returnPosition;
+            pendingPageFocus = { route, anchor: position?.anchor };
         }
         restoreFocus(options);
     };
     const shouldAnimate = options.animate !== false && !options.initial && !isSameChapter;
-    const crossesCover = previousRoute && (previousRoute.name === 'cover' || route.name === 'cover')
-        && previousRoute.name !== route.name;
     if (crossesCover && shouldAnimate) {
         renderWithBookCover(render, route.name === 'cover' ? 'closing' : 'opening');
         return;
@@ -946,6 +1035,7 @@ function renderPreface() {
         <article class="preface-profile-page" aria-labelledby="prefaceTitle">
             <header class="preface-heading">
                 <h1 id="prefaceTitle">扉页</h1>
+                ${renderMobileContextToggle('打开日记工具箱')}
                 <p>Travel far enough, you meet yourself.</p>
             </header>
 
@@ -1005,8 +1095,6 @@ function renderPreface() {
                     <div><dt>${travelModel.stats.videos}</dt><dd>个视频</dd></div>
                 </dl>
             </section>
-
-            ${renderMobileContextToggle('打开日记工具箱', '整理日记、备份与个人设置')}
         </article>
     `, `
         ${renderContextPanelHeading('扉页', '日记工具箱')}
@@ -1024,7 +1112,10 @@ function renderPreface() {
                     <span class="preface-profile-label" id="prefaceProfileLabel">扉页资料</span>
                     <button class="preface-tool-command" type="button" data-action="upload-profile-picture">更改头像</button>
                     <button class="preface-tool-command" type="button" data-action="edit-owner-name">修改署名</button>
-                    <button class="preface-button preface-button-danger preface-utility-end" type="button" data-action="delete-records">批量删除日记</button>
+                    <span class="preface-utility-end">
+                        <span id="prefaceDeleteHint">所选日记将移入回收站</span>
+                        <button class="preface-button preface-button-danger" type="button" aria-describedby="prefaceDeleteHint" data-action="delete-records">批量删除日记</button>
+                    </span>
                 </div>
             </div>
         </details>
@@ -1085,7 +1176,10 @@ function renderPreface() {
                             </svg>
                         </button>
                     </div>
-                    <button class="preface-button preface-button-danger preface-utility-end" type="button" data-action="clear-all-data">清空全部数据</button>
+                    <span class="preface-utility-end">
+                        <span id="prefaceResetHint">日记与个人资料将移入回收站，保留访问密码</span>
+                        <button class="preface-button preface-button-danger" type="button" aria-describedby="prefaceResetHint" data-action="clear-all-data">清空全部数据</button>
+                    </span>
                 </div>
             </div>
         </details>
@@ -1112,7 +1206,8 @@ function restoreYearBookmarks(scope, yearBookmarksScrollLeft) {
 
 function renderLedger(params = {}, options = {}) {
     const ledgerParams = normalizeLedgerParams(params);
-    const previousView = refs.leftPage?.querySelector('.ledger-view-switch')?.dataset.view;
+    const viewSwitch = refs.leftPage?.querySelector('.ledger-view-switch');
+    const previousView = viewSwitch?.dataset.view;
     const yearBookmarksScrollLeft = getYearBookmarksScrollLeft();
     const filtered = getLedgerRecords(ledgerParams);
     const trips = ledgerParams.view === 'trips' ? getLedgerTrips(filtered) : [];
@@ -1121,42 +1216,66 @@ function renderLedger(params = {}, options = {}) {
         : createLedgerResultLabel(filtered.length, ledgerParams);
     const snapshot = buildRecordSetSnapshot(ledgerParams.view === 'trips' ? trips.flatMap(trip => trip.tripRecords) : filtered);
 
-    setPages(`
-        <div class="ledger-page">
-            <header class="page-head ledger-page-head">
-                <p class="journal-label">日记目录</p>
-                <h1>出发，到新的爱与喧闹中去！</h1>
-            </header>
-            <section class="ledger-catalog-tools" aria-label="查找与浏览日记">
-                ${renderLedgerControls(ledgerParams, 'ledgerSearch')}
-                <div class="ledger-view-switch" data-view="${ledgerParams.view}" role="group" aria-label="目录查看方式">
-                    <span class="ledger-view-thumb" aria-hidden="true"></span>
-                    ${[['notes', '按笔记'], ['trips', '按行程']].map(([view, label]) => `<button class="ledger-view-option" id="ledger-view-${view}" type="button" data-ledger-view="${view}" aria-pressed="${ledgerParams.view === view}">${label}</button>`).join('')}
-                </div>
-                <div class="ledger-browse-row">
-                    <nav class="ledger-year-nav" aria-label="按年份浏览日记">
-                        <span class="ledger-year-label">按年份</span>
-                        <div class="year-bookmarks">
-                            <div class="year-bookmark-buttons">
-                                ${yearToggleButton('全部', 'all', ledgerParams.year)}
-                                ${[...travelModel.years].sort((a, b) => a.localeCompare(b)).map(year => yearToggleButton(year, year, ledgerParams.year)).join('')}
+    const renderList = () => filtered.length
+        ? (ledgerParams.view === 'trips' ? renderLedgerGroups(trips, ledgerParams, renderLedgerTripEntry, '次') : renderLedgerGroups(filtered, ledgerParams))
+        : (travelModel.records.length ? renderNoResultsState('ledger') : renderEmptyArchiveState());
+    const list = options.updateLedgerList && refs.leftPage?.querySelector('#ledgerList');
+    const previous = list && ledgerRowsByList.get(list);
+    if (previous && viewSwitch) {
+        // 排序还会改变分组标题。其余条件若命中相同的有序记录，保留原有链接和浏览器已量过的行高。
+        if (previousView !== ledgerParams.view || previous.sort !== ledgerParams.sort
+            || previous.rows.length !== filtered.length || filtered.some((record, index) => record !== previous.rows[index])) {
+            list.innerHTML = renderList();
+        }
+        viewSwitch.dataset.view = ledgerParams.view;
+        viewSwitch.querySelectorAll('[data-ledger-view]').forEach(button => {
+            button.setAttribute('aria-pressed', String(button.dataset.ledgerView === ledgerParams.view));
+        });
+        syncLedgerFilterState(ledgerParams);
+        const search = refs.leftPage.querySelector('#ledgerSearch');
+        if (search !== document.activeElement && search.value.trim() !== ledgerParams.q) search.value = ledgerParams.q;
+        refs.leftPage.querySelector('.search-clear').hidden = !search.value;
+        refs.rightPage.querySelector('.index-dashboard').outerHTML = renderLedgerSnapshot(snapshot, resultLabel).trim();
+        refs.rightPage.querySelector('.index-reset').disabled = !hasActiveLedgerFilter(ledgerParams) && ledgerParams.sort === DEFAULT_LEDGER_SORT;
+    } else {
+        setPages(`
+            <div class="ledger-page">
+                <header class="page-head ledger-page-head">
+                    <h1>日记目录</h1>
+                    <p>出发，到新的爱与喧闹中去！</p>
+                </header>
+                <section class="ledger-catalog-tools" aria-label="查找与浏览日记">
+                    ${renderLedgerControls(ledgerParams, 'ledgerSearch')}
+                    <div class="ledger-view-switch" data-view="${ledgerParams.view}" role="group" aria-label="目录查看方式">
+                        <span class="ledger-view-thumb" aria-hidden="true"></span>
+                        ${[['notes', '按笔记'], ['trips', '按行程']].map(([view, label]) => `<button class="ledger-view-option" id="ledger-view-${view}" type="button" data-ledger-view="${view}" aria-pressed="${ledgerParams.view === view}">${label}</button>`).join('')}
+                    </div>
+                    <div class="ledger-browse-row">
+                        <nav class="ledger-year-nav" aria-label="按年份浏览日记">
+                            <span class="ledger-year-label">按年份</span>
+                            <div class="year-bookmarks">
+                                <div class="year-bookmark-buttons">
+                                    ${yearToggleButton('全部', 'all', ledgerParams.year)}
+                                    ${[...travelModel.years].sort((a, b) => a.localeCompare(b)).map(year => yearToggleButton(year, year, ledgerParams.year)).join('')}
+                                </div>
                             </div>
-                        </div>
-                    </nav>
+                        </nav>
+                    </div>
+                </section>
+                <div class="timeline-list" id="ledgerList">
+                    ${renderList()}
                 </div>
-            </section>
-            <div class="timeline-list" id="ledgerList">
-                ${filtered.length
-                    ? (ledgerParams.view === 'trips' ? renderLedgerGroups(trips, ledgerParams, renderLedgerTripEntry, '次') : renderLedgerGroups(filtered, ledgerParams))
-                    : (travelModel.records.length ? renderNoResultsState('ledger') : renderEmptyArchiveState())}
             </div>
-        </div>
-    `, `
-            ${renderLedgerContextPanel(snapshot, resultLabel, ledgerParams)}
-    `, 'map-pocket context-panel', {
-        preserveRightScroll: options.preserveRightScroll,
-        keepContextPanelOpen: options.keepContextPanelOpen
-    });
+        `, `
+                ${renderLedgerContextPanel(snapshot, resultLabel, ledgerParams)}
+        `, 'map-pocket context-panel', {
+            preserveRightScroll: options.preserveRightScroll,
+            keepContextPanelOpen: options.keepContextPanelOpen
+        });
+    }
+    if (refs.status) refs.status.textContent = resultLabel;
+    const renderedList = refs.leftPage?.querySelector('#ledgerList');
+    if (renderedList) ledgerRowsByList.set(renderedList, { rows: filtered, sort: ledgerParams.sort });
 
     if (previousView && previousView !== ledgerParams.view && !prefersReducedMotion()) {
         refs.leftPage.querySelector('.ledger-view-thumb')?.animate?.([
@@ -1322,7 +1441,7 @@ function renderLedgerSelect(label, key, options, activeValue, settings = {}) {
     `;
 }
 
-function renderArchive(params = {}) {
+function renderArchive(params = {}, options = {}) {
     const query = (params.q || '').trim().toLowerCase();
     const latest = travelModel.latestRecord;
     const tripCount = travelModel.recordsByTrip.size;
@@ -1341,21 +1460,37 @@ function renderArchive(params = {}) {
         })
         .filter(country => country.areas.length > 0);
 
+    const results = countries.length
+        ? countries.map(country => renderCountryFolder(country, Boolean(query))).join('')
+        : (travelModel.records.length ? renderNoResultsState('archive') : renderEmptyArchiveState());
+    const count = countries.reduce((total, country) => total + country.areas.length, 0);
+    const note = query && count ? `匹配 ${count} 组地点，概览与媒体仍包含全部日记。` : '';
+    if (refs.status) refs.status.textContent = `日记归档，${count} 组地点。`;
+    const list = options.updateArchiveList && refs.leftPage?.querySelector('.archive-country-list');
+    if (list) {
+        list.innerHTML = results;
+        refs.leftPage.querySelector('.archive-search-note').textContent = note;
+        refs.leftPage.querySelector('.search-clear').hidden = !query;
+        return;
+    }
     setPages(`
         <div class="archive-page">
-            <header class="page-head">
-                <h1 class="sr-only">日记归档</h1>
-                <p class="journal-label">日记归档</p>
-                <p class="page-copy">"I was surprised, as always, by how easy the act of leaving was, and how good it felt. The world was suddenly rich with possibility."</p>
+            <header class="page-head archive-heading">
+                <h1>日记归档</h1>
+                ${renderMobileContextToggle('打开旅行概览')}
             </header>
             <label class="field-label" for="archiveSearch">搜索国家、一级行政区或目的地</label>
             <div class="ink-field search-field">
                 <input id="archiveSearch" type="search" value="${escapeHtml(params.q || '')}" autocomplete="off" aria-label="搜索国家、一级行政区或目的地" placeholder="例如：云南、苏州、北京">
-                <button class="search-clear" type="button" data-action="clear-search" data-target="archive" aria-label="清空地点搜索" ${params.q ? '' : 'disabled'}>×</button>
+                <button class="search-clear" type="button" data-action="clear-search" data-target="archive" aria-label="清空地点搜索"${params.q ? '' : ' hidden'}>×</button>
             </div>
-            ${renderMobileContextToggle('打开旅行概览', '查看足迹摘要与统计')}
             <section class="archive-media-section" aria-labelledby="archiveMediaTitle">
                 <a class="archive-media-link" href="#photos?all=1">
+                    <svg class="archive-album-mark" viewBox="0 0 40 36" aria-hidden="true">
+                        <path d="M8 27 3 6l25-4 1 4"/>
+                        <path d="M10 9h27v24H10zM10 28h27M10 24l9-9 6 6 4-4 8 8"/>
+                        <circle cx="30" cy="13" r="1.6"/>
+                    </svg>
                     <div>
                         <h2 id="archiveMediaTitle">全部媒体</h2>
                         <p>${travelModel.stats.photos} 张图片 · ${travelModel.stats.videos} 个视频</p>
@@ -1363,11 +1498,9 @@ function renderArchive(params = {}) {
                     <span>查看 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></span>
                 </a>
             </section>
-            <div class="archive-country-list">
-                ${countries.length
-                    ? countries.map(renderCountryFolder).join('')
-                    : (travelModel.records.length ? renderNoResultsState('archive') : renderEmptyArchiveState())}
-            </div>
+            <p class="archive-search-note">${note}</p>
+            <div class="archive-country-list">${results}</div>
+            <blockquote class="page-copy" lang="en">“I was surprised, as always, by how easy the act of leaving was, and how good it felt. The world was suddenly rich with possibility.”</blockquote>
         </div>
     `, `
         <div class="archive-overview-page">
@@ -1451,7 +1584,7 @@ function renderMobileContextToggle(label, description) {
     return `
         <button class="paper-button mobile-context-toggle" type="button" data-action="open-context-panel" aria-controls="rightPage" aria-expanded="false">
             <span>${escapeHtml(label)}</span>
-            <small>${escapeHtml(description)}</small>
+            ${description ? `<small>${escapeHtml(description)}</small>` : ''}
         </button>
     `;
 }
@@ -1593,6 +1726,7 @@ function renderPlace(params = {}) {
     const media = matching.flatMap(getRecordMedia);
     const label = getPlaceLabel(params, matching);
     const visitCount = countDistinctVisits(matching);
+    const snapshot = buildRecordSetSnapshot(matching);
     const places = [...new Map(matching.map(record => [record.locationKey, record])).values()]
         .sort((a, b) => a.locality.localeCompare(b.locality, 'zh-CN'));
     const adminAreaNavigation = getPlaceAdminAreaNavigation(params);
@@ -1600,13 +1734,15 @@ function renderPlace(params = {}) {
     setPages(`
         <div class="place-page">
             <div class="place-summary">
-                <a class="ribbon-back" href="#archive">返回档案夹</a>
+                ${indexPosition ? `<a class="ribbon-back" href="${escapeHtml(indexPosition.hash)}">${indexPosition.hash.startsWith('#ledger') ? '返回日记目录' : '返回档案夹'}</a>`
+                    : '<a class="ribbon-back" href="#archive">返回档案夹</a>'}
                 <p class="journal-label">地点档案</p>
                 <h1>${escapeHtml(label)}</h1>
-                <p class="place-count">${visitCount} 次到访</p>
+                ${matching.length ? `<p class="trip-date-range">${escapeHtml(formatDateRange(snapshot.firstDate, snapshot.latestDate, 'day'))}</p>` : ''}
+                <p class="place-count"><span>${visitCount} 次到访</span> · <span>${matching.length} 篇日记</span> · <span>${snapshot.photoCount} 张图片</span> · <span>${snapshot.videoCount} 个视频</span></p>
                 <div class="city-tags">
                     ${places.map(record => `
-                        <a class="location-chip" href="${recordPlaceHash(record)}" aria-label="${escapeHtml(travelModel.locationText(record))}">${escapeHtml(record.locality)}</a>
+                        <a class="location-chip" href="${recordPlaceHash(record)}" aria-label="${escapeHtml(travelModel.locationText(record))}">${escapeHtml(record.locality || record.adminArea || record.country)}</a>
                     `).join('')}
                 </div>
             </div>
@@ -1754,7 +1890,8 @@ function renderTrip(params = {}) {
     }
     const groups = travelModel.recordsByTrip;
     const records = groups.get(params.id);
-    const returnHash = serializeRoute({ name: 'ledger', params: { view: 'trips' } });
+    const returnHash = indexPosition?.hash.startsWith('#ledger') ? escapeHtml(indexPosition.hash)
+        : serializeRoute({ name: 'ledger', params: { view: 'trips' } });
     if (!records) {
         setPages(`<div class="place-page"><div class="place-summary"><a class="ribbon-back" href="${returnHash}">返回日记目录</a><h1>没有找到这次行程</h1><p>行程可能已修改或删除，请从日记目录重新选择。</p></div></div>`,
             '<div class="empty-note">选择其他行程，继续阅读旅行记录。</div>', 'dossier-page place-detail-page');
@@ -1843,6 +1980,7 @@ function renderEntryRoute(params = {}) {
                         <button class="paper-button entry-toolbar-toggle" type="button" data-action="toggle-record-actions" aria-controls="entryRecordActions" aria-expanded="false">记录管理<span aria-hidden="true"><svg viewBox="0 0 12 12" focusable="false"><path d="M4 2 10 6 4 10Z"/></svg></span></button>
                         <div id="entryRecordActions" class="sheet-record-actions" role="group" aria-label="记录管理">
                             <button class="paper-button" type="button" data-action="edit-record" data-record-id="${escapeHtml(record.id)}">修改记录</button>
+                            <button class="paper-button" type="button" data-action="export-record" data-record-id="${escapeHtml(record.id)}">导出日记</button>
                             <button class="paper-button sheet-delete-button" type="button" data-action="delete-record" data-record-id="${escapeHtml(record.id)}">删除记录</button>
                         </div>
                     </div>
@@ -1869,11 +2007,50 @@ function renderEntryRoute(params = {}) {
     `, `
         <article class="entry-book-article" aria-label="${escapeHtml(record.title)}正文">
             <header class="entry-running-head"><span>旅行日记</span><span>${String(position).padStart(2, '0')} / ${navigation.total || 1}</span></header>
-            <div class="markdown-content">${record.descBodyHtml || '<p>这篇日记还没有正文。</p>'}</div>
+            <div class="markdown-content"${record.descLoadFailed ? ' tabindex="-1"' : ''}>${record.descBodyHtml || '<p>这篇日记还没有正文。</p>'}</div>
+            ${record.descLoadFailed ? '<button class="paper-button retry-markdown" type="button" data-action="retry-markdown">重新加载正文</button>' : ''}
         </article>
     `, 'entry-book-page', { pageTurns: renderDetailPageTurns(navigation, 'entry') });
 
     requestAnimationFrame(() => queuePhotoSleevePreviewSync());
+}
+
+async function retryEntryMarkdown(button) {
+    const record = travelModel?.recordsById.get(activeRoute?.params.id);
+    if (!record?.descLoadFailed || pendingEntryRetry) return;
+
+    const controller = new AbortController();
+    pendingEntryRetry = controller;
+    const body = refs.rightPage.querySelector('.markdown-content');
+    const message = body.querySelector('.markdown-load-error');
+    button.setAttribute('aria-disabled', 'true');
+    body.setAttribute('aria-busy', 'true');
+    button.textContent = '正在读取正文…';
+    try {
+        const [updated] = await loadTravelRecords([record], getRefreshKey(), controller.signal);
+        if (controller.signal.aborted || !button.isConnected || travelModel.recordsById.get(record.id) !== record) return;
+        if (updated.descLoadFailed) {
+            message.textContent = `仍然无法读取正文。请检查网络或文件后重试。${record.desc_md || ''}`;
+            return;
+        }
+        // 目录、地点、行程和查找表共享这条记录。只替换正文，不重建相册或改变当前阅读位置。
+        Object.assign(record, updated, { title: updated.descTitle || buildFallbackTitle(record) });
+        const heading = refs.leftPage.querySelector('#entryBookTitle');
+        heading.textContent = record.title;
+        heading.dataset.titleSize = getEntryTitleSize(record.title);
+        body.closest('article').setAttribute('aria-label', `${record.title}正文`);
+        body.innerHTML = record.descBodyHtml || '<p>这篇日记还没有正文。</p>';
+        if (document.activeElement === button) body.focus({ preventScroll: true });
+        button.remove();
+        refs.status.textContent = '正文已重新加载。';
+    } catch (error) {
+        if (!controller.signal.aborted) message.textContent = `读取正文失败。${error.message}`;
+    } finally {
+        if (pendingEntryRetry === controller) pendingEntryRetry = null;
+        body.removeAttribute('aria-busy');
+        button.removeAttribute('aria-disabled');
+        button.textContent = '重新加载正文';
+    }
 }
 
 function renderEntryNeighbor(record, direction, label) {
@@ -1933,7 +2110,7 @@ function renderGroupedPhotosRoute(params = {}) {
     const { media, photoCount, videoCount } = gallery;
     const label = params.all ? '全部媒体' : (params.trip ? (matching.length ? `行程 ${matching[0].tripGroupLabel}` : '没有找到这次行程') : getPlaceLabel(params, matching));
     const emptyMessage = `${params.all ? '日记中' : (params.trip ? '这次行程' : '这个地点')}还没有图片或视频附件。`;
-    const returnRoute = params.all ? { name: 'archive', params: {} }
+    const returnRoute = params.all ? parseRoute(albumPosition?.hash.startsWith('#archive') ? albumPosition.hash : '#archive')
         : (params.trip ? { name: 'trip', params: { id: params.trip } } : { name: 'place', params });
     const returnLabel = params.all ? '返回日记归档' : (params.trip ? '返回行程详情' : '返回地点档案');
 
@@ -1961,7 +2138,7 @@ function renderMediaFilters(total) {
         <div class="media-filter-field">
             <label class="field-label" for="mediaSearch">搜索附件</label>
             <div class="ink-field search-field">
-                <input type="search" id="mediaSearch" name="query" placeholder="文件名或日记标题" autocomplete="off" aria-controls="mediaResults">
+                <input type="search" id="mediaSearch" name="query" placeholder="文件名或标题" autocomplete="off" aria-controls="mediaResults">
                 <button class="search-clear" type="button" data-action="clear-search" data-target="media" aria-label="清空附件搜索" hidden>×</button>
             </div>
         </div>
@@ -1990,6 +2167,7 @@ function bindMediaFilters({ media, groupByRecord }) {
     const clearSearch = form.querySelector('.search-clear');
     let previousQuery = '';
     let previousKind = '';
+    let displayed = media;
     function update() {
         const query = input.value.trim().toLowerCase();
         const kind = select.value;
@@ -1997,12 +2175,18 @@ function bindMediaFilters({ media, groupByRecord }) {
         previousQuery = query;
         previousKind = kind;
         const filtered = Boolean(query || kind);
-        const matches = media.filter(item => (!kind || item.kind === kind)
-            && (!query || item.alt.toLowerCase().includes(query)));
-        disposeMountedPhotoSleeves(results);
-        results.innerHTML = renderMediaResults(matches, { groupByRecord, filtered, emptyMessage: '没有符合条件的附件。' });
-        refs.rightPage.scrollTop = 0;
-        mountPhotoSleeves();
+        const matches = filtered ? media.filter(item => (!kind || item.kind === kind)
+            && (!query || item.alt.toLowerCase().includes(query))) : media;
+        // 相同结果继续使用已测量的日期行和已解码的相纸，避免每次输入都重建虚拟窗口。
+        if (matches.length === displayed.length && matches.every((item, index) => item === displayed[index])) {
+            results.querySelector('.journal-label').textContent = filtered ? '筛选结果' : '全部图片与视频';
+        } else {
+            displayed = matches;
+            disposeMountedPhotoSleeves(results);
+            results.innerHTML = renderMediaResults(matches, { groupByRecord, filtered, emptyMessage: '没有符合条件的附件。' });
+            refs.rightPage.scrollTop = 0;
+            mountPhotoSleeves();
+        }
         count.textContent = filtered ? `找到 ${matches.length} 项附件，共 ${media.length} 项` : `显示全部 ${media.length} 项附件`;
     }
     form.addEventListener('submit', event => event.preventDefault());
@@ -2074,26 +2258,40 @@ function syncMediaOverviewDisclosure() {
     }
 }
 
-function renderLoading() {
-    refs.shell.dataset.route = document.body.dataset.route = 'loading';
+function renderLoading(onCover) {
+    refs.shell.dataset.route = 'loading';
+    if (onCover) {
+        document.body.dataset.route = 'cover';
+        refs.closedBookCover.setAttribute('aria-busy', 'true');
+        refs.status.textContent = '正在整理旅行档案…';
+        return;
+    }
+    document.body.dataset.route = 'loading';
     setPages(`
         <div class="loading-page" role="status">
             <p class="journal-label">正在打开档案盒</p>
-            <h1>正在整理旅行档案...</h1>
+            <h1>正在整理旅行档案…</h1>
         </div>
     `, '<div class="loading-page muted-page"></div>');
 }
 
 function renderFatalError(error) {
+    refs.closedBookCover.removeAttribute('aria-busy');
+    const explanation = error.name === 'TimeoutError' ? '读取时间过长，请检查网络后重新加载。'
+        : error instanceof TypeError && /fetch|network/i.test(error.message) ? '无法连接到档案服务，请检查网络后重新加载。'
+        : error instanceof SyntaxError ? '档案内容无法解析，请检查旅行索引和国家目录。'
+        : error.message;
+    refs.status.textContent = '';
     refs.shell.dataset.route = document.body.dataset.route = 'error';
     setPages(`
         <div class="loading-page">
             <p class="journal-label">加载失败</p>
-            <h1>旅行数据加载失败。</h1>
-            <p class="page-copy" role="alert">${escapeHtml(error.message)}</p>
+            <h1>暂时无法打开旅行档案</h1>
+            <p class="page-copy" role="alert">${escapeHtml(explanation)}</p>
             <button class="paper-button" type="button" data-action="retry-load">重新加载</button>
         </div>
     `, '<div class="loading-page muted-page"></div>');
+    refs.leftPage.querySelector('[data-action="retry-load"]').focus({ preventScroll: true });
 }
 
 function handleClearSearch(button) {
@@ -2109,12 +2307,14 @@ function handleClearSearch(button) {
     }
 
     if (target === 'ledger') {
+        document.getElementById('ledgerSearch').value = '';
         updateLedgerRoute({ q: '' }, { replace: true, focusId: 'ledgerSearch', animate: false });
         return;
     }
 
     if (target === 'archive') {
-        navigateTo({ name: 'archive', params: { q: '' } }, { replace: true, focusId: 'archiveSearch', animate: false });
+        document.getElementById('archiveSearch').value = '';
+        navigateTo({ name: 'archive', params: { q: '' } }, { replace: true, focusId: 'archiveSearch', animate: false, updateArchiveList: true });
     }
 }
 
@@ -2204,7 +2404,30 @@ function openPhotoViewer(photos, index = 0, trigger = document.activeElement) {
     renderPhotoViewer(trigger?.querySelector('img'));
 }
 
+// 视频切走后立即停播并释放源。用一张有上限的静态画面衔接下一项，不保留第二个播放器。
+function snapshotViewerVideo(view) {
+    const video = view?.media;
+    if (!video?.matches('video') || video.readyState < 2 || !video.videoWidth || view.frame.hidden) return null;
+    const scale = Math.min(1, 960 / Math.max(video.videoWidth, video.videoHeight));
+    const still = document.createElement('canvas');
+    still.width = Math.max(1, Math.round(video.videoWidth * scale));
+    still.height = Math.max(1, Math.round(video.videoHeight * scale));
+    try {
+        still.getContext('2d').drawImage(video, 0, 0, still.width, still.height);
+    } catch {
+        // 浏览器拒绝读取视频帧时保留舞台底色，继续切换。
+        return null;
+    }
+    still.className = 'photo-viewer-media';
+    still.style.width = video.style.width;
+    still.style.height = video.style.height;
+    const frame = view.frame.cloneNode(false);
+    frame.append(still);
+    return frame;
+}
+
 function renderPhotoViewer(previewImage) {
+    const still = snapshotViewerVideo(photoViewerState?.view);
     releasePhotoViewerMedia();
     const previousPreview = document.querySelector('.photo-viewer-preview');
     const previousImage = document.querySelector('[data-photo-viewer-image]');
@@ -2212,7 +2435,7 @@ function renderPhotoViewer(previewImage) {
     // 连续切换时复用最后实际显示的节点，保留已解码的图片和适配结果。
     const previousFrame = document.querySelector('[data-photo-viewer-previous]')
         || (previousImage?.complete && previousImage.naturalWidth
-            && frame && !frame.hidden && frame.style.visibility !== 'hidden' ? frame : null);
+            && frame && !frame.hidden && frame.style.visibility !== 'hidden' ? frame : still);
     const root = getPhotoViewerRoot();
     if (!photoViewerState || !root) {
         return;
@@ -2228,6 +2451,13 @@ function renderPhotoViewer(previewImage) {
             <div class="photo-viewer-backdrop" data-action="close-photo-viewer"></div>
             <section class="photo-viewer-panel${isVideo ? ' has-video' : ''}" ${photoViewerDialog ? '' : 'role="dialog" aria-modal="true" aria-label="媒体查看器"'} tabindex="-1">
                 <div class="photo-viewer-toolbar">
+                    <details class="photo-viewer-info">
+                        <summary class="photo-viewer-control" aria-label="文件说明" title="文件说明">${renderPhotoViewerControlIcon('info')}</summary>
+                        <div class="photo-viewer-description">
+                            <strong>${escapeHtml(photo.alt || photo.name || '旅行媒体')}</strong>
+                            <span data-viewer-dimensions></span>
+                        </div>
+                    </details>
                     <div class="photo-viewer-nav-group photo-viewer-control-group" aria-label="媒体切换">
                         <button class="photo-viewer-control" type="button" data-action="photo-prev" data-photo-action="prev" aria-label="上一项媒体" aria-keyshortcuts="ArrowLeft"${navigationDisabled}>${renderPhotoViewerControlIcon('previous')}</button>
                         <span class="photo-viewer-count" aria-live="polite">${escapeHtml(position)}</span>
@@ -2243,9 +2473,13 @@ function renderPhotoViewer(previewImage) {
                            <button class="video-viewer-big-play" type="button" data-video-action="toggle-play" aria-label="播放视频">${renderVideoPlaybackIcon()}</button>`
                         : `<div class="photo-viewer-media-frame photo-viewer-image-frame" data-photo-viewer-frame style="visibility: hidden">
                             <img class="photo-viewer-media photo-viewer-image" data-photo-viewer-media data-photo-viewer-image data-media-name="${escapeHtml(photo.name || '')}" alt="${escapeHtml(photo.alt)}" decoding="async" draggable="false">
-                        </div>
-                        <div class="photo-viewer-loading" data-photo-viewer-loading role="status" hidden>加载中…</div>`}
-                    <div class="photo-viewer-media-error" data-photo-viewer-media-error role="status" hidden></div>
+                        </div>`}
+                    <div class="photo-viewer-loading" data-photo-viewer-loading role="status" hidden>加载中…</div>
+                    <div class="photo-viewer-notice" role="status"></div>
+                    <div class="photo-viewer-media-error" data-photo-viewer-media-error role="status" hidden>
+                        <span data-media-error-message></span>
+                        <button class="paper-button" type="button" data-photo-action="retry">重新加载${isVideo ? '视频' : '图片'}</button>
+                    </div>
                 </div>
                 ${isVideo ? renderVideoControls() : renderPhotoControls()}
                 <p class="photo-viewer-caption">${renderPhotoViewerCaption(photo)}</p>
@@ -2264,11 +2498,12 @@ function renderPhotoViewer(previewImage) {
         stage.classList.remove('is-media-error');
         viewer.querySelector('.photo-viewer-panel').classList.toggle('has-video', isVideo);
         viewer.querySelector('.photo-viewer-count').textContent = position;
-        for (const selector of ['.photo-viewer-controls', '.photo-viewer-caption']) {
+        for (const selector of ['.photo-viewer-controls', '.photo-viewer-caption', '.photo-viewer-info']) {
             viewer.querySelector(selector).replaceWith(nextViewer.querySelector(selector));
         }
     } else {
-        root.insertAdjacentHTML('beforeend', viewerHtml);
+        // 关闭时只移除查看器本身，模板两端的缩进不能作为兄弟文本节点留在宿主上。
+        root.insertAdjacentHTML('beforeend', viewerHtml.trim());
     }
 
     enhanceCustomSelects(root.querySelector('[data-photo-viewer]'));
@@ -2280,19 +2515,40 @@ function renderPhotoViewer(previewImage) {
         stage: panel.querySelector('[data-photo-viewer-stage]'),
         frame: panel.querySelector('[data-photo-viewer-frame]'),
         media: panel.querySelector('[data-photo-viewer-media]'),
+        info: panel.querySelector('.photo-viewer-info'),
         zoom: panel.querySelector('[data-photo-viewer-zoom]')
     };
     photoViewerState.view = view;
     const { signal } = view.controller;
     if (!panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
     syncViewerFullscreenButton();
-    void updatePhotoViewerFileSize(photo, root.querySelector('[data-photo-viewer-size]'), signal);
+    view.info.addEventListener('toggle', syncPhotoViewerInfo, { signal });
+    void updatePhotoViewerFileSize(photo, root.querySelector('[data-photo-viewer-size]'), signal).then(syncPhotoViewerInfo);
     observePhotoViewerStage();
+
+    if (previousFrame) {
+        previousFrame.removeAttribute('data-photo-viewer-frame');
+        previousFrame.setAttribute('data-photo-viewer-previous', '');
+        const oldImage = previousFrame.querySelector('img');
+        oldImage?.removeAttribute('data-photo-viewer-image');
+        oldImage?.removeAttribute('data-photo-viewer-media');
+        previousFrame.setAttribute('aria-hidden', 'true');
+        previousFrame.inert = true;
+        previousFrame.style.pointerEvents = 'none';
+        view.stage.append(previousFrame);
+    } else if (previousPreview) {
+        // 第一张原图还未解码就切换时，沿用已经显示的缩略图。
+        view.stage.append(previousPreview);
+    }
+    photoViewerLoadingTimer = window.setTimeout(() => {
+        if (!signal.aborted) view.stage.querySelector('[data-photo-viewer-loading]').hidden = false;
+    }, PHOTO_VIEWER_LOADING_DELAY_MS);
 
     if (isVideo) {
         syncVideoMoreControlsLayout();
         const video = getViewerVideo();
         if (video) {
+            if (previewImage?.complete && previewImage.naturalWidth) video.poster = previewImage.currentSrc;
             video.volume = photoViewerState.videoVolume;
             video.muted = photoViewerState.videoMuted;
             video.playbackRate = photoViewerState.videoRate;
@@ -2319,9 +2575,19 @@ function renderPhotoViewer(previewImage) {
                 if (video !== getViewerVideo()) return;
                 fitPhotoToStage();
                 syncVideoViewerControls();
+                clearPhotoViewerLoading();
+                // 仅预载元数据的浏览器可能要点播放才有首帧，不让上一张照片滞留在视频上。
+                if (video.readyState < 2) view.posterTimer = window.setTimeout(finishPhotoHandoff, 200);
             }, { signal });
-            video.addEventListener('error', showVideoPlaybackError, { once: true, signal });
-            if (video.readyState >= 1) fitPhotoToStage();
+            video.addEventListener('loadeddata', () => {
+                window.clearTimeout(view.posterTimer);
+                finishPhotoHandoff();
+            }, { once: true, signal });
+            if (video.readyState >= 1) {
+                fitPhotoToStage();
+                clearPhotoViewerLoading();
+                finishPhotoHandoff();
+            }
             else updatePhotoViewerTransform();
             syncVideoViewerControls();
         }
@@ -2330,36 +2596,18 @@ function renderPhotoViewer(previewImage) {
 
     syncPhotoMoreControlsLayout();
     const image = getPhotoViewerRoot()?.querySelector('[data-photo-viewer-image]');
-    if (!previousFrame && previousPreview) {
-        // 第一张原图尚未解码就切换时，仍有已经显示的缩略图可用。
-        view.stage.append(previousPreview);
-    } else if (!previousFrame && previewImage?.complete && previewImage.naturalWidth && image) {
+    if (!previousFrame && !previousPreview && previewImage?.complete && previewImage.naturalWidth && image) {
         // 点击后先复用已经解码的缩略图，原图仍独立读取，避免大文件让舞台长时间空白。
         const preview = previewImage.cloneNode(false);
         preview.className = 'photo-viewer-preview';
+        preview.dataset.photoPreviewSource = photo.src;
         preview.removeAttribute('data-src');
         preview.loading = 'eager';
         preview.alt = '';
         preview.setAttribute('aria-hidden', 'true');
         view.stage.append(preview);
     }
-    if (previousFrame && image) {
-        // 新图加载、适配完成前保留旧图，避免切换大照片时露出空白舞台。
-        previousFrame.removeAttribute('data-photo-viewer-frame');
-        previousFrame.setAttribute('data-photo-viewer-previous', '');
-        previousFrame.querySelector('img').removeAttribute('data-photo-viewer-image');
-        previousFrame.querySelector('img').removeAttribute('data-photo-viewer-media');
-        previousFrame.setAttribute('aria-hidden', 'true');
-        previousFrame.inert = true;
-        previousFrame.style.pointerEvents = 'none';
-        view.stage.append(previousFrame);
-    }
     if (image) {
-        photoViewerLoadingTimer = window.setTimeout(() => {
-            if (image !== getViewerMedia()) return;
-            const notice = getPhotoViewerRoot()?.querySelector('[data-photo-viewer-loading]');
-            if (notice) notice.hidden = false;
-        }, PHOTO_VIEWER_LOADING_DELAY_MS);
         image.addEventListener('load', () => { void revealPhotoViewerImage(image); }, { once: true, signal });
         void loadOriginalImage(image, photo.src);
     }
@@ -2381,23 +2629,38 @@ async function revealPhotoViewerImage(image) {
         updatePhotoViewerBackground(image);
         image.closest('[data-photo-viewer-frame]').style.visibility = '';
         clearPhotoViewerLoading();
-        for (const selector of ['.photo-viewer-preview', '[data-photo-viewer-previous]']) {
-            const layer = getPhotoViewerRoot()?.querySelector(selector);
-            if (!layer) continue;
-            // 新图已完全不透明，只淡出上方旧图，不让底色透过两层相纸。
-            const view = photoViewerState?.view;
-            if (!view || !layer.animate || prefersReducedMotion()) {
-                layer.remove();
-                continue;
-            }
-            const animation = layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 135, easing: 'ease-out' });
-            view.handoff = { layer, animation };
-            animation.onfinish = () => {
-                layer.remove();
-                view.handoff = null;
-            };
-        }
+        finishPhotoHandoff();
     });
+}
+
+function finishPhotoHandoff() {
+    // 新图已完全不透明，只淡出上方旧图，不让底色透过两层相纸。
+    const view = photoViewerState?.view;
+    if (view?.handoff) return;
+    for (const selector of ['.photo-viewer-preview', '[data-photo-viewer-previous]']) {
+        const layer = getPhotoViewerRoot()?.querySelector(selector);
+        if (!layer) continue;
+        if (!view || !layer.animate || prefersReducedMotion()) {
+            layer.remove();
+            continue;
+        }
+        // 缩略图按舞台等比铺放，小原图最多按本身尺寸显示。先对齐边界再淡出，不拉伸原图。
+        let ratio = 1;
+        if (view.box && layer.naturalWidth && layer.dataset.photoPreviewSource === photoViewerState.photos[photoViewerState.index].src) {
+            const previewScale = Math.min(view.box.clientWidth / layer.naturalWidth, view.box.clientHeight / layer.naturalHeight);
+            ratio = parseFloat(view.media.style.width) / (layer.naturalWidth * previewScale);
+        }
+        const animation = ratio > 0 && ratio < .99
+            ? layer.animate([{ opacity: 1, transform: 'scale(1)' },
+                { opacity: 1, transform: `scale(${ratio})`, offset: .65 },
+                { opacity: 0, transform: `scale(${ratio})` }], { duration: 190, easing: 'ease-out' })
+            : layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 135, easing: 'ease-out' });
+        view.handoff = { layer, animation };
+        animation.onfinish = () => {
+            layer.remove();
+            view.handoff = null;
+        };
+    }
 }
 
 function clearPhotoViewerLoading() {
@@ -2425,7 +2688,18 @@ function updatePhotoViewerBackground(media) {
         const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
         // 部分浏览器的首帧暂不可读，仅对此情况短暂重试，不采样后续播放画面。
         if (media.matches?.('[data-video-viewer-video]') && !pixels.some((value, index) => index % 4 === 3 && value)) return false;
-        stage.style.setProperty('--viewer-screen', getPhotoViewerBackgroundColor(pixels, canvas.width, canvas.height));
+        const next = getPhotoViewerBackgroundColor(pixels, canvas.width, canvas.height);
+        const old = stage.style.getPropertyValue?.('--viewer-screen');
+        stage.style.setProperty('--viewer-screen', next);
+        // 底色跨越明暗时仅让旧衬纸淡出。新媒体始终不透明，避免逐帧重绘整块舞台。
+        if (old && old !== next && stage.animate && !prefersReducedMotion()) {
+            const backing = document.createElement('div');
+            backing.className = 'photo-viewer-backing';
+            backing.style.background = old;
+            stage.prepend(backing);
+            const transition = backing.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'ease-out' });
+            transition.onfinish = transition.oncancel = () => backing.remove();
+        }
         return true;
     } catch {
         // 媒体不可读取像素时沿用当前底色，不影响查看和播放。
@@ -2476,11 +2750,13 @@ function releasePhotoViewerMedia() {
     const view = photoViewerState?.view;
     if (!view) return;
     view.controller.abort();
+    window.clearTimeout(view.noticeTimer);
     cancelPhotoHandoff(view);
     const media = view.media;
     if (media.matches('video')) {
         if (view.videoFrame !== undefined) media.cancelVideoFrameCallback?.(view.videoFrame);
         window.clearTimeout(view.colorTimer);
+        window.clearTimeout(view.posterTimer);
         media.pause();
         media.removeAttribute('src');
         media.load();
@@ -2500,7 +2776,8 @@ function closePhotoViewerDialog() {
     photoGestureState = createPhotoGestureState();
     if (refs.shell) refs.shell.inert = photoViewerShellWasInert;
     document.body.classList.remove('media-viewer-open');
-    if (photoViewerTrigger?.isConnected) photoViewerTrigger.focus({ preventScroll: true });
+    const target = photoViewerTrigger?.isConnected ? photoViewerTrigger : document.querySelector('dialog[open]') || refs.stage;
+    target?.focus({ preventScroll: true });
     photoViewerTrigger = null;
 }
 
@@ -2627,6 +2904,7 @@ function renderPhotoViewerControlIcon(name) {
         previous: '<path d="m15 18-6-6 6-6"></path>',
         next: '<path d="m9 18 6-6-6-6"></path>',
         close: '<path d="M6 6l12 12M18 6 6 18"></path>',
+        info: '<circle cx="12" cy="12" r="9"></circle><path d="M12 7v.4M10.5 11h1.5v5m-1.5 0h3"></path>',
         minus: '<path d="M5 12h14"></path>',
         plus: '<path d="M12 5v14M5 12h14"></path>',
         'rotate-left': '<path d="M8 7H3V2M3.6 6.6A9 9 0 1 1 3 15"></path>',
@@ -2653,6 +2931,11 @@ function handlePhotoViewerAction(action) {
     }
 
     switch (action) {
+        case 'retry':
+            if (!photoViewerState.view?.stage.classList.contains('is-media-error')) return;
+            resetPhotoTransform({ render: false });
+            renderPhotoViewer();
+            break;
         case 'prev':
             showPhotoAt(photoViewerState.index - 1);
             break;
@@ -2731,7 +3014,7 @@ async function toggleViewerFullscreen() {
         return;
     }
     const viewer = getPhotoViewerRoot()?.querySelector('[data-photo-viewer]');
-    await viewer?.requestFullscreen?.();
+    if (viewer) await viewer.requestFullscreen();
 }
 
 function syncViewerFullscreenButton() {
@@ -2744,6 +3027,18 @@ function syncViewerFullscreenButton() {
             : button.matches('[data-video-action]') ? '全屏播放' : '全屏查看图片');
         button.setAttribute('aria-pressed', String(isFullscreen));
     }
+}
+
+function syncPhotoViewerInfo() {
+    const view = photoViewerState?.view;
+    if (!view?.info?.open) return;
+    const { width, height } = getViewerMediaSourceSize(view.media);
+    const size = getPhotoViewerRoot().querySelector('[data-photo-viewer-size]')?.textContent;
+    view.info.querySelector('[data-viewer-dimensions]').textContent = [
+        view.media.matches('video') ? '视频' : '图片',
+        width && height ? `${width} × ${height} 像素` : '',
+        size?.replace(' ', '\u00a0')
+    ].filter(Boolean).join(' · ');
 }
 
 function renderPhotoViewerCaption(photo) {
@@ -2808,9 +3103,22 @@ async function updatePhotoViewerFileSize(photo, sizeLabel, signal) {
     }
 }
 
+function showViewerNotice(message) {
+    const view = photoViewerState?.view;
+    const notice = view?.stage.querySelector('.photo-viewer-notice');
+    if (!notice) {
+        const caption = getPhotoViewerRoot()?.querySelector('.photo-viewer-caption');
+        if (caption) caption.textContent = message;
+        return;
+    }
+    // 短横屏会收起底部说明。暂时的操作反馈独立显示，保留文件名与尺寸。
+    window.clearTimeout(view.noticeTimer);
+    notice.textContent = message;
+    view.noticeTimer = window.setTimeout(() => { notice.textContent = ''; }, 5000);
+}
+
 function showViewerFullscreenError() {
-    const caption = getPhotoViewerRoot()?.querySelector('.photo-viewer-caption');
-    if (caption) caption.textContent = '当前浏览器无法进入全屏模式，请检查浏览器权限设置后重试。';
+    showViewerNotice('无法切换全屏，请检查浏览器是否支持或允许全屏。');
 }
 
 function handleViewerVideoClick(event) {
@@ -2925,8 +3233,7 @@ function showVideoPlaybackError() {
         showViewerMediaError(video);
         return;
     }
-    const caption = getPhotoViewerRoot()?.querySelector('.photo-viewer-caption');
-    if (caption) caption.textContent = '视频暂时无法播放；请重试，或确认浏览器支持该文件的编码格式。';
+    showViewerNotice('视频暂时无法播放，请重试或检查视频编码格式。');
 }
 
 function handleMediaLoadError(event) {
@@ -2948,6 +3255,7 @@ function handleMediaLoadError(event) {
 }
 
 function showViewerMediaError(media) {
+    if (media !== getViewerMedia()) return;
     clearPhotoViewerLoading();
     const current = photoViewerState?.photos?.[photoViewerState.index] || {};
     const kind = media?.matches?.('video') ? 'video' : 'image';
@@ -2972,8 +3280,12 @@ function showViewerMediaError(media) {
     const bigPlay = root?.querySelector('.video-viewer-big-play');
     if (bigPlay) bigPlay.hidden = true;
     if (notice) {
-        notice.textContent = message;
+        notice.querySelector('[data-media-error-message]').textContent = message;
         notice.hidden = false;
+        if (controls?.contains(document.activeElement) || document.activeElement === bigPlay
+            || document.activeElement === document.body || document.activeElement === root.querySelector('.photo-viewer-panel')) {
+            notice.querySelector('button').focus({ preventScroll: true });
+        }
     }
     if (caption) {
         caption.textContent = message;
@@ -3038,6 +3350,7 @@ function fitPhotoToStage(onlyIfResized = false) {
         fullscreen: Boolean(document.fullscreenElement?.contains(stage))
     };
     view.box = box;
+    syncPhotoViewerInfo();
     if (onlyIfResized && previous?.clientWidth === box.clientWidth
         && previous.clientHeight === box.clientHeight && previous.fullscreen === box.fullscreen) return;
     photoGestureState.wheelStart = null;
@@ -3300,7 +3613,7 @@ function handlePhotoPointerDown(event) {
     if (!stage || !photoViewerState || (event.pointerType === 'mouse' && event.button !== 0)) {
         return;
     }
-    if (event.target.closest?.('button, input, select, label')) {
+    if (event.target.closest?.('button, input, select, label, .photo-viewer-media-error')) {
         photoGestureState.suppressClick = false;
         return;
     }
@@ -3523,6 +3836,22 @@ function clearPageTurn({ renderPending = true } = {}) {
     refs.closedBookCover?.removeAttribute('aria-hidden');
     refs.spread?.classList.remove('turn-forward', 'turn-back', 'book-turn-preparing');
     if (renderPending) pending?.renderFn();
+    focusReadingPage();
+}
+
+// 新旧纸面交叠时真实页面不可聚焦。等副本拆除再恢复入口，不抢走翻页过程中用户移走的焦点。
+function focusReadingPage() {
+    const request = pendingPageFocus;
+    pendingPageFocus = null;
+    if (!request || request.route !== activeRoute) return;
+    if (refs.status && !['ledger', 'archive'].includes(activeRoute.name)) {
+        refs.status.textContent = refs.leftPage.querySelector('h1')?.textContent || '旅行笔记';
+    }
+    if (document.activeElement !== document.body && document.activeElement !== refs.stage) return;
+    const { href, row } = request.anchor || {};
+    const scope = (row && document.getElementById(row)) || refs.spread;
+    const link = href && scope?.querySelector(`a[href="${CSS.escape(href)}"]`);
+    (link || refs.stage)?.focus({ preventScroll: true });
 }
 
 function settleBookRibbon() {
@@ -3568,21 +3897,22 @@ function startPageTurn(animations, duration) {
     }
 }
 
-// 目录、年份分组和正文都是自上而下排列。二分定位视口两端，只为连续的屏外区间留一次高度。
+// 标题、正文和年份按钮都按显示顺序排列，按可见边界二分查找。
+function findStackBoundary(items, matches) {
+    let start = 0;
+    let end = items.length;
+    while (start < end) {
+        const middle = (start + end) >>> 1;
+        if (matches(items[middle].getBoundingClientRect())) end = middle;
+        else start = middle + 1;
+    }
+    return start;
+}
+
 function cloneTransitionStack(stack, top, bottom) {
     const items = stack.children;
-    const lowerBound = matches => {
-        let start = 0;
-        let end = items.length;
-        while (start < end) {
-            const middle = (start + end) >>> 1;
-            if (matches(items[middle].getBoundingClientRect())) end = middle;
-            else start = middle + 1;
-        }
-        return start;
-    };
-    const first = lowerBound(rect => rect.bottom >= top);
-    const after = lowerBound(rect => rect.top > bottom);
+    const first = findStackBoundary(items, rect => rect.bottom >= top);
+    const after = findStackBoundary(items, rect => rect.top > bottom);
     const copy = stack.cloneNode(false);
     const reserve = (start, end) => {
         if (start >= end) return;
@@ -3609,6 +3939,26 @@ function cloneTransitionStack(stack, top, bottom) {
     return copy;
 }
 
+// 屏外年份只保留宽度。左右各多留一枚按钮，保留边缘阴影和「全部」旁的分隔线。
+function cloneTransitionYears(group) {
+    const bar = group.parentElement;
+    const buttons = group.children;
+    if (!buttons.length || bar.scrollWidth <= bar.clientWidth) return;
+    const { left, right } = bar.getBoundingClientRect();
+    const first = Math.max(0, findStackBoundary(buttons, rect => rect.right >= left) - 1);
+    const end = Math.min(buttons.length, findStackBoundary(buttons, rect => rect.left > right) + 1);
+    if (first >= end || (!first && end === buttons.length)) return;
+
+    const copy = group.cloneNode(false);
+    // 原组横向溢出时本就在单行，裁剪后仍保持横向滚动的宽度。
+    Object.assign(copy.style, { flexWrap: 'nowrap', maxWidth: 'none' });
+    for (let i = first; i < end; i += 1) copy.appendChild(buttons[i].cloneNode(true));
+    const bounds = index => buttons[index].getBoundingClientRect();
+    if (first) copy.firstElementChild.style.marginInlineStart = `${bounds(first).left - bounds(0).left}px`;
+    if (end < buttons.length) copy.lastElementChild.style.marginInlineEnd = `${bounds(buttons.length - 1).right - bounds(end - 1).right}px`;
+    return copy;
+}
+
 // 先裁掉屏外内容并冻结可见媒体，再复制条带，避免为每条纸带创建视频解码器。
 function cloneTransitionContent(node, viewport) {
     const replacements = new Map();
@@ -3621,6 +3971,10 @@ function cloneTransitionContent(node, viewport) {
         }
         branches.add(node);
     };
+    node.querySelectorAll('.year-bookmark-buttons').forEach(group => {
+        const copy = cloneTransitionYears(group);
+        if (copy) replace(group, copy);
+    });
     const top = viewport.top - 24;
     const bottom = viewport.bottom + 24;
     node.querySelectorAll('.timeline-list, .place-records:not(.entry-photos-page), .entry-book-article .markdown-content, .archive-country-list').forEach(stack => {
@@ -3731,12 +4085,24 @@ function prepareTransitionClone(node, className, viewport = { top: 0, bottom: wi
     return clone;
 }
 
-function createTransitionBook() {
+function createTransitionBook(mobile) {
     const source = refs.spread.parentElement;
     const clone = prepareTransitionClone(source, 'book-transition-book');
     freezeMobilePaperBackground(clone.querySelector('.page-spread'));
     clone.querySelector('.closed-book-cover')?.remove();
-    return { source, clone };
+    if (mobile) return { source, clone };
+
+    // 封板内衬只显示左页，平放的纸芯只显示右页。复制空书壳保留两列尺寸，
+    // 两页各自只用一份内容，印章路径、媒体快照和滚动槽不再重复。
+    const left = clone.querySelector('.paper-page-left');
+    const right = clone.querySelector('.paper-page-right');
+    const blankRight = right.cloneNode(false);
+    left.replaceWith(left.cloneNode(false));
+    right.replaceWith(blankRight);
+    const lining = clone.cloneNode(true);
+    lining.querySelector('.paper-page-left').replaceWith(left);
+    blankRight.replaceWith(right);
+    return { source, clone, lining };
 }
 
 function freezeMobilePaperBackground(snapshot, top) {
@@ -3780,13 +4146,30 @@ function createCoverMotion(cover, target, mobile) {
     const movement = [];
     const board = [];
     const shadow = [];
-    const release = mobile ? .06 : .1;
+    // 各段用相同的三次曲线计算封板角度和桌面投影。横向控制点取三等分，时间即曲线参数。
+    const poses = mobile
+        ? [[0, 0, .08, .44], [.08, 3, .105, .965], [.77, 164, .5, .88], [.94, 179, .55, 1], [1, 180]]
+        : [[0, 0, .08, .44], [.1, 4, .11, .945], [.92, 178, .56, 1], [1, 180]];
+    const leaf = poses.map(([offset, angle, start, end]) => offset === 1
+        ? { offset, transform: 'rotateY(-180deg)' }
+        : { offset, transform: `rotateY(${-angle}deg)`, easing: `cubic-bezier(.333333,${start},.666667,${end})` });
+    const angleAt = offset => {
+        const next = poses.findIndex(([time]) => time >= offset);
+        if (!next) return 0;
+        const [from, angle, start, end] = poses[next - 1];
+        const [to, targetAngle] = poses[next];
+        const t = (offset - from) / (to - from);
+        const ratio = 3 * t * (1 - t) * ((1 - t) * start + t * end) + t ** 3;
+        return angle + (targetAngle - angle) * ratio;
+    };
+    const release = mobile ? .08 : .1;
     const smooth = x => x * x * (3 - 2 * x);
-    const settle = mobile ? .7 : .92;
-    for (const offset of [0, release, .18, .26, .32, .36, .4, .44, .48, .52, .56, .6, .68, .72, .8, .88, .92, .96, 1]) {
+    for (const offset of [0, release, .16, .22, .28, .32, .36, .4, .42, .44, .46, .48, .5, .52, .56, .6, .66, .72, .78, .84, .9, .96, 1]) {
         const travel = smooth(clamp((offset - release) / ((mobile ? .66 : .71) - release), 0, 1));
-        const lift = Math.sin(Math.PI * smooth(clamp((offset - release) / (settle - release), 0, 1)));
-        const zoom = 1 - lift * (mobile ? .045 : .105);
+        const angle = angleAt(offset);
+        const radians = angle * Math.PI / 180;
+        const lift = offset === 1 ? 0 : Math.sin(radians);
+        const zoom = 1 - lift * (mobile ? .034 : .067);
         const scaleX = (1 + (cover.width / target.width - 1) * (1 - travel)) * zoom;
         const scaleY = (1 + (cover.height / target.height - 1) * (1 - travel)) * zoom;
         const x = (cover.left - target.left) * (1 - travel);
@@ -3796,16 +4179,16 @@ function createCoverMotion(cover, target, mobile) {
             transform: `translate(${x}px, ${y}px) scale(${scaleX}, ${scaleY}) scaleZ(${.48 * scaleX})` });
 
         // 只在即将侧对视线时切换宽高比。板厚沿法线补偿，正反两端都恰好落在桌面。
-        const align = smooth(clamp((offset - (mobile ? .28 : .38)) / .12, 0, 1));
+        const align = smooth(clamp((angle - 74) / 32, 0, 1));
         const natural = scaleY * target.height / (scaleX * cover.height);
         const boardX = natural + (target.width / cover.width - natural) * align;
         const pose = !offset && cover.transform !== 'none' ? ' ' + cover.transform : '';
         board.push({ offset, transform: `translateZ(${4 * align}px) scale(${boardX}, ${target.height / cover.height})${pose}` });
-        const cast = Math.cos(Math.PI * smooth(clamp((offset - release) / .8, 0, 1)));
-        shadow.push({ offset, opacity: .55 * lift,
-            transform: `translate(${12 * lift}px, ${9 * lift}px) scaleX(${cast + .18 * lift})` });
+        const cast = Math.cos(radians) * boardX * cover.width / target.width;
+        shadow.push({ offset, opacity: .64 * lift ** .76,
+            transform: `translate(${6 * lift}px, ${10 * lift}px) scaleX(${cast + .28 * lift})` });
     }
-    return { movement, board, shadow };
+    return { movement, board, shadow, leaf };
 }
 
 function renderWithBookCover(renderFn, mode) {
@@ -3895,12 +4278,10 @@ function renderWithBookCover(renderFn, mode) {
 
     const startTurn = () => {
         if (finished) return;
-        const { source: sourceBook, clone: transitionBook } = createTransitionBook();
+        const { source: sourceBook, clone: transitionBook, lining } = createTransitionBook(mobile);
         const bookBounds = sourceBook.getBoundingClientRect();
         const pageScrolls = Array.from(sourceBook.querySelectorAll('.paper-page'), page => page.scrollTop);
         const yearScroll = getYearBookmarksScrollLeft();
-        // 同一张媒体只冻结一次。先复制未定位的纸芯，内衬不继承右半本的裁切和位移。
-        const lining = mobile ? null : isolateTransitionIds(transitionBook.cloneNode(true));
         // 手机深滚动时书本顶部可能远在视口之外，只让导航下方的可见纸芯参与三维变换。
         const top = mobile ? Math.max(0, bookBounds.top, refs.spine?.getBoundingClientRect().bottom || 0) : bookBounds.top;
         const target = {
@@ -3921,9 +4302,11 @@ function renderWithBookCover(renderFn, mode) {
             width: `${target.width}px`, height: `${target.height}px` };
         Object.assign(scene.style, position, { opacity: '1' });
         Object.assign(aperture.style, position);
-        Object.assign(board.style, {
-            width: `${coverBounds.width}px`, height: `${coverBounds.height}px`,
-            top: `${(target.height - coverBounds.height) / 2}px`
+        const boardSize = { width: `${coverBounds.width}px`, height: `${coverBounds.height}px` };
+        Object.assign(board.style, boardSize, { top: `${(target.height - coverBounds.height) / 2}px` });
+        // 手机内页高于封面。抵消纸芯初始缩放，合起时保留书口和底板的实际厚度。
+        if (mobile) Object.assign(rim.style, boardSize, {
+            transform: `scale(${target.width / coverBounds.width}, ${target.height / coverBounds.height})`
         });
         Object.assign(transitionBook.style, {
             top: `${bookBounds.top - target.top}px`, left: `${bookBounds.left - target.left}px`,
@@ -3944,19 +4327,7 @@ function renderWithBookCover(renderFn, mode) {
         }));
         restoreYearBookmarks(backdrop, yearScroll);
         animations.push(scene.animate(motion.movement, timing));
-        const leafFrames = mobile ? [
-            { offset: 0, transform: 'rotateY(0deg)' },
-            { offset: .08, transform: 'rotateY(-3deg)', easing: 'cubic-bezier(.39,.06,.4,.96)' },
-            { offset: .77, transform: 'rotateY(-164deg)', easing: 'cubic-bezier(.26,.58,.28,1)' },
-            { offset: .94, transform: 'rotateY(-179deg)', easing: 'ease-out' },
-            { offset: 1, transform: 'rotateY(-180deg)' }
-        ] : [
-            { offset: 0, transform: 'rotateY(0deg)' },
-            { offset: .1, transform: 'rotateY(-4deg)', easing: 'cubic-bezier(.42,.05,.46,.97)' },
-            { offset: .92, transform: 'rotateY(-178deg)', easing: 'ease-out' },
-            { offset: 1, transform: 'rotateY(-180deg)' }
-        ];
-        animations.push(leaf.animate(leafFrames, timing));
+        animations.push(leaf.animate(motion.leaf, timing));
         animations.push(aperture.animate(motion.movement, timing));
         if (clasp) animations.push(clasp.animate([
             { offset: 0, transform: coverBounds.claspTransform || 'none', opacity: 1 },
@@ -4004,11 +4375,10 @@ function renderWithBookCover(renderFn, mode) {
         if (finished) return;
         stableFrames = lastFrame && time - lastFrame < 34 ? stableFrames + 1 : 0;
         lastFrame = time;
-        const minimumPaintWait = mobile ? 48 : 90;
         const maximumPaintWait = mobile ? MOBILE_BOOK_COVER_PAINT_WAIT_MS : 900;
         const requiredStableFrames = mobile ? 2 : 3;
-        if ((stableFrames >= requiredStableFrames && time - started >= minimumPaintWait)
-            || time - started >= maximumPaintWait) {
+        // 资源就绪且连续几帧稳定即可抬起，避免高刷新率设备重复打开时仍要空等。
+        if (stableFrames >= requiredStableFrames || time - started >= maximumPaintWait) {
             startTurn();
         } else {
             frame = requestAnimationFrame(awaitPaint);
@@ -4126,6 +4496,7 @@ function renderWithPageTurn(renderFn, options = {}) {
 
     if (!shouldAnimate) {
         renderFn();
+        focusReadingPage();
         return;
     }
 
@@ -4282,8 +4653,8 @@ function renderWithPageTurn(renderFn, options = {}) {
     refs.spread.append(resting, shadow, leaf, front);
     refs.leftPage.inert = true;
     refs.rightPage.inert = true;
-    resting.scrollTop = restingScroll;
-    front.scrollTop = frontScroll;
+    if (restingScroll) resting.scrollTop = restingScroll;
+    if (frontScroll) front.scrollTop = frontScroll;
     restoreYearBookmarks(front, previousYearScroll);
     restoreYearBookmarks(resting, previousYearScroll);
     refs.spread.classList.add(backwards ? 'turn-back' : 'turn-forward');
@@ -4367,7 +4738,6 @@ function renderWithPageTurn(renderFn, options = {}) {
         ], timing));
         surfaces.forEach(({ copy, scroll }) => { copy.scrollTop = scroll; });
         restoreYearBookmarks(leaf, yearScroll);
-        refs.spread.style.setProperty('--page-turn-ms', `${PAGE_TURN_MS}ms`);
         animations.forEach(animation => { animation.pause(); animation.currentTime = 0; });
         // 先完成首帧栅格化，再开始掀角，防止建层耗时吃掉动画开头。
         startFrame = requestAnimationFrame(() => {
@@ -4411,6 +4781,8 @@ async function downloadViewerMedia() {
 }
 
 function handleDocumentClick(event) {
+    const info = photoViewerState?.view?.info;
+    if (info?.open && !info.contains(event.target)) info.open = false;
     if (event.target.closest('[data-action="download-media"]')) {
         event.preventDefault();
         void downloadViewerMedia();
@@ -4425,10 +4797,21 @@ function handleDocumentClick(event) {
     }
     if (event.target.closest('[data-action="open-book"]')) {
         event.preventDefault();
+        if (!travelModel) {
+            if (activeRoute && window.location.hash === '#preface') return;
+            activeRoute = parseRoute('#cover');
+            refs.status.textContent = '正在整理档案，准备翻开扉页…';
+        }
         navigateTo(closedBookReadingContext?.hash || '#preface');
         return;
     }
 
+    const retryMarkdown = event.target.closest('[data-action="retry-markdown"]');
+    if (retryMarkdown) {
+        event.preventDefault();
+        void retryEntryMarkdown(retryMarkdown);
+        return;
+    }
     if (event.target.closest('[data-action="retry-load"]')) {
         event.preventDefault();
         window.location.reload();
@@ -4452,6 +4835,13 @@ function handleDocumentClick(event) {
     if (event.target.closest('[data-action="recycle-bin"]')) {
         event.preventDefault();
         navigateTo('#preface?panel=recycle', { animate: false });
+        return;
+    }
+    const exportRecord = event.target.closest('[data-action="export-record"]');
+    if (exportRecord) {
+        event.preventDefault();
+        const record = travelModel?.recordsById.get(exportRecord.dataset.recordId);
+        if (record) void dataTransfer.chooseRecordExport([record.desc_md]);
         return;
     }
     const exportTrip = event.target.closest('[data-action="export-trip"]');
@@ -4687,7 +5077,12 @@ function handleDocumentClick(event) {
 
     const entryCard = event.target.closest('[data-open-entry]');
     if (entryCard && !event.target.closest('a, button, input')) {
+        // 拖选标题或摘录时浏览器也会派发 click，不要打断复制。单击正文则以日期牌作为返回入口。
+        const selection = document.getSelection?.();
+        if (selection?.type === 'Range' && selection.containsNode(entryCard, true)
+            && (!mousePressPoint || Math.hypot(event.clientX - mousePressPoint.x, event.clientY - mousePressPoint.y) > 2)) return;
         event.preventDefault();
+        entryCard.querySelector('.entry-date-chip')?.focus({ preventScroll: true });
         rememberReadingContext();
         navigateTo({ name: 'entry', params: { id: entryCard.dataset.openEntry } });
         return;
@@ -4728,6 +5123,18 @@ function handleDocumentKeydown(event) {
         }
         if (event.key === 'Escape') {
             event.preventDefault();
+            const info = photoViewerState?.view?.info;
+            if (info?.open) {
+                info.open = false;
+                info.querySelector('summary').focus({ preventScroll: true });
+                return;
+            }
+            const toggle = document.querySelector('.photo-viewer-controls.is-more-open [aria-expanded="true"]');
+            if (toggle) {
+                toggle.click();
+                toggle.focus({ preventScroll: true });
+                return;
+            }
             closePhotoViewerDialog();
             return;
         }
@@ -4748,7 +5155,7 @@ function handleDocumentKeydown(event) {
             return;
         }
         if (video) {
-            if (event.target.matches('input, select, button') && !['k', 'K', 'm', 'M', 'f', 'F'].includes(event.key)) return;
+            if (event.target.matches('input, select, button, summary') && !['k', 'K', 'm', 'M', 'f', 'F'].includes(event.key)) return;
             if (event.key === ' ' || event.key === 'k' || event.key === 'K') {
                 event.preventDefault();
                 handleVideoViewerAction('toggle-play');
@@ -4819,10 +5226,20 @@ function handleDocumentKeydown(event) {
         return;
     }
 
-    if ((event.key === 'Enter' || event.key === ' ') && event.target.matches('[data-open-entry]')) {
+    if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+        && (horizontalArrow || event.key === 'Home' || event.key === 'End')
+        && (event.target?.dataset?.ledgerToggle === 'year' || event.target?.dataset?.ledgerView)) {
+        const button = event.target;
+        const group = [...button.parentElement.querySelectorAll('button')];
+        const index = event.key === 'Home' ? 0 : event.key === 'End' ? group.length - 1
+            : group.indexOf(button) + (previous ? -1 : 1);
         event.preventDefault();
-        rememberReadingContext();
-        navigateTo({ name: 'entry', params: { id: event.target.dataset.openEntry } });
+        group[index]?.focus();
+        return;
+    }
+    if (event.key === ' ' && event.target.matches('.entry-date-chip[href], .ledger-trip-entry')) {
+        event.preventDefault();
+        event.target.click();
     }
 }
 
@@ -4854,12 +5271,79 @@ function rememberReadingContext() {
     }
 
     lastReadingHash = getEntryBackgroundHash();
-    lastReadingScrollPosition = {
+    lastReadingScrollPosition = captureReadingPosition();
+}
+
+// 双页与连续纸面使用不同的滚动容器。只记录可见段落的下标与页内偏移，不持有已卸载的 DOM。
+function readingStack() {
+    if (!refs.spread?.isConnected) return null;
+    switch (refs.shell.dataset.route) {
+        case 'ledger': return refs.leftPage.querySelector('#ledgerList');
+        case 'archive': return refs.leftPage.querySelector('.archive-country-list');
+        case 'entry': return refs.rightPage.querySelector('.entry-book-article .markdown-content');
+        case 'place':
+        case 'trip': return refs.rightPage.querySelector('.place-records');
+        default: return null; // 虚拟相册有自己的行定位与换列逻辑。
+    }
+}
+
+function captureReadingAnchor(stack = readingStack()) {
+    if (!stack) return null;
+    const top = isMobileLayout() ? refs.spine.getBoundingClientRect().bottom
+        : stack.closest('.paper-page').getBoundingClientRect().top;
+    if (stack.getBoundingClientRect().top > top + 12) return null;
+    const path = [];
+    let item = stack;
+    do {
+        const index = findStackBoundary(item.children, rect => rect.bottom > top);
+        path.push(index);
+        item = item.children[index];
+        if (!item) return null;
+    } while (item.matches('.ledger-year-group, .ledger-year-entries, ul, ol') && item.children.length);
+    const rect = item.getBoundingClientRect();
+    return { hash: renderedPageHash, width: window.innerWidth, path,
+        gap: Math.max(0, rect.top - top), fraction: Math.max(0, top - rect.top) / (rect.height || 1) };
+}
+
+function rememberReadingAnchor(event) {
+    if (readingResizeFrame || isMobileContextPanelOpen || photoViewerState) return;
+    if (event.target !== document && event.target !== refs.leftPage && event.target !== refs.rightPage) return;
+    const stack = readingStack();
+    if (!stack || event.target !== (isMobileLayout() ? document : stack.closest('.paper-page'))) return;
+    readingAnchor = captureReadingAnchor(stack);
+}
+
+function restoreReadingAnchor(anchor) {
+    if (!anchor || anchor.hash !== renderedPageHash) return;
+    const stack = readingStack();
+    let item = stack;
+    for (const index of anchor.path) item = item?.children[index];
+    if (!item) return;
+    const mobile = isMobileLayout();
+    const page = stack.closest('.paper-page');
+    const top = (mobile ? refs.spine : page).getBoundingClientRect()[mobile ? 'bottom' : 'top'];
+    const rect = item.getBoundingClientRect();
+    const delta = rect.top - top - anchor.gap + rect.height * anchor.fraction;
+    if (mobile) window.scrollBy({ top: delta, behavior: 'instant' });
+    else page.scrollTop += delta;
+    readingAnchor = { ...anchor, width: window.innerWidth };
+}
+
+function captureReadingPosition() {
+    const link = document.activeElement?.closest?.('a[href]');
+    const anchor = link && refs.spread?.contains?.(link)
+        ? { href: link.getAttribute('href'), row: link.closest('[data-open-entry]')?.id } : null;
+    const position = {
+        hash: renderedPageHash,
+        anchor,
         left: refs.leftPage?.scrollTop || 0,
         right: refs.rightPage?.scrollTop || 0,
         ledger: captureLedgerLayout(),
-        windowY: window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0
+        reading: captureReadingAnchor(),
+        windowY: window.scrollY || document.documentElement?.scrollTop || document.body?.scrollTop || 0
     };
+    if (isMobileContextPageScrollLocked) position.windowY = mobileContextScrollY;
+    return position;
 }
 
 // 浏览器会记住已读区段的实际高度。重建目录时沿用这些尺寸，避免上方区段退回估值挤走当前行。
@@ -4898,6 +5382,8 @@ function restoreReadingScrollPosition(position = lastReadingScrollPosition) {
     refs.leftPage.scrollTop = position.left;
     refs.rightPage.scrollTop = position.right;
     window.scrollTo({ top: position.windowY, behavior: 'instant' });
+    readingAnchor = position.reading || null;
+    if (readingAnchor && readingAnchor.width !== window.innerWidth) restoreReadingAnchor(readingAnchor);
 }
 
 function handleDocumentInput(event) {
@@ -4997,6 +5483,8 @@ function isSearchInput(target) {
 }
 
 function scheduleSearchRouteUpdate(input, options = {}) {
+    const clear = input.parentElement?.querySelector('.search-clear');
+    if (clear) clear.hidden = !input.value;
     const pending = {
         id: input.id,
         value: input.value
@@ -5024,6 +5512,33 @@ function clearSearchRouteTimer() {
     searchRouteTimer = null;
 }
 
+let sheetViewportFrame = 0;
+
+function scheduleSheetViewport() {
+    if (sheetViewportFrame) return;
+    const root = document.documentElement;
+    if (!root.hasAttribute('data-keyboard') && !document.querySelector('dialog.entry-sheet[open]')) return;
+    sheetViewportFrame = requestAnimationFrame(() => {
+        sheetViewportFrame = 0;
+        const viewport = window.visualViewport;
+        // 布局视口缩小时沿用 dvh。只有键盘覆盖纸页时才跟随可见区域，缩放由用户掌控。
+        const covered = viewport?.scale === 1 && window.innerHeight - viewport.height > 64;
+        if (covered) {
+            const layout = viewport.height < 300 ? 'short' : '';
+            if (root.getAttribute('data-keyboard') !== layout) root.setAttribute('data-keyboard', layout);
+            root.style.setProperty('--sheet-visible-height', `${viewport.height}px`);
+            root.style.setProperty('--sheet-visible-top', `${viewport.offsetTop}px`);
+        } else if (root.hasAttribute('data-keyboard')) {
+            root.removeAttribute('data-keyboard');
+            root.style.removeProperty('--sheet-visible-height');
+            root.style.removeProperty('--sheet-visible-top');
+        }
+        const field = document.activeElement;
+        if (viewport?.scale !== 1 || !field?.matches('input, textarea, [contenteditable="true"]')) return;
+        if (field.closest('dialog.entry-sheet[open]')) field.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
+}
+
 function handleViewportResize() {
     cancelTouchPress?.();
     clearPageTurn();
@@ -5031,6 +5546,12 @@ function handleViewportResize() {
     syncMediaOverviewDisclosure();
     syncVideoMoreControlsLayout();
     syncPhotoMoreControlsLayout();
+    if (readingAnchor && !readingResizeFrame && readingAnchor.width !== window.innerWidth) {
+        readingResizeFrame = requestAnimationFrame(() => {
+            readingResizeFrame = 0;
+            restoreReadingAnchor(readingAnchor);
+        });
+    }
     queuePhotoSleevePreviewSync();
     schedulePhotoViewerFit();
 }
@@ -5054,7 +5575,7 @@ function applySearchRouteUpdate({ id, value }) {
 
     if (id === 'archiveSearch') {
         if ((activeRoute.params.q || '') === value.trim()) return;
-        navigateTo({ name: 'archive', params: { q: value.trim() } }, options);
+        navigateTo({ name: 'archive', params: { q: value.trim() } }, { ...options, updateArchiveList: true });
     }
 }
 
@@ -5065,7 +5586,11 @@ function updateLedgerRoute(nextParams, options = {}) {
     navigateTo({
         name: 'ledger',
         params: normalizeLedgerParams({ ...current, q: query, ...nextParams })
-    }, options);
+    }, {
+        ...options,
+        // 只有国家与行政区的变动（含清空全部）需要重新生成下级地点选项。
+        updateLedgerList: !('country' in nextParams || 'area' in nextParams)
+    });
 }
 
 function updateChapterTabs(routeName) {
@@ -5211,7 +5736,7 @@ function syncMobileContextPanelState() {
         }
     }
     if (refs.leftPage) refs.leftPage.inert = isOpen;
-    if (refs.spine) refs.spine.inert = isOpen;
+    if (refs.spine) refs.spine.inert = isOpen || document.body.dataset.route === 'error';
 
     const toggle = refs.leftPage?.querySelector('[data-action="open-context-panel"], [data-action="show-ledger-filters"]');
     if (toggle) {
@@ -5230,7 +5755,10 @@ function isMobileLayout() {
 }
 
 function setPages(leftHtml, rightHtml, rightPageMode = '', options = {}) {
+    // 替换内容前一起读旧位置，零位无需写回，避免在新页面准备期间强制排版。
+    const leftScrollTop = refs.leftPage.scrollTop;
     const rightScrollTop = options.preserveRightScroll ? refs.rightPage.scrollTop : 0;
+    const resetRightScroll = !options.preserveRightScroll && refs.rightPage.scrollTop;
     const keepContextPanelOpen = Boolean(options.keepContextPanelOpen && isMobileContextPanelOpen);
 
     disposeMountedPhotoSleeves(refs.leftPage, refs.rightPage);
@@ -5247,11 +5775,9 @@ function setPages(leftHtml, rightHtml, rightPageMode = '', options = {}) {
     enhanceCustomSelects(refs.rightPage);
     isMobileContextPanelOpen = keepContextPanelOpen;
     syncMediaOverviewDisclosure();
-    refs.leftPage.scrollTop = 0;
-    refs.rightPage.scrollTop = 0;
-    if (rightScrollTop) {
-        refs.rightPage.scrollTop = rightScrollTop;
-    }
+    if (leftScrollTop) refs.leftPage.scrollTop = 0;
+    if (resetRightScroll) refs.rightPage.scrollTop = 0;
+    if (rightScrollTop) refs.rightPage.scrollTop = rightScrollTop;
     syncMobileContextPanelState();
     mountPhotoSleeves();
     if (options.mediaGallery) bindMediaFilters(options.mediaGallery);
@@ -5272,7 +5798,7 @@ function mountPhotoSleeves() {
         disposePhotoSleeves.push(mountVirtualPhotoSleeve(sleeve, {
             media, grouped, renderItem: renderPhotoSleeveItem, renderHeading: renderPhotoSleeveHeading,
             mountMedia: async (image, waitForDisplayFrame) => {
-                await waitForDisplayFrame();
+                await waitForDisplayFrame(image);
                 if (!image.isConnected) return;
                 const button = image.closest('.photo-sleeve-button');
                 void prefetchMediaPreview(button.dataset.mediaSrc, button.dataset.mediaKind, () => image.isConnected);
@@ -5329,25 +5855,44 @@ function getPlaceRecords(params) {
     ));
 }
 
+function ledgerFilterLabel(count) {
+    return count ? `筛选与排序，已启用 ${count} 项` : '筛选与排序';
+}
+
+function syncLedgerFilterState(params) {
+    const button = refs.leftPage.querySelector('#ledgerFilterButton');
+    const count = countLedgerWorkbenchFilters(params);
+    const badge = button.querySelector('.ledger-filter-count');
+    button.setAttribute('aria-label', ledgerFilterLabel(count));
+    badge.hidden = !count;
+    badge.textContent = String(count);
+    const update = toggle => {
+        const { ledgerToggle, value } = toggle.dataset;
+        const active = isLedgerFilterValueSelected(params[ledgerToggle], value);
+        toggle.classList.toggle(ledgerToggle === 'year' ? 'year-bookmark-active' : 'index-segment-active', active);
+        toggle.setAttribute('aria-pressed', String(active));
+    };
+    refs.leftPage.querySelectorAll('[data-ledger-toggle="year"]').forEach(update);
+    refs.rightPage.querySelectorAll('[data-ledger-toggle]').forEach(update);
+}
+
 function renderLedgerControls(params, inputId) {
     const activeFilterCount = countLedgerWorkbenchFilters(params);
-    const filterLabel = activeFilterCount
-        ? `筛选与排序，已启用 ${activeFilterCount} 项`
-        : '筛选与排序';
+    const filterLabel = ledgerFilterLabel(activeFilterCount);
 
     return `
         <div class="ledger-controls">
             <label class="field-label" for="${inputId}">搜索路线</label>
             <div class="ink-field search-field">
-                <input id="${inputId}" type="search" value="${escapeHtml(params.q)}" autocomplete="off" aria-label="搜索国家、行政区、目的地或日记内容" placeholder="搜索地点或日记内容">
-                ${params.q ? '<button class="search-clear" type="button" data-action="clear-search" data-target="ledger" aria-label="清空路线搜索">×</button>' : ''}
+                <input id="${inputId}" type="search" value="${escapeHtml(params.q)}" autocomplete="off" aria-label="搜索国家、行政区、目的地或日记内容" placeholder="地点或日记内容">
+                <button class="search-clear" type="button" data-action="clear-search" data-target="ledger" aria-label="清空路线搜索"${params.q ? '' : ' hidden'}>×</button>
             </div>
             <button class="paper-button ledger-filter-trigger" id="ledgerFilterButton" type="button" data-action="show-ledger-filters" aria-controls="ledgerFilters" aria-label="${filterLabel}">
                 <svg class="ledger-filter-icon" viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M4 6h16M7 12h10M10 18h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
                 </svg>
                 <span>筛选<span class="ledger-filter-label-wide">与排序</span></span>
-                ${activeFilterCount ? `<span class="ledger-filter-count" aria-hidden="true">${activeFilterCount}</span>` : ''}
+                <span class="ledger-filter-count" aria-hidden="true"${activeFilterCount ? '' : ' hidden'}>${activeFilterCount}</span>
             </button>
         </div>
     `;
@@ -5433,23 +5978,21 @@ function getLedgerGroupAriaLabel(label, sort) {
 }
 
 function renderLedgerEntry(record) {
-    return `
-        <article class="ledger-entry" id="entry-card-${escapeHtml(record.id)}" data-open-entry="${escapeHtml(record.id)}" tabindex="0" role="button" aria-label="打开 ${escapeHtml(record.title)} 日记">
-            <time datetime="${escapeHtml(record.date || '')}" class="entry-date-chip">
-                <strong>${escapeHtml((record.date || '').slice(8, 10) || '--')}</strong>
-                <span>${escapeHtml((record.date || '').slice(0, 7) || '')}</span>
-            </time>
-            <div class="entry-note">
-                <h3>${escapeHtml(record.title)}</h3>
-                <span class="entry-location">${escapeHtml(travelModel.locationText(record))}</span>
-                <div class="entry-tags">
-                    <a class="location-chip" href="${recordPlaceHash(record)}">${escapeHtml(record.adminArea || record.country)}</a>
-                    ${record.isRepeated ? '<span class="repeat-stamp">再次到访</span>' : ''}
-                    ${renderTripGroupHint(record)}
-                </div>
-            </div>
-        </article>
-    `;
+    const id = escapeHtml(record.id);
+    const date = record.date || '';
+    const media = [
+        record.photos?.length && `${record.photos.length} 张图片`,
+        record.videos?.length && `${record.videos.length} 段视频`
+    ].filter(Boolean).join(' · ');
+    // 日期、地点、行程分别使用原生链接。逐行拼接，避免长目录为每条记录再创建十余个缩进文本节点。
+    const href = serializeRoute({ name: 'entry', params: { id: record.id } });
+    const repeat = record.isRepeated ? '<span class="repeat-stamp">再次到访</span>' : '';
+    return `<article class="ledger-entry" id="entry-card-${id}" data-open-entry="${id}">`
+        + `<a class="entry-date-chip" href="${href}" aria-label="打开 ${escapeHtml(record.title)} 日记，${escapeHtml(date)}">`
+        + `<time datetime="${escapeHtml(date)}">${escapeHtml(date.slice(8, 10) || '--')}</time><span>${escapeHtml(date.slice(0, 7))}</span></a>`
+        + `<div class="entry-note"><h3>${escapeHtml(record.title)}</h3><span class="entry-location">`
+        + `<a class="location-chip" href="${recordPlaceHash(record)}">${escapeHtml(travelModel.locationText(record))}</a></span>`
+        + `<div class="entry-tags">${media}${repeat}${renderTripGroupHint(record)}</div></div></article>`;
 }
 
 function getLedgerTrips(filtered) {
@@ -5473,7 +6016,7 @@ function renderLedgerTripEntry(record, index) {
         ${index === 0 ? renderRecordPaperclip() : ''}
         <time datetime="${escapeHtml(record.date)}" class="entry-date-chip"><strong>${escapeHtml(record.date.slice(8, 10))}</strong><span>${escapeHtml(record.date.slice(0, 7))}</span></time>
         <div class="entry-note"><h3>${escapeHtml(places)}</h3><span class="entry-location">${dates}</span>
-            <div class="entry-tags"><span class="ledger-trip-summary">${records.length} 篇笔记 · ${snapshot.photoCount} 张图片 · ${snapshot.videoCount} 段视频</span>${renderTripGroupHint(record, { linked: false })}</div>
+            <div class="entry-tags"><span class="ledger-trip-summary"><span>${records.length} 篇笔记</span><span>${snapshot.photoCount} 张图片</span><span>${snapshot.videoCount} 段视频</span></span>${renderTripGroupHint(record, { linked: false })}</div>
         </div></a>`;
 }
 
@@ -5490,12 +6033,10 @@ function renderTripGroupHint(record, { linked = true } = {}) {
         return `<span class="trip-stamp trip-variant-${variant}">行程 ${escapeHtml(label)}</span>`;
     }
 
-    return `
-        <a class="trip-stamp trip-variant-${variant}" href="${serializeRoute({ name: 'trip', params: { id: getVisitKey(record) } })}" aria-label="行程 ${escapeHtml(label)}，本次行程共有 ${count} 篇日记，打开行程" title="查看本次行程">行程 ${escapeHtml(label)}</a>
-    `;
+    return `<a class="trip-stamp trip-variant-${variant}" href="${serializeRoute({ name: 'trip', params: { id: getVisitKey(record) } })}" aria-label="行程 ${escapeHtml(label)}，本次行程共有 ${count} 篇日记，打开行程" title="查看本次行程">行程 ${escapeHtml(label)}</a>`;
 }
 
-function renderCountryFolder(country) {
+function renderCountryFolder(country, filtered = false) {
     const scopeSummary = country.adminAreas.length
         ? `${country.adminAreas.length} 个${country.labels.adminArea}`
         : `${country.localityCount} 个${country.labels.locality}`;
@@ -5504,7 +6045,7 @@ function renderCountryFolder(country) {
         <section class="country-folder" aria-label="${escapeHtml(country.country)}">
             <div class="country-head">
                 <h2>${escapeHtml(country.country)}</h2>
-                <span>${escapeHtml(scopeSummary)} · ${country.count} 次到访</span>
+                <span>${filtered ? `匹配 ${country.areas.length} 组 · 全部 ${country.count} 次到访` : `${escapeHtml(scopeSummary)} · ${country.count} 次到访`}</span>
             </div>
             <div class="luggage-grid">
                 ${country.areas.map(renderLuggageTag).join('')}
@@ -5568,7 +6109,10 @@ function renderPhotoSleeveHeading(item, index) {
 }
 
 function renderPhotoSleeveItem(item, index) {
-    return `<button class="photo-sleeve-button${item.kind === 'video' ? ' photo-sleeve-video' : ''}" type="button" data-action="open-media-viewer" data-media-index="${index}" data-media-kind="${item.kind}" data-media-name="${escapeHtml(item.name)}" data-media-src="${escapeHtml(item.src)}" data-media-alt="${escapeHtml(item.alt)}" aria-label="打开${item.kind === 'video' ? '视频' : '图片'} ${escapeHtml(item.name)}">
+    // 查看器和键盘按筛选结果导航，相纸的朝向仍沿用这本相册的原始顺序。
+    const original = Number.isInteger(item.albumIndex) && item.albumIndex !== index
+        ? ` data-album-index="${item.albumIndex}"` : '';
+    return `<button class="photo-sleeve-button${item.kind === 'video' ? ' photo-sleeve-video' : ''}" type="button" data-action="open-media-viewer" data-media-index="${index}"${original} data-media-kind="${item.kind}" data-media-name="${escapeHtml(item.name)}" data-media-src="${escapeHtml(item.src)}" data-media-alt="${escapeHtml(item.alt)}" aria-label="打开${item.kind === 'video' ? '视频' : '图片'} ${escapeHtml(item.name)}">
         <img data-src="${escapeHtml(getMediaPreviewUrl(item.src))}" alt="${escapeHtml(item.alt)}" loading="lazy" decoding="async">
         <span class="photo-sleeve-loading" aria-hidden="true">加载中…</span>
         ${item.kind === 'video' ? '<span class="photo-sleeve-play" aria-hidden="true">▶</span><span class="photo-sleeve-kind">视频</span>' : ''}
@@ -5948,7 +6492,7 @@ function restoreFocus({ focusId, reopenSelectId, selectScrollTop = 0, selectActi
     if (reopenSelectId === focusId) {
         const trigger = document.getElementById(`${focusId}Button`);
         const wrapper = trigger?.closest('[data-custom-select]');
-        if (!trigger || !wrapper) return;
+        if (!trigger || !wrapper || wrapper.classList.contains('is-open')) return;
         wrapper.classList.add('is-reopening');
         if (selectActiveValue !== undefined) wrapper.dataset.customSelectActiveValue = selectActiveValue;
         trigger.focus({ preventScroll: true });
