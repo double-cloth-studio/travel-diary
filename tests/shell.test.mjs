@@ -102,6 +102,10 @@ test('桌面材质只有一个来源，四个包角仅改变裁片，铆钉受�
     assert.doesNotMatch(journalCss, /body\s*\{[^}]*background-blend-mode:\s*screen,\s*multiply/);
     assert.match(journalCss, /\.book-corner-hardware::after\s*\{[^}]*background: var\(--brass-rivet\);/);
     assert.match(journalCss, /\.book-transition-book \.book-corner-hardware\s*\{\s*z-index: auto;/);
+    const waiting = journalCss.match(/\.book-transition-scene:not\(\.book-transition-moving, \.book-transition-unfastening\) :is\(([^)]+)\)\s*\{\s*display: none;/)?.[1];
+    for (const part of ['strap-back', 'strap-edge', 'stem', 'back', 'edge', 'cast-shadow']) {
+        assert.ok(waiting?.split(',').some(selector => selector.trim() === `.book-transition-${part}`), part);
+    }
     assert.match(journalCss, /\.book-transition-book \.preface-portrait-fallback\s*\{\s*contain: paint;/);
     assert.match(bookCoverJs, /stem\.append\(layer\('strap-surface'\)\)/);
     assert.doesNotMatch(journalCss, /\.book-transition-stem\s*\{[^}]*clip-path:/);

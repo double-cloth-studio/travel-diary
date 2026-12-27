@@ -304,7 +304,11 @@ body[data-route="cover"] .book-transition-mount::after,
     inset: 7% 0;
     border-block: 1px dashed var(--stitch);
 }
-.book-transition-scene:not(.book-transition-moving, .book-transition-unfastening) .book-transition-stem,
+/* 等待扉页时，封板和扣带还没有厚度。只画朝上的那面，解扣或抬板时再让背面参与投影。 */
+.book-transition-scene:not(.book-transition-moving, .book-transition-unfastening) :is(
+    .book-transition-strap-back, .book-transition-strap-edge, .book-transition-stem,
+    .book-transition-back, .book-transition-edge, .book-transition-cast-shadow
+) { display: none; }
 .book-transition-scene:not(.book-transition-moving, .book-transition-unfastening) .book-transition-mount::before { visibility: hidden; }
 .book-transition-mount > .closed-book-clasp { transform-style: preserve-3d; }
 .book-transition-strap-edge {
