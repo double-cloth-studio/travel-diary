@@ -1,7 +1,7 @@
-import { BOOK, BOOK_STEP, interpolationError, keySamples } from './book-model.mjs?v=2.1.160';
+import { BOOK, BOOK_STEP, interpolationError, keySamples } from './book-model.mjs?v=2.1.161';
 import {
     CHAPTER, MOBILE_TAB, YEAR_TAB, bookmarkState, chapterAt, chapterSeat, driveChapter, followChapter, pressAt, solvePress
-} from './bookmark-model.mjs?v=2.1.160';
+} from './bookmark-model.mjs?v=2.1.161';
 
 const round = n => Math.round(n * 1e4) / 1e4;
 const rad = n => `${round(n)}rad`;
@@ -97,8 +97,8 @@ export function createBookmarkPress({ mobile, reduced }) {
 }
 
 // 书口斜投影。用签宽和签高作比例尺，使窄双页和 44px 短签留出相同的相对间隙。
-function seatTransform(height) {
-    const portion = 1 - height / (BOOK.sheets * BOOK.paper);
+function seatTransform(height, material) {
+    const portion = 1 - height / (material.sheets * material.paper);
     return `${round(-2 * portion)}% ${round(4 * portion)}%`;
 }
 
@@ -109,20 +109,20 @@ function fold(contact, cloth, reveal, inset) {
     cloth.translate = `${-edge}px`;
 }
 
-export function updateChapterTabs(spine, route, position) {
+export function updateChapterTabs(spine, route, position, material = BOOK) {
     const active = route.name === 'photos' && route.params.all ? 'archive'
         : ['entry', 'photos', 'trip'].includes(route.name) ? 'ledger'
         : route.name === 'place' ? 'archive' : route.name;
     (spine || document).querySelectorAll('[data-route-link]').forEach(link => {
         const name = link.dataset.routeLink;
-        const seat = chapterSeat(name, position);
+        const seat = chapterSeat(name, position, 1, material);
         const isActive = name === active;
         const isTurned = seat.page <= position;
         link.classList.toggle('chapter-tab-active', isActive);
         link.classList.toggle('chapter-tab-turned', isTurned);
         link.classList.toggle('chapter-tab-unturned', !isTurned);
         link.setAttribute('aria-current', isActive ? 'page' : 'false');
-        link.style.setProperty('--tab-seat', seatTransform(seat.z));
+        link.style.setProperty('--tab-seat', seatTransform(seat.z, material));
     });
 }
 
@@ -135,12 +135,12 @@ function tabError(a, p, b, t) {
 
 // 等待资源期间，章节入口仍能接收键盘及修饰键点击。只锁定旧的可见范围和压印位置，
 // 不改层级、不生成第二组可点击的链接。合书时用同一方法驱动不可交互的导航副本。
-export function prepareChapterTabs(spine, from, to, cover = false) {
+export function prepareChapterTabs(spine, from, to, cover = false, material = BOOK) {
     if (!spine || from === to) return;
     const links = Array.from(spine.querySelectorAll('[data-route-link]'), link => {
         const name = link.dataset.routeLink;
-        const source = chapterSeat(name, from);
-        const target = chapterSeat(name, to);
+        const source = chapterSeat(name, from, 1, material);
+        const target = chapterSeat(name, to, 1, material);
         const crossing = !cover && source.reveal !== target.reveal;
         const inset = link.matches(':hover, :focus-visible') ? 20 : 26;
         const still = !cover && !crossing && source.z === target.z;
@@ -151,14 +151,14 @@ export function prepareChapterTabs(spine, from, to, cover = false) {
     if (!links.length) return;
     if (!cover) for (const { link, stamp, contact, cloth, source, crossing, inset } of links) {
         link.classList.add('chapter-tab-moving');
-        link.style.translate = seatTransform(source.z);
+        link.style.translate = seatTransform(source.z, material);
         if (crossing) {
             fold(contact.style, cloth.style, source.reveal, inset);
             if (stamp) stamp.style.opacity = source.reveal;
         }
     }
 
-    const motion = { from, to, cover };
+    const motion = { from, to, cover, material };
     function step(pose) {
         let quiet = true;
         for (const item of links) {
@@ -173,7 +173,7 @@ export function prepareChapterTabs(spine, from, to, cover = false) {
     function paint() {
         for (const { link, stamp, contact, cloth, sample, crossing, inset } of links) {
             if (!sample) continue;
-            link.style.translate = seatTransform(sample.height);
+            link.style.translate = seatTransform(sample.height, material);
             link.style.rotate = rad(sample.bend);
             if (crossing) {
                 fold(contact.style, cloth.style, sample.reveal, inset);
@@ -192,7 +192,7 @@ export function prepareChapterTabs(spine, from, to, cover = false) {
             const frames = [], icons = [], edges = [], fabrics = [];
             for (const i of keySamples(poses, .06, tabError)) {
                 const { offset, height, reveal, bend } = poses[i];
-                const frame = { offset, translate: seatTransform(height), rotate: rad(bend) };
+                const frame = { offset, translate: seatTransform(height, material), rotate: rad(bend) };
                 if (crossing) {
                     const edge = { offset }, fabric = { offset };
                     fold(edge, fabric, reveal, inset);

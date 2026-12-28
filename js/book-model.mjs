@@ -54,7 +54,7 @@ export function motionSample(poses, phase) {
     return [poses[i], poses[Math.min(i + 1, poses.length - 1)], index - i];
 }
 
-// 每个区间只表示装订位置，不能从厚度反推日记数量。同日多篇可以共用一个物理页位。
+// 未传档案时沿用 160 张的标定本，供独立的装订与投影计算使用。
 const sections = Object.freeze({
     cover: [0, 0], preface: [2, 2], ledger: [10, 10], archive: [24, 24],
     place: [28, 40], trip: [41, 58], entry: [59, 142], photos: [143, 158]
@@ -63,6 +63,63 @@ const sections = Object.freeze({
 export function bookPosition(name, index = 0, count = 0) {
     const [first, last] = Object.hasOwn(sections, name) ? sections[name] : sections.cover;
     return Math.round(mix(first, last, count > 1 ? ratio(index / (count - 1)) : 0));
+}
+
+// 一个可独立翻到的跨页占一道纸折。第一张的正面和最后一张的背面粘在封板上。
+// 目录分类、筛选、弹窗和滚动高度都不改变装订。索引刷新时排一次，翻页只查表。
+export function createBookIndex({ countries, filterOptions, recordsByTrip, recordsById, ordered }) {
+    const chapters = { cover: 0, preface: 1, ledger: 2, archive: 3 };
+    let page = chapters.archive;
+    const places = new Map(), trips = new Map(), entries = new Map(), albums = new Map();
+    const placeKey = params => params.locality || params.area || params.country;
+    for (const country of countries) places.set(country.countryKey, ++page);
+    for (const country of countries) {
+        for (const area of country.adminAreas) places.set(area.key, ++page);
+    }
+    for (const item of filterOptions.localities) {
+        if (item.label) places.set(item.value, ++page);
+    }
+    for (const key of recordsByTrip.keys()) trips.set(key, ++page);
+    for (const record of ordered) entries.set(record.id, ++page);
+
+    // 有附件的各级相册各占一个跨页。用所属页码去重，避免重复遍历分组或加载媒体。
+    for (const record of ordered) {
+        if (!record.photos?.length && !record.videos?.length) continue;
+        for (const source of [places.get(record.countryKey), places.get(record.adminAreaKey),
+            places.get(record.locationKey), trips.get(record.visitKey), entries.get(record.id)]) {
+            if (source) albums.set(source, 0);
+        }
+    }
+    if (albums.size) {
+        const last = page;
+        for (let source = chapters.archive + 1; source <= last; source++) {
+            if (albums.has(source)) albums.set(source, ++page);
+        }
+    }
+    const gallery = ++page;
+    const material = { ...BOOK, sheets: page + 1, chapters };
+    function position({ name, params = {} } = {}) {
+        if (name === 'place') return places.get(placeKey(params)) ?? chapters.archive;
+        if (name === 'trip') return trips.get(params.id) ?? chapters.ledger;
+        if (name === 'entry') return entries.get(recordsById.get(params.id)?.id) ?? chapters.ledger;
+        if (name === 'photos') {
+            if (params.all) return gallery;
+            const owner = params.id ? entries.get(recordsById.get(params.id)?.id)
+                : params.trip ? trips.get(params.trip) : places.get(placeKey(params));
+            return albums.get(owner) ?? gallery;
+        }
+        return chapters[name] ?? 0;
+    }
+    return { material, fitted: fittedBook(material), pages: page * 2, position };
+}
+
+// 普通开本按 0.10 mm 原厚显示。超厚档案只收敛投影与随板抬起的等效厚度，
+// 让纸芯适配现有封扣与视口。保留真实张数、左右比例和翻页时的纸张材料。
+export function fittedBook(material = BOOK) {
+    const excess = material.sheets - BOOK.sheets;
+    if (excess <= 0) return material;
+    const visible = BOOK.sheets + 48 * excess / (48 + excess);
+    return { ...material, paper: material.paper * visible / material.sheets };
 }
 
 // 先按页位扣出活动的一叠。只有进入静止姿态才归入目标侧，不累加运动过程中的小数。
@@ -78,8 +135,11 @@ export function bookSection(from, to = from, progress = 0, material = BOOK) {
     // 书槽压紧与自由边扇开只影响截面高度，不改变材料量。
     const binding = .935, fan = 1.018;
     const side = stack => ({ groove: board + stack * binding, edge: board + stack * fan });
+    const closed = 2 * board + total + clearance;
     return {
-        board, total, left, right, moving, closed: 2 * board + total + clearance,
+        board, total, left, right, moving, closed,
+        // 两侧各多留一段折皮，展开时封板止于折槽外侧。
+        openSpine: closed + 1.4 * board,
         shoulder: 2 * board + total * binding + clearance,
         leftSide: side(mix(a, b, t)), rightSide: side(total - mix(a, b, t))
     };
@@ -239,8 +299,8 @@ export function claspShadow(latch) {
 
 // 可选的装订孔只随开本变化。把扣带的最高点投到桌面，先让出章节位置，再确定扣点。
 // 桌面约束使用 CSS 像素，书签始终有至少 44 像素的命中高度。
-export function bindingLayout(width, height) {
-    const body = createCoverBody(0);
+export function bindingLayout(width, height, material = BOOK) {
+    const body = createCoverBody(0, material);
     const { flap } = coverState(body, true);
     const { jointZ, height: base } = claspPose(body, PI, flap);
     const rise = Math.sqrt(Math.max(0, width ** 2 - (height * BOOK.width / BOOK.height) ** 2))
@@ -382,8 +442,8 @@ export function tabRelease(angle) {
 
 // 闭合时只露出三枚燕尾。按封板离开书口的角度释放夹持，摊平后接到可点击的布签。
 // 布面上的印字按阅读排版取样，和纸面一样先从实物比例映射至双页，再交给取景镜头。
-export function coverTabs(width, height) {
-    const { tab, gap, ceiling } = bindingLayout(width, height);
+export function coverTabs(width, height, material = BOOK) {
+    const { tab, gap, ceiling } = bindingLayout(width, height, material);
     const top = Math.max(8, Math.min(height - 254, ceiling, 132));
     const reach = (width - halfJoint(width)) * BOOK.tabReach / BOOK.width;
     return {
@@ -405,8 +465,6 @@ export function sampleCover(track, time) {
         impulse: 0, quiet: 0
     };
 }
-
-const closedFoot = bookSection(0).closed * BOOK.edgeY;
 
 // 纸面宽高比随视口变化。镜头等比推进，宽屏只改变俯角，窄屏只改变偏航角。
 // 透视集中在抬板阶段，两端为平行投影。装订缝合到屏幕上的同一条线。
@@ -443,7 +501,8 @@ export function coverCamera(cover, target, angle, clasp, mobile = false) {
     // 展开的手机连续纸面铺满屏幕，书外的扣带与书尾会随装订边一起离开取景区。
     const keep = mobile ? 1 - smooth(ratio((turn - .28) / .32)) : 1;
     const scale = cover.width / BOOK.width;
-    const tail = BOOK.ribbonTail + closedFoot * coverDepthFactor(angle);
+    const closed = clasp.stem + clasp.height - BOOK.strapGap / 2;
+    const tail = BOOK.ribbonTail + closed * BOOK.edgeY * coverDepthFactor(angle);
     const end = projectBookPoint({ x: 0, y: BOOK.height / 2 + tail, z: 0 }, camera, scale);
     if (end.y > viewportHeight - 2 && camera.y < viewportHeight - 2) {
         const fit = (viewportHeight - 2 - camera.y) / (end.y - camera.y);

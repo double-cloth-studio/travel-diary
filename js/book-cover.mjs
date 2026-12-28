@@ -1,8 +1,8 @@
 import { BOOK, bookSection, createCoverBody, solveCover, advanceCover, advanceClasp, coverState, claspPose, claspShadow,
     spinePoint, coverHinge, coverCamera, coverPlane, coverGrip, coverLighting, bindingLayout, coverTabs, tabRelease,
-    spineOpening, halfJoint, foldShade, coverDepthFactor, coverProjection } from './book-model.mjs?v=2.1.160';
-import { completesSwipe, createHandClock, fallsOpen, followHand } from './book-drag.mjs?v=2.1.160';
-import { endbandTransform } from './page-curl.mjs?v=2.1.160';
+    spineOpening, halfJoint, foldShade, coverDepthFactor, coverProjection } from './book-model.mjs?v=2.1.161';
+import { completesSwipe, createHandClock, fallsOpen, followHand } from './book-drag.mjs?v=2.1.161';
+import { endbandTransform } from './page-curl.mjs?v=2.1.161';
 
 const { PI, sin, cos } = Math;
 const spineTones = ['#26150d', '#32190e', '#422414', '#2d1710', '#59311a', '#754124', '#99643f'];
@@ -65,8 +65,8 @@ function fastener(clasp) {
     return { mount, stem, clasp, crease, stemShadow, claspShadow };
 }
 
-function alignBinding(book, tabs, { width, height }) {
-    const { tab, gap, ceiling, center } = bindingLayout(width, height);
+function alignBinding(book, tabs, { width, height }, material) {
+    const { tab, gap, ceiling, center } = bindingLayout(width, height, material);
     book.style.setProperty('--joint-half', px(halfJoint(width)));
     book.style.setProperty('--strap-line', `${round(center * 100)}%`);
     if (!tabs) return;
@@ -87,13 +87,12 @@ function installOpenFastener(book, spine) {
     const { mount } = parts;
     seat.append(mount);
     book.append(seat);
-    const body = createCoverBody(0);
-    const { flap } = coverState(body, true);
-    const latch = claspPose(body, PI, flap);
-    const observer = new ResizeObserver(([entry]) => {
-        const { width, height } = entry.contentRect;
+    let size, material, latch;
+    function place() {
+        if (!size || !latch) return;
+        const { width, height } = size;
         if (!width || !height) return;
-        alignBinding(book, tabs, entry.contentRect);
+        alignBinding(book, tabs, size, material);
         const scale = height / BOOK.height;
         const span = BOOK.width * scale;
         const camera = coverCamera({ left: 0, top: 0, width: span, height }, { left: 0, top: 0, width, height }, PI);
@@ -104,29 +103,30 @@ function installOpenFastener(book, spine) {
         for (const [name, style] of Object.entries(strapTransform(latch, scale))) {
             Object.assign(parts[name].style, style);
         }
+    }
+    const observer = new ResizeObserver(([entry]) => {
+        size = entry.contentRect;
+        place();
     });
     observer.observe(seat);
+    return body => {
+        material = body.material;
+        latch = claspPose(body, PI, coverState(body, true).flap);
+        place();
+    };
 }
 
 // 正视书口时，厚度只向地脚投影。纸芯相对两块封板内缩同样的距离，
 // 先减掉外伸量，再把剩余的可见截面分给前板边和纸层。
-export function installBookDimensions(root, book, spine) {
+export function installBookDimensions(root, book, spine, initial = BOOK) {
     const { width, height, overhang } = BOOK;
-    const { section: { closed, board, rightSide }, clasp } = createCoverBody(0);
     const percent = v => `${round(100 * v)}%`;
-    const lip = board * BOOK.edgeY;
-    const foot = Math.max(lip, (closed - board) * BOOK.edgeY - overhang);
-    root.style.setProperty('--case-foot', percent(closed * BOOK.edgeY / height));
-    root.style.setProperty('--case-lip', percent(lip / height));
-    root.style.setProperty('--paper-foot', percent(foot / height));
     root.style.setProperty('--paper-inset', percent(overhang / width));
-    root.style.setProperty('--case-depth', percent(closed / width));
     root.style.setProperty('--round-lap', percent(BOOK.spineRadius / BOOK.shoulder));
     // 在曲率最大的谷底加密采样。纸折和堵头布一起移动，翻页过程中不用重画渐变。
     const fold = [-1, -.72, -.5, -.3, -.16, -.07, -.02, 0, .02, .07, .16, .3, .5, .72, 1];
     const stops = fold.map(x => `rgb(54 27 13 / ${round(foldShade(x))}) ${percent((x + 1) / 2)}`);
     root.style.setProperty('--paper-fold', `linear-gradient(90deg, ${stops.join(', ')})`);
-    root.style.setProperty('--block-gauge', (rightSide.edge - board) / height);
     root.style.setProperty('--band-width', BOOK.endband / height);
     root.style.setProperty('--band-foot', percent(BOOK.endband / width));
     root.style.setProperty('--case-round', percent(BOOK.spineRadius / width));
@@ -134,22 +134,40 @@ export function installBookDimensions(root, book, spine) {
     root.style.setProperty('--tab-head', percent(BOOK.tabHead / height));
     root.style.setProperty('--tab-reach', percent(BOOK.tabReach / width));
     root.style.setProperty('--tab-span', percent(BOOK.tabSpan / height));
-    root.style.setProperty('--case-board', percent(lip / foot));
     root.style.setProperty('--case-inset', percent(overhang / height));
     root.style.setProperty('--case-ratio', width / height);
     root.style.setProperty('--strap-seat', percent(BOOK.claspSeat / width));
-    root.style.setProperty('--strap-stem', percent(clasp.stem / width));
-    root.style.setProperty('--strap-taper', radians(Math.atan2(BOOK.strapWidth / 4, clasp.stem)));
     root.style.setProperty('--strap-length', percent(BOOK.strap / width));
     root.style.setProperty('--snap-offset', percent(1 - BOOK.catchRadius / BOOK.strap));
     root.style.setProperty('--strap-band', percent(BOOK.strapWidth / height));
     root.style.setProperty('--stud-x', percent((BOOK.catchRadius - BOOK.claspSeat) / width));
-    installOpenFastener(book, spine);
+    const fasten = installOpenFastener(book, spine);
+    let sheets;
+    function resize(material) {
+        if (sheets === material.sheets) return;
+        sheets = material.sheets;
+        const body = createCoverBody(0, material);
+        const { section: { closed, board, rightSide }, clasp } = body;
+        const lip = board * BOOK.edgeY;
+        const foot = Math.max(lip, (closed - board) * BOOK.edgeY - overhang);
+        root.style.setProperty('--case-foot', percent(closed * BOOK.edgeY / height));
+        root.style.setProperty('--case-lip', percent(lip / height));
+        root.style.setProperty('--paper-foot', percent(foot / height));
+        root.style.setProperty('--case-depth', percent(closed / width));
+        root.style.setProperty('--spine-span', body.section.openSpine / height);
+        root.style.setProperty('--block-gauge', (rightSide.edge - board) / height);
+        root.style.setProperty('--case-board', percent(lip / foot));
+        root.style.setProperty('--strap-stem', percent(clasp.stem / width));
+        root.style.setProperty('--strap-taper', radians(Math.atan2(BOOK.strapWidth / 4, clasp.stem)));
+        fasten?.(body);
+    }
+    resize(initial);
+    return resize;
 }
 
 // 厚度只属于两侧截面。变量写在纸叠本身，避免整棵正文与数千个翻页副本继承新值。
-export function setBookSection(book, position) {
-    const section = bookSection(position);
+export function setBookSection(book, position, material = BOOK) {
+    const section = bookSection(position, position, 0, material);
     const { total, left } = section;
     const bands = book?.querySelector?.('.book-endbands');
     if (bands) bands.style.transform = endbandTransform(section);
@@ -175,16 +193,16 @@ function addSpineFrame(frames, body, angle, z, scale, offset) {
     }
 }
 
-export function createCoverView(cover, target, position, mobile) {
+export function createCoverView(cover, target, position, mobile, material = BOOK) {
     if (![cover, target].every(box => box && [box.left, box.top, box.width, box.height].every(Number.isFinite)
         && box.width > 0 && box.height > 0)) return;
-    const body = createCoverBody(position);
+    const body = createCoverBody(position, material);
     const scale = cover.width / body.material.width;
     const frames = { scene: [], leaf: [], light: [], shade: [], cast: [], clasp: [], stem: [], crease: [],
         stemShadow: [], claspShadow: [], rear: [], fore: [], foot: [], aperture: [], navigation: [] };
     return {
         cover, target, mobile, scale, frames, body, position,
-        tabs: mobile ? null : coverTabs(target.width, target.height),
+        tabs: mobile ? null : coverTabs(target.width, target.height, material),
         thickness: body.section.board * scale, stack: body.section.left * scale,
         strap: body.material.strapGap * scale
     };
@@ -255,9 +273,9 @@ function sizeCover({ scene, board }, motion) {
 }
 
 // 手指已抓住时先解扣，给纸面解码留出时间。两者只交接一次，未就绪绝不抬板。
-export function liftClasp(parts, cover, position, mobile, playback, start) {
+export function liftClasp(parts, cover, position, mobile, playback, start, material) {
     const target = { ...cover, viewportWidth: window.innerWidth, viewportHeight: window.innerHeight };
-    const view = createCoverView(cover, target, position, mobile);
+    const view = createCoverView(cover, target, position, mobile, material);
     if (!view) return;
     const state = coverState(view.body);
     sizeCover(parts, view);
@@ -319,8 +337,8 @@ export function holdCover(view, parts, playback, hand, { closing, initial, chapt
     });
 }
 
-export function createCoverMotion(cover, target, { position = 0, closing = false, duration = 1180, initial, mobile = false } = {}) {
-    const view = createCoverView(cover, target, position, mobile);
+export function createCoverMotion(cover, target, { position = 0, closing = false, duration = 1180, initial, mobile = false, material } = {}) {
+    const view = createCoverView(cover, target, position, mobile, material);
     if (!view) return;
     const track = solveCover(view.body, closing, duration, initial);
     if (!track) return;
@@ -431,7 +449,7 @@ export function mountCoverPages(parts, motion, cover, target, book, lining, navi
             const holder = document.createElement('div');
             holder.className = 'book-transition-tabs';
             Object.assign(holder.style, { left: px(-joint * scale), width: px(target.width), height: px(target.height), transform: sheet });
-            alignBinding(scene, tabs, target);
+            alignBinding(scene, tabs, target, motion.body.material);
             holder.append(tabs);
             scene.append(holder);
             parts.navigation = tabs;

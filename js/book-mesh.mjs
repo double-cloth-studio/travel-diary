@@ -1,4 +1,4 @@
-import { createClipFrames } from './page-curl.mjs?v=2.1.160';
+import { createClipFrames } from './page-curl.mjs?v=2.1.161';
 
 // 一次只取正反两个可见面。回形针在图集末尾平放，单独按安装点的刚性切面投影。
 // 每顶点六个浮点数，依次为书页坐标 xyz、图集坐标 uv（CSS 像素）和局部亮度。
@@ -17,7 +17,9 @@ export function meshLayout(geometry, clips) {
         x: i % columns * TILE_WIDTH + 18, y: height + Math.floor(i / columns) * TILE_HEIGHT + 18
     }));
     const vertices = 2 * (count + 1);
-    return { geometry, tiles, vertices, length: (vertices + clips * CLIP_CORNERS.length) * STRIDE,
+    // 厚叠共用同一张正反面图集。背面另取一组顶点，三条截面沿外缘连成一圈。
+    const surfaces = geometry.depth ? 4 * vertices : vertices;
+    return { geometry, tiles, vertices, surfaces, length: (surfaces + clips * CLIP_CORNERS.length) * STRIDE,
         width: width * 2, height: height + Math.ceil(clips / columns) * TILE_HEIGHT,
         hinge: cuts ? 0 : width };
 }
@@ -28,7 +30,7 @@ export function meshTrack(frames, layout, anchors, reuse) {
     const mirror = !cuts && backwards ? -1 : 1;
     const clips = anchors.map(anchor => createClipFrames(frames, anchor, true));
     const low = cuts ? 0 : -dimensions.padding;
-    const high = cuts ? height : height + 1;
+    const high = cuts || layout.geometry.depth ? height : height + 1;
     return frames[0].map((frame, k) => {
         const block = reuse?.[k] ?? new Float32Array(layout.length);
         const { tilt = 0, radius, boundary, intensity } = frame;
@@ -43,6 +45,7 @@ export function meshTrack(frames, layout, anchors, reuse) {
             // 光源在左上。折起的纸背靠近峰顶变暗，正面的切线迎光处变亮。
             const t = radius ? (material - boundary) / radius : 0;
             const light = cuts ? -(edge ? strip.rightShade : strip.leftShade)
+                : frame.block ? -.16 * frame.block.s + .09 * (i / count - .5) * intensity
                 : intensity * (.14 * Math.exp(-4 * (t - .26) ** 2) - .27 * Math.exp(-1.35 * (t - 1.72) ** 2));
             for (let side = 0; side < 2; side++) {
                 const v = side ? high : low;
@@ -52,6 +55,29 @@ export function meshTrack(frames, layout, anchors, reuse) {
                 block[p++] = c * material - s * v;
                 block[p++] = s * material + c * v;
                 block[p++] = light;
+            }
+        }
+        if (layout.geometry.depth) {
+            const { depth, c, s } = frame.block;
+            const face = p;
+            block.copyWithin(face, 0, face);
+            for (let i = 0; i < face; i += STRIDE) {
+                block[face + i] += mirror * depth * s;
+                block[face + i + 2] -= depth * c;
+            }
+            p += face;
+            for (let i = 0; i < layout.vertices; i++) {
+                // 天头正向、书口由上至下、地脚反向。相邻三角形直接使用纸面顶点。
+                const edge = i <= count ? i * 2 : 2 * (layout.vertices - i) - 1;
+                for (let back = 0; back <= 1; back++) {
+                    const a = edge * STRIDE + back * face;
+                    block[p++] = block[a];
+                    block[p++] = block[a + 1];
+                    block[p++] = block[a + 2];
+                    block[p++] = back * depth;
+                    block[p++] = back;
+                    block[p++] = -2;
+                }
             }
         }
         for (let j = 0; j < clips.length; j++) {
@@ -100,7 +126,10 @@ uniform sampler2D paper;
 out vec4 color;
 
 void main() {
-    if (surface.z > 1.) {
+    if (surface.z < -1.) {
+        float lines = .06 * cos(3.6 * surface.x) + .035 * cos(7.1 * surface.x);
+        color = vec4(vec3(.90, .80, .62) * (.97 + lines - .19 * surface.y), 1.);
+    } else if (surface.z > 1.) {
         if (!gl_FrontFacing) discard;
         color = texture(paper, surface.xy / page.zw);
         if (color.a < .004) discard;
@@ -233,7 +262,11 @@ export function createPaperMesh(host, layout, source, anchors, onAbort) {
         gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, layout.vertices);
-        if (anchors.length) gl.drawArrays(gl.TRIANGLES, layout.vertices, anchors.length * CLIP_CORNERS.length);
+        if (layout.geometry.depth) {
+            gl.drawArrays(gl.TRIANGLE_STRIP, layout.vertices, layout.vertices);
+            gl.drawArrays(gl.TRIANGLE_STRIP, 2 * layout.vertices, 2 * layout.vertices);
+        }
+        if (anchors.length) gl.drawArrays(gl.TRIANGLES, layout.surfaces, anchors.length * CLIP_CORNERS.length);
     }
 
     function prepare(ready) {

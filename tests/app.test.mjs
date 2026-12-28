@@ -27,7 +27,7 @@ export function testReadingDirection(records, previous, next, context = '#ledger
     const saved = { travelModel, lastReadingHash };
     travelModel = deriveTravelModel(records);
     lastReadingHash = context;
-    try { return getTurnDirection(parseRoute(previous), parseRoute(next)); }
+    try { return getTurnDirection(previous === null ? null : parseRoute(previous), parseRoute(next)); }
     finally { ({ travelModel, lastReadingHash } = saved); }
 }
 export function stopTestPageMedia(...images) {
@@ -2450,6 +2450,40 @@ test('翻页方向与书签顺序及返回按钮一致', () => {
     ]) assert.equal(app.getTurnDirection({ name: from }, { name: to }), direction);
 });
 
+test('档案按独立跨页装订，旧链接、同日记录、筛选和共享相册不重算纸量', () => {
+    const empty = app.deriveTravelModel([]).book;
+    assert.equal(empty.material.sheets, 5);
+    assert.equal(empty.pages, 8);
+    const records = Array.from({ length: 200 }, (_, i) => normalizeTravelLocation({
+        date: '2026-02-03', trip_id: 'lake', country_code: 'CN', admin_area: '浙江省', locality: '杭州',
+        record_id: 'note-' + i, desc_md: 'data/old-' + i + '.md',
+        photos: i === 0 ? ['one.jpg', 'two.jpg'] : [], videos: i === 1 ? ['film.mp4'] : []
+    }));
+    const { book, records: [first] } = app.deriveTravelModel(records);
+    const at = (name, params) => book.position({ name, params });
+    const place = { country: first.countryKey, area: first.adminAreaKey, locality: first.locationKey };
+    assert.deepEqual(['cover', 'preface', 'ledger', 'archive'].map(name => at(name)), [0, 1, 2, 3]);
+    assert.equal(at('ledger', { view: 'trips', q: '湖', sort: 'desc' }), 2);
+    assert.equal(at('place', { country: place.country }), 4);
+    assert.equal(at('place', { area: place.area }), 5);
+    assert.equal(at('place', place), 6);
+    assert.equal(at('trip', { id: first.visitKey }), 7);
+    for (let i = 0; i < records.length; i++) {
+        assert.equal(at('entry', { id: 'note-' + i }), 8 + i);
+        assert.equal(at('entry', { id: 'old-' + i }), 8 + i);
+    }
+    const albums = [{ country: place.country }, { area: place.area }, place, { trip: first.visitKey },
+        { id: 'old-0' }, { id: 'note-1' }, { all: '1' }];
+    assert.deepEqual(albums.map(params => at('photos', params)), [208, 209, 210, 211, 212, 213, 214]);
+    assert.equal(book.material.sheets, 215);
+    assert.equal(book.pages, 428);
+    assert.equal(book.fitted.sheets, book.material.sheets);
+    assert.equal(app.deriveTravelModel(records.slice(1)).book.material.sheets, 213);
+    assert.equal(app.deriveTravelModel(records.slice(2)).book.material.sheets, 207);
+    assert.equal(app.testReadingDirection(records, null, '#cover'), 'forward');
+    assert.equal(app.testReadingDirection(records, '#photos?id=old-1', '#photos?country=CN&area=浙江省'), 'back');
+});
+
 test('同名路由按行程顺序、日记时间和地点层级翻动，历史回退与普通链接同向', () => {
     const records = ['z', 'z', 'a'].map((trip_id, index) => normalizeTravelLocation({
         country_code: 'CN', admin_area: '浙江省', locality: ['杭州', '绍兴', '湖州'][index],
@@ -3300,7 +3334,7 @@ async function checkMobilePageTurn(t, cores, expectedStrips) {
     const animations = [];
     const createNode = () => ({
         inert: false,
-        style: {},
+        style: { setProperty(name, value) { this[name] = value; } },
         classList: { add() {}, remove() {}, contains() { return false; } },
         setAttribute() {}, removeAttribute() {}, querySelectorAll() { return []; }, querySelector() { return null; },
         getBoundingClientRect() { return { left: 0, top: -120, width: 390, height: 4000 }; },

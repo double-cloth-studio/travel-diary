@@ -1,4 +1,4 @@
-import { BOOK, BOOK_STEP, bookSection, spineOpening, coverDepthFactor } from './book-model.mjs?v=2.1.160';
+import { BOOK, BOOK_STEP, bookSection, spineOpening, coverDepthFactor } from './book-model.mjs?v=2.1.161';
 
 // 一条织带从堵头布缝入，斜穿最后几层纸，沿后封板伸出。夹持段不设活动节点。
 // 质量用 kg/m，抗弯刚度用 N·m²。只解外露段的横向一阶弯曲和离桌高度。
@@ -8,7 +8,7 @@ const { board, closed } = bookSection(0);
 const slideLimit = .00045;
 export const RIBBON_PANELS = 5;
 
-export function createRibbon({ free = BOOK.ribbonTail, damping = .49 } = {}) {
+export function createRibbon({ free = BOOK.ribbonTail, damping = .49, material = BOOK } = {}) {
     const span = limit(free, .006, .014);
     const width = .0044, gauge = .00028;
     const density = .00127, rigidity = 4.9e-9;
@@ -17,12 +17,14 @@ export function createRibbon({ free = BOOK.ribbonTail, damping = .49 } = {}) {
     // 书槽完全打开、带身向外滑到限位时，夹持段最长。
     const diagonal = Math.hypot(BOOK.height - 2 * BOOK.overhang, BOOK.joint + slideLimit);
     const length = diagonal + BOOK.overhang + .015;
-    return { length, held: length - span, span, width, gauge, density, inertia, spring, damping };
+    return { length, held: length - span, span, width, gauge, density, inertia, spring, damping,
+        material, closed: bookSection(0, 0, 0, material).closed };
 }
 
 // 装订头和出口一起跟随书肩。纸芯受压时，极短的一段沿书口滑过，余长藏在缝线下。
 export function ribbonAnchor(body, open, position, slide = 0) {
-    const ratio = limit(position / BOOK.sheets, 0, 1);
+    const { sheets, paper } = body.material;
+    const ratio = limit(position / sheets, 0, 1);
     const pressure = 1 - open * (.36 + .48 * ratio);
     const slip = limit(slide * (1 - pressure), -slideLimit, slideLimit);
     // 合书时从堵头布中央穿出。展开后缝合点随书沟展开，出口仍夹在右肩内侧。
@@ -31,12 +33,12 @@ export function ribbonAnchor(body, open, position, slide = 0) {
     const x = center - gap;
     const margin = body.width / 2 + slideLimit;
     const outlet = center - (center - margin) * open * (1 - ratio);
-    const z = board + body.gauge / 2 + Math.min(BOOK.paper * 2, (1 - ratio) * BOOK.sheets * BOOK.paper);
+    const z = board + body.gauge / 2 + Math.min(paper * 2, (1 - ratio) * sheets * paper);
     const head = { x, y: BOOK.overhang, z };
     const exit = { x: outlet + slip, y: BOOK.height - BOOK.overhang, z };
     const lip = { ...exit, y: BOOK.height };
     const fold = body.held - Math.hypot(exit.x - x, exit.y - head.y) - BOOK.overhang;
-    return { head, exit, lip, open, pressure, slip, fold };
+    return { head, exit, lip, open, pressure, slip, fold, closed: body.closed };
 }
 
 export function ribbonState() {
@@ -145,7 +147,7 @@ export function releaseRibbon(body, anchor, initial) {
 }
 
 // 带根夹在书芯下，沿宽向和长向采用同一截面，起翻和落板时都不相对后板滑动。
-export function ribbonProjection(point, open) {
-    const depth = (closed - point.z) * coverDepthFactor(PI * open);
+export function ribbonProjection(point, open, depthOfBook = closed) {
+    const depth = (depthOfBook - point.z) * coverDepthFactor(PI * open);
     return { x: point.x + depth * BOOK.edgeX, y: point.y - BOOK.height + depth * BOOK.edgeY };
 }

@@ -546,6 +546,16 @@ test('全部数据导入分别提交当前密码和备份密码，由服务端�
     assert.match(authJs, /PASSWORD_LENGTH = 6/);
 });
 
+test('视角锁限定在桌面按需启用，合书时脊面仍贯穿书高，不依赖展开后的折槽变量', () => {
+    assert.match(indexHtml, /id="bookViewLock" hidden aria-controls="appShell" aria-pressed="true"/);
+    assert.doesNotMatch(indexHtml, /book-view\.mjs/);
+    assert.match(appJs, /matchMedia\('\(min-width: 761px\) and \(hover: hover\) and \(pointer: fine\)'\)/);
+    assert.match(journalCss, /\.binding-joint\s*\{[^}]*position: absolute;\s*inset: 0 auto 0 0;/);
+    assert.match(journalCss, /\.notebook > \.binding-volume \.binding-joint\s*\{ left: calc\(50% - var\(--board-gap\)\)/);
+    assert.match(journalCss, /\.closed-book-depth \.binding-joint\s*\{[^}]*transform: rotateY\(90deg\)/);
+    assert.match(journalCss, /\.binding-title\s*\{[^}]*writing-mode: vertical-rl;/);
+});
+
 test('栗棕皮脊沿用封皮素纹，藏线织带留在纸芯后，封板三面共用坐标', () => {
     assert.match(journalCss, /\.ribbon-weave\s*{[^}]*--weave-inset: min\(-1px, -\.029em\);/);
     assert.match(journalCss, /\.ribbon-weave::before\s*{[^}]*inset: var\(--weave-inset\) 0;/);
@@ -830,7 +840,7 @@ test('桌面章节书签按已翻开和未翻开状态分处书页前后', () =>
     assert.match(journalCss, /\.chapter-cloth\s*\{[^}]*pointer-events:\s*auto;[^}]*translate:\s*calc\(-1 \* var\(--fold-x\)\);/);
     assert.equal([...indexHtml.matchAll(/<a [^>]*class="chapter-tab"[^>]*>\s*<span class="chapter-contact" aria-hidden="true">\s*<span class="chapter-cloth"><span class="chapter-icon">/g)].length, 3);
     assert.deepEqual(Array.from(indexHtml.matchAll(/data-route-link="([^"]+)"/g), match => match[1]), ['preface', 'ledger', 'archive']);
-    assert.match(appJs, /updateChapterTabs\(refs\.spine, route, position\);/);
+    assert.match(appJs, /const material = travelModel\?\.book\?\.fitted;\s*updateChapterTabs\(refs\.spine, route, position, material\);/);
     assert.match(bookmarksJs, /const isTurned = seat\.page <= position;/);
     assert.match(bookmarksJs, /classList\.toggle\('chapter-tab-turned', isTurned\);/);
     assert.match(bookmarksJs, /classList\.toggle\('chapter-tab-unturned', !isTurned\);/);

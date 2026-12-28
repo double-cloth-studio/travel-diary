@@ -45,7 +45,8 @@
         border-radius: 0;
         clip-path: none;
         border-image-width: 12px;
-        background: none;
+        background: linear-gradient(to right, #56311223, transparent 8%, #fffbe71c 24%, transparent 53%,
+            #794d1610 92%, #60381420);
         box-shadow: none;
         opacity: 1;
     }
@@ -68,6 +69,403 @@
 .journal-shell.book-under-cover { opacity: 0; }
 @media (max-width: 760px) {
     .book-transition-backdrop { background: var(--desk); }
+}
+
+/* 视角锁放在桌面上，合书和展开始终在同一处。 */
+.book-view-lock { display: none; }
+@media (min-width: 761px) and (hover: hover) and (pointer: fine) {
+    .book-view-lock:not([hidden]) {
+        display: grid;
+        justify-items: center;
+        align-content: center;
+        gap: 5px;
+        position: fixed;
+        z-index: 92;
+        right: max(15px, env(safe-area-inset-right));
+        bottom: max(20px, env(safe-area-inset-bottom));
+        width: 68px;
+        min-height: 64px;
+        border: 1px solid #2a160b;
+        border-radius: 9px;
+        color: #513017;
+        background: var(--plaque-face);
+        box-shadow: inset 0 1px 1px #ffefbf, inset 0 -2px 1px #815328, inset 0 0 0 4px #805a2838,
+            0 2px #391b0c, 1px 6px 12px #130904b0;
+        font-size: 12px;
+        font-weight: bold;
+        text-shadow: 0 1px 0 #fff1c98a;
+        cursor: pointer;
+    }
+    .book-view-lock svg {
+        width: 22px;
+        height: 22px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+    }
+    .book-view-lock[aria-pressed="false"] {
+        color: #fff0cd;
+        background: var(--leather-grain), linear-gradient(#895035, #4a2818);
+        box-shadow: inset 0 0 0 2px #ab7845, inset 0 0 12px #250c05, 0 3px 10px #130904c4;
+        text-shadow: 0 1px #241307;
+    }
+    .book-view-lock[aria-pressed="false"] path:first-child { transform: translateX(10px); }
+    .book-view-lock:hover { outline: 1px solid #ffda87; outline-offset: 1px; }
+    .book-view-lock:focus-visible { outline: 2px solid var(--brass-glint); outline-offset: 4px; }
+    .book-view-lock:active { translate: 0 1px; }
+}
+
+/* 仅解锁时铺开实体截面。整本书只改变外层镜头，桌面、锁和提示留在原位。 */
+body:has(.book-inspecting) { overflow: hidden; }
+.book-view-surface {
+    position: fixed;
+    z-index: 91;
+    inset: 0;
+    cursor: grab;
+    user-select: none;
+}
+.book-view-surface.dragging { cursor: grabbing; }
+.book-view-hint {
+    position: absolute;
+    left: 50%;
+    bottom: 12px;
+    translate: -50%;
+    padding: 7px 19px;
+    border: 1px solid #b9925d94;
+    border-radius: 4px;
+    background: #29170eee;
+    color: #f4dba9;
+    font-size: 14px;
+    white-space: nowrap;
+    box-shadow: 0 3px 12px #180c0690;
+}
+.book-inspecting,
+.book-inspecting :is(.journal-stage, .notebook, .closed-book-depth),
+.binding-volume,
+.binding-joint,
+.binding-slice {
+    isolation: auto;
+    transform-style: preserve-3d;
+}
+.book-inspecting {
+    overflow: visible;
+    transform-origin: calc(50% - 11px) center;
+}
+/* 只在解锁期间保留合成面。背板由前方实体遮挡，避免第一次转过直角时才光栅化整张封皮。 */
+.book-inspecting,
+.binding-rear { will-change: transform; }
+.book-inspecting .closed-book-depth {
+    background: transparent;
+    box-shadow: none;
+}
+.book-inspecting :is(.book-backboard, .book-page-stack) { display: none; }
+.book-inspecting .closed-book-depth::after { content: none; }
+.book-inspecting .closed-book-tabs {
+    translate: -.9em 0 var(--tab-z);
+    width: calc(var(--tab-reach) + .9em);
+}
+.book-inspecting .closed-book-depth > .book-ribbon {
+    transform: translate3d(0, var(--ribbon-rise), var(--ribbon-z));
+}
+.book-inspecting .notebook > .closed-book-cover,
+.book-inspecting .page-spread,
+.book-inspecting .detail-page-turns,
+.book-inspecting .notebook::after { backface-visibility: hidden; }
+.book-inspecting .notebook > .closed-book-cover { box-shadow: var(--cover-inset), 1px 2px 6px #2e0a0870; }
+.book-inspecting .notebook { background: transparent; border-color: transparent; box-shadow: none; }
+.book-inspecting .notebook::before { display: none; }
+.book-arched .notebook > .page-spread,
+.book-arched .notebook::after,
+.book-arched .detail-page-turns { visibility: hidden; }
+.binding-atlas { position: absolute; top: 0; left: 0; opacity: 0; }
+.binding-page {
+    inset: 0 auto 0 0;
+    overflow: hidden;
+    backface-visibility: hidden;
+}
+.binding-page canvas { display: block; width: 100%; height: 100%; }
+.binding-page::after {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 var(--shade-offset);
+    width: var(--half-page);
+    background: linear-gradient(to var(--shade-side), #361708c7, #64412183 1.8%, #85593538 5.5%,
+        #c69c5d12 11%, #fffbed28 24%, transparent 47%, #9455250c 79%, #7841181e);
+}
+.book-inspecting .journal-spine { transform-style: preserve-3d; }
+.book-inspecting .chapter-tabs { translate: 0 0 var(--tab-z); }
+.book-inspecting .brand-lockup { translate: 0 0 .5px; }
+.book-facing-away :is(.brand-lockup strong, .chapter-icon, .chapter-tab > span:last-child) { visibility: hidden; }
+.book-inspecting .book-open-fastener { transform: translateZ(-1px); }
+.binding-volume, .binding-slice, .binding-rear {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+.notebook > .binding-volume { inset: -1px; }
+.binding-slice > div, .binding-joint > div { position: absolute; transform-origin: left top; }
+.binding-head, .binding-tail {
+    --cut-direction: to bottom;
+    left: 0;
+    width: 100%;
+    height: var(--depth);
+    transform: rotateX(-90deg);
+}
+.binding-head { top: 0; }
+.binding-tail { top: 100%; }
+.binding-left, .binding-right {
+    --cut-direction: to right;
+    top: 0;
+    width: var(--depth);
+    height: 100%;
+    transform: rotateY(90deg);
+}
+.binding-left { left: 0; }
+.binding-right { left: 100%; }
+.closed-book-depth .binding-board::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: calc(var(--overhang) + 1px) solid #633318;
+    box-shadow: inset 0 0 2px #2a1006;
+    backface-visibility: hidden;
+}
+.binding-front::before { transform: translateZ(calc(-1 * var(--depth))) rotateY(180deg); }
+.binding-board-left { right: calc(50% + var(--board-gap)); }
+.binding-board-right { left: calc(50% + var(--board-gap)); }
+.notebook > .binding-volume .binding-board::before,
+.notebook > .binding-volume .binding-board::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--leather-grain), #63381e;
+    box-shadow: inset 0 0 0 1px #c38852, inset 0 0 7px 2px #271005;
+}
+.notebook > .binding-volume .binding-board::after {
+    inset: 5px;
+    background: none;
+    border: 1px dashed var(--stitch);
+    border-radius: 6px;
+    box-shadow: 0 1px 1px #341706;
+}
+.binding-board > div {
+    --corner-bend: linear-gradient(110deg, #835527, #e2c084 18%, #ffe3a4 26%, #a1743d 55%, #f5d190 88%, #674322);
+    background:
+        var(--corner-bend) left top / 4% 100% no-repeat,
+        var(--corner-bend) right top / 4% 100% no-repeat,
+        var(--leather-grain), linear-gradient(#2f170b, #99562d 17%, #63341a 44%, #371a0b 82%, #985e36);
+}
+.binding-board :is(.binding-left, .binding-right) {
+    background:
+        var(--corner-bend) left top / 100% 5% no-repeat,
+        var(--corner-bend) left bottom / 100% 5% no-repeat,
+        var(--leather-grain), linear-gradient(to right, #371709, #b37a49 18%, #773c21 42%, #3d210f 90%);
+}
+.binding-board-left { --corner-side: left; }
+.binding-board-right { --corner-side: right; }
+:is(.binding-board-left, .binding-board-right) :is(.binding-head, .binding-tail) {
+    background: var(--corner-bend) var(--corner-side) / 6% 100% no-repeat,
+        var(--leather-grain), linear-gradient(#a36434, #4a2212 55%, #301406);
+}
+.binding-board-left .binding-right,
+.binding-board-right .binding-left { background: var(--leather-grain), #391a0b; }
+.binding-paper > :where(.binding-left, .binding-right, .binding-head, .binding-tail)::before,
+.turning-bundle .book-curl-strip::before,
+.turning-bundle .book-curl-strip::after,
+.turning-fore-edge {
+    --cut-paper:
+        linear-gradient(var(--cut-direction), #ffeec845, transparent 15%, #71451f20 72%, #4c260e73),
+        repeating-linear-gradient(var(--cut-direction), #aa895a, #fff0cb 1px, #d5ba8b 1.8px, #ecd7ae 2.8px,
+            #b4925d 3.3px, #fceecb 4px, #e1ca9d 5.6px, #f4ddb3 6.3px, #c2a775 7px);
+    background: var(--cut-paper);
+}
+/* 先在局部平面裁纸再侧转，避免浏览器把直立截面的裁剪范围算成零。 */
+.binding-paper > :where(.binding-left, .binding-right, .binding-head, .binding-tail)::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    box-shadow: inset 0 0 4px #63432487;
+}
+.binding-paper .binding-left::before { left: var(--drop-left); }
+.binding-paper .binding-right::before { left: var(--drop-right); }
+.binding-paper :is(.binding-head, .binding-tail)::before {
+    --band: center / 22px 100% no-repeat;
+    clip-path: var(--section-cut, none);
+    background: linear-gradient(90deg, #442516a1, transparent 55%, #46250d80) var(--band),
+        var(--headband-weave) var(--band), var(--cut-paper);
+}
+.binding-curved :is(.binding-head, .binding-tail)::before {
+    background: linear-gradient(#fff3cd, #dfc496 74%, #ad8959);
+}
+.binding-curved :is(.binding-left, .binding-right)::before {
+    background: linear-gradient(to right, #fff3cd, #e7cf9c 80%, #b58f64);
+}
+.binding-curved::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateZ(calc(-1 * var(--depth) + .1px));
+    background: linear-gradient(to right, #8a633d, #51301b 35%, #2c160a calc(50% - var(--board-gap)),
+        transparent calc(50% - var(--board-gap)), transparent calc(50% + var(--board-gap)),
+        #2c160a calc(50% + var(--board-gap)), #51301b 65%, #8a633d);
+    box-shadow: 0 3px 7px #261206aa;
+}
+.binding-curved > div > svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    fill: none;
+    stroke: #79583191;
+    stroke-width: .8;
+}
+.binding-curved > div > svg path + path { stroke: #fff3cfb3; translate: 0 .9px; }
+.binding-curved > :is(.binding-left, .binding-right) > svg path + path { translate: .9px 0; }
+.closed-book-depth .binding-paper :is(.binding-head, .binding-tail)::before { --band: left / 5% 100% no-repeat; }
+/* 包背布走在封板之间，纸帖沿整条堵头布均匀缝合。折槽向内压，背脊独立向外隆起。 */
+.binding-joint {
+    position: absolute;
+    inset: 0 auto 0 0;
+    background:
+        linear-gradient(90deg, #29140b, transparent 18% 82%, #29140b),
+        var(--headband-weave) center top / var(--sewing-span) 18px no-repeat,
+        var(--headband-weave) center bottom / var(--sewing-span) 30px no-repeat,
+        var(--leather-grain), #40200e;
+}
+.notebook > .binding-volume .binding-joint { left: calc(50% - var(--board-gap)); }
+.closed-book-depth .binding-joint {
+    transform-origin: left center;
+    transform: rotateY(90deg);
+    background: #47230f;
+}
+.binding-joint :is(.binding-head, .binding-tail)::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    clip-path: var(--joint-cut);
+    background:
+        linear-gradient(90deg, #381505, #160803 8%, transparent 19% 81%, #160803 92%, #381505),
+        var(--headband-weave) center top / var(--sewing-span, 0px) 27% no-repeat,
+        linear-gradient(#8c4f2a, #3b190d 39%, #9c6034 64%, #3a1a0b);
+}
+.binding-hinge,
+.binding-spine {
+    position: absolute;
+    inset: 0 auto 0 0;
+    display: grid;
+    place-items: center;
+    container-type: inline-size;
+    background:
+        linear-gradient(90deg, #210e0726, #ffc37d19 28%, transparent 63%, #1a08042b),
+        var(--leather-grain), #673519;
+    box-shadow: inset 0 1px #ffc678, inset 0 -3px 3px #301306;
+}
+.binding-hinge {
+    background: var(--leather-grain), linear-gradient(to right, #2b1007, #784423 70%, #a97040);
+}
+.binding-hinge:nth-child(3), .binding-hinge:nth-last-child(2) {
+    background: var(--leather-grain), linear-gradient(to right, #915a30, #34160a 75%, #1e0c05);
+}
+.binding-spine::before,
+.binding-spine::after {
+    content: "";
+    position: absolute;
+    inset: 8% 0 auto;
+    height: 8%;
+    background: linear-gradient(#19090285, #ab7243 5%, #61351d 10%, #210800af 17%, transparent 22% 70%,
+        #e3af65 72%, #3d2112 75%, transparent 77% 82%, #bb813e 85%, #321609 88%, transparent 92%);
+}
+.binding-spine::after { inset: auto 0 8%; transform: scaleY(-1); }
+.binding-title {
+    transform: scaleX(-1);
+    writing-mode: vertical-rl;
+    letter-spacing: .3em;
+    color: #e6bb76;
+    font-size: min(88cqw, clamp(10px, 66cqw, 25px));
+    font-weight: bold;
+    text-shadow: 0 -1px 1px #190806, 0 1px #ffe0a466;
+}
+.binding-strap {
+    position: absolute;
+    left: calc(100% + var(--strap-seat));
+    top: calc(var(--strap-line, 48.9%) - var(--strap-band) / 2);
+    height: var(--strap-band);
+    transform-origin: left center;
+    transform: rotateY(90deg);
+    border-block: 2px solid #402111;
+    background: var(--leather-grain), linear-gradient(90deg, #d5914e, #603317 14%, #894421 82%, #2b1408);
+    box-shadow: 0 2px 2px #321609;
+}
+.binding-strap::before {
+    content: "";
+    position: absolute;
+    inset: 6% 0;
+    border-block: 1px dashed var(--stitch);
+}
+.binding-leather {
+    position: absolute;
+    inset: 0 calc(50% + var(--board-gap, 0px)) 0 0;
+    border-radius: 12px 3px 3px 12px;
+    background:
+        linear-gradient(to left, #2c1008 1%, #c0804252 2%, #34140894 4%, transparent 6%),
+        radial-gradient(ellipse at 30% 75%, #97522860, #38170675),
+        var(--leather-grain), url("../assets/images/pages/leather-mountain-cover.webp") 64% 7% / 274% auto #572f1c;
+    box-shadow: inset 2px 2px 2px #ffbe717a, inset -3px -4px 4px #1c0b06ae, inset 0 0 22px #220d068c;
+}
+.closed-book-depth .binding-leather { right: 0; }
+.binding-leather::before {
+    content: "";
+    position: absolute;
+    inset: 1.55% 5.5% 1.55% 2%;
+    border: 1px dashed var(--stitch);
+    border-radius: 8px 1px 1px 8px;
+    box-shadow: inset 0 1px 1px #291406, 0 1px #ffe6ac50;
+}
+.binding-leather .closed-book-corner { left: 0; right: auto; transform: scaleX(-1); }
+.binding-leather::after {
+    content: "";
+    position: absolute;
+    top: calc(var(--strap-line, 48.9%) - var(--strap-band) / 2);
+    left: calc(-1 * var(--strap-seat));
+    width: 15%;
+    height: var(--strap-band);
+    border: 2px solid #402111;
+    border-left: 0;
+    border-radius: 0 60% 60% 0 / 0 50% 50% 0;
+    background: radial-gradient(circle at 65% 50%, #ebc784, #895225 11%, #3a1b0c 12%, #bc8754 14%, transparent 16%),
+        var(--leather-grain), linear-gradient(#713716, #9b6134 15%, #663217 86%, #381806);
+    box-shadow: inset 0 1px #e5ac6e, 1px 3px 4px #29110594;
+}
+.notebook > .binding-volume .binding-leather::after { left: 0; }
+.binding-stamp {
+    position: absolute;
+    left: 48%;
+    top: 50%;
+    translate: -50% -50%;
+    width: 18%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    border: 3px double #b8874c;
+    background: radial-gradient(circle, #3e2113 61%, transparent 62%),
+        repeating-conic-gradient(#bb8b4a 0 1deg, transparent 1deg 10deg);
+    box-shadow: 0 1px #e3b47885, inset 0 2px 3px #1e0b08;
+}
+.binding-stamp::after {
+    content: "";
+    position: absolute;
+    inset: 9%;
+    clip-path: polygon(50% 0, 56% 37%, 85% 15%, 63% 44%, 100% 50%, 63% 56%, 85% 85%,
+        56% 63%, 50% 100%, 44% 63%, 15% 85%, 37% 56%, 0 50%, 37% 44%, 15% 15%, 44% 37%);
+    background: repeating-conic-gradient(#ce9858 0 22.5deg, #81512a 22.5deg 45deg);
+}
+.binding-rear > .closed-book-cover {
+    display: block;
+    left: calc(50% + var(--board-gap));
+    width: calc(50% - var(--board-gap));
+    height: 100%;
+    aspect-ratio: auto;
+    background-size: cover;
 }
 
 .book-transition-scene,
@@ -2171,6 +2569,58 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
 .mobile-page-snapshot .year-bookmarks { overflow: hidden; }
 .mobile-page-snapshot .context-panel { display: none !important; }
 .mobile-page-starting { z-index: 1; }
+
+/* 翻动中的整叠纸共享一个厚度方向，三道截面与纸背相接。单张纸不额外建层。 */
+.turning-bundle .book-curl-back {
+    transform: translateZ(calc(-1 * var(--turn-depth))) rotateY(180deg) scaleX(-1);
+}
+.mobile-page-strip .mobile-page-back {
+    transform: translateZ(calc(-1 * var(--turn-depth, 0px))) rotateY(180deg);
+}
+.turning-bundle .book-curl-strip::before,
+.turning-bundle .book-curl-strip::after,
+.turning-fore-edge {
+    content: "";
+    position: absolute;
+    background: var(--cut-paper);
+}
+.turning-fore-edge {
+    --cut-direction: to right;
+    width: var(--turn-depth);
+    height: 100%;
+    transform-origin: left center;
+    transform: rotateY(90deg);
+}
+.turning-bundle .book-curl-strip::before,
+.turning-bundle .book-curl-strip::after {
+    --cut-direction: to bottom;
+    inset: 0 0 auto;
+    height: var(--turn-depth);
+    transform-origin: center top;
+    transform: rotateX(-90deg);
+}
+.turning-bundle .book-curl-strip::after { top: 100%; }
+
+/* 连续阅读时只在可见纸面两边保留窄书口，滚动长度不参与纸层合成。 */
+@media (max-width: 760px) {
+    body:not([data-route="cover"]) .journal-stage .book-page-stack {
+        display: block;
+        position: fixed;
+        top: var(--mobile-spine-height);
+        bottom: 0;
+        z-index: 71;
+        width: calc(min(22vw, 74px) * var(--block-gauge));
+        border: 0;
+        border-radius: 0;
+        background: radial-gradient(ellipse 100% 110% at var(--stack-hinge) center, #775431, #ebd8ac 21%, #ad8b56 35%,
+            #f6e5be 56%, #b19160 68%, #f2ddb2 85%, #986c39);
+        box-shadow: none;
+        transform: scaleX(var(--fill));
+    }
+    .journal-stage .book-page-stack::before { content: none; }
+    .journal-stage .book-page-stack-left { left: 0; transform-origin: left; }
+    .journal-stage .book-page-stack-right { right: 0; transform-origin: right; }
+}
 
 /* 离散显隐与透明度一起过渡；旧浏览器保留原有即时显隐。 */
 @supports (transition-behavior: allow-discrete) {

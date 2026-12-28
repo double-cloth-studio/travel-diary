@@ -1,7 +1,7 @@
-import { BOOK, BOOK_STEP, interpolationError, keySamples, motionSample, coverDepthFactor, deskShadow } from './book-model.mjs?v=2.1.160';
+import { BOOK, BOOK_STEP, interpolationError, keySamples, motionSample, coverDepthFactor, deskShadow } from './book-model.mjs?v=2.1.161';
 import {
     RIBBON_PANELS, createRibbon, ribbonAnchor, ribbonShape, ribbonState, ribbonProjection, driveRibbon, followRibbon, releaseRibbon
-} from './ribbon-model.mjs?v=2.1.160';
+} from './ribbon-model.mjs?v=2.1.161';
 
 // 各片沿材料宽、长方向采样。1em 对应 10mm，开合和静止分别继承同一镜头下的书高。
 const body = createRibbon();
@@ -14,8 +14,8 @@ const move = (x, y, a, b, c, d) =>
 function project({ anchor, state }) {
     const parts = ribbonShape(body, anchor, state);
     const half = body.width / 2;
-    const tip = ribbonProjection(parts.at(-1).end, anchor.open);
-    const root = ribbonProjection(anchor.lip, anchor.open);
+    const tip = ribbonProjection(parts.at(-1).end, anchor.open, anchor.closed);
+    const root = ribbonProjection(anchor.lip, anchor.open, anchor.closed);
     const depth = coverDepthFactor(Math.PI * anchor.open);
     const from = deskShadow(root.x, root.y, anchor.lip.z);
     const to = deskShadow(tip.x, tip.y, parts.at(-1).end.z);
@@ -25,7 +25,7 @@ function project({ anchor, state }) {
     ];
     let a = root;
     for (const { end, across } of parts) {
-        const b = ribbonProjection(end, anchor.open);
+        const b = ribbonProjection(end, anchor.open, anchor.closed);
         const dx = across.x - across.z * BOOK.edgeX * depth;
         const dy = across.y - across.z * BOOK.edgeY * depth;
         result.push(move(a.x - half * dx, a.y - half * dy, dx, dy, (b.x - a.x) / step, (b.y - a.y) / step));
@@ -90,6 +90,7 @@ export function bindRibbon(book, { mobile, reduced, compact }) {
     const mount = book?.querySelector('.book-open-fastener .book-transition-mount');
     if (!ribbon || !depth || !mount) return;
     const parts = mountPanels(ribbon);
+    let binding = body;
     let open = false, position = 0;
     let holding = false, initial, heldAnchor, poses, tail;
 
@@ -110,13 +111,14 @@ export function bindRibbon(book, { mobile, reduced, compact }) {
         if (ribbon.parentElement !== parent) parent.append(ribbon);
         ribbon.style.fontSize = open ? `calc(var(--book-height) * ${.01 / BOOK.height})`
             : `calc(var(--cover-width) * ${.01 / BOOK.width})`;
-        const anchor = ribbonAnchor(body, Number(open), position);
+        const anchor = ribbonAnchor(binding, Number(open), position);
         paint(anchor, ribbonState());
         return anchor;
     }
 
-    function show(next, reading) {
-        if (ribbon.parentElement && position === next && open === reading && ribbon.parentElement === (reading ? mount : depth)) return;
+    function show(next, reading, material = BOOK) {
+        if (binding.material !== material) binding = createRibbon({ material });
+        else if (ribbon.parentElement && position === next && open === reading && ribbon.parentElement === (reading ? mount : depth)) return;
         open = reading;
         position = next;
         if (!holding) {
@@ -133,18 +135,18 @@ export function bindRibbon(book, { mobile, reduced, compact }) {
             scene.append(ribbon);
             ribbon.style.fontSize = `${cover.height * .01 / BOOK.height}px`;
         }
-        heldAnchor = ribbonAnchor(body, Number(open), position);
+        heldAnchor = ribbonAnchor(binding, Number(open), position);
         paint(heldAnchor, initial);
     }
 
     function step(pose, motion) {
-        heldAnchor = driveRibbon(body, initial, heldAnchor, pose, motion);
+        heldAnchor = driveRibbon(binding, initial, heldAnchor, pose, motion);
         return initial.quiet >= 3;
     }
 
     function join(motion, timing, animations, phase) {
         if (poses) initial = currentState(poses, phase);
-        poses = followRibbon(body, initial, motion);
+        poses = followRibbon(binding, initial, motion);
         animatePanels(parts, poses, timing, animations, compact());
     }
 
@@ -155,7 +157,7 @@ export function bindRibbon(book, { mobile, reduced, compact }) {
         const final = poses?.at(-1).state;
         poses = initial = heldAnchor = null;
         if (!landed || !final || final.quiet === 3 || mobile() || reduced() || compact()) return;
-        const release = releaseRibbon(body, anchor, final);
+        const release = releaseRibbon(binding, anchor, final);
         const duration = (release.length - 1) * BOOK_STEP * 1000;
         const animations = [];
         try {

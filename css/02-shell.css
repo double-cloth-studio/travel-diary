@@ -172,14 +172,11 @@
     --depth: calc(var(--book-height) * var(--block-gauge));
     --stack-x: calc(var(--depth) * .11 * var(--outward));
     --stack-y: calc(var(--depth) * .24);
-    --stack-roll: calc(.28deg * var(--outward));
+    --stack-roll: calc(3.6deg * var(--block-gauge) * var(--outward));
     bottom: 24px;
     width: calc(50% - 17px);
     transform: translate(calc(var(--stack-x) * var(--fill)), calc(var(--stack-y) * var(--fill))) rotate(calc(var(--stack-roll) * var(--fill)));
-    background:
-        linear-gradient(var(--edge-inward), #82573055, transparent 10px, transparent 86%, #66412330 97%, #47281185),
-        linear-gradient(0deg, #b3986e, #e0cda8 1px, #d9c298 3px, #bc9d72 3.5px, #f1deb7 4.5px,
-            #e7d4ae 6.5px, #cfb68f 7px, #ead6af 8px, #dfc69d 11px, #b5986c 11.5px, #d4bc95 13px, #b5966e 17px);
+    background: linear-gradient(var(--edge-inward), #82573055, transparent 10px, transparent 86%, #66412330 97%, #47281185), #e5cfa6;
     border: 1px solid #b39a73;
     box-shadow: 1px 3px 4px #170c077a;
     transform-origin: var(--stack-hinge) center;
@@ -189,10 +186,28 @@
 .book-page-stack::before {
     content: "";
     position: absolute;
-    inset: 2px 0 3px;
+    inset: 0;
     border-radius: inherit;
-    background: linear-gradient(var(--edge-inward), #b09670, #ebd6ae 1px, #c7ad84 2px, #eedab4 3px,
-        #d8c098 5px, #b89a70 5.5px, #e6d0a7 7px, transparent 9px);
+    /* 各层沿同一个椭圆轮廓往里收，地脚的纸纹自然绕过书角接到书口。 */
+    --step: calc(-1px * var(--outward));
+    box-shadow:
+        inset var(--step) -1px #b69a70,
+        inset calc(1.6 * var(--step)) -2px #f3deb6,
+        inset calc(2.2 * var(--step)) -3px #d3b88c,
+        inset calc(2.8 * var(--step)) -4px #b99a6e,
+        inset calc(3.6 * var(--step)) -5.5px #f8e6bd,
+        inset calc(4.1 * var(--step)) -6.5px #dfc599,
+        inset calc(4.8 * var(--step)) -7.5px #b79666,
+        inset calc(5.4 * var(--step)) -9px #f1dab0,
+        inset calc(6.1 * var(--step)) -10px #d5b888,
+        inset calc(6.6 * var(--step)) -11px #ba9969,
+        inset calc(7.2 * var(--step)) -12px #f8e5bd,
+        inset calc(8 * var(--step)) -13.5px #d4b583,
+        inset calc(8.5 * var(--step)) -14.5px #ac895b,
+        inset calc(9 * var(--step)) -16px #f4e1b9,
+        inset calc(9.5 * var(--step)) -17px #cdb081,
+        inset calc(10 * var(--step)) -18px #f8e4b5,
+        inset calc(11 * var(--step)) -20px #ad8e66;
 }
 
 .book-page-stack-left {
@@ -200,7 +215,7 @@
     --stack-hinge: right;
     --outward: -1;
     left: 17px;
-    border-radius: 5px 34px 44% 7px / 5px 12px 10px 6px;
+    border-radius: var(--book-left-radius);
 }
 
 .book-page-stack-right {
@@ -208,7 +223,7 @@
     --stack-hinge: left;
     --outward: 1;
     right: 17px;
-    border-radius: 34px 5px 7px 43% / 12px 5px 6px 11px;
+    border-radius: var(--book-right-radius);
 }
 
 .book-binding { display: none; }
@@ -227,18 +242,22 @@
         pointer-events: none;
     }
 
-    /* 同一张皮向铰轴收拢，内侧的褶尖紧贴书芯，向外沿逐渐放宽。 */
+    /* 书脊和两道折槽与立体书壳同宽。上下两端朝书芯的一边露出堵头布。 */
     .book-binding::before,
     .book-binding::after {
         content: "";
         position: absolute;
-        inset-inline: -135%;
+        left: 50%;
+        translate: -50% 0;
+        width: calc(var(--book-height) * var(--spine-span));
+        border-radius: 14% 14% 0 0 / 4px 4px 0 0;
         background:
-            radial-gradient(ellipse 45% 53% at 50% 100%, #160702b5, transparent),
-            radial-gradient(ellipse 30% 176% at 13% 144%, transparent 80%, #edab6c30 87%, #210c0680 94%, transparent),
-            radial-gradient(ellipse 27% 182% at 85% 149%, transparent 79%, #210e0770 88%, #ffc88725 94%, transparent),
-            linear-gradient(90deg, transparent 18%, #e5a5712e 34%, #46211442 39%, #1c0b05a6 49%,
-                #35170893 53%, #f8b47445 64%, #3b160b45 73%, transparent 85%);
+            linear-gradient(#ffd68a3d, transparent 22%, #240a02aa),
+            var(--headband-weave) center bottom / calc(var(--book-height) * var(--block-gauge)) 6px no-repeat,
+            var(--leather-grain),
+            linear-gradient(90deg, #834923, #200d06 8%, #643418 16%, #91532a 28%, #683617 72%,
+                #462110 84%, #1d0b05 92%, #985c2e);
+        box-shadow: inset 0 1px 1px #edba7547, 0 -1px 2px #2108048a;
     }
     .book-binding::before { bottom: 100%; height: 14px; }
     .book-binding::after { top: 100%; height: 26px; transform: scaleY(-1); }
@@ -432,10 +451,17 @@
         place-items: center;
         height: calc(100dvh - 56px);
     }
-    .notebook { isolation: isolate; }
-    .page-spread {
-        --book-left-radius: 5px 36px 28px 7px / 4px 12px 10px 6px;
-        --book-right-radius: 36px 5px 7px 28px / 12px 4px 6px 10px;
+    /* 正视时用两段椭圆表现书肩。滚动区沿用原来的尺寸，正反两道纸边一起弯入书沟。 */
+    .notebook {
+        isolation: isolate;
+        --arch: clamp(7px, calc(6px + var(--book-height) * var(--block-gauge) * .09), 12px);
+        --book-left-radius: 68% 32% 32% 68% / var(--arch) 16px 15px var(--arch);
+        --book-right-radius: 32% 68% 68% 32% / 16px var(--arch) var(--arch) 15px;
+    }
+    .page-spread::before,
+    .page-spread::after {
+        background: linear-gradient(to var(--binding-side), #572d0b1a, transparent 26%, #fffdf334 69%,
+            transparent 85%, #9b672311 93%, #46250d29), var(--paper-shoulder);
     }
     .page-spread > .paper-page-left { border-radius: var(--book-left-radius); }
     .page-spread > .paper-page-right { border-radius: var(--book-right-radius); }

@@ -1,0 +1,442 @@
+import { BOOK, bookSection } from './book-model.mjs?v=2.1.161';
+import { cloneTurningPage, createPaperSampler, restoreYearBookmarks } from './book-snapshot.mjs?v=2.1.161';
+
+const px = n => `${n}px`;
+const radians = degrees => degrees * Math.PI / 180;
+const wrap = angle => angle - 360 * Math.round(angle / 360);
+const pitchLimit = angle => Math.min(82, Math.max(-82, angle));
+
+// 把封板、伸出的布签和扣带一起纳入取景。八个角只用按下前的尺寸，旋转时不读布局。
+export function viewTransform({ width, height, depth, roomX, roomY }, yaw, pitch) {
+    const a = radians(yaw), b = radians(pitch);
+    const cy = Math.cos(a), sy = Math.sin(a), cx = Math.cos(b), sx = Math.sin(b);
+    const distance = Math.max(width, height) * 3.8;
+    let extent = 1 / .92;
+    for (const x of [-width / 2, width / 2]) for (const y of [-height / 2, height / 2]) {
+        for (const z of [-depth / 2, depth / 2]) {
+            const u = x * cy + z * sy, v = z * cy - x * sy;
+            const rise = (v * cx + y * sx) / distance;
+            extent = Math.max(extent, Math.abs(u) / roomX + rise, Math.abs(y * cx - v * sx) / roomY + rise);
+        }
+    }
+    const scale = 1 / extent;
+    return `perspective(${px(distance)}) scale3d(${scale},${scale},${scale}) rotateX(${pitch}deg) rotateY(${yaw}deg)`;
+}
+
+function part(parent, name) {
+    const node = document.createElement('div');
+    node.className = name;
+    parent.append(node);
+    return node;
+}
+
+// 以阅读面为原点，正 z 朝向读者。截面只画四道窄边，不为档案里的每张纸建立元素。
+function slice(volume, name, top, left, right = left, depth = Math.max(left, right)) {
+    const side = part(volume, 'binding-slice ' + name);
+    side.style.transform = `translateZ(${px(top)})`;
+    side.style.setProperty('--depth', px(depth));
+    side.style.setProperty('--drop-left', px(depth - left));
+    side.style.setProperty('--drop-right', px(depth - right));
+    for (const edge of ['head', 'tail', 'left', 'right']) part(side, 'binding-' + edge);
+    return side;
+}
+
+// 纸折比书口压得更紧。靠近缝线处斜率最大，纸背离开夹持区后形成拱肩，书口处回到纸叠原高。
+// 展开的页缝沿书脊随已翻张数移动。u 是排版横坐标，x 是装订后的横坐标。
+export function spreadProfile(width, left, right, compact = false) {
+    const half = width / 2;
+    const fold = half + (left - right) / 2;
+    const stops = compact ? [0, .04, .13, .29, .51, .78, 1]
+        : [0, .016, .04, .075, .12, .18, .26, .36, .48, .62, .77, .9, 1];
+    const side = (edge, sign) => stops.map(t => {
+        const rise = Math.min(half * .085, half * .036 + edge * .38);
+        const stock = edge * (1 - (1 - t) ** 8);
+        const arch = rise * 6.75 * t * (1 - t) ** 2;
+        // 少量纸张会离开内衬，拱肩下的空气不能填成厚厚的一叠纸。
+        const underside = arch * rise / (rise + .55 * stock);
+        const u = half * (1 + sign * t);
+        const x = fold * (1 - t) + (sign > 0 ? width : 0) * t;
+        return { u, x, z: stock + arch, underside, spread: (1 - t) ** 2 };
+    });
+    return [...side(left, -1).reverse(), ...side(right, 1).slice(1)];
+}
+
+// 纸层越深，根部离当前页缝越远。每张纸在脊背占一份纸厚，向外逐渐收齐到同一书口。
+export function layerPoint(point, edge, fraction) {
+    return {
+        x: point.x + edge * fraction * point.spread,
+        z: point.z + fraction * (point.underside - point.z)
+    };
+}
+
+// 每道截面只光栅化一组深浅线条。各层取纸面与底面之间的同一比例，在包角处接到书口。
+function grain(width, height, path) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const lines = document.createElementNS(svg.namespaceURI, 'path');
+    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    svg.setAttribute('preserveAspectRatio', 'none');
+    lines.setAttribute('d', path);
+    svg.append(lines, lines.cloneNode(true));
+    return svg;
+}
+
+function curvedEdges(block, points, { width, height }, peak) {
+    const outline = [...points];
+    let path = '';
+    const center = (points.length - 1) / 2;
+    for (const left of [false, true]) {
+        const half = left ? points.slice(0, center + 1) : points.slice(center);
+        const edge = (left ? half[0] : half.at(-1)).z;
+        const project = (point, fraction) => layerPoint(point, left ? -edge : edge, fraction);
+        for (let i = half.length - 1; i >= 0; i--) outline.push(project(half[i], 1));
+        let side = '';
+        for (let n = 0, depth = 1; depth < edge; depth += 2.6 + .65 * Math.sin(++n * 2.3)) {
+            const t = depth / edge;
+            path += 'M' + half.map(point => {
+                const { x, z } = project(point, t);
+                return `${x.toFixed(2)} ${(peak - z).toFixed(2)}`;
+            }).join('L');
+            const x = peak - edge + depth;
+            const bow = edge * .14 * t * (1 - t);
+            side += `M${x} 0Q${x - bow} ${height / 2} ${x} ${height}`;
+        }
+        if (side) block.querySelector(left ? '.binding-left' : '.binding-right').append(grain(peak, height, side));
+    }
+    const polygon = outline.map(({ x, z }) => `${100 * x / width}% ${px(peak - z)}`);
+    block.style.setProperty('--section-cut', `polygon(${polygon.join(',')})`);
+    const svg = grain(width, peak, path);
+    block.querySelector('.binding-head').append(svg);
+    block.querySelector('.binding-tail').append(svg.cloneNode(true));
+}
+
+// 旋转期间纸面不再滚动。只取一次裁过的可见图文，再将同一幅画面铺到相邻切面上。
+function mountSpread(refs, block, points, peak, { width, height }) {
+    const pages = [refs.leftPage, refs.rightPage].map(page => ({
+        copy: cloneTurningPage(page), scroll: page.scrollTop, years: page.querySelector('.year-bookmarks')?.scrollLeft
+    }));
+    const half = width / 2;
+    const restore = (page, copy) => {
+        if (page.scroll) copy.scrollTop = page.scroll;
+        restoreYearBookmarks(copy, page.years);
+    };
+    const atlas = document.createElement('canvas');
+    const ratio = Math.min(1.5, window.devicePixelRatio || 1);
+    let timer;
+    function dispose() {
+        clearTimeout(timer);
+        atlas.onpaint = null;
+        atlas.remove();
+        atlas.replaceChildren();
+        atlas.width = 0;
+        pages.length = 0;
+    }
+    function build(image) {
+        const fragment = document.createDocumentFragment();
+        const pending = [];
+        const samples = image ? null : pages.map(page => createPaperSampler(page.copy));
+        for (let i = 0; i < points.length - 1; i++) {
+            const { u, x, z } = points[i], next = points[i + 1];
+            const span = next.u - u;
+            const side = u < half ? 0 : 1;
+            const start = u - half * side;
+            const length = Math.min(half - start, span + 1);
+            const strip = part(fragment, 'binding-page');
+            strip.style.width = px(length);
+            strip.style.transform = `matrix3d(${(next.x - x) / span},0,${(next.z - z) / span},0,0,1,0,0,0,0,1,0,${x},0,${z - peak},1)`;
+            strip.style.setProperty('--shade-offset', px(-start));
+            strip.style.setProperty('--shade-side', side ? 'right' : 'left');
+            if (image) {
+                const piece = document.createElement('canvas');
+                piece.width = Math.ceil(length * ratio);
+                piece.height = atlas.height;
+                const scale = atlas.width / width;
+                const context = piece.getContext('2d');
+                if (!context) return build(false);
+                context.drawImage(atlas, u * scale, 0, length * scale, atlas.height, 0, 0, piece.width, piece.height);
+                strip.append(piece);
+            } else {
+                const copy = samples[side](start, length);
+                Object.assign(copy.style, { width: px(half), left: px(-start) });
+                strip.append(copy);
+                pending.push([pages[side], copy]);
+            }
+        }
+        block.append(fragment);
+        for (const [page, copy] of pending) restore(page, copy);
+        dispose();
+        refs.shell.classList.add('book-arched');
+    }
+    // 支持 HTML 绘制的设备只排版一次双页。其余浏览器沿用翻页模块的裁剪取样。
+    if (!atlas.requestPaint || !globalThis.CanvasRenderingContext2D?.prototype.drawElementImage) {
+        build(false);
+        return dispose;
+    }
+    atlas.width = Math.ceil(width * ratio);
+    atlas.height = Math.ceil(height * ratio);
+    atlas.className = 'binding-atlas';
+    atlas.setAttribute('content', 'drawable');
+    const source = part(atlas, 'book-page-atlas');
+    source.setAttribute('drawable', '');
+    Object.assign(source.style, { width: px(width), height: px(height) });
+    pages[1].copy.style.left = '50%';
+    source.append(...pages.map(page => page.copy));
+    block.append(atlas);
+    for (const page of pages) restore(page, page.copy);
+    atlas.onpaint = () => {
+        if (!atlas.isConnected) return;
+        const context = atlas.getContext('2d');
+        if (!context) return build(false);
+        try {
+            context.drawElementImage(source, 0, 0, atlas.width, atlas.height);
+        } catch (error) {
+            if (!(error instanceof DOMException)) throw error;
+            return build(false);
+        }
+        build(true);
+    };
+    timer = setTimeout(() => build(false), 600);
+    try {
+        atlas.requestPaint();
+    } catch (error) {
+        if (!(error instanceof DOMException)) throw error;
+        build(false);
+    }
+    return dispose;
+}
+
+// 从前板外缘向后板量，两个压槽向内凹，背板向外鼓。每块脊片和两端的皮边共用端点。
+export function caseProfile(width, board, closed) {
+    const bevel = closed
+        ? [[0, 0], [.07, .26], [.16, .45], [.29, .55]]
+        : [[0, 1], [.08, .51], [.16, .92], [.28, 1.48]];
+    const points = bevel.map(([t, depth]) => ({ x: width * t, z: -depth * board }));
+    return [...points, ...points.map(({ x, z }) => ({ x: width - x, z })).reverse()];
+}
+
+function mountSpine(volume, width, board, closed) {
+    const joint = part(volume, 'binding-joint');
+    const points = caseProfile(width, board, closed);
+    const depth = -points[3].z;
+    joint.style.width = px(width);
+    joint.style.setProperty('--depth', px(depth));
+    const profile = points.map(({ x, z }) => `${px(x)} ${px(-z)}`);
+    joint.style.setProperty('--joint-cut', `polygon(0 0,${profile.join(',')},100% 0)`);
+    part(joint, 'binding-head');
+    part(joint, 'binding-tail');
+    for (let i = 1; i < points.length; i++) {
+        const { x, z } = points[i - 1];
+        const span = points[i].x - x;
+        const crease = !closed && (i <= 2 || i >= points.length - 2);
+        const panel = part(joint, crease ? 'binding-hinge' : 'binding-spine');
+        panel.style.width = px(span + .35);
+        panel.style.transform = `matrix3d(1,0,${(points[i].z - z) / span},0,0,1,0,0,0,0,1,0,${x},0,${z},1)`;
+        if (i === 4) part(panel, 'binding-title').textContent = '旅行笔记';
+    }
+}
+
+function mountVolume(refs, material, position) {
+    const { spread, shell, closedBookCover } = refs;
+    const closed = position === 0;
+    const book = spread.parentElement;
+    const host = closed ? book.querySelector('.closed-book-depth') : book;
+    const box = host.getBoundingClientRect();
+    const paper = closed ? null : spread.getBoundingClientRect();
+    const scale = box.height / BOOK.height;
+    const section = bookSection(position, position, 0, material);
+    const board = section.board * scale;
+    const total = section.closed * scale;
+    const left = section.left * scale, right = section.right * scale;
+    const volume = part(host, 'binding-volume');
+    volume.setAttribute('aria-hidden', 'true');
+    const base = closed ? -total : -board;
+    let dispose, depth = total;
+    const rear = part(volume, 'binding-rear');
+    rear.style.transform = `translateZ(${px(base)}) rotateY(180deg)`;
+    const back = part(rear, 'binding-leather');
+    part(back, 'binding-stamp');
+    for (const corner of closedBookCover.querySelectorAll('.closed-book-corner')) back.append(corner.cloneNode(true));
+    if (closed) {
+        slice(volume, 'binding-board', base + board, board);
+        slice(volume, 'binding-board binding-front', 0, board);
+        const block = slice(volume, 'binding-paper', -board, total - board * 2);
+        volume.style.setProperty('--overhang', px(BOOK.overhang * scale));
+        block.style.inset = 'var(--overhang)';
+        mountSpine(volume, total, board, true);
+        const strap = part(volume, 'binding-strap');
+        strap.style.width = px(total);
+        shell.style.setProperty('--tab-z', px(-board - material.paper * scale * 2));
+        shell.style.setProperty('--ribbon-z', px(-total + board));
+        shell.style.setProperty('--ribbon-rise', px(-(total - board) * BOOK.edgeY));
+    } else {
+        // 前后封板分别止于压槽。书芯缝在中间的包背布上，两侧各留一段能弯折的包皮。
+        const spine = section.openSpine * scale;
+        volume.style.setProperty('--board-gap', px(spine / 2));
+        volume.style.setProperty('--sewing-span', px(left + right));
+        slice(volume, 'binding-board binding-board-left', 0, board);
+        slice(volume, 'binding-board binding-board-right', 0, board);
+        mountSpine(volume, spine, board, false);
+        // 打开的封面在左板背后。只复制封皮，扣带仍然跟随后板。
+        const front = closedBookCover.cloneNode(true);
+        front.removeAttribute('id');
+        front.removeAttribute('data-action');
+        front.querySelector('.closed-book-clasp').remove();
+        front.querySelector('.closed-book-spine').remove();
+        rear.append(front);
+        const compact = !globalThis.CanvasRenderingContext2D?.prototype.drawElementImage || navigator.hardwareConcurrency <= 4;
+        const profile = spreadProfile(paper.width, left, right, compact);
+        const peak = Math.max(...profile.map(point => point.z));
+        depth = Math.max(depth, peak + board * 1.5);
+        const block = slice(volume, 'binding-paper binding-curved', peak, left, right, peak);
+        block.style.inset = `${px(paper.top - box.top)} ${px(box.right - paper.right)} ${px(box.bottom - paper.bottom)} ${px(paper.left - box.left)}`;
+        block.style.setProperty('--half-page', px(paper.width / 2));
+        curvedEdges(block, profile, paper, peak);
+        dispose = mountSpread(refs, block, profile, peak, paper);
+        shell.style.setProperty('--tab-z', px(right + .6));
+    }
+    shell.classList.add('book-inspecting');
+    return {
+        width: box.width + (closed ? 2 * BOOK.tabReach * scale : 174),
+        height: box.height + 2 * BOOK.ribbonTail * scale,
+        depth: depth * 2, roomX: Math.max(1, window.innerWidth / 2 - 20),
+        roomY: Math.max(1, window.innerHeight / 2 - 42),
+        remove() {
+            dispose?.();
+            volume.remove();
+            shell.classList.remove('book-inspecting', 'book-facing-away', 'book-arched');
+            for (const name of ['--tab-z', '--ribbon-z', '--ribbon-rise']) shell.style.removeProperty(name);
+        }
+    };
+}
+
+export function createBookView(refs, button, reduced) {
+    const { shell } = refs;
+    const label = button.querySelector('span');
+    const title = button.title;
+    let active;
+
+    function reset() {
+        if (!active) return;
+        const previous = active;
+        active = null;
+        previous.clear();
+        button.setAttribute('aria-pressed', 'true');
+        label.textContent = '解锁旋转';
+        button.title = title;
+    }
+
+    function toggle({ material, fitted, pages }, position) {
+        if (active) return active.lock();
+        if (shell.inert) return;
+        const volume = mountVolume(refs, fitted, position);
+        const surface = part(document.body, 'book-view-surface');
+        const hint = part(surface, 'book-view-hint');
+        const thickness = bookSection(0, 0, 0, material).closed * 1000;
+        hint.textContent = `共 ${pages} 页　·　书厚约 ${thickness.toFixed(2)} mm　·　拖动旋转　·　Esc 回正`;
+        button.setAttribute('aria-pressed', 'false');
+        label.textContent = '锁定回正';
+        button.title = '锁定视角，回到正面阅读（Esc）';
+        button.focus({ preventScroll: true });
+        shell.inert = true;
+        const controller = new AbortController();
+        const options = { signal: controller.signal };
+        let yaw = reduced() ? 0 : position === 0 ? -42 : -24;
+        let pitch = reduced() ? 0 : position === 0 ? 10 : 16;
+        let pointer, frame, returning, entering, rear = false;
+
+        function paint() {
+            frame = 0;
+            if (entering) {
+                entering.cancel();
+                entering = null;
+            }
+            if (rear !== (Math.abs(yaw) > 90)) {
+                rear = !rear;
+                shell.classList.toggle('book-facing-away', rear);
+            }
+            shell.style.transform = viewTransform(volume, yaw, pitch);
+        }
+
+        function rotate(horizontal, vertical) {
+            yaw = wrap(horizontal);
+            pitch = pitchLimit(vertical);
+            if (!frame) frame = requestAnimationFrame(paint);
+        }
+
+        function release(event) {
+            if (!pointer || event?.pointerId != null && event.pointerId !== pointer.id) return;
+            const { id } = pointer;
+            pointer = null;
+            if (surface.hasPointerCapture(id)) surface.releasePointerCapture(id);
+            surface.classList.remove('dragging');
+        }
+
+        function lock() {
+            if (returning) return;
+            release();
+            if (frame) cancelAnimationFrame(frame);
+            if (reduced() || !shell.animate) return reset();
+            try {
+                returning = shell.animate([{ transform: shell.style.transform }, { transform: 'none' }],
+                    { duration: 320, easing: 'cubic-bezier(.2,.65,.3,1)', fill: 'both' });
+                returning.onfinish = returning.oncancel = reset;
+            } catch (error) {
+                reset();
+                throw error;
+            }
+        }
+
+        function clear() {
+            release();
+            controller.abort();
+            if (frame) cancelAnimationFrame(frame);
+            entering?.cancel();
+            if (returning) {
+                returning.onfinish = returning.oncancel = null;
+                returning.cancel();
+            }
+            surface.remove();
+            volume.remove();
+            shell.style.transform = '';
+            shell.inert = false;
+        }
+
+        active = { clear, lock };
+        surface.addEventListener('pointerdown', event => {
+            if (returning || pointer || event.button !== 0 || event.pointerType !== 'mouse' || !event.isPrimary) return;
+            event.preventDefault();
+            surface.setPointerCapture(event.pointerId);
+            pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, yaw, pitch };
+            surface.classList.add('dragging');
+        }, options);
+        surface.addEventListener('pointermove', event => {
+            if (event.pointerId !== pointer?.id) return;
+            rotate(pointer.yaw + (event.clientX - pointer.x) * .38, pointer.pitch - (event.clientY - pointer.y) * .32);
+        }, options);
+        for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) surface.addEventListener(type, release, options);
+        window.addEventListener('blur', release, options);
+        document.addEventListener('visibilitychange', () => { if (document.hidden) release(); }, options);
+        document.addEventListener('keydown', event => {
+            if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+            if (returning) {
+                if (event.key.startsWith('Arrow') || event.key === 'Escape') event.preventDefault();
+                return;
+            }
+            switch (event.key) {
+                case 'ArrowLeft': rotate(yaw - 10, pitch); break;
+                case 'ArrowRight': rotate(yaw + 10, pitch); break;
+                case 'ArrowUp': rotate(yaw, pitch + 10); break;
+                case 'ArrowDown': rotate(yaw, pitch - 10); break;
+                case 'Escape': lock(); break;
+                default: return;
+            }
+            event.preventDefault();
+        }, { ...options, capture: true });
+        paint();
+        if (!reduced() && shell.animate) {
+            entering = shell.animate([{ transform: 'none' }, { transform: shell.style.transform }],
+                { duration: 230, easing: 'ease-out' });
+        }
+    }
+
+    return { toggle, reset };
+}
