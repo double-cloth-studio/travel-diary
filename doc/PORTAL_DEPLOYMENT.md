@@ -266,7 +266,7 @@ TRAVEL_TEST_IMAGE=travel-diary:portal-verification TRAVEL_TEST_REVISION="$revisi
 docker pull caddy:2-alpine
 docker build -f tests/fixtures/Dockerfile.offline -t travel-diary:offline-test-tools .
 node scripts/package-deployment.mjs --offline --local --tag portal-current --image travel-diary:portal-verification
-node scripts/test-offline-deployment.mjs dist/travel-diary-offline-linux-amd64-portal-current.tar.gz
+npm run test:offline -- dist/travel-diary-offline-linux-amd64-portal-current.tar.gz
 npm run test:portal -- dist/travel-diary-offline-linux-amd64-portal-current.tar.gz
 ```
 

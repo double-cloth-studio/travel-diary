@@ -11,6 +11,8 @@
 - 登录后管理请求携带会话，写入还需把能力响应的 `token` 放入 `X-Travel-Token`。设密、登录和退出走认证专用流程。服务会在关键提交点再次核验权限。
 - `/.cache/media-previews/` 下的预览支持 GET、HEAD，`?cached=1` 仅查询现有缓存。同源页面可用 PUT 回传至多 2 MiB 的 `image/jpeg`，使用读到的 ETag 作为 `If-Match`，只更新派生预览。
 
+静态资源的 GET 和 HEAD 支持条件请求。公共文本按请求协商 gzip，范围请求使用原始字节。压缩读取期间若文件持续变化，服务返回 503、`Retry-After: 1` 和 `Cache-Control: no-store`。客户端可在资源稳定后重试。字体接口的 ETag 对应实际响应字节。
+
 ## 会话、记录与个人资料
 
 | 方法与路径 | 请求与结果 |

@@ -228,7 +228,7 @@ gh run watch <运行编号> --exit-status
 
 `.github/workflows/release.yml` 监听 `release.published`，草稿正式发布和预发布均会触发。它复用现有测试工作流，在原生 AMD64、ARM64 runner 上执行字体准备、全部 Node.js 测试、镜像构建和虚拟数据容器演练。任一测试失败，发布作业不会运行。发布作业用 `GITHUB_TOKEN` 及 `packages: write` 登录 GHCR，构建两个平台并在构建成功后推送完整版本清单。构建失败可能留下无版本标签的中间层，版本标签只指向完整的多架构清单。
 
-镜像标签与 Release Tag 完全一致。正式稳定版本通过清单检查后同时更新 `latest`，预发布保持独立版本标签。Release 附加 `travel-diary-deploy-<Tag>.tar.gz` 及 SHA-256 校验文件，包内 `.env.example` 固定该 Tag，`IMAGE.txt` 记录本次镜像摘要。此外发布 `travel-diary-offline-linux-amd64-<Tag>.tar.gz`、`travel-diary-offline-linux-arm64-<Tag>.tar.gz` 及各自校验文件，包含对应平台应用与 Caddy 的完整镜像。两个原生 runner 从本次发布摘要导出镜像，并在无外网的独立 Docker Engine 中验证实际附件后上传。包内清单记录镜像 ID 和架构，避免目标机器重新解析可变标签。工作流发布所需权限为 `contents: write` 和 `packages: write`，无需添加长期凭据。
+镜像标签与 Release Tag 完全一致。正式稳定版本通过清单检查后同时更新 `latest`，预发布保持独立版本标签。Release 附加 `travel-diary-deploy-<Tag>.tar.gz` 及 SHA-256 校验文件，包内 `.env.example` 固定该 Tag，`IMAGE.txt` 记录镜像摘要。此外发布 `travel-diary-offline-linux-amd64-<Tag>.tar.gz`、`travel-diary-offline-linux-arm64-<Tag>.tar.gz` 及各自校验文件，包含对应平台应用与 Caddy 的完整镜像。两个原生 runner 从发布摘要导出镜像，并在无外网的独立 Docker Engine 中验证实际附件后上传。包内清单记录镜像 ID 和架构，避免目标机器重新解析可变标签。工作流发布所需权限为 `contents: write` 和 `packages: write`，无需添加长期凭据。
 
 ### 首次公开包设置
 
@@ -289,8 +289,9 @@ bash scripts/deploy.sh exec -T node -e "fetch('http://127.0.0.1:9000/readyz').th
 
 ```bash
 npm test
-docker build -t travel-diary:verification .
-npm run test:deployment
+revision="$(git rev-parse HEAD)"
+docker build --build-arg "VCS_REF=$revision" -t travel-diary:verification .
+TRAVEL_TEST_REVISION="$revision" npm run test:deployment
 bash -n scripts/deploy.sh
 sh -n deploy/entrypoint.sh
 SITE_DOMAIN=diary.example.com docker compose config --quiet

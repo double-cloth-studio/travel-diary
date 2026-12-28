@@ -1,580 +1,266 @@
 # Travel Diary
 
-Travel Diary 是一本数字旅行日志。它把每一次出发整理成行程、地点和 Markdown 日记，同时用皮革封面、纸张纹理、书签与翻页动效还原翻阅实体笔记本的感觉。从封面进入后，可以在扉页整理个人资料与旅行记录，在日记目录按笔记或行程浏览，在归档页查看地点统计，也可以在行程摘要和地点档案中回顾沿途记录与照片、视频。
+**一本可以自己托管的旅行手账。** 用 Markdown 记录每天的见闻，把照片和短片放回拍摄地，再沿着行程翻阅。日记、附件和索引都是本地文件，可以直接备份、迁移和检查。
 
-主要特点：
+[本机启动](#方式一-在本机运行-nodejs) · [服务器部署](#方式二-在-linux-上部署-docker-compose) · [运维命令](#服务器运维命令) · [备份与恢复](#备份与恢复) · [文档](doc/README.md)
 
-- **像翻阅手账一样**在桌面浏览双页，在手机沿连续纸面滚动。日记、行程和地点有相邻内容时，可点击页角箭头，或在电脑上按住左、右书边向内拖动翻页。留在当前页面时，合书再打开可回到原来的阅读位置。系统开启减少动态效果时，书页直接切换。
-- **书厚随内容变化**。每篇日记、每个地点或行程档案、各个有内容的相册各计一个跨页。总页数按可阅读的左右两面统计，不计粘在封板上的两面。前 666 页逐页增加纸量，超过后书厚保持在约 40.45 mm，多组内容共用纸页，仍可逐篇翻阅并查看完整总页数。长文滚动、搜索、筛选和调整窗口都不会改变纸量。
-- **拿起书本**。在电脑上点右下角“拿起书本”，书会从木桌上抬起，略微倾斜，露出书脊或纸层。合书和展开时都可以拖动鼠标或按方向键旋转，左右可连续环绕，上下各限 88°。用滚轮或加减键在 50% 到 300% 之间缩放，按 `0` 恢复初始大小。点“放回桌面”或按 `Esc`，书会平放回原处，接着上次读到的位置继续阅读。手机保留纸叠与翻页效果，不加载旋转模块。
-- **按书签跳转**。扉页、日记目录和日记归档的布签分别夹在各章首页。跨章翻阅时，布签和铆钉随各自的纸页翻到对侧，正反面都能读到章名。点击左侧的皮革拉片“合上笔记”即可合书。手机继续使用顶部导航。
-- **按行程与地点整理**：支持笔记和行程两种目录视图、搜索与多级筛选，并按国家、省市区归档日记、统计到访和汇总媒体。
-- **写作与媒体一体化**：Markdown 源码与预览同步编辑，图片和视频可拖放上传、排序、预览与查看，缩略图按需生成并缓存。
-- **本地优先**：通过 Node.js 服务浏览和管理手账，无需安装前端依赖或连接 CDN；字体和缩略图按需生成并缓存。
-- **为个人内容保留边界**：访问密码保护写入操作，阅读权限由部署层控制；完整备份、部分导入和回收站为个人数据提供恢复路径。
+![示例手账的扉页。左页是旅行者名片和足迹统计，右页是日记工具箱，书侧有章节布签。](doc/travel-diary.jpg)
 
-## 快速开始
+- **写日记**　对照 Markdown 源码和预览编辑正文，拖入图片和视频，调整附件顺序，导出草稿。
+- **找回一次旅行**　按年份、地点、正文或媒体筛选，在笔记和行程之间切换。归档页汇总目的地、到访次数与相册。
+- **在书页间阅读**　桌面显示双页，手机使用连续纸面。点页角或从纸边向内拖动，键盘可用左右方向键。手机底栏显示页码，点「页首」回到篇首。系统开启减少动态效果时直接切换。
+- **管理自己的资料**　按篇或按行程导出，比较后合并记录，检查未引用媒体，从回收站恢复误删内容。
 
-在仓库根目录用已安装安全补丁的 Node.js 24 运行以下命令，无需 `npm install`。首次接触项目可先用 `npm test` 校验环境。
+浏览器直接加载 HTML、CSS 和 ES modules。服务使用 Node.js 内置模块，**零 npm 依赖**，无需前端构建、数据库或 CDN。字体、地点目录和字体处理所需的 WASM 随项目分发。
 
-**先试用 500 页示例手账**，运行 `npm run example`，打开 [本机示例](http://127.0.0.1:9001/)。从扉页的「试写 Markdown」开始，或沿 12 趟行程翻阅 72 篇功能示范。可以改写、增删日记，试传图片和视频，或者更换署名和头像。示例只在当前页面内存中保存修改，刷新即还原，不读取个人日记。要留存练习，请在关闭页面前导出草稿。
+> **访问密码保护写入。** 能打开站点的人也能阅读日记、个人资料和媒体。保存私人旅行记录时，请将整个站点置于可信网络或带访问控制的网关之后。
 
-**打开个人手账**，运行以下命令。
+## 方式一 在本机运行 Node.js
+
+准备 Node.js 24 和现代浏览器。在源码仓库根目录执行以下命令即可启动个人手账。
 
 ```bash
 npm run config:check
 npm start
 ```
 
-打开终端显示的地址，默认仅监听本机。首次使用编辑功能时按页面提示设密。**可访问站点的人默认可以阅读日记、资料和媒体**，私密部署请在反向代理或网络层限制整站访问。已有个人数据时，先阅读[备份与恢复](#备份与恢复)。
+打开终端给出的地址，默认从 [127.0.0.1:9000](http://127.0.0.1:9000/) 开始尝试。点封面进入扉页，选择「新增旅行日记」，首次写入时按提示设置六位数字密码。按 `Ctrl+C` 停止服务。
 
-## 目录
+**先体验示例**可运行 `npm run example`，打开 [127.0.0.1:9001](http://127.0.0.1:9001/)。示例包含 12 趟行程、72 篇日记和可试写的附件。修改仅保留在当前标签页，刷新即还原。示例使用独立目录，不读取个人日记。
 
-- [快速开始](#快速开始)
-- [系统架构](#系统架构)
+### 启动服务
 
-- [项目依赖](#项目依赖)
-- [Linux 服务器部署](#linux-服务器部署)
-  - [在线首次部署](#在线首次部署)
-  - [离线首次部署](#离线首次部署)
-- [部署脚本使用](#部署脚本使用)
-  - [命令速查](#命令速查)
-  - [备份与恢复](#备份与恢复)
-  - [升级与回滚](#升级与回滚)
-- [Docker 中执行 npm 命令](#docker-中执行-npm-命令)
-- [Node.js 本机运行与命令](#nodejs-本机运行与命令)
-  - [npm 脚本速查](#npm-脚本速查)
-- [发布与部署工具](#发布与部署工具)
-- [项目目录结构](#项目目录结构)
-- [文档](#文档)
+| 命令 | 用途 |
+| --- | --- |
+| `npm start`、`npm run serve`、`node js/server.js` | 启动同一个服务 |
+| `npm start -- --local --port 8080` | 仅监听本机，指定起始端口 |
+| `npm start -- --network` | 监听所有网卡，允许局域网浏览。远程写入仍需单独配置 |
+| `npm start -- --request-log` | 开启请求日志。默认关闭，可用 `--no-request-log` 显式关闭 |
+| `npm start -- --dir "/path/to/site"` | 指定包含应用、资源和数据的完整站点目录 |
+| `npm run config:check -- --port 8080 --network` | 查看合并后的配置和可用浏览器，不启动服务 |
+| `node js/server.js --help` | 查看全部启动参数 |
+| `npm run example -- --port 9002` | 在指定端口运行示例手账 |
+| `npm run example:build` | 在 `dist/` 下生成可独立托管的静态示例，终端输出发布目录 |
 
-## 系统架构
+本机反向代理需要远程编辑时，先在本机完成设密。让代理提供 HTTPS，保留外部 Host 和 Origin，再指定完整来源。多个域名重复传入 `--allowed-origin`。
 
-![Travel Diary 系统架构。浏览器直连或经网关接入 Node.js，资源服务与受认证的管理 API 分别访问站点文件。](doc/architecture.svg)
+```bash
+npm start -- --local --write-mode=remote --allowed-origin=https://diary.example.com
+```
 
-服务直接读写站点文件，无外部数据库。浏览与编辑无需连接外部数据源。字体与缩略图可以重建，须单独保留 `.cache/recycle-bin/` 下的回收站。可继续查阅[模块职责和数据流](doc/ARCHITECTURE.md)、[接口和错误处理](doc/API.md)、[测试和性能对照](doc/VERIFICATION.md)。
+### 本机配置
 
-## 项目依赖
+共享设置见 [travel-diary.config.json](travel-diary.config.json)。个人设置写入被 Git 忽略的 `travel-diary.config.local.json`，只填需要覆盖的字段。修改后重启服务。
 
-| 依赖 | 是否必需 | 用途与说明 |
+```json
+{
+  "$schema": "./travel-diary.config.schema.json",
+  "server": { "port": 8080, "local": true },
+  "mediaPreviews": { "enabled": true }
+}
+```
+
+配置优先级从高到低依次为命令行、环境变量、本机配置、共享配置和内置默认值。本机 Node.js 命令不读取 Compose 的 `.env`。
+
+| 字段 | 默认值 | 含义 |
 | --- | --- | --- |
-| 现代浏览器 | 必需 | 浏览页面；需支持 ES modules、Canvas、Cache Storage 等前端能力。 |
-| Node.js（受支持的 LTS 版本） | 本机运行必需 | 启动本机服务、执行测试及全部 Node.js 脚本，只使用内置模块。Docker 部署由镜像提供 Node.js。 |
-| Docker Engine 与 Docker Compose 插件 | 服务器部署必需 | 支持 AMD64 / ARM64，可在线拉取镜像或使用完整离线部署包。所需 Compose 能力见部署指南。 |
-| npm | 可选 | 随 Node.js 提供，用于执行下方 `npm` 命令；也可直接用 `node` 运行脚本，无需 `npm install`。 |
-| Edge、Chrome 或 Chromium | 本机生成缩略图时需要 | 后端按需生成及 `media:previews` 批量生成图片、视频和头像缩略图。可用配置文件、`TRAVEL_BROWSER_PATH` 或批量命令的 `--browser` 指定。Docker 镜像内置 Chromium。后端生成失败时由前端压缩并回传保存，已有缓存直接复用。 |
-| 网络连接 | 按部署方式 | 在线部署需要下载镜像并申请证书；离线部署提前取得安装包即可。运行时无需外部服务，更新地点目录时需要联网。 |
+| `server.port` / `server.maxPortRetries` | `9000` / `1000` | 起始端口和最多尝试次数，次数包含起始端口 |
+| `server.local` | `true` | 绑定 `127.0.0.1`，设为 `false` 时绑定 `0.0.0.0` |
+| `server.writeMode` / `server.allowedOrigins` | `"local"` / `[]` | 本机写入，或 `remote` 与明确允许的 HTTPS 来源 |
+| `server.publicOrigin` / `server.basePath` | `""` / `"/"` | 对外来源与门户前缀，来源含非默认端口且不含路径 |
+| `mediaPreviews.enabled` | `true` | 缓存缺失时由后端按需生成缩略图 |
+| `mediaPreviews.browserPath` | `""` | 自动查找浏览器，可填写可执行文件或所在目录 |
+| `mediaPreviews.progressTimeoutMs` | `70000` | 后端浏览器无进度的最长等待时间，单位为毫秒 |
 
-> 项目没有运行时 npm 依赖，也没有 `package-lock.json`、`node_modules` 或前端构建步骤；字体构建工具（HarfBuzz / WOFF2 WASM）、字体、拼音及地点目录随仓库分发。媒体预览不需要 FFmpeg，部署也不需要额外构建工具。
+服务、认证、配置检查、数据归档、排序、缓存、字体及媒体命令共用运行目录。`--dir` 优先于 `TRAVEL_RUNTIME_DIR`，缺省使用程序所在的项目根目录。相对目录从调用命令的位置解析。[配置说明与排障](doc/MAINTENANCE.md)
 
-## Linux 服务器部署
+## 方式二 在 Linux 上部署 Docker Compose
 
-服务器部署使用 Docker Compose 与 Caddy，支持 AMD64 / ARM64。应用以非 root 用户运行，数据、认证和回收站保存在持久卷中。在线部署包提供配置和管理脚本，完整离线包额外包含应用与 Caddy 镜像。
+支持 AMD64 和 ARM64。服务器需有 Docker Engine、Compose 插件、Bash、`flock`、`curl`、`tar`、`sha256sum` 等工具。镜像包含 Node.js 和 Chromium。独立部署由 Caddy 提供 HTTPS，应用、认证与回收站使用持久卷。
 
-Docker 默认开启**后端自动生成缩略图**，字体也在首次请求时通过内置 WASM 自动生成。两类缓存分别保存在运行卷的 `.cache/media-previews/` 和 `.cache/fonts/`，重启后继续复用。需要提前生成时，按下方 [Docker 中执行 npm 命令](#docker-中执行-npm-命令) 操作。
+### 在线安装
 
-共享门户可通过 `TRAVEL_DEPLOYMENT_MODE=portal`、`TRAVEL_BASE_PATH=/diary` 和 `TRAVEL_PUBLIC_ORIGIN=https://example.com:63445` 启用。管理脚本自动叠加 `compose.portal.yaml`，应用加入外部网络，自带 Caddy 保持停用。默认仍为原有 Standalone 根路径部署。首次安装、旧卷迁移、共享 Caddy、PageHub 受管模式和回滚边界见 [门户部署指南](doc/PORTAL_DEPLOYMENT.md)。
-
-### 在线首次部署
-
-1. 准备 Docker Engine、Docker Compose 插件、Bash、`flock`、`awk`、`sed`、`grep`、`curl`、`tar` 和 `sha256sum`。Compose 需支持 `--wait`、`--pull never`、`config --format json` 和 `pull_policy`。部署账户应有 Docker 使用权限及部署目录写入权限。
-2. 将域名的 A/AAAA 记录指向服务器，开放 TCP 80/443，并确认服务器能够访问 GitHub、GHCR 和证书机构。
-3. 从项目 Releases 选择目标 Tag，替换下方的版本占位符，下载、校验并解压部署包。
+将域名解析到服务器，开放 TCP 80 和 443。将 `version` 换成 [Releases](https://github.com/double-cloth-studio/travel-diary/releases) 中的实际标签，将示例域名换成自己的域名。校验失败时停止安装并重新获取文件。以有 Docker 权限的账户在空部署目录执行。
 
 ```bash
 version='目标 Release Tag'
+archive="travel-diary-deploy-$version.tar.gz"
+base="https://github.com/double-cloth-studio/travel-diary/releases/download/$version"
 mkdir -p /srv/travel-diary
 cd /srv/travel-diary
-curl -fLO "https://github.com/double-cloth-studio/travel-diary/releases/download/$version/travel-diary-deploy-$version.tar.gz"
-curl -fLO "https://github.com/double-cloth-studio/travel-diary/releases/download/$version/travel-diary-deploy-$version.tar.gz.sha256"
-sha256sum -c "travel-diary-deploy-$version.tar.gz.sha256"
-tar -xzf "travel-diary-deploy-$version.tar.gz"
-```
-
-4. 将示例域名替换为自己的域名并初始化，在终端按提示设置六位数字访问密码。
-
-```bash
+curl -fLO "$base/$archive"
+curl -fLO "$base/$archive.sha256"
+sha256sum -c "$archive.sha256" && tar -xzf "$archive" || exit 1
 bash scripts/deploy.sh init diary.example.com
-```
-
-`init` 创建 `.env`、准备镜像、初始化空数据并设密。默认 `TRAVEL_WRITE_MODE=local`，远程可只读浏览。需要远程编辑时，在设密后将 `.env` 中该值改为 `remote`。
-
-5. 启动服务并检查状态。
-
-```bash
 bash scripts/deploy.sh up
 bash scripts/deploy.sh status
 bash scripts/deploy.sh doctor
 ```
 
-浏览 `https://你的域名/`，核对页面、字体和附件，开启 `remote` 后再验证登录与编辑。Caddy 自动申请和续期 HTTPS 证书。已有日记可通过备份迁入，配置、迁移和故障排查见 [服务器部署指南](doc/DEPLOYMENT.md)。
+`init` 生成 `.env`，准备镜像并提示设密。首次启动默认允许远程阅读。在 HTTPS 和整站访问控制就绪后，如需远程编辑，将 `TRAVEL_WRITE_MODE` 设为 `remote`，再次执行 `bash scripts/deploy.sh up`。打开配置的 HTTPS 网址检查页面和附件。
 
-### 离线首次部署
+### 离线安装与共享门户
 
-1. 在目标服务器查看 Docker Engine 架构，提前准备 Docker、Compose 及上述 Linux 工具。
+在联网机器下载对应架构的完整离线包和同名 `.sha256` 文件。将两者复制到服务器，在文件所在目录执行以下命令。示例使用内部 CA 签发 HTTPS 证书，客户端需要信任该 CA。
 
 ```bash
 docker version --format '{{.Server.Os}}/{{.Server.Arch}}'
-```
-
-2. 在联网机器下载 `travel-diary-offline-linux-<架构>-<Tag>.tar.gz` 和对应的 `.sha256` 文件，架构选择 `amd64` 或 `arm64`。将两个文件传到服务器，在文件所在目录校验并解压。
-
-```bash
-archive='下载的离线包文件名.tar.gz'
-sha256sum -c "$archive.sha256"
+archive='travel-diary-offline-linux-amd64-目标标签.tar.gz'
 mkdir -p /srv/travel-diary
-tar -xzf "$archive" -C /srv/travel-diary
+sha256sum -c "$archive.sha256" && tar -xzf "$archive" -C /srv/travel-diary || exit 1
 cd /srv/travel-diary
+bash install.sh diary.example.com internal
+bash scripts/deploy.sh doctor
 ```
 
-3. 准备内网 DNS 或 hosts 映射，放行入口端口，按需要选择一种安装方式。安装器会导入镜像、初始化数据、交互设密并启动服务。
+- [离线部署](doc/OFFLINE_DEPLOYMENT.md)还支持自备证书 `certificate` 和内网只读 `http`。完整包已含应用与 Caddy 镜像。
+- [共享门户](doc/PORTAL_DEPLOYMENT.md)使用 `TRAVEL_DEPLOYMENT_MODE=portal`、`TRAVEL_PUBLIC_ORIGIN` 和 `TRAVEL_BASE_PATH`。共享网关剥离路径前缀，自带 Caddy 停用。PageHub 接入和旧卷迁移见同一指南。
+- [服务器部署](doc/DEPLOYMENT.md)列出环境变量、依赖版本要求、源码构建、磁盘容量和故障恢复方法。
 
-| 入口方式 | 安装命令 | 准备事项 |
+## 服务器运维命令
+
+在部署目录使用 `scripts/deploy.sh`。脚本读取 `.env`，自动选择独立、门户和离线配置。也可用 `TRAVEL_ENV_FILE` 指定配置文件。将表中的备份名、标签、镜像和路径替换为实际值。
+
+| 操作 | 命令 | 说明 |
 | --- | --- | --- |
-| 内部 CA 的 HTTPS | `bash install.sh diary.example.com internal` | 放行 TCP 443，安装后导出根证书并加入客户端信任库。 |
-| 已有证书的 HTTPS | `bash install.sh diary.example.com certificate` | 放行 TCP 443，预先放入 `deploy/certs/site.crt` 和 `site.key`，客户端需信任签发 CA。 |
-| HTTP 浏览 | `bash install.sh 192.168.1.10 http` | 放行 TCP 80，通过该地址只读浏览。 |
+| 查看帮助 | `bash scripts/deploy.sh --help`、`bash install.sh --help` | 参数和安装模式 |
+| 初始化 | `bash scripts/deploy.sh init diary.example.com` | 保留已有配置和密码 |
+| 离线分步初始化 | `bash scripts/deploy.sh --offline init diary.example.com internal` | 可在启动前检查设置。`install.sh` 已包含初始化和启动 |
+| 启动或应用配置 | `bash scripts/deploy.sh up` | 等待服务就绪 |
+| 停止 | `bash scripts/deploy.sh down` | 移除容器，保留数据卷及证书卷 |
+| 状态 | `bash scripts/deploy.sh status` | 查看服务和健康状态 |
+| 日志 | `bash scripts/deploy.sh logs` | 最近 100 行并持续跟踪，`Ctrl+C` 退出 |
+| 诊断 | `bash scripts/deploy.sh doctor` | 检查配置、网络、卷权限和站点入口 |
+| 容器命令 | `bash scripts/deploy.sh exec npm run config:check` | 在运行卷执行，自动沿用当前部署模式 |
+| 备份 | `bash scripts/deploy.sh backup` | 暂停应用，备份并校验，成功后恢复原运行状态 |
+| 校验 | `bash scripts/deploy.sh verify travel-diary-备份名` | 检查清单、文件长度、SHA-256 和 ZIP CRC |
+| 恢复 | `bash scripts/deploy.sh restore travel-diary-备份名` | 两次确认后先备份现状，再恢复数据、认证和回收站 |
+| 在线升级 | `bash scripts/deploy.sh update 标签或完整镜像引用` | 获取目标镜像、备份、切换并检查就绪。省略参数使用已配置镜像 |
+| 离线升级 | `bash scripts/deploy.sh --offline update --bundle /srv/packages/new-release` | 从原部署目录指向单独解压并校验的新包 |
+| 镜像回滚 | `bash scripts/deploy.sh rollback` | 切回上次升级前保留的镜像，数据保持当前版本 |
 
-内部 CA 模式安装后导出根证书，通过可信渠道分发并导入访问设备的系统或浏览器信任库。
+应用提供 `GET /healthz` 和 `GET /readyz`。离线部署可在命令名前加 `--offline`，或在 `.env` 设置 `TRAVEL_OFFLINE=1`。请将新部署包解压到独立目录，保留正在使用的配置和备份。
 
-```bash
-docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./travel-diary-root.crt
-```
+### Docker 中执行 npm 命令
 
-4. 验证 HTTPS 入口与证书信任后，需要远程编辑时将 `.env` 中的 `TRAVEL_WRITE_MODE` 改为 `remote`，再执行以下命令。
-
-```bash
-bash scripts/deploy.sh up
-bash scripts/deploy.sh doctor
-```
-
-安装器将 `TRAVEL_OFFLINE=1` 写入 `.env`，后续部署命令自动使用本地镜像。离线 `doctor` 检查配置、权限、就绪状态与内部代理，客户端需另外验证域名解析、入口访问与证书信任。证书配置和断网演练详见 [离线部署指南](doc/OFFLINE_DEPLOYMENT.md)。
-
-## 部署脚本使用
-
-以下命令在已解压的部署目录执行。`scripts/deploy.sh` 统一管理在线与离线部署，读取 `.env`。修改配置后执行 `up` 使其生效。`install.sh` 用于完整离线包的首次安装，已有部署通过 `up` 启动、`update` 升级。
-
-### 命令速查
-
-| 操作 | 具体命令 | 行为 |
-| --- | --- | --- |
-| 初始化在线站点 | `bash scripts/deploy.sh init diary.example.com` | 创建配置、准备镜像、初始化空数据并交互设密，再次执行复用已有配置和密码。 |
-| 首次安装离线包 | `bash install.sh diary.example.com internal` | 校验及导入镜像后执行离线 `init` 和 `up`，模式还可选 `certificate`、`http`。 |
-| 启动或应用配置 | `bash scripts/deploy.sh up` | 检查配置、创建服务并等待就绪。 |
-| 停止服务 | `bash scripts/deploy.sh down` | 停止并移除容器，保留数据卷与证书卷。 |
-| 查看状态 | `bash scripts/deploy.sh status` | 查看 Compose 服务状态。 |
-| 容器内运行命令 | `bash scripts/deploy.sh exec npm run config:check` | 自动沿用在线、离线与门户配置，在应用运行目录执行命令。 |
-| 跟踪日志 | `bash scripts/deploy.sh logs` | 显示最近 100 行并持续跟踪，按 Ctrl+C 结束查看。 |
-| 部署诊断 | `bash scripts/deploy.sh doctor` | 检查配置、卷权限及就绪状态，在线模式还检查 DNS 与外部 HTTPS。 |
-| 创建备份 | `bash scripts/deploy.sh backup` | 停止应用，备份数据、认证与回收站并校验，成功后恢复原先运行状态。 |
-| 校验备份 | `bash scripts/deploy.sh verify <备份名称>` | 校验归档长度、SHA-256 和 ZIP CRC。 |
-| 恢复备份 | `bash scripts/deploy.sh restore <备份名称>` | 两次交互确认，备份当前状态后恢复日记、密码与回收站。 |
-| 在线升级 | `bash scripts/deploy.sh update <Tag或镜像引用>` | 获取目标镜像、备份并更新，成功后保存镜像配置和回滚记录。 |
-| 离线升级 | `bash scripts/deploy.sh --offline update --bundle /path/to/new-bundle` | 校验并导入已解压的新离线包，再备份并升级应用。 |
-| 镜像回滚 | `bash scripts/deploy.sh rollback` | 备份当前状态并切换到上次更新前保留的本地镜像。 |
-| 查看帮助 | `bash scripts/deploy.sh --help`、`bash install.sh --help` | 查看命令和参数。 |
-
-表中的 `<备份名称>`、`<Tag或镜像引用>` 均需替换为实际值。离线模式也可显式写为 `bash scripts/deploy.sh --offline <命令>`，其 `init` 支持在入口地址后指定 `internal`、`certificate` 或 `http` 模式。
-
-### 备份与恢复
+`exec` 使用运行目录 `/var/lib/travel-diary`。自动化脚本加 `-T` 禁用交互终端，设置密码时保留终端。导入大量附件后可以提前生成缓存。
 
 ```bash
-bash scripts/deploy.sh backup
-# 填写 backup 输出的 travel-diary-* 目录名，位于 .env 的 BACKUP_DIR 下
-backup_name='实际备份目录名'
-bash scripts/deploy.sh verify "$backup_name"
-# 恢复时先输入完整备份名称，再输入 RESTORE
-bash scripts/deploy.sh restore "$backup_name"
-```
-
-`BACKUP_DIR` 默认为 `./backups`，备份包含 `data.zip`、`recycle-bin.zip` 和 `manifest.json`，应一起保管。恢复会采用备份中的访问密码，完成后重新登录。备份失败时应用保持停机，修复错误后执行 `up`。备份目录权限、定时备份及恢复失败处理见 [备份与校验](doc/DEPLOYMENT.md#备份与校验) 和 [恢复与回退](doc/DEPLOYMENT.md#恢复与回退)。
-
-### 升级与回滚
-
-在线升级在原部署目录执行，目标 Tag 以项目 Releases 实际发布的版本为准。
-
-```bash
-version='目标 Release Tag'
-bash scripts/deploy.sh update "$version"
-bash scripts/deploy.sh doctor
-```
-
-`update` 也接受完整镜像引用或摘要，省略参数时使用当前 `.env` 的 `TRAVEL_IMAGE`。离线升级先将同架构的新包及校验文件传入服务器，解压到独立目录，再回到原部署目录执行升级。
-
-```bash
-# 在新包所在目录校验并解压
-archive='新下载的离线包文件名.tar.gz'
-sha256sum -c "$archive.sha256"
-mkdir -p /srv/travel-diary-next
-tar -xzf "$archive" -C /srv/travel-diary-next
-
-cd /srv/travel-diary
-bash scripts/deploy.sh --offline update --bundle /srv/travel-diary-next
-bash scripts/deploy.sh doctor
-```
-
-两种升级都会在切换前备份，配置检查或启动失败时自动尝试恢复原镜像。需要主动回滚时执行以下命令。
-
-```bash
-bash scripts/deploy.sh rollback
-bash scripts/deploy.sh doctor
-```
-
-镜像回滚保留当前数据。涉及数据格式变化时，按 Release 兼容性说明选择配套旧镜像并恢复升级前备份。管理脚本与配置文件的更新步骤见 [在线升级](doc/DEPLOYMENT.md#升级) 和 [离线升级和回滚](doc/OFFLINE_DEPLOYMENT.md#离线升级和回滚)。
-
-## Docker 中执行 npm 命令
-
-在部署目录执行以下命令，`app` 服务需已启动。统一通过 `deploy.sh exec` 自动沿用 `.env` 中的在线、离线与门户模式，并进入 `/var/lib/travel-diary`，读取实际日记和持久化缓存。
-
-```bash
-# 批量生成图片、视频和头像缩略图，有效缓存自动跳过
-bash scripts/deploy.sh exec npm run media:previews
-# 提前生成完整 WOFF2、轻量字集与字体 CSS
-bash scripts/deploy.sh exec npm run fonts
-# 仅生成轻量字集，或生成项目文字的完整字体子集
-bash scripts/deploy.sh exec npm run fonts:core
-bash scripts/deploy.sh exec npm run fonts:subset
-# 向 npm 脚本传入参数
-bash scripts/deploy.sh exec npm run media:previews -- --help
-```
-
-镜像默认工作目录为 `/opt/travel-diary`，启动时将程序与脚本同步到 `/var/lib/travel-diary`。镜像通过 `TRAVEL_RUNTIME_DIR=/var/lib/travel-diary` 固定运行命令的默认目录，管理脚本的 `exec` 同时设置工作目录。两者共同保证命令读取运行卷中的数据和配置；自定义 Compose 命令仍需显式叠加当前模式所需的覆盖文件。缩略图与字体默认按需自动生成，批量生成可用于导入后的缓存预热。服务器 `.env` 中的 `TRAVEL_MEDIA_PREVIEWS_ENABLED=false` 可关闭后端自动缩略图生成，修改后执行 `bash scripts/deploy.sh up`。
-
-部署配置与健康状态通过 `bash scripts/deploy.sh doctor` 检查，服务和检查命令都通过共用配置模块根据域名与公开 Origin 计算远程写入来源。
-
-在非交互脚本中添加 `-T`，交互设密则保留默认终端。
-
-```bash
-bash scripts/deploy.sh exec -T npm run media:previews
 bash scripts/deploy.sh exec npm run auth:set
+bash scripts/deploy.sh exec -T npm run data:sort -- --check
+bash scripts/deploy.sh exec -T npm run media:previews
+bash scripts/deploy.sh exec -T npm run fonts:core
 ```
 
-离线与门户模式由管理脚本自动选择，以上命令无需额外拼接 Compose 覆盖文件。
+镜像提供运行、认证、配置、数据、缓存、预览和字体命令。更新地点目录、打包和测试请使用源码仓库。
 
-镜像提供服务运行、认证、数据归档与排序、配置检查、缓存清理、字体和媒体预览脚本。地点目录更新、资源版本同步、测试及发布打包命令在源码仓库执行。部署数据的完整备份与恢复使用 [部署脚本](#备份与恢复)。
+## 备份与恢复
 
-## Node.js 本机运行与命令
+| 需要保留的内容 | 操作 | 恢复范围 |
+| --- | --- | --- |
+| 指定日记或行程 | 扉页「导出部分记录」或行程详情导出 | 比较后合并所选记录，保留站点密码 |
+| 整本手账 | 扉页「导出全部数据」或 `npm run data:archive` | 完整 ZIP 包含 `data/` 和认证配置。全部导入会替换现有数据和密码 |
+| 站点迁移与灾备 | 部署脚本 `backup` 或下方迁移工具 | 同时保留数据、认证和回收站。单独保存 `.env`、证书及网关配置 |
 
-### 本机启动
+**备份包含敏感资料。** 将备份存放在站点之外并限制读取权限。恢复前核对目标和可用空间，完成后使用备份时的密码登录。镜像回滚和恢复日记是两个独立操作。
 
-克隆仓库后直接启动，无需安装 npm 依赖。
+| 本机命令 | 用途 |
+| --- | --- |
+| `npm run auth:set` | 交互设置或强制重置访问密码 |
+| `npm run data:archive` | 默认输出 `dist/travel-diary-data.zip` |
+| `npm run data:archive -- /secure/diary.zip` | 自定义 ZIP 路径。相对输出路径以运行目录为基准 |
+| `npm run data:sort -- --check` | 只检查日期顺序，乱序时返回非零退出码 |
+| `npm run data:sort` | 按日期升序整理索引，保留同日记录的相对顺序 |
+
+迁移完整站点时，先停止写入端，确认站点已有有效密码。以下命令在源码根目录执行，备份目标使用站点之外的新目录。
 
 ```bash
-git clone https://github.com/double-cloth-studio/travel-diary.git
-cd travel-diary
-npm start
+node scripts/deployment-backup.js backup "/path/to/site" "/secure/travel-diary-migration"
+node scripts/deployment-backup.js verify "/secure/travel-diary-migration"
 ```
 
-打开终端输出的地址，默认 `http://localhost:9000`。端口占用（`EADDRINUSE`）或被系统拒绝监听（`EACCES`）时会尝试后续端口，默认最多尝试 1000 个端口，以终端输出的实际地址为准。字体和媒体缩略图在首次访问时按需生成，也可提前执行 `npm run fonts` 和 `npm run media:previews`。
-
-### npm 脚本速查
-
-下表覆盖 `package.json` 中的全部脚本。命令在源码项目根目录执行，`npm run <脚本名> -- <参数>` 将额外参数传入对应的 Node.js 脚本。直接执行右侧命令时将参数追加到命令末尾。
-
-| npm 命令 | 对应 Node.js 命令 | 用途 |
-| --- | --- | --- |
-| `npm start` / `npm run serve` | `node js/server.js` | 启动服务，两者使用相同默认配置。 |
-| `npm run example` | `node scripts/example.mjs` | 从独立临时目录提供静态示例。可加 `-- --port 9002` 换端口，修改项目源码后重启生效。 |
-| `npm run example:build` | `node scripts/example.mjs --build` | 在 `dist/` 下生成独立的静态站点并输出本次目录路径。 |
-| `npm run config:check` | `node scripts/check-runtime-config.js` | 校验并显示最终配置，查找可用浏览器。 |
-| `npm run auth:set` | `node scripts/set-auth-password.js` | 交互设置或强制重置访问密码。 |
-| `npm run data:archive` | `node scripts/build-data-backup.js` | 导出数据与认证配置 ZIP。 |
-| `npm run data:sort` | `node scripts/sort-travel-data.js` | 检查并按日期升序整理日记索引。 |
-| `npm run media:previews` | `node scripts/build-media-previews.js` | 批量生成图片、视频和头像缩略图。 |
-| `npm run cache:clear` | `node scripts/clear-cache.js` | 清理缓存，保留回收站。 |
-| `npm run fonts` | `node scripts/build-fonts.mjs` | 补齐完整 WOFF2、轻量字集和字体 CSS。 |
-| `npm run fonts:core` | `node scripts/build-fonts.mjs --core` | 仅补齐轻量字集和字体 CSS。 |
-| `npm run fonts:subset` | `node scripts/build-fonts.mjs --subset` | 生成项目文字的完整子集缓存。 |
-| `npm run countries` | `node scripts/update-countries.mjs` | 联网更新国家目录。 |
-| `npm run china-locations` | `node scripts/update-china-locations.mjs` | 联网更新中国省市区目录。 |
-| `npm run assets:version` | `node scripts/sync-asset-versions.js` | 同步浏览器资源引用的版本参数。 |
-| `npm test` | `node --test tests/*.test.mjs` | 执行全部 Node.js 测试。 |
-| `npm run benchmark` | `tests/benchmarks/` | 用合成数据测量目录、资源传输、备份和预览，不写入实际日记。 |
-| `npm run test:offline` | `node scripts/test-offline-deployment.mjs` | 使用已生成的完整离线包执行断网安装与升级演练。 |
-| `npm run test:portal` | `node scripts/test-portal-deployment.mjs` | 使用完整离线包验证共享网关与门户部署生命周期。 |
-| `npm run test:deployment` | `node scripts/test-deployment.mjs` | 使用虚拟数据执行 Docker 部署演练，需先准备验证镜像。 |
-
-### 统一运行目录
-
-服务、配置检查、密码设置、缓存清理、索引排序、数据备份、媒体预览和字体命令使用同一规则：`--dir <目录>`（也支持 `--dir=<目录>`）优先，其次是 `TRAVEL_RUNTIME_DIR`，最后是程序所在的项目根目录。相对目录以调用时的工作目录解析；默认目录不受当前 Shell 所在位置影响。`npm start`、`npm run serve` 和直接执行 `node js/server.js` 走同一启动逻辑。
+恢复到本机前停止服务。最后一个目录用于保存恢复前的站点状态。`--confirm` 会执行替换，请先核对三个路径。迁入 Docker 的操作见[迁移已有日记](doc/DEPLOYMENT.md#迁移已有日记)。
 
 ```bash
-# 在同一个指定运行目录检查配置、排序和导出备份
-npm run config:check -- --dir "项目目录"
-npm run data:sort -- --dir "项目目录" --check
-npm run data:archive -- --dir "项目目录" dist/travel-diary-data.zip
-npm run fonts:core -- --dir "项目目录"
+node scripts/deployment-backup.js restore "/path/to/site" "/secure/travel-diary-migration" "/secure/before-restore" --confirm
 ```
 
-运行目录是包含页面、代码、公共资源和个人数据的完整站点目录，不能只指定 `data/`。`data:archive` 的相对输出路径以所选运行目录为基准。国家与地区目录更新、资源版本同步和发布打包属于源码维护命令，继续操作源码仓库。
+## 媒体预览与缓存
 
-从其他目录用绝对路径调用 `server.js` 时，现在默认服务其所属项目；需要服务当前目录时显式传入 `--dir .`。
+图片、视频和头像缩略图按需生成。后端使用本机 Edge、Chrome 或 Chromium，可通过 `TRAVEL_BROWSER_PATH` 指定位置。后端不可用时，浏览器会尝试本地生成并回传。媒体原件保存在 `data/`。
 
-### 本机配置
+| 命令 | 用途 |
+| --- | --- |
+| `npm run media:previews` | 批量补齐预览，跳过有效缓存 |
+| `npm run media:previews -- --browser "/path/to/chromium"` | 指定浏览器 |
+| `npm run media:previews -- --skip-missing` | 跳过缺失原件，其他失败仍报错 |
+| `npm run media:previews -- --help` | 查看预览参数 |
+| `npm run cache:clear`、`npm run cache:clear -- --help` | 清理可再生缓存或查看用法，保留回收站 |
 
-编辑根目录的 `travel-diary.config.json` 调整服务和媒体预览配置。个人设置写入同目录的 `travel-diary.config.local.json`（已被 Git 忽略），只填写需要覆盖的字段。例如，将端口改为 8080，并指定本机浏览器。
+`.cache/recycle-bin/` 存放可恢复的个人内容。清理缓存请使用命令，避免手工删除整个 `.cache/`。
 
-```json
-{
-  "$schema": "./travel-diary.config.schema.json",
-  "server": {
-    "port": 8080
-  },
-  "mediaPreviews": {
-    "browserPath": "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
-  }
-}
-```
+## 字体与地点目录
 
-| 配置项 | 默认值 | 作用 |
-| --- | --- | --- |
-| `$schema` | `"./travel-diary.config.schema.json"` | 为编辑器提供配置补全与校验。 |
-| `server.port` | `9000` | 起始监听端口，范围为 1～65535。 |
-| `server.local` | `true` | `true` 绑定 `127.0.0.1`，`false` 绑定 `0.0.0.0` 以允许局域网访问。 |
-| `server.maxPortRetries` | `1000` | 最多尝试的端口数量，范围为 1～65535，包含起始端口。设为 `1` 时端口占用或被系统拒绝监听即报错。 |
-| `server.writeMode` | `"local"` | `local` 仅允许本机认证与写入。`remote` 允许白名单 HTTPS 来源认证与写入，需提供允许的来源并预先在本机设置密码。 |
-| `server.allowedOrigins` | `[]` | `remote` 模式的完整 HTTPS Origin 数组，例如 `["https://diary.example.com"]`。也可由公开来源或启动参数提供。 |
-| `server.publicOrigin` | `""` | 对外的完整来源，包含非默认端口，不含子路径。也可通过 `TRAVEL_PUBLIC_ORIGIN` 指定，部署时可从 `SITE_DOMAIN` 推导。 |
-| `server.basePath` | `"/"` | 门户前缀，用于 Cookie 等公开路径。网关须先剥离此前缀再转发请求，详见[门户部署](doc/PORTAL_DEPLOYMENT.md)。 |
-| `mediaPreviews.enabled` | `true` | 缓存缺失时是否启动后端浏览器按需生成。关闭后由前端生成并回传，批量预览命令仍可手动运行。 |
-| `mediaPreviews.browserPath` | `""` | Edge / Chrome 可执行文件或所在目录。空字符串启用自动查找。 |
-| `mediaPreviews.progressTimeoutMs` | `70000` | 浏览器连续未报告生成进度的最长等待时间，单位为毫秒，范围为 1000～2147483647。默认 70 秒。 |
+| 命令 | 用途 |
+| --- | --- |
+| `npm run fonts` | 生成完整 WOFF2、轻量字集和字体 CSS |
+| `npm run fonts:core` | 仅生成轻量字集和 CSS |
+| `npm run fonts:subset` | 按项目文字生成子集，服务按需恢复完整字库 |
+| `npm run countries` | 联网更新国家和地区目录 |
+| `npm run china-locations` | 联网更新中国省市区目录 |
 
-保存后检查生效配置，再重启服务或重新运行批量预览命令。使用 `--dir` 时，编辑对应项目目录下的配置文件。
+字体缓存位于 `.cache/fonts/`，媒体预览位于 `.cache/media-previews/`。公共素材、生成工具及来源见[资产管理规范](doc/ASSET_MANAGEMENT.md)。
+
+## 测试与资源版本
 
 ```bash
 npm run config:check
-# 检查指定项目的配置
-npm run config:check -- --dir "项目目录"
-# 查看临时启动参数的覆盖结果
-npm run config:check -- --port 8080 --network
-```
-
-配置覆盖顺序及路径规则见 [维护指南的本机配置](doc/MAINTENANCE.md#本机配置)。
-
-### 启动服务
-
-```bash
-# 启动本机服务，默认地址为 http://localhost:9000，实际以终端输出为准
-npm start
-# 与 npm start 等价，使用相同的默认配置
-npm run serve
-
-# 使用 8080 端口；第二条命令同时指定站点所在的项目目录
-npm start -- --port 8080
-npm start -- --dir "项目目录" --port 9000
-
-# 请求日志默认关闭；调试时可记录 GET / POST 方法、路径和响应状态码
-npm start -- --request-log
-
-# 仅允许本机连接（默认）
-npm start -- --local
-# 允许局域网访问页面，远程认证和写入仍默认关闭
-npm start -- --network
-
-# 配合 HTTPS 反向代理开放白名单站点写入，需先在本机设置密码
-npm start -- --local --write-mode=remote --allowed-origin=https://diary.example.com
-# 重复指定 --allowed-origin，允许多个完整 HTTPS 来源
-npm start -- --local --write-mode=remote --allowed-origin=https://diary.example.com --allowed-origin=https://notes.example.com
-
-# 查看全部启动参数及用法示例
-node js/server.js --help
-```
-
-不使用 npm 时，可直接执行 `node js/server.js`，启动参数相同。
-
-### 测试与资源版本
-
-修改前端资源后，按发布版本更新 `package.json`，再运行同步脚本。翻页、触摸、缩放和高刷新率下的核对方法见[浏览器验证指南](doc/VERIFICATION.md#书本与交互回归)。
-
-```bash
-# 使用 Node.js 内置测试运行器执行全部测试，无需安装测试依赖
-npm test
-# 只运行指定测试文件，便于定位问题
-node --test tests/record-order.test.mjs
-
-# 更新浏览器资源引用的版本参数，避免修改后继续使用旧缓存
-npm run assets:version
-# 只检查资源版本是否同步，不修改文件
+npm run data:sort -- --check
 npm run assets:version -- --check
-# 检查补丁中的空白错误
+npm test
+npm run benchmark
 git diff --check
 ```
 
-### 认证与备份
+修改浏览器代码时同步更新 `package.json` 的 `version`，运行 `npm run assets:version` 写入资源版本。`node scripts/sync-asset-versions.js --check` 仅检查。基准使用合成数据，分别测量大档案、静态资源、归档和预览。浏览器验收与测量口径见[验证指南](doc/VERIFICATION.md)。
+
+### 构建、验证与发布
+
+以下为维护者命令。部署演练使用隔离项目和虚拟数据。离线包与门户演练需在 Linux 上准备同架构镜像。
 
 ```bash
-# 按终端提示重置访问密码，适用于配置损坏或需要强制恢复时
-npm run auth:set
-# 为指定项目目录设置密码
-npm run auth:set -- --dir "项目目录"
-
-# 导出 data/ 和认证配置，默认保存到 dist/travel-diary-data.zip
-npm run data:archive
-# 自定义备份 ZIP 的输出路径，备份内含认证配置，请妥善保管
-npm run data:archive -- dist/travel-diary-backup.zip
+revision="$(git rev-parse HEAD)"
+docker build --build-arg "VCS_REF=$revision" -t travel-diary:verification .
+TRAVEL_TEST_REVISION="$revision" npm run test:deployment
+docker pull caddy:2-alpine
+docker build -f tests/fixtures/Dockerfile.offline -t travel-diary:offline-test-tools .
+node scripts/package-deployment.mjs --offline --local --tag verification --image travel-diary:verification
+npm run test:offline -- dist/travel-diary-offline-linux-*-verification.tar.gz
+npm run test:portal -- dist/travel-diary-offline-linux-*-verification.tar.gz
 ```
 
-`data:archive` 导出所选运行目录下的 `data/` 和认证配置，输出路径须以 `.zip` 结尾，并位于 `data/`、`.secrets/` 和 `.cache/` 之外。服务器容器中的运行数据使用上方 `deploy.sh backup` 备份，该命令还保存回收站。迁移和停机恢复可使用下方的 `deployment-backup.js`。
-
-### 日记索引排序
+从已发布的镜像制作部署包时，使用实际 Release 标签。在线包只包含部署文件，离线包同时打包当前平台所需镜像。
 
 ```bash
-# 每次手工修改 data/travel_data.json 后检查日期顺序，乱序时自动排序
-npm run data:sort
-# 提交前只检查；乱序时退出码为 1，不修改文件
-npm run data:sort -- --check
+version='目标 Release Tag'
+image="ghcr.io/double-cloth-studio/travel-diary:$version"
+node scripts/package-deployment.mjs --tag "$version" --image "$image"
+node scripts/package-deployment.mjs --offline --tag "$version" --image "$image"
 ```
 
-启动服务和 `data:sort` 都会校验每篇日记的日期，并顺序检查相邻日期。索引已经按日期升序排列时，直接保留原文件及格式。发现乱序时，默认命令会按日期重排，同一天保留原顺序；`--check` 仅以退出码报告结果。索引格式或日期无效时会阻止启动，修正后可重新运行。
-
-### 媒体预览与缓存
-
-```bash
-# 调用本机 Edge / Chrome 批量生成图片、视频和头像缩略图，跳过有效缓存
-npm run media:previews
-# 为指定项目生成预览，并手动指定浏览器可执行文件
-npm run media:previews -- --dir "项目目录" --browser "浏览器可执行文件路径"
-# 批量处理时跳过缺失的原文件，其他失败仍报错
-npm run media:previews -- --skip-missing
-# 查看批量预览命令的可用参数和用法
-npm run media:previews -- --help
-
-# 清理 .cache/ 中的缓存，保留回收站；字体和缩略图在下次访问时自动重建
-npm run cache:clear
-# 清理指定项目目录下的缓存，保留规则与默认命令相同
-npm run cache:clear -- --dir "项目目录"
-# 查看缓存清理命令的可用参数和用法
-npm run cache:clear -- --help
-```
-
-### 字体与地点目录
-
-```bash
-# 在 .cache/fonts/ 中补齐完整 WOFF2、轻量字集与字体 CSS，有效缓存直接复用
-npm run fonts
-# 仅补齐轻量字集与字体 CSS，界面或个人文字变化后自动刷新
-npm run fonts:core
-# 生成项目文字的完整子集缓存；运行时会恢复完整字库以覆盖新增字符
-npm run fonts:subset
-
-# 从脚本指定版本的数据源生成国家目录，需联网获取数据
-npm run countries
-# 从脚本指定版本的数据源生成中国省市区目录，需联网获取数据
-npm run china-locations
-```
-
-字体命令启动时显示任务总数，每完成一个字体或 CSS 文件便输出当前进度、文件路径及「已生成」或「缓存有效」状态。
-
-字体构建、缓存与文件存放约定见 [资产管理规范](doc/ASSET_MANAGEMENT.md#字体)。
-
-## 发布与部署工具
-
-### GitHub Pages 示例
-
-仓库的 Pages 来源选择 GitHub Actions。[示例发布工作流](.github/workflows/pages.yml) 在推送到 `main` 或从该分支手动运行时，检查示例并按 [GitHub Pages 自定义工作流](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages) 发布本次构建的目录。站点使用相对路径，可放在仓库子路径下。
-
-自行部署示例时，只发布 `npm run example:build` 输出的 `travel-diary-example-*` 目录内容。请勿发布仓库根目录或整个 `dist/`，其中可能含有个人资料或备份。
-
-### Release 与镜像发布
-
-维护者先提交并推送全部修改，确认 `package.json` 版本，再通过 GitHub 页面或 `gh release create` 发布同名 Release，Tag 可带 `v` 前缀。以下命令在 Bash 中执行，发布说明保存到 `release-notes.md`。
+有发布权限的维护者可在目标提交已推送、版本号与发布说明核对无误后执行以下命令。创建 Release 会触发[发布工作流](.github/workflows/release.yml)，生成多架构镜像和带校验文件的部署包。
 
 ```bash
 version="v$(node -p "require('./package.json').version")"
 gh release create "$version" --target main --title "$version" --notes-file release-notes.md
 gh run list --workflow release.yml
-# 将占位符替换为实际运行编号
-gh run watch <运行编号> --exit-status
+gh run watch 运行编号 --exit-status
 ```
 
-Actions 在 AMD64 / ARM64 上执行测试，发布 GHCR 多架构镜像、在线部署包及带 SHA-256 校验的离线包；离线包上传前还会执行断网安装与升级演练。稳定版本同时更新 `latest`，预发布只发布自身标签。首次包设置和失败重试见 [Release 与 GHCR 发布](doc/DEPLOYMENT.md#release-与-ghcr-发布)。
+权限设置与失败重试见[发布指南](doc/DEPLOYMENT.md#release-与-ghcr-发布)。[Pages 工作流](.github/workflows/pages.yml)只发布静态示例。
 
-### 部署包生成与验证
+## 文档与许可
 
-以下工具通过 `node` 直接运行。打包命令在源码根目录执行，默认将压缩包及 `.sha256` 文件写入 `dist/`。
+[内容与数据格式](doc/CONTENT_GUIDE.md) · [维护与故障恢复](doc/MAINTENANCE.md) · [模块说明](doc/ARCHITECTURE.md) · [HTTP 接口](doc/API.md) · [全部文档](doc/README.md)
 
-```bash
-# 生成在线部署包，--tag 与 --image 必填
-version='目标 Release Tag'
-node scripts/package-deployment.mjs --tag "$version" --image "ghcr.io/double-cloth-studio/travel-diary:$version"
-
-# 生成当前 Docker Engine 架构对应的完整离线包，自动拉取镜像
-node scripts/package-deployment.mjs --offline --tag "$version" --image "ghcr.io/double-cloth-studio/travel-diary:$version"
-```
-
-`--source <镜像引用或摘要>` 可指定实际导出的镜像来源并写入 `IMAGE.txt`，`--caddy <镜像引用>` 指定 Caddy，默认 `caddy:2-alpine`，`--output <目录>` 修改输出位置。离线打包加 `--local` 时复用已存在的本地镜像，镜像架构须与 Docker Engine 一致。打包需要 `tar`，离线打包还需 Docker。
-
-```bash
-# 构建验证镜像，再运行在线部署演练
-revision="$(git rev-parse HEAD)"
-docker build --build-arg "VCS_REF=$revision" -t travel-diary:verification .
-TRAVEL_TEST_REVISION="$revision" npm run test:deployment
-# 等价入口
-# node scripts/test-deployment.mjs
-
-# 准备 Caddy 和隔离测试工具镜像，打包本地镜像
-docker pull caddy:2-alpine
-docker build -f tests/fixtures/Dockerfile.offline -t travel-diary:offline-test-tools .
-node scripts/package-deployment.mjs --offline --local --tag verification --image travel-diary:verification
-# 替换为实际生成的 amd64 或 arm64 包名，旁边需有同名 .sha256 文件
-node scripts/test-offline-deployment.mjs dist/实际生成的离线包文件名.tar.gz
-```
-
-容器演练使用虚拟数据和独立测试项目，验证持久化、认证、编辑、备份恢复、升级及失败回退。离线演练需要 Docker privileged 容器支持。覆盖范围和环境要求见 [本地验证](doc/DEPLOYMENT.md#本地验证) 与 [断网演练](doc/OFFLINE_DEPLOYMENT.md#断网演练)。
-
-### 原生运行目录的运维备份
-
-`scripts/deployment-backup.js` 可在原机器生成包含数据、认证和回收站的迁移包，也供部署脚本在维护容器中调用。执行 `backup` 或 `restore` 前停止目标运行目录的全部服务，输出目录使用运行目录之外的新目录。
-
-```bash
-node scripts/deployment-backup.js backup "/path/to/travel-diary" "/secure/travel-diary-migration"
-node scripts/deployment-backup.js verify "/secure/travel-diary-migration"
-# 恢复会替换数据、密码和回收站，最后一个目录保存恢复前备份
-node scripts/deployment-backup.js restore "/path/to/travel-diary" "/secure/travel-diary-migration" "/secure/travel-diary-before-restore" --confirm
-```
-
-备份要求运行目录中已有有效密码。恢复后启动服务并核对内容、附件和登录。迁入 Docker 部署的步骤见 [迁移已有日记](doc/DEPLOYMENT.md#迁移已有日记)。
-
-### 内部辅助脚本
-
-| 文件 | 调用入口与职责 |
-| --- | --- |
-| `scripts/offline-images.sh` | 由 `scripts/deploy.sh` 加载，校验离线包、架构和镜像 ID，并导入镜像。 |
-| `js/command-options.js`、`js/server-options.js` | 共用运行目录和服务启动参数解析，配置检查与 HTTP 入口复用相同结果。 |
-| `js/browser-path.js` | 查找已有浏览器，供配置检查与媒体生成共用。 |
-| `scripts/font-tools.mjs` | 由字体构建逻辑导入，封装 HarfBuzz / WOFF2 WASM。 |
-| `scripts/media-preview-batch.mjs` | 由 `npm run media:previews` 启动的浏览器页面加载，执行媒体压缩及进度回传。 |
-| `deploy/entrypoint.sh` | 由 Docker 容器启动时自动执行，同步运行目录、复用共用来源校验并启动 Node.js。 |
-
-## 项目目录结构
-
-```text
-travel-diary/
-├── AGENTS.md                  # 项目协作与验证规范
-├── index.html                 # 页面入口
-├── js/                        # 前端、Node.js 服务与共用模块
-├── css/                       # 页面样式
-├── assets/                    # 公共图片、字体源文件、地点目录与 WASM
-├── example/                   # 示例手账的插画、短片和头像
-├── data/                      # 个人资料、Markdown 日记、图片与视频
-├── scripts/                   # npm 脚本、部署管理、发布打包与验证工具
-├── deploy/                    # 容器入口、Caddy 模板与证书目录
-├── doc/                       # 架构、维护、部署与资源管理文档
-├── tests/                     # 测试、辅助工具与虚拟数据
-├── .github/workflows/         # 持续集成、Pages 示例和 Release 工作流
-├── .cache/                    # 自动生成的字体、媒体缓存与回收站
-├── .secrets/                  # 本机访问密码配置
-├── dist/                      # 部署包输出
-├── Dockerfile                 # 应用镜像，包含 Node.js 与 Chromium
-├── compose*.yaml              # 独立、门户、源码构建与离线部署配置
-├── install.sh                 # 完整离线包安装入口
-├── package.json               # npm 命令入口
-└── travel-diary.config*.json   # 共享配置、配置结构与本机覆盖配置
-```
-
-`.cache/`、`.secrets/` 和 `dist/` 按运行或打包需要生成，均已加入 Git 忽略规则。`data/` 保存个人内容，`assets/` 保存通用资源，`scripts/` 与 `deploy/` 分别承载命令工具和部署配置。Docker 中的运行代码、个人数据、认证和缓存统一位于 `/var/lib/travel-diary`，部署包中的 `scripts/` 只包含服务器管理工具，日常 npm 命令在应用容器内执行。
-
-## 文档
-
-全部文档索引见 [项目文档](doc/README.md)。
+项目代码使用 [MIT 许可证](LICENSE)。字体和 [WASM 工具](assets/wasm/README.md)遵循随文件分发的各自许可。

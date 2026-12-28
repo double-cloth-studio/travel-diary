@@ -78,3 +78,26 @@ test('项目文档中的相对链接及本地标题锚点有效', async () => {
     }
     assert.deepEqual(errors, []);
 });
+
+test('首页列出全部 npm 与部署命令，并包含实际可用的示例截图', async () => {
+    const [readme, manifest, deployment] = await Promise.all(['README.md', 'package.json', 'scripts/deploy.sh']
+        .map(file => readFile(path.join(root, file), 'utf8')));
+    const commands = new Set(Array.from(readme.matchAll(/\bnpm (?:run )?([a-z:-]+)/g), match => match[1]));
+    for (const name of Object.keys(JSON.parse(manifest).scripts)) {
+        assert.ok(commands.has(name), '首页缺少 npm 命令 ' + name);
+    }
+    const cases = deployment.split('case "$command" in').at(-1);
+    const operations = Array.from(cases.matchAll(/^    ([a-z|]+)\)/gm), match => match[1].split('|')).flat();
+    assert.ok(operations.includes('restore') && operations.includes('rollback'));
+    const listed = new Set(Array.from(readme.matchAll(/bash scripts\/deploy\.sh (?:--offline )?([a-z-]+)/g), match => match[1]));
+    for (const operation of operations) {
+        assert.ok(listed.has(operation), '首页缺少部署命令 ' + operation);
+    }
+    assert.match(readme, /bash scripts\/deploy\.sh --offline update --bundle /);
+    assert.match(readme, /bash install\.sh /);
+    const preview = readme.match(/!\[[^\]]+\]\((doc\/[\w-]+\.jpg)\)/)?.[1];
+    assert.ok(preview);
+    const image = await readFile(path.join(root, preview));
+    assert.equal(image.readUInt16BE(0), 0xffd8);
+    assert.equal(image.readUInt16BE(image.length - 2), 0xffd9);
+});
