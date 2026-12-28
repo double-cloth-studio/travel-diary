@@ -485,10 +485,7 @@
 @media (hover: hover) and (pointer: fine) {
     .ledger-view-option:hover { color: var(--ink); }
     .ledger-entry:hover .record-paperclip { opacity: 1; }
-    .ledger-entry:hover {
-        background-color: #fff9e777;
-        box-shadow: inset 2px 0 #99603891;
-    }
+    .ledger-entry:hover { background-color: #fff9e777; }
 }
 
 .ledger-entry:focus-visible {

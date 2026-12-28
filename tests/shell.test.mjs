@@ -841,6 +841,7 @@ test('悬停不搬动封面、相片或整行内容，纸张透视仅在翻页�
     }
     assert.match(journalCss, /\.photo-sleeve-button:not\(:disabled\):hover\s*\{[^}]*border-color:[^}]*box-shadow:/);
     assert.match(journalCss, /\.ledger-entry:hover\s*\{[^}]*background-color:/);
+    assert.doesNotMatch(journalCss, /\.ledger-entry:hover\s*\{[^}]*(?:box-shadow|border-left):/);
     assert.match(journalCss, /@media \(hover: hover\) and \(pointer: fine\)\s*\{\s*body\[data-route='cover'\] \.closed-book-cover:hover \.closed-book-clasp i\s*\{\s*outline:/);
     assert.equal(journalCss.match(/\.closed-book-cover:hover/g)?.length, 1);
     assert.match(journalCss, /\.year-bookmark:where\(:not\(\.year-bookmark-active\)\):hover\s*\{[^}]*border-color:/);
