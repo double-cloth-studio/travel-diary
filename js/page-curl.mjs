@@ -1,5 +1,5 @@
-import { BOOK, bookSection, gripAngle } from './book-model.mjs?v=2.1.163';
-import { createPaper, equilibriumBend, solvePaper, samplePaper } from './paper-model.mjs?v=2.1.163';
+import { BOOK, bookSection, gripAngle } from './book-model.mjs?v=2.1.164';
+import { createPaper, equilibriumBend, solvePaper, samplePaper } from './paper-model.mjs?v=2.1.164';
 
 const validSurface = (width, height, count) => Number.isFinite(width + height) && Math.min(width, height) > 0
     && Number.isInteger(count) && count > 0 && count <= 48;
@@ -300,6 +300,30 @@ export function createMobilePageCurlFrames(width, count = 18, pixelRatio = 1,
             transform: `translateX(${outer}px) scaleX(${.5 + z / span})` };
     }
     return frames;
+}
+
+// 布签以所在纸层的书口为原点。斜折时不同高度落在不同纸带，不能用全书翻角代替局部切线。
+// 向外、向下、朝向印章的法线组成右手系。回翻从另一面抓纸，插层深度也从反面起算。
+export function createTabFrames(frames, { width, dimensions, backwards }, { y, fraction }, mesh = false) {
+    const step = dimensions.extent / frames.length;
+    const sign = backwards ? -1 : 1;
+    return frames[0].map(({ offset, tilt, block }, k) => {
+        const c = Math.cos(tilt), s = Math.sin(tilt);
+        const u = c * width + s * y, v = c * y - s * width;
+        const index = Math.min(frames.length - 1, Math.floor(u / step));
+        const { first, last } = frames[index][k];
+        const du = (last.u - first.u) / step, dz = (last.z - first.z) / step;
+        const along = first.u + du * (u - index * step);
+        const depth = block ? block.depth * (backwards ? 1 - fraction : fraction) : 0;
+        const x = c * along - s * v + depth * (block?.s ?? 0);
+        const z = first.z + dz * (u - index * step) - depth * (block?.c ?? 0);
+        const origin = [(backwards || mesh ? width : 0) + sign * x, s * along + c * v, z + 1];
+        const outward = [sign * (c * c * du + s * s), c * s * (du - 1), c * dz];
+        const down = [sign * s * c * (du - 1), s * s * du + c * c, s * dz];
+        const normal = [-c * dz, -sign * s * dz, sign * du];
+        if (mesh) return { origin, outward, down, normal };
+        return { offset, transform: `matrix3d(${outward},0,${down},0,${normal},0,${origin},1)` };
+    });
 }
 
 // 回形针只取安装处的一个切平面。纸带可继续向内弯，金属丝保持刚性。

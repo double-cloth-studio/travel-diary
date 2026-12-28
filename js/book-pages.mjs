@@ -1,10 +1,11 @@
 import { captureMobilePage, cloneTurningPage, createPaperSampler, isolateTransitionIds,
-    prepareTransitionClone, restoreYearBookmarks } from './book-snapshot.mjs?v=2.1.163';
-import { createClipFrames, createMobilePageCurlFrames, createPageCurlFrames, createStackFrames,
-    getCurlDimensions, mobileStripCuts, paperGrip, turnDepth, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.1.163';
-import { advancePaper, paperState, releasedPaper } from './paper-model.mjs?v=2.1.163';
-import { fallsOpen, followHand } from './book-drag.mjs?v=2.1.163';
-import { createPaperMesh, meshLayout, supportsPaperMesh } from './book-mesh.mjs?v=2.1.163';
+    prepareTransitionClone, restoreYearBookmarks } from './book-snapshot.mjs?v=2.1.164';
+import { createClipFrames, createMobilePageCurlFrames, createPageCurlFrames, createStackFrames, createTabFrames,
+    getCurlDimensions, mobileStripCuts, paperGrip, turnDepth, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.1.164';
+import { advancePaper, paperState, releasedPaper } from './paper-model.mjs?v=2.1.164';
+import { fallsOpen, followHand } from './book-drag.mjs?v=2.1.164';
+import { createPaperMesh, meshLayout, supportsPaperMesh } from './book-mesh.mjs?v=2.1.164';
+import { mountTab, tabFace } from './bookmarks.mjs?v=2.1.164';
 
 // 手持时沿同一分界线只投影当前姿态。松手交给同一组纸带继续播放，正文不随指针重排。
 export function holdPaper(surface, paper, hand, playback, { chapters, ribbon, release, abort }) {
@@ -129,6 +130,10 @@ function mountMesh(host, geometry, faces, mounts, abort) {
         slot.style.top = `${y}px`;
         atlas.append(slot);
     });
+    for (const { tab, x, y, back } of layout.fabrics) {
+        const face = tabFace(atlas, tab, back);
+        Object.assign(face.style, { left: `${x}px`, top: `${y}px` });
+    }
     const mesh = createPaperMesh(host, layout, atlas, mounts.map(item => item.anchor), abort);
     return {
         ...mesh,
@@ -148,7 +153,7 @@ export function readPaperProjection(animations) {
     const displayed = new Map();
     for (const animation of animations) {
         const node = animation.effect?.target;
-        if (!node || !node.matches('.book-curl-strip, .book-curl-surface, .mobile-page-strip, .paperclip-seat')) continue;
+        if (!node || !node.matches('.book-curl-strip, .book-curl-surface, .mobile-page-strip, .paperclip-seat, .binding-tab')) continue;
         const transform = getComputedStyle(node).transform;
         if (transform && transform !== 'none') displayed.set(node, transform);
     }
@@ -200,6 +205,7 @@ function handoff(start, end) {
         keys.push({ opacity: 1, offset: start }, { opacity: Number(returning), offset: end });
         if (end < 1) keys.push({ opacity: Number(returning), offset: 1 });
         apply(target, keys, 'normal');
+        return keys;
     };
 }
 
@@ -332,10 +338,12 @@ function turningEdge(width) {
     return edge;
 }
 
-export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, previousYearScroll, getYearBookmarksScrollLeft, stripCount }) {
+export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, chapters, previousYearScroll, getYearBookmarksScrollLeft, stripCount }) {
     const turningPage = backwards ? refs.leftPage : refs.rightPage;
     const restingPage = backwards ? refs.rightPage : refs.leftPage;
-    const { width, height } = turningPage.getBoundingClientRect();
+    const bounds = turningPage.getBoundingClientRect();
+    const { width, height } = bounds;
+    const tabs = chapters?.attachments(backwards ? restingPage.getBoundingClientRect() : bounds) ?? [];
     const depth = turnDepth(paper, width);
     const dimensions = getCurlDimensions(width, height, depth);
     const pageInert = [refs.leftPage.inert, refs.rightPage.inert];
@@ -371,7 +379,7 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, pr
     restoreYearBookmarks(resting, previousYearScroll);
     refs.spread.classList.add(backwards ? 'turn-back' : 'turn-forward');
     const count = stripCount(width);
-    const geometry = { width, height, count, backwards, dimensions, depth };
+    const geometry = { width, height, count, backwards, dimensions, depth, tabs };
     let mesh;
     const mounts = [], strips = [], edges = [];
     const fadeRest = handoff(.9, .96);
@@ -396,6 +404,7 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, pr
     }
 
     function buildStrips(pages) {
+        for (const tab of tabs) tab.node = mountTab(leaf, tab);
         const yearScroll = backwards ? previousYearScroll : pages[1].years;
         const { extent, stripHeight, lightWidth, lightHeight, sampleBounds } = dimensions;
         const stripWidth = extent / count;
@@ -464,6 +473,7 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, pr
 
     function projectStrips(frames, apply) {
         projectClips(mounts, frames, apply);
+        for (const tab of tabs) apply(tab.node, createTabFrames(frames, geometry, tab));
         frames.forEach((keys, index) => {
             const { strip, sides } = strips[index];
             sides.forEach(({ surface, shade }, side) => {
@@ -483,7 +493,12 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, pr
         else projectStrips(frames, apply);
         apply(ambient, frames[0].map(frame => frame.ambient));
         apply(contact, frames[0].map(frame => frame.contact));
-        fadePaper(projection, apply, returning, phase);
+        const fade = fadePaper(projection, apply, returning, phase);
+        // 只在落页交接时露出原生链接，等待期间和折返时不重建布面。
+        if (track.poses.length > 1 && tabs.length) {
+            const ink = fade.map(({ offset, opacity }) => ({ offset, opacity: 1 - opacity }));
+            for (const { link } of chapters.carried) apply(link, ink);
+        }
         for (const [node, side] of edges) apply(node, createStackFrames(track, paper, side, geometry));
         return true;
     }
@@ -493,6 +508,7 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, pr
         get draw() { return mesh?.draw; },
         reveal() {
             refs.spread.classList.remove('book-turn-preparing');
+            chapters?.reveal();
             front.remove();
         },
         clear() {

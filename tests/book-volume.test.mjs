@@ -309,7 +309,9 @@ test('桌面解锁才接收鼠标，连续移动合并绘制，回正和中断�
                 toggle: (name, enabled) => enabled ? classes.add(name) : classes.delete(name) },
             append(child) { nodes.add(child); child.parentElement = this; }, remove() { nodes.delete(this); },
             setAttribute(name, value) { this[name] = value; }, querySelectorAll: () => [],
-            getBoundingClientRect: () => ({ width: 500, height: 700 }),
+            getBoundingClientRect: () => ({ left: 0, top: 0, width: 500, height: 700 }),
+            cloneNode() { return Object.assign(element(), { className: this.className }); },
+            before(child) { this.parentElement.append(child); },
             setPointerCapture(id) { this.pointer = id; }, hasPointerCapture(id) { return this.pointer === id; },
             releasePointerCapture() { this.pointer = null; }
         });
@@ -325,6 +327,7 @@ test('桌面解锁才接收鼠标，连续移动合并绘制，回正和中断�
     shell.animate = () => (animation = { cancel() {} });
     const links = ['preface', 'ledger', 'archive'].map(routeLink => ({ dataset: { routeLink } }));
     const tabs = links.map(element);
+    tabs.forEach((tab, i) => { tab.getBoundingClientRect = () => ({ left: 500, top: 108 + 60 * i, width: 42, height: 48 }); });
     shell.querySelectorAll = () => links;
     const host = Object.assign(element(), { querySelectorAll: () => tabs });
     const spread = { parentElement: { querySelector: () => host } };
@@ -356,6 +359,34 @@ test('桌面解锁才接收鼠标，连续移动合并绘制，回正和中断�
     const flap = byName('closed-book-clasp binding-flap');
     const cap = byName('binding-snap binding-cap');
     const walls = parent => [...nodes].filter(node => node.parentElement === parent && node.className === 'binding-rim');
+    const parts = name => [...nodes].filter(node => node.className === name);
+    const volume = byName('binding-volume');
+    near(parseFloat(volume.style['--band-lip']), .0018 * ratio);
+    assert.ok(BOOK.bandLip < BOOK.endband / 3);
+    assert.equal(parts('binding-wrap').length, 2);
+    assert.equal(parts('binding-fold').length, 12);
+    assert.ok(parts('binding-fold').every(node => node.style.transform.includes('rotateY(')));
+    assert.ok(parts('binding-fold').every(node => node.style.background.startsWith('var(--leather-grain), linear-gradient(')));
+    assert.equal(parts('binding-round').length, 6);
+    const letters = parts('binding-title');
+    assert.equal(letters.length, 4);
+    assert.equal(letters.filter(line => line['aria-hidden'] === 'true').length, 3);
+    near(parseFloat(letters[0].style['--emboss']), -section.board * ratio * .1);
+    assert.equal(parts('binding-ribbon').length, 6);
+    assert.equal(parts('ribbon-weave').length, 12);
+    for (const strip of parts('binding-ribbon')) {
+        assert.match(strip.style.transform, /^matrix3d\(/);
+        for (const wall of walls(strip)) near(parseFloat(wall.style.height), .00028 * ratio, 1e-6);
+    }
+    assert.equal(walls(parts('binding-ribbon').at(-1)).length, 4);
+    assert.equal(parts('binding-cloth').length, 3);
+    for (const body of parts('binding-cloth')) {
+        assert.equal(walls(body).length, 5);
+        for (const wall of walls(body)) near(parseFloat(wall.style.height), BOOK.tabGauge * ratio, 1e-6);
+        const stud = parts('binding-snap binding-rivet').find(node => node.parentElement === body);
+        assert.equal(walls(stud).length, 8);
+        near(parseFloat(stud.style['--pin-back']), -(BOOK.tabGauge + 1.48 * BOOK.tabStud) * ratio);
+    }
     near(parseFloat(flap.style.width), BOOK.strap * ratio);
     near(parseFloat(cap.style.left) + parseFloat(cap.style.width) / 2, (BOOK.strap - BOOK.catchRadius) * ratio);
     assert.ok(walls(flap).length >= 10 && walls(cap).length >= 8);

@@ -120,15 +120,16 @@ test('桌面材质只有一个来源，四个包角仅改变裁片，铆钉受�
 });
 
 test('纸面破边限于平面装饰与翻动外框，手机仅沿整张纸绘制一次', () => {
-    assert.match(journalCss, /\.page-spread::before,\s*\.page-spread::after,\s*\.paper-page\.book-page-copy\s*\{[^}]*paper-worn-edge\.svg[^}]*border-image-slice: 12;/);
-    assert.match(journalCss, /\.paper-page-left\.book-page-copy\s*\{ border-image-width: 12px 0 12px 12px;/);
-    assert.match(journalCss, /\.paper-page-right\.book-page-copy\s*\{ border-image-width: 12px 12px 12px 0;/);
+    assert.match(journalCss, /\.page-spread::before,\s*\.page-spread::after,\s*\.book-curl-surface::after,[^{]*\.binding-atlas \.book-page-atlas::before,[^{]*\.binding-atlas \.book-page-atlas::after,\s*div\.binding-page::after\s*\{[^}]*paper-worn-edge\.svg[^}]*border-image-slice: 12;[^}]*border-image-width: 19px 12px 19px 0;/);
+    assert.match(journalCss, /\.turn-back \.book-curl-front \.book-curl-surface::after,\s*\.turn-forward \.book-curl-back \.book-curl-surface::after,[^{]*\.binding-atlas \.book-page-atlas::before,\s*div\.binding-page:has\(> \.paper-page-left\)::after\s*\{\s*border-image-width: 19px 0 19px 12px;/);
+    assert.doesNotMatch(journalCss, /\.paper-page\.book-page-copy\s*\{[^}]*border-image/);
     assert.match(journalCss, /@media \(max-width: 760px\)[^{]*\{[^}]*\.page-spread::before\s*\{[^}]*inset: 0;[^}]*border-image-width: 12px;/);
     assert.doesNotMatch(journalCss, /\.(?:paper-page|page-spread|book-curl-strip|book-turn-leaf|notebook|journal-stage)\s*\{[^}]*(?:clip-path|mask):/);
 });
 
 test('桌面端实体书签为标题和铆钉保留独立空间且不会伸出视口', () => {
-    assert.match(journalCss, /@media \(min-width: 761px\)[\s\S]*\.journal-shell\s*\{[^}]*--book-left-space: max\(78px, env\(safe-area-inset-left\) \+ 34px\);[^}]*--book-right-space: max\(100px, env\(safe-area-inset-right\) \+ 90px\);[^}]*padding: 28px var\(--book-right-space\) 28px var\(--book-left-space\);/);
+    assert.match(journalCss, /@media \(min-width: 761px\)[\s\S]*\.journal-shell\s*\{[^}]*--book-left-space: calc\(89px \+ env\(safe-area-inset-left\)\);[^}]*--book-right-space: calc\(89px \+ env\(safe-area-inset-right\)\);[^}]*padding: 28px var\(--book-right-space\) 28px var\(--book-left-space\);/);
+    assert.match(journalCss, /transform-origin: calc\(\(100% \+ var\(--book-left-space\) - var\(--book-right-space\)\) \/ 2\) center var\(--view-center\)/);
     assert.match(journalCss, /\.journal-spine\s*\{[^}]*left: calc\(\(100% \+ var\(--book-left-space\) - var\(--book-right-space\)\) \/ 2\);[^}]*width: min\(1220px, 100% - var\(--book-left-space\) - var\(--book-right-space\)\);/);
     assert.match(journalCss, /\.chapter-tabs\s*\{[^}]*top: clamp\(8px, min\(100% - 254px, var\(--tab-ceiling, 132px\)\), 132px\);/);
     assert.match(journalCss, /\.chapter-tab\s*\{[^}]*min-height: var\(--tab-height, 50px\);/);
@@ -556,11 +557,17 @@ test('视角锁限定在桌面按需启用，合书时脊面仍贯穿书高，�
     assert.match(journalCss, /\.binding-title\s*\{[^}]*writing-mode: vertical-rl;/);
 });
 
-test('桌面旋转准备期间保留原页，纸面和副本从内边距预留不滚动的上下纸边', () => {
+test('桌面旋转准备期间保留原页，破边遮盖断墨且不占用滚动高度', async () => {
     assert.match(journalCss, /\.journal-shell:not\(\.book-inspecting\) \.binding-volume\s*\{ visibility: hidden; \}/);
     assert.match(journalCss, /\.book-inspecting\.book-arched \.notebook > \.page-spread,/);
-    assert.match(journalCss, /\.paper-page:is\(\.paper-page-left, \.paper-page-right\)\s*\{[^}]*border-block: var\(--trim\) solid transparent;[^}]*padding-block: [^;]*- var\(--trim\)\) [^;]*- var\(--trim\)\);/);
-    assert.match(journalCss, /\.binding-lining > \.binding-right\s*\{[^}]*var\(--headband-weave\)/);
+    assert.doesNotMatch(journalCss, /--trim\b|\.paper-page:is\(\.paper-page-left, \.paper-page-right\)\s*\{[^}]*border-block:/);
+    assert.match(journalCss, /padding-block: var\(--page-top, 66px\) var\(--page-bottom, 36px\);/);
+    const edge = await readFile(new URL('../assets/textures/paper-worn-edge.svg', import.meta.url), 'utf8');
+    assert.equal(edge.match(/<use href="#fray"/g).length, 4);
+    assert.match(edge, /fill="url\(#pulp\)"/);
+    assert.match(journalCss, /border-image-slice: 12;[^}]*border-image-repeat: stretch round;/);
+    assert.match(journalCss, /\.closed-book-depth \.binding-paper :is\(\.binding-head, \.binding-tail\)::after\s*\{[^}]*width: var\(--band-lip\);[^}]*repeating-linear-gradient/);
+    assert.match(journalCss, /\.binding-lining > \.binding-right\s*\{[^}]*var\(--leather-grain\)/);
 });
 
 test('栗棕皮脊沿用封皮素纹，藏线织带留在纸芯后，封板三面共用坐标', () => {
@@ -598,7 +605,8 @@ test('翻页准备保留平页的破边和中缝，纸带正反面沿各自装�
     assert.match(journalCss, /\.page-spread::before,\s*\.turn-back \.book-curl-front \.book-curl-surface::after,\s*\.turn-forward \.book-curl-back \.book-curl-surface::after\s*\{[^}]*--binding-side: right;/);
     assert.match(journalCss, /\.page-spread::after,\s*\.book-curl-surface::after\s*\{[^}]*--binding-side: left;/);
     assert.match(journalCss, /\.book-curl-surface::after\s*\{[^}]*--binding-anchor: var\(--binding-side\) calc\(-1 \* var\(--binding-half\)\) top;/);
-    assert.match(journalCss, /\.page-spread > \.book-turn-starting,\s*\.page-spread > \.book-turn-resting\s*\{ border-image-source: none; \}/);
+    assert.doesNotMatch(journalCss, /\.(?:book-turn-starting|book-turn-resting)\s*\{[^}]*border-image-source:\s*url/);
+    assert.equal(journalCss.match(/paper-worn-edge\.svg/g).length, 1, '平放副本沿用外层的破边，不重复绘制');
     assert.doesNotMatch(journalCss, /\.book-curl-surface > \.paper-page\.book-page-copy\s*\{[^}]*box-shadow: none/);
 });
 

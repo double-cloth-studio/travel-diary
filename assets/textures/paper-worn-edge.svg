@@ -1,5 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="384" height="384" viewBox="0 0 384 384">
-  <!-- 四边共用 12px 切片，接缝处深度一致。只在少数折损处露出较长的纸纤维。 -->
+  <!-- 外层露出下张纸，内层毛边从断墨过渡到纸面。切片四角和重复段端点等深。 -->
+  <defs>
+    <linearGradient id="pulp" x2="0%" y2="100%">
+      <stop offset=".49" stop-color="#f0dfbc"/>
+      <stop offset=".68" stop-color="#f7ebcc" stop-opacity=".84"/>
+      <stop offset="1" stop-color="#fff3d7" stop-opacity="0"/>
+    </linearGradient>
+    <g id="fray">
+      <path fill="url(#pulp)" d="M0 0H384V12H0Z"/>
+      <path fill="#f8ebca" d="M0 0H384V7L372 5 363 6 360 5 354 6 343 5 338 7 336 5 321 5 310 6 304 5 302 9 300 6 294 5 269 6 257 5 249 6 241 8 237 5 228 6 208 5 200 7 198 5 172 5 164 6 159 10 154 7 144 5 132 6 124 5 111 6 103 5 89 5 83 7 79 6 77 9 73 5 61 6 55 5 50 7 40 6 37 5 27 6 12 5 6 8 0 7Z"/>
+      <path fill="none" stroke="#fff8de" stroke-width=".75" opacity=".85" d="M26 5l9 1 3-1 5 2m26-2 7 4 1-3 2 1m26-1 14-2m34 2 6 5 2-3m36-3 5 2 9-2m22 0 8 4 5-3m21 0 11-1m20 0 4 5 3-4 4 1m25-2 4 3 4-3m14 1 6-2"/>
+    </g>
+  </defs>
+  <use href="#fray"/>
+  <use href="#fray" transform="rotate(180 192 192)"/>
+  <use href="#fray" transform="rotate(90 192 192)"/>
+  <use href="#fray" transform="rotate(-90 192 192)"/>
   <g stroke-linecap="round" stroke-linejoin="round">
     <g fill="#c5ae88" stroke="#96744c" stroke-width=".55">
       <path d="M0 0H384V6L380 8 376 4 372 3Q361 2 350 3L346 4 343 3Q330 2 309 3L303 4 302 6 299 4 291 3Q270 4 251 2L247 3 246 5 243 4 241 6 239 3 232 3Q213 1 190 3L165 2 161 3 159 7 156 5 152 4 145 3Q131 2 125 3L121 4 109 3Q84 1 66 4L53 3 49 5 44 4 42 3Q29 2 12 3L9 4 7 7 3 6 0 9Z"/>

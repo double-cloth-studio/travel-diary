@@ -1,11 +1,47 @@
-import { createClipFrames } from './page-curl.mjs?v=2.1.163';
+import { createClipFrames, createTabFrames } from './page-curl.mjs?v=2.1.164';
 
-// 一次只取正反两个可见面。回形针在图集末尾平放，单独按安装点的刚性切面投影。
-// 每顶点六个浮点数，依次为书页坐标 xyz、图集坐标 uv（CSS 像素）和局部亮度。
+// 一次只取正反两个可见面，回形针和跨页布签排在图集末尾，按安装点的切面投影。
+// 每顶点六个浮点数，依次为书页坐标 xyz、纹理坐标 uv 和局部亮度或材质标记。
 const STRIDE = 6;
 const TILE_WIDTH = 48;
 const TILE_HEIGHT = 56;
 const CLIP_CORNERS = [[-16, -16], [-16, 36], [26, -16], [26, -16], [-16, 36], [26, 36]];
+
+// 两块布面、燕尾截面和八边铜钉只在挂载时三角化一次，局部原点为与纸边的接触点。
+function fabricVertices(tab, front, back) {
+    const { width, height, inset, outline, stud, radius, gauge, rise } = tab;
+    const high = tab.exposed ? gauge : gauge / 2;
+    const low = high - gauge;
+    const points = [];
+    const add = ([x, y], z, u, v, kind) => points.push([x - inset, y - height / 2, z, u, v, kind]);
+    for (const tile of [front, back]) {
+        const reverse = tile.back;
+        const z = reverse ? low : high;
+        for (const j of [0, 4, 2, 0, 2, 1, 2, 4, 3]) {
+            const point = outline[j];
+            add(point, z, tile.x + point[0], tile.y + point[1], reverse ? 2.5 : 2);
+        }
+    }
+    const sides = [[0, 0], [1, 0], [0, 1], [0, 1], [1, 0], [1, 1]];
+    for (let i = 0; i < outline.length - 1; i++) {
+        for (const [j, k] of sides) add(outline[i + j], k ? low : high, front.x + width - 31, front.y + 3, 3);
+    }
+    const cap = high + rise, foot = low - .48 * rise;
+    const circle = Array.from({ length: 9 }, (_, j) => [Math.cos(j * Math.PI / 4), Math.sin(j * Math.PI / 4)]);
+    for (let i = 0; i < 8; i++) {
+        const studPoint = (j, z, kind) => {
+            const [u, v] = circle[i + j];
+            add([stud + radius * u, height * .5 + radius * v], z, u, v, kind);
+        };
+        for (const z of [cap, foot]) {
+            add([stud, height * .5], z, 0, 0, 4);
+            studPoint(0, z, 4);
+            studPoint(1, z, 4);
+        }
+        for (const [j, k] of sides) studPoint(j, k ? cap : foot, 5);
+    }
+    return points;
+}
 
 export function meshLayout(geometry, clips) {
     const { width, height, count, cuts } = geometry;
@@ -19,9 +55,30 @@ export function meshLayout(geometry, clips) {
     const vertices = 2 * (count + 1);
     // 厚叠共用同一张正反面图集。背面另取一组顶点，三条截面沿外缘连成一圈。
     const surfaces = geometry.depth ? 4 * vertices : vertices;
-    return { geometry, tiles, vertices, surfaces, length: (surfaces + clips * CLIP_CORNERS.length) * STRIDE,
-        width: width * 2, height: height + Math.ceil(clips / columns) * TILE_HEIGHT,
-        hinge: cuts ? 0 : width };
+    const fabrics = [], tabs = [];
+    let rows = height + Math.ceil(clips / columns) * TILE_HEIGHT, padding = 0, x = 0, row = 0;
+    let extras = clips * CLIP_CORNERS.length;
+    for (const tab of geometry.tabs ?? []) {
+        if (tab.width + 4 > width || cuts || tabs.length >= 3) return null;
+        padding = Math.max(padding, Math.ceil(tab.width - tab.inset) + 8);
+        if (x + 2 * (tab.width + 4) > 2 * width) {
+            x = 0;
+            rows += row;
+            row = 0;
+        }
+        const pair = [false, true].map(back => {
+            const tile = { tab, x: x + 2, y: rows + 2, back };
+            x += tab.width + 4;
+            return tile;
+        });
+        fabrics.push(...pair);
+        row = Math.max(row, tab.height + 4);
+        const points = fabricVertices(tab, ...pair);
+        tabs.push({ tab, points });
+        extras += points.length;
+    }
+    return { geometry, tiles, vertices, surfaces, fabrics, tabs, padding, extras,
+        length: (surfaces + extras) * STRIDE, width: width * 2, height: rows + row, hinge: cuts ? 0 : width };
 }
 
 // 正反面共用相同的顶点。折线外的区域由采样边界剔除，弯曲时也不需要在接缝上覆盖额外的像素。
@@ -29,6 +86,7 @@ export function meshTrack(frames, layout, anchors, reuse) {
     const { height, count, cuts, dimensions, backwards } = layout.geometry;
     const mirror = !cuts && backwards ? -1 : 1;
     const clips = anchors.map(anchor => createClipFrames(frames, anchor, true));
+    const tabs = layout.tabs.map(({ tab }) => createTabFrames(frames, layout.geometry, tab, true));
     const low = cuts ? 0 : -dimensions.padding;
     const high = cuts || layout.geometry.depth ? height : height + 1;
     return frames[0].map((frame, k) => {
@@ -91,6 +149,15 @@ export function meshTrack(frames, layout, anchors, reuse) {
                 block[p++] = 2;
             }
         }
+        for (let j = 0; j < tabs.length; j++) {
+            const { origin, outward, down, normal } = tabs[j][k];
+            for (const [x, y, z, u, v, kind] of layout.tabs[j].points) {
+                for (let d = 0; d < 3; d++) block[p++] = origin[d] + x * outward[d] + y * down[d] + z * normal[d];
+                block[p++] = u;
+                block[p++] = v;
+                block[p++] = kind;
+            }
+        }
         return block;
     });
 }
@@ -108,12 +175,12 @@ const VERTEX = `#version 300 es
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 material;
 uniform vec4 view;
-uniform vec2 origin;
+uniform vec4 origin;
 out vec3 surface;
 
 void main() {
     float f = position.z / view.z;
-    vec2 point = (position.xy + vec2(0., view.w) - origin * f) / view.xy;
+    vec2 point = (position.xy + vec2(origin.z, view.w) - origin.xy * f) / view.xy;
     gl_Position = vec4(2. * point.x - (1. - f), (1. - f) - 2. * point.y, -.5 * f, 1. - f);
     surface = material;
 }`;
@@ -129,10 +196,15 @@ void main() {
     if (surface.z < -1.) {
         float lines = .06 * cos(3.6 * surface.x) + .035 * cos(7.1 * surface.x);
         color = vec4(vec3(.90, .80, .62) * (.97 + lines - .19 * surface.y), 1.);
+    } else if (surface.z > 3.5) {
+        float light = max(0., 1. - length(surface.xy + vec2(.27, .33)));
+        color = vec4(mix(vec3(.39, .19, .06), vec3(1., .91, .64), light), 1.);
+        if (surface.z > 4.5) color.rgb *= .68;
     } else if (surface.z > 1.) {
-        if (!gl_FrontFacing) discard;
+        if (surface.z < 2.75 && gl_FrontFacing != (surface.z < 2.25)) discard;
         color = texture(paper, surface.xy / page.zw);
         if (color.a < .004) discard;
+        if (surface.z > 2.75) color.rgb *= .55;
     } else {
         vec2 uv = surface.xy / vec2(abs(page.x), page.y);
         if (any(lessThan(uv, vec2(0.))) || any(greaterThan(uv, vec2(1.)))) discard;
@@ -229,7 +301,7 @@ function upload(gl, source) {
 export function createPaperMesh(host, layout, source, anchors, onAbort) {
     const { gl, canvas, program } = paperDevice();
     const { width, height, cuts, backwards, perspective } = layout.geometry;
-    const outputWidth = cuts ? width : width * 2;
+    const outputWidth = cuts ? width : (width + layout.padding) * 2;
     const top = cuts ? 0 : Math.round(host.getBoundingClientRect().top);
     const outputHeight = cuts ? height : window.innerHeight;
     const ratio = Math.min(window.devicePixelRatio || 1, 2, 4096 / Math.max(outputWidth, outputHeight),
@@ -266,7 +338,7 @@ export function createPaperMesh(host, layout, source, anchors, onAbort) {
             gl.drawArrays(gl.TRIANGLE_STRIP, layout.vertices, layout.vertices);
             gl.drawArrays(gl.TRIANGLE_STRIP, 2 * layout.vertices, 2 * layout.vertices);
         }
-        if (anchors.length) gl.drawArrays(gl.TRIANGLES, layout.surfaces, anchors.length * CLIP_CORNERS.length);
+        if (layout.extras) gl.drawArrays(gl.TRIANGLES, layout.surfaces, layout.extras);
     }
 
     function prepare(ready) {
@@ -276,10 +348,10 @@ export function createPaperMesh(host, layout, source, anchors, onAbort) {
         const w = Math.round(outputWidth * ratio), h = Math.round(outputHeight * ratio);
         if (canvas.width !== w) canvas.width = w;
         if (canvas.height !== h) canvas.height = h;
-        Object.assign(canvas.style, { top: `${-top}px`, width: `${outputWidth}px`, height: `${outputHeight}px` });
+        Object.assign(canvas.style, { top: `${-top}px`, left: `${-layout.padding}px`, width: `${outputWidth}px`, height: `${outputHeight}px` });
         gl.viewport(0, 0, canvas.width, canvas.height);
         gl.uniform4f(program.view, outputWidth, outputHeight, perspective, top);
-        gl.uniform2f(program.origin, outputWidth / 2, height * (cuts ? .45 : .42) + top);
+        gl.uniform4f(program.origin, outputWidth / 2, height * (cuts ? .45 : .42) + top, layout.padding, 0);
         gl.uniform4f(program.page, backwards && !cuts ? -width : width, height, layout.width, layout.height);
         gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
         gl.bufferData(gl.ARRAY_BUFFER, vertices.byteLength, gl.DYNAMIC_DRAW);

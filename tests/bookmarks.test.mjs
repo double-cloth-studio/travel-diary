@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BOOK, BOOK_STEP, createCoverBody, fittedBook, sampleCover, solveCover } from '../js/book-model.mjs';
 import { createPaper, solvePaper } from '../js/paper-model.mjs';
+import { createPageCurlFrames, createTabFrames, getCurlDimensions, turnDepth } from '../js/page-curl.mjs';
+import { meshLayout, meshTrack, sampleMesh } from '../js/book-mesh.mjs';
 import {
     CHAPTER, MOBILE_TAB, YEAR_TAB, advanceBookmark, bookmarkState, chapterAt, chapterSeat, followChapter, pressAt, solvePress
 } from '../js/bookmark-model.mjs';
@@ -53,41 +55,133 @@ test('每枚章节签始终留在原纸缝，翻过后从前板量高度，夹�
     }
 });
 
-test('带签纸叠正反跨过装订线时布面随角度换边，手持和落页都清理临时变换', () => {
+test('带签纸叠正反跨过装订线时布面取自书口切面，手持和落页都清理临时变换', () => {
     const material = { ...BOOK, sheets: 120, chapters: { preface: 1, ledger: 2, archive: 3 } };
-    for (const [from, to] of [[1, 92], [92, 1]]) {
+    const width = 552, height = 698, count = 18;
+    for (const [from, to] of [[1, 92], [92, 1], [1, 2], [2, 1], [2, 4], [4, 2]]) {
+        const backwards = from > to;
         const spine = makeSpine();
         const motion = prepareChapterTabs(spine, from, to, false, material);
-        const track = solvePaper(createPaper({ material, from, to, backwards: from > to }));
-        for (const sample of [{ angle: 0, velocity: 0 }, { angle: Math.PI / 2, velocity: 1 }]) {
-            motion.step(sample);
-            motion.paint();
-        }
-        for (const link of spine.links) assert.match(link.style.transform, /scaleX\(0\)/);
+        const paper = createPaper({ material, from, to, backwards });
+        const depth = turnDepth(paper, width);
+        const track = solvePaper(paper);
+        const geometry = { width, height, backwards, count, depth, dimensions: getCurlDimensions(width, height, depth) };
+        const expected = names.filter(name => (from > material.chapters[name]) !== (to > material.chapters[name]));
+        const tabs = motion.attachments({ right: 1100, top: 10, height });
+        assert.deepEqual(tabs.map(tab => tab.name), expected);
+        assert.ok(tabs.every(tab => tab.inset === 24));
+        const upright = { angle: Math.PI / 2, velocity: 1, bend: .15 };
+        motion.step(upright);
+        motion.paint();
         const animations = [];
         motion.join(track, {}, animations);
-        for (const [i, link] of spine.links.entries()) {
-            const keys = animations.find(a => a.owner === link).frames;
-            const values = keys.map(k => Number(k.transform.match(/scaleX\(([^)]+)\)/)[1]));
-            assert.equal(values[0], from === 1 ? 1 : -1);
-            assert.equal(values.at(-1), -values[0]);
-            const poses = followChapter(names[i], { from, to, track, material });
-            assert.equal(poses[0].height, chapterSeat(names[i], from, 1, material).z);
-            assert.ok(Math.abs(poses.at(-1).height - chapterSeat(names[i], to, 1, material).z) < 1e-12);
-            let right = 1;
-            for (const { turn, offset } of poses) {
-                while (keys[right].offset < offset) right++;
-                const a = keys[right - 1], b = keys[right];
-                const t = (offset - a.offset) / (b.offset - a.offset);
-                const projected = values[right - 1] * (1 - t) + values[right] * t;
-                assert.ok(1244 * Math.abs((1 - projected) / 2 - turn) < 1);
+        for (const { link, source } of motion.carried) {
+            assert.equal(link.style.transform, undefined);
+            if (!source.left) assert.equal(link.style['--depart-inset'], source.page === from ? '0px' : '26px');
+            assert.ok(!animations.some(a => a.owner === link), '导航不能单独飞过书脊');
+        }
+        motion.reveal();
+        for (const { link } of motion.carried) {
+            assert.equal(link.style.opacity, '0');
+            assert.equal(link.style['--depart-inset'], '');
+            assert.ok(!link.flags.has('chapter-depart-left') && !link.flags.has('chapter-depart-right'));
+        }
+        for (const sample of [track, { poses: [upright] }]) {
+            const frames = createPageCurlFrames(width, height, backwards, count, sample, false, depth);
+            for (const tab of tabs) {
+                const page = material.chapters[tab.name];
+                const layer = Math.abs(page - from) / paper.layers;
+                const keys = createTabFrames(frames, geometry, tab);
+                assert.equal(keys.length, sample === track ? 49 : 1);
+                if (sample === track) {
+                    const poses = followChapter(tab.name, { from, to, track, material });
+                    assert.equal(poses[0].height, chapterSeat(tab.name, from, 1, material).z);
+                    assert.ok(Math.abs(poses.at(-1).height - chapterSeat(tab.name, to, 1, material).z) < 1e-12);
+                }
+                for (const [k, { offset, transform }] of keys.entries()) {
+                    const matrix = transform.slice(9, -1).split(',').map(Number);
+                    assert.equal(offset, frames[0][k].offset);
+                    for (const i of [0, 4, 8]) {
+                        assert.ok(Math.abs(Math.hypot(...matrix.slice(i, i + 3)) - 1) < 1e-10);
+                    }
+                    const { tilt } = frames[0][k];
+                    const step = geometry.dimensions.extent / count;
+                    const u = width * Math.cos(tilt) + tab.y * Math.sin(tilt);
+                    const v = tab.y * Math.cos(tilt) - width * Math.sin(tilt);
+                    const i = Math.min(count - 1, Math.floor(u / step));
+                    const strip = frames[i][k].transform.slice(9, -1).split(',').map(Number);
+                    for (let d = 0; d < 3; d++) {
+                        const at = strip[12 + d] + strip[d] * (u - step * i) + strip[4 + d] * (v + geometry.dimensions.padding)
+                            - strip[8 + d] * layer * depth;
+                        assert.ok(Math.abs(matrix[12 + d] - at) < 1e-9, '夹持点必须留在原纸层');
+                    }
+                    if (sample === track && (k === 0 || k === 48)) {
+                        assert.equal(Math.sign(matrix[0]), (k === 0) === backwards ? -1 : 1);
+                    }
+                }
             }
         }
         motion.clear();
-        for (const link of spine.links) {
-            assert.equal(link.style.transform, '');
-            assert.equal(link.style.transformOrigin, '');
+        for (const { link } of motion.carried) {
+            assert.equal(link.style.opacity, '');
+            assert.equal(link.style.translate, '');
+            assert.ok(!link.flags.has('chapter-tab-moving'));
         }
+    }
+});
+
+test('同一份网格承载布签正反面、截面和铆钉，正反翻与纸带的安装点及厚度一致', () => {
+    const material = { ...BOOK, sheets: 120, chapters: { preface: 1, ledger: 2, archive: 3 } };
+    const width = 552, height = 698, count = 18;
+    for (const [from, to] of [[1, 2], [2, 1], [1, 92], [92, 1]]) {
+        const backwards = from > to;
+        const motion = prepareChapterTabs(makeSpine(), from, to, false, material);
+        const tabs = motion.attachments({ right: 1100, top: 10, height });
+        const paper = createPaper({ material, from, to, backwards });
+        const depth = turnDepth(paper, width);
+        const geometry = { width, height, count, backwards, depth, tabs, dimensions: getCurlDimensions(width, height, depth) };
+        const layout = meshLayout(geometry, 1);
+        assert.equal(layout.fabrics.length, tabs.length * 2);
+        assert.equal(layout.height, height + 56 + tabs[0].height + 4);
+        assert.equal(layout.padding, 110);
+        assert.equal(meshLayout({ ...geometry, tabs: [] }, 0).padding, 0);
+        assert.equal(meshLayout({ ...geometry, tabs: Array(4).fill(tabs[0]) }, 0), null);
+        for (const [i, tile] of layout.fabrics.entries()) {
+            assert.equal(tile.back, i % 2 === 1);
+            assert.ok(tile.x + tile.tab.width < layout.width && tile.y > height + 56);
+            if (i) assert.ok(tile.x > layout.fabrics[i - 1].x + tile.tab.width);
+        }
+        const turn = solvePaper(paper);
+        const frames = createPageCurlFrames(width, height, backwards, count, turn, true, depth);
+        const css = createPageCurlFrames(width, height, backwards, count, turn, false, depth);
+        const track = meshTrack(frames, layout, [{ width, x: 46, y: 28, wire: 1, backwards }]);
+        const out = new Float32Array(layout.length);
+        let start = (layout.surfaces + 6) * 6;
+        for (const { tab, points } of layout.tabs) {
+            const keys = createTabFrames(css, geometry, tab);
+            assert.equal(points.length, 144);
+            assert.deepEqual([...new Set(points.map(p => p[5]))], [2, 2.5, 3, 4, 5]);
+            assert.ok(Math.abs(points[0][2] - points[9][2] - tab.gauge) < 1e-10);
+            assert.ok(Math.abs(points[48][2] - points[51][2] - tab.gauge - tab.rise * 1.48) < 1e-10);
+            for (const [k, key] of keys.entries()) {
+                sampleMesh(track, k / 48, out);
+                const m = key.transform.slice(9, -1).split(',').map(Number);
+                if (!backwards) m[12] += width;
+                for (const i of [0, 2, 9, 16, 23, 48, 51, 143]) {
+                    const [x, y, z, u, v, kind] = points[i];
+                    const p = start + 6 * i;
+                    for (let d = 0; d < 3; d++) {
+                        const expected = m[12 + d] + m[d] * x + m[4 + d] * y + m[8 + d] * z;
+                        assert.ok(Math.abs(out[p + d] - expected) < .0002);
+                    }
+                    assert.ok(Math.abs(out[p + 3] - u) < .0002 && Math.abs(out[p + 4] - v) < .0002);
+                    assert.equal(out[p + 5], kind);
+                }
+            }
+            start += points.length * 6;
+        }
+        assert.equal(start, out.length);
+        motion.clear();
     }
 });
 
@@ -152,7 +246,7 @@ test('合书折返的布签继承摆角、角速度和夹持点速度，贴住�
 });
 
 function makeSpine() {
-    const links = names.map(routeLink => {
+    const links = names.map((routeLink, i) => {
         const stamp = { style: {}, animate };
         const contact = { style: {}, animate };
         const cloth = { style: {}, animate };
@@ -160,6 +254,7 @@ function makeSpine() {
         function animate(frames) { return { frames, owner: this }; }
         return {
             dataset: { routeLink }, flags, stamp, contact, cloth, animate,
+            lastElementChild: { textContent: routeLink }, offsetWidth: 126, offsetHeight: 50, offsetTop: 62 * i,
             setAttribute(key, value) { this[key] = value; },
             style: { setProperty(key, value) { this[key] = value; } },
             classList: { add: key => flags.add(key), remove: key => flags.delete(key),
@@ -168,7 +263,8 @@ function makeSpine() {
             querySelector: selector => ({ '.chapter-contact': contact, '.chapter-cloth': cloth, '.chapter-icon': stamp })[selector]
         };
     });
-    return { links, querySelectorAll: () => links };
+    return { links, querySelectorAll: () => links,
+        querySelector: () => ({ getBoundingClientRect: () => ({ top: 150, right: 1202 }) }) };
 }
 
 test('扉页、目录、归档按物理页位揭开。详情和相册按来源高亮，不把布签重新塞进书页', () => {

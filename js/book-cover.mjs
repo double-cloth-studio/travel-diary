@@ -1,8 +1,8 @@
 import { BOOK, bookPosition, bookSection, createCoverBody, solveCover, advanceCover, advanceClasp, coverState, claspPose, claspShadow,
     spinePoint, coverHinge, coverCamera, coverPlane, coverGrip, coverLighting, bindingLayout, coverTabs, tabRelease,
-    spineOpening, halfJoint, foldShade, coverDepthFactor, coverProjection } from './book-model.mjs?v=2.1.163';
-import { completesSwipe, createHandClock, fallsOpen, followHand } from './book-drag.mjs?v=2.1.163';
-import { endbandTransform } from './page-curl.mjs?v=2.1.163';
+    spineOpening, halfJoint, foldShade, coverDepthFactor, coverProjection } from './book-model.mjs?v=2.1.164';
+import { completesSwipe, createHandClock, fallsOpen, followHand } from './book-drag.mjs?v=2.1.164';
+import { endbandTransform } from './page-curl.mjs?v=2.1.164';
 
 const { PI, sin, cos } = Math;
 const spineTones = ['#26150d', '#32190e', '#422414', '#2d1710', '#59311a', '#754124', '#99643f'];
@@ -11,6 +11,61 @@ const round = value => Math.round(value * 1e6) / 1e6;
 const px = value => `${round(value)}px`;
 const radians = angle => `${angle}rad`;
 const shift = (x, y, z) => `translate3d(${px(x)}, ${px(y)}, ${px(z)})`;
+
+export function part(parent, name, tag = 'div') {
+    const node = document.createElement(tag);
+    node.className = name;
+    parent.append(node);
+    return node;
+}
+
+// 轮廓从正面看为顺时针。沿反方向展开侧壁，使法线向外，合成时剔除背向观察者的一半。
+export function rim(parent, points, depth) {
+    for (let i = 1; i < points.length; i++) {
+        const [x, y] = points[i];
+        const dx = points[i - 1][0] - x, dy = points[i - 1][1] - y;
+        const wall = part(parent, 'binding-rim');
+        wall.style.width = px(Math.hypot(dx, dy) + .25);
+        wall.style.height = `${depth}px`;
+        wall.style.transform = `translate(${px(x)}, ${px(y)}) rotateZ(${Math.atan2(dy, dx)}rad) rotateX(-90deg)`;
+    }
+}
+
+export function arc(radius, count, sweep = 2 * Math.PI) {
+    return Array.from({ length: count + 1 }, (_, i) => {
+        const angle = Math.PI / 2 + sweep * i / count;
+        return [radius * (1 + Math.cos(angle)), radius * (1 + Math.sin(angle))];
+    });
+}
+
+export function snap(parent, name, x, y, diameter, height) {
+    const cap = part(parent, 'binding-snap ' + name);
+    const r = diameter / 2;
+    Object.assign(cap.style, { width: `${diameter}px`, left: `${x - r}px`, top: `${y - r}px`,
+        transform: `translateZ(${height}px)` });
+    // 小铆钉用八面已足够，只有大铜帽才需要十六面。
+    rim(cap, arc(r, diameter <= 14 ? 8 : 16), height);
+    return cap;
+}
+
+// 沿字形叠压浅浮雕。整行共用四个深度，字面保留原有金箔，侧缘从深铜过渡到亮金。
+export function emboss(text, rise) {
+    for (const t of [0, .32, .67]) {
+        const edge = text.cloneNode(true);
+        edge.setAttribute('aria-hidden', 'true');
+        edge.classList.add('binding-gilt');
+        edge.style.color = t ? (t > .5 ? '#c48537' : '#8e501f') : '#411b09';
+        edge.style.translate = `0 0 ${rise * t}px`;
+        text.before(edge);
+    }
+    text.style.setProperty('--emboss', `${rise}px`);
+}
+
+export function mountLettering(cover, scale) {
+    for (const line of cover.querySelectorAll('.closed-book-title, .closed-book-subtitle, .closed-book-invitation')) {
+        emboss(line, (line.classList.contains('closed-book-title') ? .00046 : .00029) * scale);
+    }
+}
 
 function layer(name) {
     const node = document.createElement('div');
@@ -70,8 +125,8 @@ function alignBinding(book, tabs, { width, height }, material) {
     book.style.setProperty('--joint-half', px(halfJoint(width)));
     book.style.setProperty('--strap-line', `${round(center * 100)}%`);
     if (!tabs) return;
-    // 右边露出 82px，左边给窄屏留出 10px 安全区。两侧 126px 布签中心相距书宽再加 24px。
-    tabs.style.setProperty('--tab-travel', px(2 * width + 24));
+    // 两端各露出 82px。布签在纸上的粘接点固定，过脊后无需滑动补偿。
+    tabs.style.setProperty('--tab-travel', px(2 * width + 2 * 82 - 126));
     tabs.style.setProperty('--tab-ceiling', px(ceiling));
     tabs.style.setProperty('--tab-height', px(tab));
     tabs.style.setProperty('--tab-gap', px(gap));
@@ -130,7 +185,7 @@ export function installBookDimensions(root, book, spine, initial = BOOK) {
     const stops = fold.map(x => `rgb(54 27 13 / ${round(foldShade(x))}) ${percent((x + 1) / 2)}`);
     root.style.setProperty('--paper-fold', `linear-gradient(90deg, ${stops.join(', ')})`);
     root.style.setProperty('--band-width', BOOK.endband / height);
-    root.style.setProperty('--band-foot', percent(BOOK.endband / width));
+    root.style.setProperty('--band-foot', percent(BOOK.bandLip / width));
     root.style.setProperty('--case-round', percent(BOOK.spineRadius / width));
     root.style.setProperty('--case-shoulder', percent(BOOK.shoulder / width));
     root.style.setProperty('--tab-head', percent(BOOK.tabHead / height));
@@ -250,9 +305,9 @@ function projectCover({ cover, target, mobile, scale, frames, body, tabs, positi
         : `${shift(tabs.x * held, tabs.y * held, .2 - 8 * held)} `
             + `scale(${round(1 + (tabs.scaleX - 1) * held)}, ${round(1 + (tabs.scaleY - 1) * held)})`;
     frames.navigation.push({ offset, transform: navigation });
-    // 已经过的章节随前板抬起。合书时两组燕尾一样长，打开时左侧比右侧少露出 14px。
+    // 已经过的章节随前板抬起，两组燕尾到书口的距离一致。
     if (!mobile && position > (body.material.chapters?.preface ?? bookPosition('preface'))) {
-        const transform = `${shift(tabs.x * held - 14 * eased, tabs.y * held, -body.section.board * scale)} `
+        const transform = `${shift(tabs.x * held, tabs.y * held, -body.section.board * scale)} `
             + `scale(${round(1 + (tabs.scaleX - 1) * held)}, ${round(1 + (tabs.scaleY - 1) * held)})`;
         (frames.frontTabs ??= []).push({ offset, transform });
     }
@@ -393,11 +448,20 @@ export function createCoverScene(cover, bounds, tabs) {
     scene.append(volume, fore, cast, leaf, mount);
     leaf.style.transform = 'none';
     board.style.transform = bounds.transform;
-    return { scene, leaf, board, back, edge, light, shade, cast, rear, fore, foot, ...straps };
+    return { scene, leaf, board, face: cover, back, edge, light, shade, cast, rear, fore, foot, ...straps };
 }
 
 export function mountCoverPages(parts, motion, cover, target, book, lining, navigation) {
-    const { scene, board, back, edge } = parts;
+    const { scene, board, face, back, edge } = parts;
+    if (!motion.mobile) {
+        // 开合时仍沿封板法线压出金字和铜帽，背衬与封板一起遮住背面。
+        face.classList.add('binding-embossed');
+        mountLettering(face, motion.scale);
+        const corner = (cover.width - 2) * .088;
+        for (const y of [corner * .235, cover.height - corner * .235]) {
+            snap(board, 'binding-rivet', cover.width - corner * .235, y, corner * .17, BOOK.tabStud * motion.scale);
+        }
+    }
     for (let i = 0; i < SPINE_PANELS; i++) {
         const panel = layer('spine');
         panel.style.setProperty('--spine-dark', spineTones[i]);

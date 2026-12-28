@@ -45,6 +45,7 @@
 }
 
 /* 章节像夹在书里的布书签，选中项通过材质高光与缝线变化强调。 */
+.binding-tab, .fabric-face,
 .closed-book-tabs,
 .chapter-tabs {
     --bookmark-weave:
@@ -440,8 +441,8 @@
     }
     .journal-shell {
         /* 铭牌和外伸书签也要避开横屏的传感器区域。 */
-        --book-left-space: max(78px, env(safe-area-inset-left) + 34px);
-        --book-right-space: max(100px, env(safe-area-inset-right) + 90px);
+        --book-left-space: calc(89px + env(safe-area-inset-left));
+        --book-right-space: calc(89px + env(safe-area-inset-right));
         overflow: clip;
         padding: 28px var(--book-right-space) 28px var(--book-left-space);
     }

@@ -4,44 +4,46 @@
     --control-shadow: inset 0 1px #fffbed, inset 0 -1px #b69765, 0 2px 0 #967a54, 0 4px 6px #51351c26;
 }
 
-/* 破边绘在平面装饰层或副本外框，禁止裁切三维纸带、纸面或其祖先。 */
+/* 破边压在可见图文上。平页、翻页、旋转图集和降级纸带共用同一整页坐标，不裁切三维父层。 */
 .page-spread::before,
 .page-spread::after,
-.paper-page.book-page-copy {
+.book-curl-surface::after,
+.binding-atlas .book-page-atlas::before,
+.binding-atlas .book-page-atlas::after,
+div.binding-page::after {
     border-image-source: url('../assets/textures/paper-worn-edge.svg');
     border-image-slice: 12;
-    border-image-repeat: round;
+    /* 横向按整页映射。Chromium 绘制 HTML 图集时会丢掉 round 平铺的下沿。 */
+    border-image-repeat: stretch round;
     border-style: solid;
     border-width: 0;
+    border-image-width: 19px 12px 19px 0;
+}
+.page-spread::before,
+.turn-back .book-curl-front .book-curl-surface::after,
+.turn-forward .book-curl-back .book-curl-surface::after,
+.binding-atlas .book-page-atlas::before,
+div.binding-page:has(> .paper-page-left)::after {
+    border-image-width: 19px 0 19px 12px;
 }
 .page-spread::before {
-    border-image-width: 12px 0 12px 12px;
     /* 只约束平面装饰层，避免矩形纹理越过纸页圆角与书脊弧线。 */
     clip-path: inset(0 round var(--book-left-radius));
 }
 .page-spread::after {
-    border-image-width: 12px 12px 12px 0;
     clip-path: inset(0 round var(--book-right-radius));
 }
 
-/* 边框绘在副本的外框上，不随正文滚动，也不被滚动条槽挤向页内。 */
-.paper-page-left.book-page-copy { border-image-width: 12px 0 12px 12px; }
-.paper-page-right.book-page-copy { border-image-width: 12px 12px 12px 0; }
 /* 左页滚动槽靠纸侧，装订布不能压住滚动条。保留两面完整的取样宽度与对称装订轴。 */
 @media (min-width: 761px) {
     .paper-page.paper-page-left { border-right: var(--joint-half, 0px) solid transparent; }
     .paper-page.paper-page-right { border-left: var(--joint-half, 0px) solid transparent; }
-    /* 从原有内边距里分出不滚动的天头和地脚。纸纹一直铺到裁口，正文、焦点和滚动条留在纸边内。 */
+    /* 正文保留完整滚动高度，缺口和纤维从固定的纸面上方盖住印迹。 */
     .paper-page:is(.paper-page-left, .paper-page-right) {
-        --trim: 24px;
-        border-block: var(--trim) solid transparent;
-        padding-block: calc(var(--page-top, 66px) - var(--trim)) calc(var(--page-bottom, 36px) - var(--trim));
+        padding-block: var(--page-top, 66px) var(--page-bottom, 36px);
         background-origin: border-box;
     }
 }
-/* 平放的两张旧页沿用跨页的破边，避免同一层纤维重复压暗。 */
-.page-spread > .book-turn-starting,
-.page-spread > .book-turn-resting { border-image-source: none; }
 
 @media (max-width: 760px) {
     /* 整张单列纸面只绘一圈，详情摘要和正文之间不重复起边。 */
@@ -52,6 +54,7 @@
         border-radius: 0;
         clip-path: none;
         border-image-width: 12px;
+        border-image-repeat: round;
         background: linear-gradient(to right, #56311223, transparent 8%, #fffbe71c 24%, transparent 53%,
             #794d1610 92%, #60381420);
         box-shadow: none;
@@ -148,11 +151,17 @@ body:has(.book-view-surface) { overflow: hidden; }
 }
 .journal-shell:not(.book-inspecting) .binding-volume { visibility: hidden; }
 .book-view-lock[aria-pressed="false"] + .journal-shell {
-    transform-origin: calc(50% - 11px) center var(--view-center);
+    transform-origin: calc((100% + var(--book-left-space) - var(--book-right-space)) / 2) center var(--view-center);
 }
 .book-inspecting,
 .book-inspecting :is(.journal-stage, .notebook, .closed-book-depth),
 .binding-volume,
+.binding-rear,
+.binding-pin,
+.binding-wrap,
+.binding-spine,
+.binding-embossed,
+.book-inspecting .closed-book-cover,
 .binding-joint,
 .binding-slice {
     isolation: auto;
@@ -170,32 +179,42 @@ body:has(.book-view-surface) { overflow: hidden; }
 }
 .book-inspecting :is(.book-backboard, .book-page-stack) { display: none; }
 .book-inspecting .closed-book-depth::after { content: none; }
-.book-inspecting .closed-book-tabs {
-    left: calc(100% - var(--paper-inset) - 1px);
-    width: calc(var(--tab-reach) + var(--paper-inset) + 1px);
+.book-inspecting :is(.closed-book-tabs, .chapter-tabs) { visibility: hidden; }
+.book-returning.book-arched .chapter-tabs { animation: settle-tabs var(--view-return) linear both; }
+.book-returning.book-arched .binding-tab { animation: settle-tabs var(--view-return) linear reverse both; }
+@keyframes settle-tabs {
+    0%, 49.99% { visibility: hidden; }
+    50%, 100% { visibility: visible; }
 }
-.book-inspecting :is(.closed-book-tabs, .chapter-tabs) {
+.book-inspecting .notebook .book-ribbon { display: none; }
+.binding-ribbon {
+    position: absolute;
+    inset: 0 auto auto 0;
+    transform-origin: left top;
     transform-style: preserve-3d;
-    filter: none;
 }
-.book-inspecting .closed-book-tabs > i,
-.book-inspecting .chapter-tab {
-    translate: 0 0 var(--tab-z);
-}
-.book-inspecting .closed-book-tabs > i {
-    transform-origin: left center;
-    transform: rotateY(3deg);
-}
-.book-inspecting .closed-book-depth > .book-ribbon {
-    transform: translate3d(0, var(--ribbon-rise), var(--ribbon-z));
-}
+.binding-ribbon > .ribbon-weave { position: absolute; inset: 0; backface-visibility: hidden; --weave-inset: 0px; --weave-shade: .12; }
+.binding-ribbon > .ribbon-weave + .ribbon-weave { --weave-shade: .29; }
+.binding-ribbon .binding-rim { background: linear-gradient(#cb7252, #80291c 44%, #40100b); }
 .book-inspecting .notebook > .closed-book-cover,
 .book-inspecting .page-spread,
 .book-inspecting .detail-page-turns,
 .book-inspecting .notebook::after { backface-visibility: hidden; }
 .book-inspecting .notebook > .closed-book-cover { box-shadow: var(--cover-inset), 1px 2px 6px #2e0a0870; }
-/* 侧转后由书脊的圆角接住封皮，收起正视时额外画出的包边。 */
-.book-inspecting .closed-book-spine { overflow: hidden; }
+/* 抬起后由立体包皮、五金和压印接管。保留金字原有的正视排版。 */
+.book-inspecting .closed-book-spine,
+.book-inspecting .closed-book-cover::before,
+.book-inspecting :is(.closed-book-corner, .book-corner-hardware)::after,
+.binding-embossed .closed-book-corner::after,
+.journal-shell:not(.book-inspecting) .binding-gilt { display: none; }
+:is(.book-inspecting, .binding-embossed) :is(.closed-book-title, .closed-book-subtitle, .closed-book-invitation),
+.binding-title {
+    translate: 0 0 var(--emboss);
+    backface-visibility: hidden;
+}
+:is(.book-inspecting, .binding-embossed) .binding-gilt { background: none; text-shadow: none; filter: none; }
+.binding-pin { position: absolute; right: 0; top: 0; }
+.notebook > .binding-volume > .binding-pin { left: 0; right: auto; }
 .book-inspecting .notebook { background: transparent; border-color: transparent; box-shadow: none; }
 .book-inspecting .notebook::before { display: none; }
 .book-inspecting.book-arched .notebook > .page-spread,
@@ -224,10 +243,8 @@ div.binding-page::after {
 }
 .book-inspecting .journal-spine { transform-style: preserve-3d; }
 .book-inspecting .brand-lockup { translate: 0 0 calc(var(--book-height) * var(--strap-gauge)); }
-.book-facing-away :is(.brand-lockup strong, .chapter-icon, .chapter-tab > span:last-child) { visibility: hidden; }
-.book-inspecting .book-open-fastener { transform: translateZ(-1px); }
-.book-inspecting .book-open-fastener .book-transition-mount::before,
-.book-inspecting .book-open-fastener .book-transition-mount > :not(.book-ribbon),
+.book-facing-away .brand-lockup strong { visibility: hidden; }
+.book-inspecting .book-open-fastener,
 .book-inspecting .closed-book-cover > :is(.closed-book-clasp, .closed-book-stud) { display: none; }
 
 /* 只在回正末段接回原页。纸叠、正文和书沟依次压在曲面之上，字和下沿都在落稳前就位。 */
@@ -247,11 +264,11 @@ div.binding-page::after {
 .book-returning.book-arched .detail-page-turns:not([hidden]) {
     translate: 0 0 calc(var(--view-peak) + 2px);
 }
-.book-returning.book-arched.book-facing-away :is(.brand-lockup strong, .chapter-icon, .chapter-tab > span:last-child) {
+.book-returning.book-arched.book-facing-away .brand-lockup strong {
     visibility: visible;
     animation: settle-tab-ink var(--view-return) linear both;
 }
-.book-returning.book-arched .chapter-tab-active:not(.chapter-tab-left) {
+.book-returning.book-arched .chapter-tabs .chapter-tab-active:not(.chapter-tab-left) {
     animation: settle-tab-height var(--view-return) linear both;
 }
 /* 合书阅读时厚度朝地脚投影，回正时让后板逐渐露出相同的厚度。 */
@@ -280,7 +297,7 @@ div.binding-page::after {
     pointer-events: none;
 }
 .notebook > .binding-volume { inset: -1px; }
-.binding-slice > :is(div, canvas), .binding-joint > div { position: absolute; transform-origin: left top; }
+.binding-slice > :is(div, canvas), .binding-joint > div, .binding-wrap > div { position: absolute; transform-origin: left top; }
 .binding-head, .binding-tail {
     --cut-direction: to bottom;
     left: 0;
@@ -316,7 +333,7 @@ div.binding-page::after {
     background: var(--leather-grain), linear-gradient(var(--cut-direction), #371b0b, #88542d 14%, #603015 78%, #34180b);
 }
 .binding-lining > .binding-right {
-    background: linear-gradient(#32180bcc, transparent 5%, transparent 94%, #2e1408cc), var(--headband-weave);
+    background: linear-gradient(#32180bcc, transparent 5%, transparent 94%, #2e1408cc), var(--leather-grain), #5d321a;
 }
 .binding-guard > div { background: #af8b58; }
 .binding-guard::before {
@@ -381,13 +398,8 @@ div.binding-page::after {
 }
 .binding-paper .binding-left::before { left: var(--drop-left); }
 .binding-paper .binding-right::before { left: var(--drop-right); }
-.binding-paper :is(.binding-head, .binding-tail)::before {
-    --band: center / 22px 100% no-repeat;
-    clip-path: var(--section-cut, none);
-    background: linear-gradient(90deg, #442516a1, transparent 55%, #46250d80) var(--band),
-        var(--headband-weave) var(--band), var(--cut-paper);
-}
 .binding-curved :is(.binding-head, .binding-tail)::before {
+    clip-path: var(--section-cut);
     background: linear-gradient(#fff3cd, #dfc496 74%, #ad8959);
 }
 .binding-curved :is(.binding-left, .binding-right)::before {
@@ -430,15 +442,25 @@ div.binding-page::after {
         linear-gradient(var(--cut-direction), #72451d66, #ffefcd21 12%, transparent 75%, #47220780),
         repeating-linear-gradient(var(--cut-direction), #b59160, #fff0cf .8px, #e5cba1 var(--grain-step));
 }
-.closed-book-depth .binding-paper :is(.binding-head, .binding-tail)::before { --band: left / var(--sewing-span) 100% no-repeat; }
+/* 堵头布缝入纸根，只有圆绳的窄边外露。两端收进环衬，红金针脚横跨绳芯。 */
+.closed-book-depth .binding-paper :is(.binding-head, .binding-tail)::after {
+    content: "";
+    position: absolute;
+    inset: min(8%, 2px) auto min(8%, 2px) 0;
+    width: var(--band-lip);
+    border-radius: 0 50% 50% 0 / 0 8% 8% 0;
+    background: linear-gradient(90deg, #31160cc9, #eebb6e40 39%, #3513078c 82%, #261109),
+        repeating-linear-gradient(13deg, #63231a 0 1px, #ab5133 1.6px 2.8px, #e5b566 3px 4px, #774124 4.5px);
+    box-shadow: 1px 0 2px #562d12ba;
+}
 /* 包背布走在封板之间，纸帖沿整条堵头布均匀缝合。折槽向内压，背脊独立向外隆起。 */
 .binding-joint {
     position: absolute;
     inset: 0 auto 0 0;
     background:
         linear-gradient(90deg, #29140b, transparent 18% 82%, #29140b),
-        var(--headband-weave) center top / var(--sewing-span) 18px no-repeat,
-        var(--headband-weave) center bottom / var(--sewing-span) 30px no-repeat,
+        var(--headband-weave) center top 8px / var(--sewing-span) 6px no-repeat,
+        var(--headband-weave) center bottom 20px / var(--sewing-span) 6px no-repeat,
         var(--leather-grain), #40200e;
 }
 .notebook > .binding-volume .binding-joint { left: calc(50% - var(--board-gap)); }
@@ -447,6 +469,20 @@ div.binding-page::after {
     transform: rotateY(90deg);
     background: #47230f;
 }
+.binding-wrap, .binding-fold, .binding-round {
+    position: absolute;
+    left: 0;
+    top: 0;
+    height: 100%;
+}
+.binding-wrap :is(.binding-head, .binding-tail) {
+    transform: rotateX(90deg);
+    clip-path: var(--joint-cut);
+    background: linear-gradient(90deg, #783f1d, #985934 25%, #3c190a 72%, #814827);
+}
+.binding-round { background: var(--leather-grain), #723a1c; }
+.binding-round:nth-child(3), .binding-round:last-child { background-color: #8c4b27; }
+.binding-round:nth-child(4), .binding-round:nth-last-child(2) { background-color: #a96839; }
 .binding-joint :is(.binding-head, .binding-tail)::before {
     content: "";
     position: absolute;
@@ -454,9 +490,18 @@ div.binding-page::after {
     clip-path: var(--joint-cut);
     background:
         linear-gradient(90deg, #381505, #160803 8%, transparent 19% 81%, #160803 92%, #381505),
-        var(--headband-weave) center top / var(--sewing-span, 0px) 27% no-repeat,
         linear-gradient(#8c4f2a, #3b190d 39%, #9c6034 64%, #3a1a0b);
 }
+.closed-book-depth .binding-joint :is(.binding-head, .binding-tail)::before {
+    background: var(--leather-grain), linear-gradient(#6b3619, #a46334 74%, #48210f);
+}
+.closed-book-depth .binding-board :is(.binding-head, .binding-tail) {
+    background: linear-gradient(90deg, #6b3619, transparent calc(var(--board-depth) * 1.25),
+            #2e1006aa calc(var(--board-depth) * 1.54), #f0a55d57 calc(var(--board-depth) * 1.7), transparent calc(var(--board-depth) * 2.2)),
+        var(--corner-bend) right top / 4% 100% no-repeat, var(--leather-grain),
+        linear-gradient(var(--cut-direction), #321507, #a26032 19%, #693719 55%, #381807 92%);
+}
+.closed-book-depth .binding-board:not(.binding-front) :is(.binding-head, .binding-tail) { --cut-direction: to top; }
 .binding-hinge,
 .binding-spine {
     position: absolute;
@@ -486,7 +531,8 @@ div.binding-page::after {
 }
 .binding-spine::after { inset: auto 0 8%; transform: scaleY(-1); }
 .binding-title {
-    transform: scaleX(-1);
+    grid-area: 1 / 1;
+    transform: rotateY(180deg);
     writing-mode: vertical-rl;
     letter-spacing: .3em;
     color: #e6bb76;
@@ -978,7 +1024,7 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
     transform-origin: left top;
     background: linear-gradient(#a96938, #683217 25%, #431d0c 73%, #804823);
 }
-.binding-rim { left: 0; top: 0; }
+.binding-rim { left: 0; top: 0; backface-visibility: hidden; }
 .binding-snap {
     position: absolute;
     aspect-ratio: 1;
@@ -2018,7 +2064,7 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
 .entry-book-article .markdown-content img { border: 6px solid #fff8e7; box-shadow: 0 3px 9px #5f432c24; }
 
 /* 三色布签共用纹理和线色。合书时只绘制夹在书口外的燕尾，不复制链接。 */
-.closed-book-tabs > i,
+.closed-book-tabs > i, [data-fabric],
 .chapter-tab {
     --bookmark-cloth: #445f50;
     --bookmark-cloth-light: #788a73;
@@ -2026,20 +2072,20 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
     --bookmark-thread: #ead9b2;
 }
 .closed-book-tabs > i:nth-child(2),
-.chapter-tab:nth-child(2) {
+.chapter-tab[data-route-link="ledger"], [data-fabric="ledger"] {
     --bookmark-cloth: #864534;
     --bookmark-cloth-light: #b36b58;
     --bookmark-cloth-dark: #63362f;
     --bookmark-thread: #f1d6ad;
 }
 .closed-book-tabs > i:nth-child(3),
-.chapter-tab:nth-child(3) {
+.chapter-tab[data-route-link="archive"], [data-fabric="archive"] {
     --bookmark-cloth: #69563e;
     --bookmark-cloth-light: #95815b;
     --bookmark-cloth-dark: #4b402f;
     --bookmark-thread: #ead7a9;
 }
-.closed-book-tabs > i,
+.closed-book-tabs > i, .fabric-closed,
 .chapter-cloth {
     background:
         linear-gradient(97deg, transparent 68%, #180c0a24 78%, #fff1ce17 86%, #180a0759 100%),
@@ -2065,7 +2111,7 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
     position: relative;
     clip-path: polygon(0 0, 100% 0, 72% 50%, 100% 100%, 0 100%);
 }
-.closed-book-tabs > i::before {
+.closed-book-tabs > i::before, .fabric-closed::before {
     content: '';
     position: absolute;
     inset: 10% 32% 10% 0;
@@ -2091,7 +2137,7 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
     .book-transition-tabs .book-front-tabs { filter: none; transform-style: preserve-3d; }
     .book-front-tabs .chapter-tab.chapter-tab-left {
         transform: translateZ(var(--tab-z));
-        --fold-x: 38px;
+        --fold-x: 26px;
     }
     .brand-lockup {
         left: -27px;
@@ -2301,27 +2347,55 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
     body[data-route='entry'] .paper-page-left { --page-top: 48px; --page-bottom: 40px; }
     /* 翻过的布签绕到左书口。布面和铆钉一起翻面，文字保持正读，合书拉片位于整组布签下方。 */
     .journal-shell .chapter-tabs .chapter-tab.chapter-tab-left {
-        --fold-x: 38px;
+        --fold-x: 26px;
         transform-origin: center;
         transform: translateX(calc(-1 * var(--tab-travel))) scaleX(-1);
     }
     .chapter-tab-left > span:last-child { scale: -1 1; left: 2px; }
-    .chapter-tab-left .chapter-icon { opacity: 0; }
+    .chapter-tab-left:not(.chapter-depart-right) .chapter-icon,
+    .chapter-depart-left .chapter-icon { visibility: hidden; }
     .brand-lockup { top: max(46%, 158px); padding: 12px 18px 12px 5px; }
-    /* 右签内端伸入封板 44px，左签 58px。以实测纸边为折线，压住的布面只向纸内多伸一像素。 */
-    .book-inspecting .chapter-tabs .chapter-tab.chapter-tab-active:not(.chapter-tab-left) {
-        transform-origin: calc(44px - var(--tab-trim)) center;
-        transform: translateZ(.45px) rotateY(var(--tab-slope));
+    /* 排版目标页时保持原签的命中与朝向。起翻后，布面由纸带或同一份网格绘制。 */
+    .journal-shell .chapter-tabs .chapter-tab.chapter-depart-right {
+        transform: none;
+        --fold-x: var(--depart-inset);
     }
-    .book-inspecting .chapter-tabs .chapter-tab.chapter-tab-unturned {
-        --fold-x: calc(43px - var(--tab-trim));
-        transform: rotateY(-2deg);
+    .chapter-depart-right > span:last-child { scale: none; left: -2px; }
+    .journal-shell .chapter-tabs .chapter-tab.chapter-depart-left {
+        --fold-x: 26px;
+        transform-origin: center;
+        transform: translateX(calc(-1 * var(--tab-travel))) scaleX(-1);
     }
-    .book-inspecting .chapter-tabs .chapter-tab.chapter-tab-left {
-        --fold-x: calc(57px - var(--tab-trim));
-        transform-origin: var(--fold-x) center;
-        transform: translateX(calc(126px - 2 * var(--fold-x) - var(--tab-travel))) scaleX(-1) rotateY(-2deg);
+    .chapter-depart-left > span:last-child { scale: -1 1; left: 2px; }
+    .binding-tab, .binding-cloth, .fabric-face {
+        position: absolute;
+        top: 0;
+        left: 0;
+        transform-origin: 0 0;
+        pointer-events: none;
     }
+    .binding-tab, .binding-cloth { transform-style: preserve-3d; }
+    .binding-cloth > .binding-rim { background: linear-gradient(var(--bookmark-cloth-light), var(--bookmark-cloth-dark)); }
+    .binding-cloth > .binding-rivet::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        background: var(--brass-rivet);
+        box-shadow: inset 0 0 0 1px #532e16, inset 0 0 2px #341007;
+        transform: translateZ(var(--pin-back));
+    }
+    .binding-cloth > .fabric-face { backface-visibility: hidden; }
+    .fabric-closed { clip-path: polygon(0 0, 100% 0, 72% 50%, 100% 100%, 0 100%); }
+    .fabric-face.chapter-tab:is([data-fabric]) {
+        transform: none;
+        translate: none;
+        clip-path: polygon(var(--fold-x) 0, 100% 0, 91% 50%, 100% 100%, var(--fold-x) 100%);
+    }
+    .fabric-face.chapter-tab::after { content: none; }
+    .fabric-back .fabric-label { scale: -1 1; }
+    .fabric-face .chapter-cloth { pointer-events: none; }
+    .binding-tab .chapter-contact, .binding-tab .chapter-cloth { transition: none; }
     body[data-route='preface'] .paper-page-left { --page-top: 42px; }
 }
 
@@ -2863,7 +2937,6 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
 body.media-viewer-open { overflow: hidden; }
 
 @media (min-width: 761px) and (max-height: 540px) {
-    .paper-page:is(.paper-page-left, .paper-page-right) { --trim: 14px; }
     .paper-page,
     body[data-route='entry'] .paper-page-left,
     body[data-route='preface'] .paper-page-left { --page-top: clamp(20px, 6dvh, 32px); }
@@ -3030,7 +3103,9 @@ body.media-viewer-open { overflow: hidden; }
     .entry-sheet, .custom-select-menu, .record-editor-footer, .photo-viewer-stage,
     .preface-identity-sheet, .detail-page-turns button { background-color: Canvas; }
     .detail-page-turn { border: 1px solid ButtonText; }
-    .page-spread::before, .page-spread::after, .paper-page.book-page-copy { border-image-source: none; }
+    .page-spread::before, .page-spread::after, .book-curl-surface::after,
+    .binding-atlas .book-page-atlas::before, .binding-atlas .book-page-atlas::after,
+    div.binding-page::after { border-image-source: none; }
     .page-spread, .paper-page { outline: 1px solid CanvasText; outline-offset: -1px; }
     .chapter-tab[aria-current="page"] { outline: 2px solid Highlight; outline-offset: -3px; }
 }
