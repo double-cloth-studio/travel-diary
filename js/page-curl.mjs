@@ -4,11 +4,11 @@ import { createPaper, equilibriumBend, solvePaper, samplePaper } from './paper-m
 const validSurface = (width, height, count) => Number.isFinite(width + height) && Math.min(width, height) > 0
     && Number.isInteger(count) && count > 0 && count <= 48;
 
-// 堵头布缝在两叠纸的装订端。书沟将书口的斜投影压缩到约三成，布边轻微剪切。
+// 堵头布缝在两叠纸的装订端。左右高差让折线在装订余隙内侧移，布边轻微剪切。
 // 只对织物投影，不改变纸张或封板的高度。
 export function endbandTransform({ leftSide, rightSide }, material = BOOK) {
     const rise = (rightSide.groove - leftSide.groove) / material.endband;
-    const shift = 100 * rise * material.edgeX * .3;
+    const shift = 100 * rise * material.clearance / material.joint;
     const tilt = Math.atan(rise * material.edgeY * .27);
     return `translateX(${shift}%) skewY(${tilt}rad)`;
 }

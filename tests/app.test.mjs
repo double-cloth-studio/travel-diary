@@ -2500,8 +2500,19 @@ test('不同宽高比的封板和纸芯共用转轴，正面保持山景比例�
             const [rearX, rearY, rearZ] = coordinates(frames.rear[index]);
             const projectedDepth = body.section.closed * (.5 + .5 * Math.cos(angle)) * width / BOOK.width;
             close(rearX, BOOK.edgeX * projectedDepth, 1e-6);
+            close(rearX, 0);
             close(rearY, BOOK.edgeY * projectedDepth, 1e-6);
             close(rearZ, 0);
+            assert.match(frames.fore[index].transform, /^rotateY\(90deg\) scaleX\([^)]+\)$/);
+            const clip = frames.aperture[index].clipPath;
+            if (mobile) assert.equal(clip, 'none');
+            else {
+                const hidden = Number(clip.match(/^inset\(0 0 0 ([\d.]+)px\)$/)[1]);
+                const half = targetWidth * BOOK.joint / (2 * BOOK.width + BOOK.joint);
+                if (angle <= Math.PI / 2) close(hidden, half, 1e-6);
+                if (angle === Math.PI) close(hidden, 0);
+                assert.ok(hidden >= 0 && hidden <= half + 1e-6);
+            }
             close(ax, hinge.x * width / BOOK.width, 1e-6);
             close(ay, 0);
             close(az, (hinge.z - reference) * width / BOOK.width, 1e-6);
@@ -2692,12 +2703,17 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     };
     present();
     const rear = animations.filter(a => a.target.className === 'book-backboard');
-    assert.equal(parts - rear.length, 15);
+    const joints = ['stem-shadow', 'clasp-shadow', 'crease', 'window'];
+    for (const name of joints) assert.equal(animations.filter(a => a.target.className === 'book-transition-' + name).length, 1);
+    assert.equal(parts - rear.length - joints.length, 15);
     assert.equal(rear.length, 1);
     assert.deepEqual(rear[0].keyframes.map(k => k.offset), moving('scene').keyframes.map(k => k.offset));
     assert.ok(rear[0].keyframes.every(k => /^translate3d\([^)]+\)$/.test(k.transform)), '后板只平移投影');
     assert.deepEqual(rear[0].keyframes[0].transform.slice(12, -1).split(',').map(parseFloat), [0, 0, 0]);
     assert.equal(animations.filter(a => a.target.className === 'book-transition-spine').length, 6);
+    assert.equal([...nodes].filter(node => node.className === 'book-transition-inner').length, 1);
+    assert.equal([...nodes].filter(node => node.className === 'book-transition-block').length, 1);
+    assert.equal([...nodes].filter(node => node.className === 'book-transition-corner').length, 2);
     assert.equal(animations.every(a => a.timing.duration === 1180 && a.timing.direction !== 'reverse'), true);
     assert.equal(swaps.length, 4);
     assert.equal(swaps[2][1], swaps[0][0], '内衬接收原有的左页副本');
@@ -2714,7 +2730,7 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     assert.match(moving('foot').keyframes[0].transform, /scaleY\(0\)/);
     assert.match(moving('fore').keyframes.at(-1).transform, /scaleX\(1\)/, '合起时露出完整截面');
     assert.match(moving('foot').keyframes.at(-1).transform, /scaleY\(1\)/);
-    for (const item of ['leaf', 'cast-shadow', 'fore', 'foot', 'stem', 'spine']) {
+    for (const item of ['leaf', 'cast-shadow', 'fore', 'foot', 'stem', 'spine', ...joints]) {
         assert.deepEqual(moving(item).keyframes.map(k => k.offset), moving('scene').keyframes.map(k => k.offset));
     }
     t.mock.timers.tick(1179);

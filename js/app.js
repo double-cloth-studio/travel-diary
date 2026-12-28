@@ -4202,6 +4202,7 @@ function renderWithBookCover(renderFn, mode, position = bookPosition('preface'),
         const top = mobile ? Math.max(0, bookBounds.top, refs.spine?.getBoundingClientRect().bottom || 0) : bookBounds.top;
         target = {
             viewportWidth: window.innerWidth, viewportHeight: window.innerHeight,
+            paper: mobile ? null : refs.spread.getBoundingClientRect(),
             left: bookBounds.left + (mobile ? 0 : bookBounds.width / 2),
             top,
             width: bookBounds.width / (mobile ? 1 : 2),

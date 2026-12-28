@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BOOK, createCoverBody, solveCover } from '../js/book-model.mjs';
+import { BOOK, bookSection, createCoverBody, solveCover } from '../js/book-model.mjs';
 import { createPaper, solvePaper } from '../js/paper-model.mjs';
 import {
     createRibbon, ribbonAnchor, advanceRibbon, followRibbon, releaseRibbon, ribbonShape, ribbonState, ribbonProjection
@@ -12,6 +12,7 @@ const vector = (a, b) => ({ x: b.x - a.x, y: b.y - a.y, z: b.z - a.z });
 const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
 
 test('从装订头到桌面的织带等长等宽，压紧点、扭转边缘和裁口不穿过纸芯与桌面', () => {
+    const { closed } = bookSection(0);
     for (const free of [.006, .009, .014]) {
         const body = createRibbon({ free });
         for (const backwards of [true, false]) {
@@ -23,6 +24,10 @@ test('从装订头到桌面的织带等长等宽，压紧点、扭转边缘和�
                     { track, cover, from: source, to: target, backwards: !cover && backwards });
                 for (const { anchor, state } of poses) {
                     const { head, exit, lip, slip, fold, open } = anchor;
+                    const projected = ribbonProjection(lip, open);
+                    const fraction = (1 + Math.cos(Math.PI * open)) / 2;
+                    near(projected.x, lip.x);
+                    near(projected.y, (closed - lip.z) * BOOK.edgeY * fraction);
                     assert.ok(fold >= 0 && Math.abs(slip) <= .00045);
                     near(head.y, BOOK.overhang);
                     near(exit.y, BOOK.height - BOOK.overhang);

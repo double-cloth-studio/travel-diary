@@ -2,18 +2,20 @@
 // 摄影机独立于力学，页面滚动、设备旋转和取景都不改变重力方向。
 const mm = 1e-3;
 const { PI, cos, sin } = Math;
+// 同一束左上方的平行光。x、y 是光线落到桌面时的方向，z 是光源的仰高分量。
+const light = { x: .39, y: .33, z: .86 };
 export const BOOK_STEP = 1 / 120;
 export const BOOK = Object.freeze({
     width: 149.1 * mm, height: 210 * mm, overhang: 3 * mm,
     core: 2.5 * mm, leather: .7 * mm, lining: .15 * mm,
-    spineRadius: 6.1 * mm, joint: 7.2 * mm, shoulder: 14.2 * mm,
+    spineRadius: 1.05 * mm, joint: 7.2 * mm, shoulder: 5.4 * mm,
     paper: .1 * mm, paperDensity: 720, paperModulus: 1.9e9, sheets: 160, clearance: .35 * mm,
     card: .32 * mm, wire: .56 * mm, clip: 5.6 * mm, endband: 7.2 * mm,
-    edgeX: .17, edgeY: .28, ribbonTail: .009,
+    edgeX: 0, edgeY: .28, ribbonTail: .009,
     tabHead: 34 * mm, tabReach: 13 * mm, tabSpan: 48.72 * mm,
     mass: .082, claspMass: .007, gravity: 9.81,
     strap: 25.347 * mm, catchRadius: 15.462 * mm, strapGap: 1.6 * mm,
-    claspSeat: 4.622 * mm, strapWidth: 16.38 * mm,
+    claspSeat: 4.622 * mm, strapWidth: 16.38 * mm, snapRise: 1.1 * mm, strapStiffness: .00044,
     jointStiffness: .0014, friction: .00032, damping: .00092, torqueLimit: .74
 });
 
@@ -93,7 +95,7 @@ export function createCoverBody(position, material = BOOK) {
     const fullMass = mass + paperMass;
     const depth = (board + left) / 2;
     return {
-        material, section, mass: fullMass,
+        material, section, clasp: claspGeometry(section, material), mass: fullMass,
         centerX: (mass * width + paperMass * pageWidth) / (2 * fullMass),
         centerZ: -depth * paperMass / fullMass,
         inertia: mass * (width ** 2 / 3 + board ** 2 / 12)
@@ -106,9 +108,29 @@ export function spineOpening(angle, material = BOOK) {
     return material.joint * smooth(ratio(2 * angle / PI - 1));
 }
 
+// 后板、书芯截面和从纸层下穿出的带根共用同一个投影比例。
+export function coverDepthFactor(angle) {
+    return .5 + .5 * cos(angle);
+}
+
 // 桌面半本书包含半条书脊。纸面和五金都从对应书肩向外量，窄屏单页让左书肩离开视口。
 export function halfJoint(width) {
     return width * BOOK.joint / (2 * BOOK.width + BOOK.joint);
+}
+
+// 纸张从水平的书肩沿四分之一椭圆弯入装订线。按法线取光，越靠近谷底，
+// 对页挡住的光越多。横坐标以半条书槽为单位，折痕中心为零。
+export function foldShade(x, material = BOOK) {
+    const radius = material.joint / 2;
+    const depth = Math.max(0, radius - material.leather);
+    const u = 1 - ratio(Math.abs(x));
+    const slope = depth * u;
+    const run = radius * Math.sqrt(1 - u * u);
+    const length = Math.hypot(slope, run);
+    if (!length) return 0;
+    const ambient = run / length;
+    const direct = ratio((run + Math.sign(x) * slope * light.x / light.z) / length);
+    return u * (1 - ambient * (.35 + .65 * direct));
 }
 
 // 两书肩通过包皮连接。竖起前轴心保持在合书高度，过中线后弯折的包皮将轴心移向左侧桌面。
@@ -128,7 +150,7 @@ export function coverPoint(body, angle, x, y, z) {
     return { x: pivot.x + x * cos(angle) - z * sin(angle), y, z: pivot.z + x * sin(angle) + z * cos(angle) };
 }
 
-// 圆脊从后板底面绕到前板，展开后两侧肩头让出一道宽槽，包皮在槽内拱起。
+// 方背中段垂直于封板，只有靠近前后板的两道包皮转角收圆。展开后包皮在槽内拱起。
 // 正中留下缝合的织带，不能在两块板都接触桌面时把整个截面压成零宽。
 export function spinePoint(body, angle, along) {
     const { section: { board, closed }, material } = body;
@@ -139,7 +161,10 @@ export function spinePoint(body, angle, along) {
     const gap = spineOpening(angle, material);
     const arc = sin(PI * t);
     const radius = material.spineRadius * Math.sqrt(ratio(end.z / closed));
-    const x = (end.x + gap) * Math.min(1, 2 * t) - gap * t - radius * arc;
+    const corner = Math.min(1, 6 * Math.min(t, 1 - t));
+    // 板面升至直角时包角已松开，之后按连续弧线展开，避免折角顶进正在落下的前板。
+    const profile = mix(corner * (2 - corner), arc, smooth(ratio(2 * angle / PI)));
+    const x = (end.x + gap) * Math.min(1, 2 * t) - gap * t - radius * profile;
     // 收弧后才允许内衬拱起。按末端切线预留铰轴净距，避免在将要平放时穿出前板外皮。
     const rise = Math.min(material.leather, Math.max(0, gap / PI - radius) * .42);
     return { x, z: end.z * (1 - cos(t * PI)) / 2 + rise * arc };
@@ -152,25 +177,34 @@ export function coverGravity(body, angle, gx = 0, gz = -body.material.gravity) {
     return body.mass * (x * gz - z * gx);
 }
 
-// 封扣的短边从后板伸向前板，长边带着扣头绕折缝剥离。越过竖直位置才允许短边外弯。
-// 完全摊开时由桌面支承皮带末端，不能按一段预设时间让扣头消失。
-// 折缝打开后以铆钉为支点，把皮带放向地脚。两段共享一条横向轴，扣头落桌后停止。
-const strapBend = 1.35;
-const swivelLimit = 1.386;
-
-function claspGeometry(body) {
-    const { section: { board, closed }, material: { width, strapGap, strap } } = body;
+// 带尾落桌后，扣头的重量由桌面和折缝分担。短带根部近似扭簧，
+// 以 kθ = F L sinθ 求平衡角。每次建书只求一次，另给凸出的铜帽留出净高。
+function claspGeometry({ board, closed }, material) {
+    const { width, strapGap, strap, claspSeat, strapWidth, catchRadius, claspMass, gravity, strapStiffness, snapRise } = material;
     const height = board / 2;
     const stem = closed + strapGap / 2 - height;
-    const limitAngle = PI + Math.asin(ratio((height + stem * cos(strapBend) - strapGap / 2) / strap));
-    return { x: width + body.material.claspSeat, height, stem, limitAngle };
+    const share = 1 - catchRadius / strap;
+    const moment = claspMass * gravity * share * stem;
+    let low = Math.acos(ratio((strap + strapGap / 2 - height) / stem));
+    let high = Math.acos(ratio((snapRise / share + strapGap / 2 - height) / stem));
+    for (let i = 0; i < 32; i++) {
+        const angle = (low + high) / 2;
+        if (moment * sin(angle) > strapStiffness * angle) low = angle;
+        else high = angle;
+    }
+    const bend = (low + high) / 2;
+    // 短带绕铆钉转向地脚，折缝的内角至少让出半个带厚。
+    const swivelLimit = Math.atan2(stem * sin(bend), strapWidth / 2 - claspSeat + strapGap / 2);
+    const limitAngle = PI + Math.asin(ratio((height + stem * cos(bend) - strapGap / 2) / strap));
+    return { x: width + claspSeat, height, stem, bend, swivelLimit, limitAngle };
 }
 
+// 揭扣越过竖直位置才允许短带外弯。两段在折缝共用一条横向轴。
 export function claspPose(body, angle, flap) {
     const { strap, catchRadius, width, strapGap } = body.material;
-    const { x, height, stem, limitAngle } = claspGeometry(body);
+    const { x, height, stem, bend, swivelLimit, limitAngle } = body.clasp;
     const released = smooth(ratio((flap - PI / 2) / (limitAngle - PI / 2)));
-    const tilt = strapBend * released, swivel = swivelLimit * released;
+    const tilt = bend * released, swivel = swivelLimit * released;
     const c = cos(swivel), s = sin(swivel);
     const jointX = x + c * stem * sin(tilt);
     const jointY = s * stem * sin(tilt);
@@ -187,6 +221,19 @@ export function claspPose(body, angle, flap) {
         x, height, stem, tilt, swivel, jointX, jointY, jointZ, flap, tipX, tipY, tipZ: jointZ + strap * sin(flap), gap,
         latched: !angle && gap < .15 * mm && cos(flap) > .999,
         free: tipX - overhang >= width + strapGap && gap > strapGap
+    };
+}
+
+export function deskShadow(x, y, z) {
+    return { x: x + z * light.x / light.z, y: y + z * light.y / light.z };
+}
+
+// 将两个带面的中线沿光线投到桌面。两段共用折缝的投影，横向边在桌面上保持原长。
+export function claspShadow(latch) {
+    return {
+        pivot: deskShadow(0, 0, latch.height),
+        fold: deskShadow(latch.jointX - latch.x, latch.jointY, latch.jointZ),
+        tip: deskShadow(latch.tipX - latch.x, latch.tipY, latch.tipZ)
     };
 }
 
@@ -209,7 +256,7 @@ export function bindingLayout(width, height) {
 
 export function coverState(body, open = false) {
     return {
-        angle: open ? PI : 0, velocity: 0, flap: open ? claspGeometry(body).limitAngle : 0,
+        angle: open ? PI : 0, velocity: 0, flap: open ? body.clasp.limitAngle : 0,
         flapSpeed: 0, impulse: 0, quiet: 0
     };
 }
@@ -217,7 +264,7 @@ export function coverState(body, open = false) {
 // 手对扣头的作用力有上限。以折缝为轴，短边受包皮张力约束，扣头质量集中在铆钉处。
 export function advanceClasp(body, state, release, dt = BOOK_STEP) {
     const { claspMass, catchRadius, gravity } = body.material;
-    const { limitAngle } = claspGeometry(body);
+    const { limitAngle } = body.clasp;
     const error = (release ? limitAngle : 0) - state.flap;
     if (!error && !state.flapSpeed) return;
     const inertia = claspMass * catchRadius ** 2;
@@ -297,7 +344,7 @@ export function advanceCover(body, state, goal, { dt = BOOK_STEP, speed = 1, tor
         }
     }
     const stop = opening ? PI : 0;
-    const caught = opening ? state.flap === claspGeometry(body).limitAngle : !state.flap;
+    const caught = opening ? state.flap === body.clasp.limitAngle : !state.flap;
     state.quiet = state.angle === stop && caught && !state.velocity && !state.flapSpeed ? state.quiet + 1 : 0;
 }
 
@@ -376,10 +423,12 @@ export function coverCamera(cover, target, angle, clasp, mobile = false) {
     const lift = sin(angle);
     const pitch = Math.acos(ratio(ry / Math.max(rx, ry))) * framing;
     const yaw = Math.acos(ratio(rx / Math.max(rx, ry))) * framing;
+    // 纸面落稳时回到正投影，避免已画在平页下的纸叠厚度又被投到书壳外。
+    const parallax = 1 - spineOpening(angle) / BOOK.joint;
     // 镜头随俯角调整距离，尽量把举起的自由边留在取景框内。
     const focus = (1 - (.105 + .38 * narrow) * lift ** 2) * mix(1, Math.max(rx, ry), framing);
     const rise = lift * cover.width;
-    const shift = sin(pitch) * rise / 2;
+    const shift = parallax * sin(pitch) * rise / 2;
     const room = mix(cover.height / 2, target.height / 2, travel) + Math.min(18, cover.top, target.top);
     const eye = distance / Math.max(.00001, lift ** 2);
     const half = cover.height / 2 * cos(pitch) + shift;
@@ -387,14 +436,14 @@ export function coverCamera(cover, target, angle, clasp, mobile = false) {
     const camera = {
         x: mix(cover.left, target.left, pan) + framing * joint,
         y: mix(cover.top + cover.height / 2, target.top + target.height / 2, travel) + shift * zoom,
-        zoom, pitch, yaw, perspective: eye
+        zoom, pitch, yaw, parallax, perspective: eye
     };
     const { viewportWidth, viewportHeight } = target;
     if (!clasp || !viewportWidth || !viewportHeight) return camera;
     // 展开的手机连续纸面铺满屏幕，书外的扣带与书尾会随装订边一起离开取景区。
     const keep = mobile ? 1 - smooth(ratio((turn - .28) / .32)) : 1;
     const scale = cover.width / BOOK.width;
-    const tail = BOOK.ribbonTail + closedFoot * (1 - turn);
+    const tail = BOOK.ribbonTail + closedFoot * coverDepthFactor(angle);
     const end = projectBookPoint({ x: 0, y: BOOK.height / 2 + tail, z: 0 }, camera, scale);
     if (end.y > viewportHeight - 2 && camera.y < viewportHeight - 2) {
         const fit = (viewportHeight - 2 - camera.y) / (end.y - camera.y);
@@ -411,7 +460,7 @@ export function coverCamera(cover, target, angle, clasp, mobile = false) {
     const edge = Math.max(right(BOOK.width + tab, .2 * BOOK.height, clasp.height),
         right(clasp.jointX + extent, clasp.jointY, clasp.jointZ),
         right(clasp.tipX + extent, clasp.tipY, clasp.tipZ), right(reserve, 0, clasp.height));
-    // 先利用空白，左边碰到圆脊才让整书等比退远。屏幕变化不会给封板或织带施力。
+    // 先利用空白，左边碰到书脊才让整书等比退远。屏幕变化不会给封板或织带施力。
     const reach = edge - camera.x;
     const spine = BOOK.spineRadius * scale * camera.zoom;
     const factor = mix(1, ratio((viewportWidth - 12) / (reach + spine)), keep);
@@ -421,12 +470,24 @@ export function coverCamera(cover, target, angle, clasp, mobile = false) {
     return camera;
 }
 
+// 按列存放屏幕基向量。只逐渐收回高度在画面上的偏移，深度仍参与遮挡排序。
+// 三维渲染、抓点反查和取景边界使用同一个相机矩阵。
+export function coverProjection({ pitch, yaw, parallax = 1 }) {
+    const cx = cos(pitch), sx = sin(pitch), cy = cos(yaw), sy = sin(yaw);
+    return [
+        cy, sx * sy, -cx * sy, 0,
+        0, cx, sx, 0,
+        parallax * sy, -parallax * sx * cy, cx * cy, 0,
+        0, 0, 0, 1
+    ];
+}
+
 export function projectBookPoint(point, camera, scale) {
-    const { pitch, yaw, zoom, perspective } = camera;
-    const x = cos(yaw) * point.x + sin(yaw) * point.z;
-    const depth = cos(yaw) * point.z - sin(yaw) * point.x;
-    const y = cos(pitch) * point.y - sin(pitch) * depth;
-    const z = cos(pitch) * depth + sin(pitch) * point.y;
+    const { zoom, perspective } = camera;
+    const axes = coverProjection(camera);
+    const x = axes[0] * point.x + axes[8] * point.z;
+    const y = axes[1] * point.x + axes[5] * point.y + axes[9] * point.z;
+    const z = axes[2] * point.x + axes[6] * point.y + axes[10] * point.z;
     const factor = zoom * scale / Math.max(.1, 1 - z * zoom * scale / perspective);
     return { x: camera.x + factor * x, y: camera.y + factor * y, z };
 }
@@ -485,9 +546,9 @@ export function coverGrip({ body, cover, target, mobile, scale }, { grip, y, spa
 // 光线由左上方斜射向桌面。内衬与封板两面按法线取光，不用贯穿整本书的染色。
 export function coverLighting(angle) {
     const nx = -sin(angle), nz = cos(angle);
-    const direct = -.39 * nx + .86 * nz;
+    const direct = -light.x * nx + light.z * nz;
     return {
-        leather: ratio(.32 * (.86 - direct)), lining: ratio(.24 * (.86 + direct)),
-        cast: cos(angle) + sin(angle) * .39 / .86, reach: sin(angle) * .33 / .86
+        leather: ratio(.32 * (light.z - direct)), lining: ratio(.24 * (light.z + direct)),
+        cast: cos(angle) + sin(angle) * light.x / light.z, reach: sin(angle) * light.y / light.z
     };
 }

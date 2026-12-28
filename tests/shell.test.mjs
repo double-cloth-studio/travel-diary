@@ -103,7 +103,7 @@ test('桌面材质只有一个来源，四个包角仅改变裁片，铆钉受�
     assert.match(journalCss, /\.book-corner-hardware::after\s*\{[^}]*background: var\(--brass-rivet\);/);
     assert.match(journalCss, /\.book-transition-book \.book-corner-hardware\s*\{\s*z-index: auto;/);
     const waiting = journalCss.match(/\.book-transition-scene:not\(\.book-transition-moving, \.book-transition-unfastening\) :is\(([^)]+)\)\s*\{\s*display: none;/)?.[1];
-    for (const part of ['strap-back', 'strap-edge', 'stem', 'back', 'edge', 'cast-shadow']) {
+    for (const part of ['strap-back', 'strap-edge', 'stem', 'crease', 'back', 'edge', 'cast-shadow']) {
         assert.ok(waiting?.split(',').some(selector => selector.trim() === `.book-transition-${part}`), part);
     }
     assert.match(journalCss, /\.book-transition-book \.preface-portrait-fallback\s*\{\s*contain: paint;/);
@@ -557,7 +557,12 @@ test('栗棕皮脊沿用封皮素纹，藏线织带留在纸芯后，封板三�
     assert.match(journalCss, /\.book-turn-projection\s*\{[^}]*z-index: 100;/);
     assert.match(journalCss, /\.turn-forward \.book-curl-front \.book-curl-surface,\s*\.turn-back \.book-curl-back \.book-curl-surface\s*\{[^}]*clip-path: inset\(0 0 0 max\(0px, var\(--joint-half\) \+ var\(--curl-inset\)\)\)/);
     assert.match(journalCss, /\.turn-back \.book-curl-front \.book-curl-surface,\s*\.turn-forward \.book-curl-back \.book-curl-surface\s*\{[^}]*clip-path: inset\(0 max\(0px, 100% - var\(--curl-inset\) - var\(--curl-page-width\) \+ var\(--joint-half\)\) 0 0\)/);
-    assert.match(indexHtml, /class="closed-book-spine" aria-hidden="true"><i><\/i>/);
+    assert.match(indexHtml, /class="closed-book-spine" aria-hidden="true"><i><\/i><\/span>/);
+    assert.match(indexHtml, /class="closed-book-title">旅行笔记<\/span>/);
+    assert.match(journalCss, /\.book-backboard::before\s*\{[^}]*var\(--case-round\)/);
+    assert.match(journalCss, /\.book-transition-back,\s*\.book-transition-board > \.book-transition-cover,[^}]*backface-visibility: hidden/);
+    assert.match(journalCss, /\.book-endbands\s*\{[^}]*background: var\(--paper-fold\)/);
+    assert.match(bookCoverJs, /edge\.append\(layer\('corner'\), layer\('corner'\)\)/);
     assert.match(journalCss, /\.closed-book-cover\s*\{[^}]*aspect-ratio: 71 \/ 100;[^}]*var\(--cover-leather\) right center \/ auto 100% no-repeat/);
     assert.match(journalCss, /\.closed-book-spine i::before\s*\{[^}]*border-image: var\(--cover-leather\)/);
     assert.match(journalCss, /\.book-endbands::after\s*\{[^}]*repeating-linear-gradient/);

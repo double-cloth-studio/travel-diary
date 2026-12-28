@@ -1,4 +1,4 @@
-import { BOOK, BOOK_STEP, bookSection, spineOpening } from './book-model.mjs?v=2.1.160';
+import { BOOK, BOOK_STEP, bookSection, spineOpening, coverDepthFactor } from './book-model.mjs?v=2.1.160';
 
 // 一条织带从堵头布缝入，斜穿最后几层纸，沿后封板伸出。夹持段不设活动节点。
 // 质量用 kg/m，抗弯刚度用 N·m²。只解外露段的横向一阶弯曲和离桌高度。
@@ -144,8 +144,8 @@ export function releaseRibbon(body, anchor, initial) {
     return poses;
 }
 
-// 闭合时封板下方的截面与静止书口使用相同的斜投影，展开后回到后板的局部坐标。
+// 带根夹在书芯下，沿宽向和长向采用同一截面，起翻和落板时都不相对后板滑动。
 export function ribbonProjection(point, open) {
-    const depth = (closed - point.z) * (1 - open);
+    const depth = (closed - point.z) * coverDepthFactor(PI * open);
     return { x: point.x + depth * BOOK.edgeX, y: point.y - BOOK.height + depth * BOOK.edgeY };
 }

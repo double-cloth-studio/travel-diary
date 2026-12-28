@@ -32,7 +32,7 @@ assets/
 | 资源 | 用途 |
 | --- | --- |
 | `body-background-travel-diary.webp` | 全局桌面背景。 |
-| `leather-mountain-cover.webp` | 山景按原图比例铺满封板高度，圆脊从同一张图的素皮区域取材。压金标题、封扣、横筋和缝线由 HTML 与 CSS 绘制。 |
+| `leather-mountain-cover.webp` | 山景按原图比例铺满封板高度，方背前肩从同一张图的素皮区域取材。压金标题只留在正面，封扣、侧面横筋和缝线由 HTML 与 CSS 绘制。 |
 | `left-page-ledger-travel-diary.webp` | 目录、地点、日记及附件页的纸面背景，也是基础纸页的默认背景。 |
 | `left-page-profile-travel-diary.webp` | 扉页与归档的纸面背景。 |
 | `paper-grain.png` | 共用纸纹。 |

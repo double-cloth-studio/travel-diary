@@ -1,4 +1,4 @@
-import { BOOK, BOOK_STEP, interpolationError, keySamples, motionSample } from './book-model.mjs?v=2.1.160';
+import { BOOK, BOOK_STEP, interpolationError, keySamples, motionSample, coverDepthFactor, deskShadow } from './book-model.mjs?v=2.1.160';
 import {
     RIBBON_PANELS, createRibbon, ribbonAnchor, ribbonShape, ribbonState, ribbonProjection, driveRibbon, followRibbon, releaseRibbon
 } from './ribbon-model.mjs?v=2.1.160';
@@ -16,17 +16,18 @@ function project({ anchor, state }) {
     const half = body.width / 2;
     const tip = ribbonProjection(parts.at(-1).end, anchor.open);
     const root = ribbonProjection(anchor.lip, anchor.open);
+    const depth = coverDepthFactor(Math.PI * anchor.open);
+    const from = deskShadow(root.x, root.y, anchor.lip.z);
+    const to = deskShadow(tip.x, tip.y, parts.at(-1).end.z);
     const result = [
         move(root.x - half, root.y - BOOK.overhang, 1, 0, 0, 1),
-        move(root.x - half + anchor.lip.z * .39, root.y + anchor.lip.z * .33,
-            1, 0, (tip.x - root.x - anchor.lip.z * .39) / body.span,
-            (tip.y - root.y - anchor.lip.z * .33 + state.rise * .33) / body.span)
+        move(from.x - half, from.y, 1, 0, (to.x - from.x) / body.span, (to.y - from.y) / body.span)
     ];
     let a = root;
     for (const { end, across } of parts) {
         const b = ribbonProjection(end, anchor.open);
-        const dx = across.x - across.z * BOOK.edgeX * (1 - anchor.open);
-        const dy = across.y - across.z * BOOK.edgeY * (1 - anchor.open);
+        const dx = across.x - across.z * BOOK.edgeX * depth;
+        const dy = across.y - across.z * BOOK.edgeY * depth;
         result.push(move(a.x - half * dx, a.y - half * dy, dx, dy, (b.x - a.x) / step, (b.y - a.y) / step));
         a = b;
     }

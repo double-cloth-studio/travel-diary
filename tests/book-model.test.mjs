@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {
     BOOK, BOOK_STEP, bookPosition, bookSection, createCoverBody, coverHinge, coverPoint,
     coverState, claspPose, advanceCover, coverGravity, solveCover, sampleCover, spinePoint, spineOpening, halfJoint,
-    coverCamera, projectBookPoint, coverLighting, bindingLayout, coverTabs, tabRelease
+    coverCamera, projectBookPoint, coverLighting, bindingLayout, coverTabs, tabRelease, foldShade, claspShadow
 } from '../js/book-model.mjs';
-import { createCoverMotion } from '../js/book-cover.mjs';
+import { createCoverMotion, installBookDimensions } from '../js/book-cover.mjs';
 
 const { PI, hypot, sin, cos } = Math;
 const near = (value, target, epsilon = 1e-12) => assert.ok(Math.abs(value - target) <= epsilon,
@@ -51,7 +51,29 @@ test('页位只依赖阅读顺序，跳章、反打与落稳只转移一次纸�
     }
 });
 
-test('任意装订位置下封板不变形，圆脊的两端贴合，转动时内角不穿过纸芯或桌面', () => {
+test('合书后方背立面与封板垂直，地脚纸层内收，纸面从两侧平滑弯入书槽', () => {
+    const body = createCoverBody(0);
+    const { closed, board } = body.section;
+    near(BOOK.edgeX, 0);
+    for (let i = 10; i <= 50; i++) near(spinePoint(body, 0, i / 60).x, -BOOK.spineRadius);
+    const props = new Map();
+    installBookDimensions({ style: { setProperty: (key, value) => props.set(key, value) } });
+    const length = key => parseFloat(props.get(key)) / 100 * BOOK.height;
+    near(length('--case-foot'), closed * BOOK.edgeY, 2e-9);
+    near(length('--case-lip'), board * BOOK.edgeY, 2e-9);
+    near(length('--paper-foot'), (closed - board) * BOOK.edgeY - BOOK.overhang, 2e-9);
+    assert.ok(length('--paper-foot') > length('--case-lip'));
+    near(foldShade(0), 1);
+    near(foldShade(-1), 0);
+    near(foldShade(1), 0);
+    for (let i = 1; i < 100; i++) {
+        const x = i / 100;
+        assert.ok(foldShade(-x) > foldShade(x));
+        for (const sign of [-1, 1]) assert.ok(foldShade(sign * x) > foldShade(sign * (x + .01)));
+    }
+});
+
+test('任意装订位置下封板不变形，方背的两端贴合，转动时内角不穿过纸芯或桌面', () => {
     let seed = 148;
     const random = () => (seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 2 ** 32;
     const { width, height } = BOOK;
@@ -82,8 +104,8 @@ test('任意装订位置下封板不变形，圆脊的两端贴合，转动时�
             const top = spinePoint(body, angle, 1), foot = spinePoint(body, angle, 0);
             near(hypot(top.x - front.x, top.z - front.z), 0);
             near(hypot(foot.x, foot.z), 0);
-            for (let k = 0; k <= 18; k++) {
-                const p = spinePoint(body, angle, k / 18);
+            for (let k = 0; k <= 72; k++) {
+                const p = spinePoint(body, angle, k / 72);
                 assert.ok(p.x <= 1e-12 && p.z >= -1e-12);
                 const dx = p.x - pivot.x, dz = p.z - pivot.z;
                 const x = dx * cos(angle) + dz * sin(angle);
@@ -96,6 +118,27 @@ test('任意装订位置下封板不变形，圆脊的两端贴合，转动时�
         near(spinePoint(body, PI, .5).x, -BOOK.joint / 2);
         near(spinePoint(body, PI, .5).z, BOOK.leather);
         assert.ok(halfJoint(291.5) >= 6 && halfJoint(610) <= 15);
+    }
+});
+
+test('从相册末页合书时，首帧两块封板和纸口对齐，保留纸叠的遮挡顺序', () => {
+    const cover = { left: 170, top: 55, width: 582.2, height: 820 };
+    for (const [width, height] of [[321, 820], [592, 800], [423, 476]]) {
+        const target = { left: width + 78, top: 55, width, height };
+        const { body, frames, scale } = createCoverMotion(cover, target, { position: 158, closing: true });
+        const { board, left } = body.section;
+        const camera = coverCamera(cover, target, PI);
+        const point = z => projectBookPoint({ x: -BOOK.width - BOOK.joint, y: BOOK.height / 2, z }, camera, scale);
+        const outer = point(-board - left), inside = point(-left), page = point(0);
+        for (const p of [outer, inside, page]) {
+            near(p.x, 78, .001);
+            near(p.y, target.top + height, .001);
+        }
+        assert.ok(outer.z < inside.z && inside.z < page.z);
+        const matrix = frames.scene[0].transform.split('matrix3d(')[1].slice(0, -1).split(',').map(Number);
+        near(matrix[8], 0);
+        near(matrix[9], 0);
+        assert.ok(matrix[10] > 0);
     }
 });
 
@@ -154,6 +197,51 @@ test('扣点、折缝与带端可追踪，揭扣完成才能抬板，落稳后�
             if (!closing) near(claspPose(body, PI, stop.flap).tipZ, strapGap / 2);
         }
     }
+});
+
+test('扣带的弯曲响应重量和刚度，铜帽与末端有桌面支承', () => {
+    const body = createCoverBody(0);
+    const { bend, stem } = body.clasp;
+    const { claspMass, strapStiffness, gravity, catchRadius, strap, strapGap, snapRise } = BOOK;
+    const load = claspMass * gravity * (1 - catchRadius / strap);
+    near(strapStiffness * bend, load * stem * sin(bend));
+    assert.ok(createCoverBody(0, { ...BOOK, strapStiffness: strapStiffness * 1.1 }).clasp.bend < bend);
+    assert.ok(createCoverBody(0, { ...BOOK, claspMass: claspMass * 1.1 }).clasp.bend > bend);
+    for (const mass of [claspMass, claspMass * 2]) {
+        const weighted = createCoverBody(0, { ...BOOK, claspMass: mass });
+        const { flap } = coverState(weighted, true);
+        const { tipZ, jointZ } = claspPose(weighted, PI, flap);
+        near(tipZ, strapGap / 2);
+        assert.ok(jointZ + catchRadius * sin(flap) >= snapRise + strapGap / 2 - 1e-12);
+    }
+});
+
+test('扣带两片在同一折轴交接，折面两端贴住皮层，桌面投影也共用同一条边', () => {
+    const cover = { width: 568, height: 800, left: 150, top: 48 };
+    const { frames, track, body, scale } = createCoverMotion(cover, { ...cover, left: 500 });
+    const origin = frame => frame.transform.match(/translate3d\(([^)]+)\)/)[1].split(',').map(parseFloat);
+    frames.crease.forEach((frame, i) => {
+        const { angle, flap } = sampleCover(track, frame.offset * track.duration);
+        const latch = claspPose(body, angle, flap);
+        assert.deepEqual(origin(frame), origin(frames.clasp[i]));
+        const [, axis, z, width] = frame.transform.match(/rotateY\(([^)]+)rad\) translateZ\(([^)]+)px\) scaleX\(([^)]+)\)/).map(Number);
+        const r = BOOK.strapGap * scale / 2;
+        for (const [side, face] of [[-1, latch.tilt - PI / 2], [1, flap - PI]]) {
+            near(z * sin(axis) + side * r * width * cos(axis), Math.sign(z) * r * sin(face), 1e-6);
+            near(z * cos(axis) - side * r * width * sin(axis), Math.sign(z) * r * cos(face), 1e-6);
+        }
+        const { pivot, fold, tip } = claspShadow(latch);
+        for (const [part, a, b, length] of [[frames.stemShadow[i], pivot, fold, latch.stem],
+            [frames.claspShadow[i], fold, tip, BOOK.strap]]) {
+            const [x, y, height] = origin(part);
+            const [dx, dy] = part.transform.match(/matrix\(([^)]+)\)/)[1].split(',').map(Number);
+            near(x, a.x * scale, 1e-6);
+            near(y, a.y * scale, 1e-6);
+            near(height, -latch.height * scale, 1e-6);
+            near(x + dx * length * scale, b.x * scale, 1e-6);
+            near(y + dy * length * scale, b.y * scale, 1e-6);
+        }
+    });
 });
 
 test('反向不跳帧，续算继承铰轴、扣带与速度；不同采样率不会改变物理时刻', () => {
@@ -301,6 +389,8 @@ test('窄双页与手机揭扣时让出整条扣带，短横屏不裁掉书尾',
             assert.ok(project(-BOOK.spineRadius, 0, 0).x >= 0);
             const tail = BOOK.ribbonTail + body.section.closed * BOOK.edgeY * (1 - angle / Math.PI);
             assert.ok(project(0, BOOK.height / 2 + tail, 0).y <= h);
+            const attached = BOOK.ribbonTail + body.section.closed * BOOK.edgeY * (.5 + .5 * cos(angle));
+            assert.ok(project(0, BOOK.height / 2 + attached, 0).y <= h);
         }
     }
 });

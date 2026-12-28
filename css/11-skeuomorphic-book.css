@@ -119,7 +119,8 @@
     pointer-events: none;
 }
 
-/* 厚板会遮住内衬，允许合成器提前栅格化纸面。外伸的合书签仍按法线剔除背面。 */
+/* 内衬多伸出半个折槽，和合书签一样只在朝向读者时可见。 */
+.book-transition-back,
 .book-transition-board > .book-transition-cover,
 .book-transition-label {
     backface-visibility: hidden;
@@ -132,6 +133,23 @@
     background: var(--paper-grain), var(--paper-100);
 }
 
+.book-transition-inner {
+    position: absolute;
+    inset: 0;
+    border-radius: 12px 0 0 16px;
+    transform: translateZ(calc(-1 * var(--board-depth))) rotateY(180deg);
+    backface-visibility: hidden;
+}
+@media (min-width: 761px) {
+    .book-transition-back, .notebook.book-transition-lining {
+        background: transparent;
+        border-color: transparent;
+        box-shadow: none;
+    }
+    .book-transition-inner .notebook::after,
+    .notebook.book-transition-lining::before { display: none; }
+}
+
 .book-transition-sleeve {
     position: absolute;
     inset: 0 calc(-1 * var(--joint-lip, 0px)) 0 0;
@@ -140,6 +158,7 @@
 }
 .book-transition-tabs,
 .book-transition-label,
+.book-transition-inner .notebook,
 .book-transition-lining {
     transform-origin: left top;
     top: 0;
@@ -168,55 +187,97 @@
     backface-visibility: hidden;
 }
 
-.book-transition-moving .closed-book-round { display: none; }
 .book-transition-spine {
     position: absolute;
-    inset: .5% auto .5% 0;
+    inset: 1px auto 1px 0;
     width: 16px;
     transform-origin: left center;
-    background: var(--leather-grain), linear-gradient(90deg, var(--spine-dark), var(--spine-bright));
+    --rib: linear-gradient(#230f08b3, #c28f57 8%, #240d07 16%, #f4bf7580 32%, #34130461 64%, #210d0799 80%, #c9924d 88%, transparent);
+    background: var(--rib) 0 12% / 100% 1.8% no-repeat, var(--rib) 0 88% / 100% 1.8% no-repeat,
+        var(--leather-grain), linear-gradient(90deg, var(--spine-dark), var(--spine-bright));
     box-shadow: inset 0 1px #d9a67980, inset 0 -2px #220e08ba;
 }
-.closed-book-round::before, .closed-book-round::after,
-.book-transition-spine::before, .book-transition-spine::after {
-    content: "";
-    position: absolute;
-    top: 11.7%;
-    width: 100%;
-    height: 1.58%;
-    background: linear-gradient(#472313, #a6754a 24%, #603416 50%, #311309);
-    box-shadow: 0 1px 1px #231006, 0 -2px #4f2a14, 0 2px #815431;
-}
-.closed-book-round::after, .book-transition-spine::after { top: auto; bottom: 11.7%; }
 
 .book-transition-edge {
+    --board-radius: calc(.03 * var(--board-width));
+    --corner-lip: calc(.088 * var(--board-width) - var(--board-radius));
+    --brass-edge: linear-gradient(to left, #614220, #daa661 15%, #705026 75%, #402714);
+    --sheet-head: var(--sheet-trim);
+    --sheet-tail: var(--sheet-trim);
     position: absolute;
-    inset: 1.55% 0 1.55% auto;
+    inset: var(--board-radius) 0 var(--board-radius) auto;
     width: calc(var(--board-depth) + var(--sheet-block));
     transform: rotateY(-90deg);
     transform-origin: right center;
     transform-style: preserve-3d;
     background:
-        linear-gradient(to left, #45230f, #855134 calc(var(--board-depth) - 1px), #3b1c10 var(--board-depth), transparent var(--board-depth)),
-        repeating-linear-gradient(90deg, #c0a475 0 1px, #e8d3a9 1px 2px);
+        var(--brass-edge) right top / var(--board-depth) var(--corner-lip) no-repeat,
+        var(--brass-edge) right bottom / var(--board-depth) var(--corner-lip) no-repeat,
+        linear-gradient(to left, #45230f, #855134 calc(var(--board-depth) - 1px), #3b1c10 var(--board-depth), transparent var(--board-depth));
 }
+
+/* 书口绕长边转了九十度，局部 z 轴指向装订边。顶底两片从纸口折回，填满板与内页之间的厚度。 */
+.book-transition-block {
+    position: absolute;
+    inset: calc(var(--sheet-head) - var(--board-radius)) var(--board-depth) calc(var(--sheet-tail) - var(--board-radius)) 0;
+    transform: translateZ(var(--sheet-trim));
+    transform-style: preserve-3d;
+    --leaf-edges: linear-gradient(90deg, #502c1269, transparent 15%, #fff5d51c 63%, #6a381b7d),
+        repeating-linear-gradient(90deg, #b89f79, #ead9b6 1px, #cbb48b 1.6px, #f6e2ba 3px, #ead4ac 5px,
+            #bfa481 5.6px, #dfc394 6px, #efe1c5 7.5px);
+    background: linear-gradient(#6533175c, transparent 7%, #3c18091f 83%, #38160359), var(--leaf-edges);
+}
+.book-transition-block::before,
+.book-transition-block::after {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: calc(var(--board-width) - var(--sheet-trim));
+    transform-origin: top;
+    transform: rotateX(90deg);
+    background: var(--leaf-edges);
+}
+.book-transition-block::after {
+    top: auto;
+    bottom: 0;
+    transform-origin: bottom;
+    transform: rotateX(-90deg);
+}
+
+/* 两段等弦绕过四分之一圆。上角与下角镜像，端点分别接书口和板的横截面。 */
+.book-transition-corner,
+.book-transition-corner::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    right: 0;
+    width: var(--board-depth);
+    height: calc(.765367 * var(--board-radius));
+    transform-origin: top;
+    transform-style: preserve-3d;
+    transform: rotateX(22.5deg);
+    background: var(--brass-edge);
+}
+.book-transition-corner:first-child { top: 0; transform: scaleY(-1) rotateX(22.5deg); }
+.book-transition-corner::after { transform: rotateX(45deg); }
 
 .book-transition-edge::before,
 .book-transition-edge::after {
     content: "";
     position: absolute;
     inset: 0 0 auto auto;
-    width: var(--board-width);
+    width: calc(var(--board-width) - var(--board-radius));
     height: var(--board-depth);
     transform-origin: right top;
-    transform: rotateY(90deg) rotateX(-90deg);
-    background: #764123;
+    transform: translate3d(0, calc(-1 * var(--board-radius)), var(--board-radius)) rotateY(90deg) rotateX(-90deg);
+    background: linear-gradient(to bottom, #542f16, #dbad67 20%, #5f3c1f) right / var(--corner-lip) 100% no-repeat,
+        linear-gradient(#5c3017, #87522d 24%, #3b1a0d);
 }
 .book-transition-edge::after {
     top: auto;
     bottom: 0;
     transform-origin: right bottom;
-    transform: rotateY(90deg) rotateX(90deg);
+    transform: translate3d(0, var(--board-radius), var(--board-radius)) rotateY(90deg) rotateX(90deg);
 }
 
 .book-open-fastener {
@@ -241,6 +302,9 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
     pointer-events: none;
 }
 .book-transition-mount::before,
+.book-transition-crease,
+.book-transition-clasp-shadow,
+.book-transition-stem-shadow,
 .book-transition-stem {
     position: absolute;
     top: calc(var(--strap-line, 48.9%) - var(--strap-band) / 2);
@@ -248,65 +312,83 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
     height: var(--strap-band);
     transform-origin: left center;
 }
-.book-transition-mount::before,
-.book-transition-strap-surface {
-    background: var(--leather-grain), #60311c;
-    box-shadow: inset 0 2px #ffbf7c40, inset 0 -2px #180a06a6, 0 5px 5px #1e0a03a1;
-    border-block: 1px solid #351709;
+.book-transition-stem { width: var(--strap-stem); }
+
+/* 影子留在桌面上，折缝的离桌高度最大，末端落地后保留短而深的接触影。 */
+.book-transition-stem-shadow,
+.book-transition-clasp-shadow {
+    opacity: 0;
+    background: #10070394;
+    border-radius: 8% 35% 35% 8% / 10% 50% 50% 10%;
+    width: var(--strap-length);
+    filter: blur(2px);
+}
+.book-transition-stem-shadow {
+    width: var(--strap-stem);
+    border-radius: 46% 3% 3% 46% / 29% 5% 5% 29%;
+    filter: blur(4px);
 }
 .book-transition-mount::before {
     content: "";
-    left: 99%;
-    width: calc(var(--strap-seat) + 1% + 1px);
-    border-radius: 0 36% 36% 0 / 0 19% 19% 0;
-    background-color: #3e2217;
+    left: calc(100% - 1px);
+    width: calc(var(--strap-seat) + 1px);
+    border: 1px solid #2e150a;
+    border-left: 0;
+    border-radius: 0 65% 65% 0 / 0 27% 27% 0;
+    background: linear-gradient(90deg, #210c06bf, transparent 27%, #cb85442e 56%, #220b05a8),
+        var(--leather-grain), #5c321d;
+    box-shadow: inset 0 2px #ffbf7c45, inset 0 -2px #180a06a6, 0 4px 4px #1e0a03b3;
 }
-/* 皮带绕后板上的轴钉转动。钉帽位于短带外侧，不参与扣头背面的翻转。 */
-.book-transition-mount::after {
+/* 钉帽固定在窄端圆皮上。短带竖起时只能看见它的侧边，压平时才看到正面。 */
+.book-transition-stem::before {
     content: "";
     position: absolute;
-    left: calc(100% + var(--strap-seat));
-    top: var(--strap-line, 48.9%);
-    width: calc(var(--strap-seat) * .94);
-    aspect-ratio: 1;
-    border: 1px solid #5d3316;
+    z-index: 1;
+    width: calc(5 * var(--strap-depth));
+    left: calc(-2.5 * var(--strap-depth));
+    inset-block: 25%;
     border-radius: 50%;
-    background: var(--brass-rivet);
-    transform: translate3d(-50%, -50%, var(--strap-depth));
-    box-shadow: 0 0 0 2px #452211, 0 1px 4px #1e0b04;
+    background:
+        radial-gradient(circle closest-side, transparent 42%, #edc579 46%, #34180a 52%, #210d04 59%, #512710 68%, #4c240f9c),
+        radial-gradient(circle closest-side at 36% 63%, #fff4cb, #dfb870 22%, #8b5a2d 55%, #4e2814 83%, transparent),
+        var(--paper-grain), #67391e;
+    box-shadow: inset 1px 0 2px #ffcb8554, -1px 0 1px #240e08;
 }
-body[data-route="cover"] .book-transition-mount::after,
-.book-transition-scene:not(.book-transition-moving, .book-transition-unfastening) .book-transition-mount::after { visibility: hidden; }
-
-/* 短带绕轴转动，裁片在自身平面内收窄铆接端，避免对侧立的旋转层做多边形裁切。 */
+.book-transition-crease {
+    width: var(--strap-depth);
+    margin-left: calc(-.5 * var(--strap-depth));
+    transform-origin: center;
+    background: linear-gradient(90deg, #63361d, #86502c 38%, #774224 77%, #64391c);
+    box-shadow: inset 0 2px 1px #2e1309aa, inset 0 -2px 1px #220e07ab;
+}
+/* 只裁切短带自己的平面。两侧针脚顺着皮边斜率走，随短带整体转动。 */
 .book-transition-strap-surface {
     position: absolute;
     inset: 0;
     clip-path: polygon(0 25%, 100% 0, 100% 100%, 0 75%);
     background:
-        linear-gradient(100deg, #26100788, transparent 39%, #19090659),
-        var(--leather-grain), #754732;
+        radial-gradient(ellipse 45% 60% at left center, #2a0e06a8, transparent),
+        linear-gradient(90deg, #36130542, #fcb87519 58%, #48200e61 87%, #8b512b 96%, #6e3c21),
+        var(--paper-grain) 0 0 / 47px 63px, #784729;
 }
-.book-transition-strap-surface::before {
-    content: "";
-    position: absolute;
-    right: -1px;
-    top: 1%;
-    width: var(--strap-depth);
-    height: 98%;
-    border-radius: 40%;
-    background: linear-gradient(90deg, #371a0c, #955e35 43%, #48220d 82%);
-    box-shadow: -1px 0 #240f0888, 1px 0 #eaba7f63;
-}
+.book-transition-strap-surface::before,
 .book-transition-strap-surface::after {
     content: "";
     position: absolute;
-    inset: 7% 0;
-    border-block: 1px dashed var(--stitch);
+    inset: 25% 0 auto;
+    height: 8%;
+    transform-origin: left top;
+    transform: skewY(calc(-1 * var(--strap-taper)));
+    border-bottom: 1px dashed var(--stitch);
+    background: linear-gradient(#2d1308 2%, #53230c 27%, #ea9f5857 43%, transparent);
+}
+.book-transition-strap-surface::after {
+    top: 75%;
+    transform: skewY(var(--strap-taper)) scaleY(-1);
 }
 /* 等待扉页时，封板和扣带还没有厚度。只画朝上的那面，解扣或抬板时再让背面参与投影。 */
 .book-transition-scene:not(.book-transition-moving, .book-transition-unfastening) :is(
-    .book-transition-strap-back, .book-transition-strap-edge, .book-transition-stem,
+    .book-transition-strap-back, .book-transition-strap-edge, .book-transition-stem, .book-transition-crease,
     .book-transition-back, .book-transition-edge, .book-transition-cast-shadow
 ) { display: none; }
 .book-transition-scene:not(.book-transition-moving, .book-transition-unfastening) .book-transition-mount::before { visibility: hidden; }
@@ -322,27 +404,43 @@ body[data-route="cover"] .book-transition-mount::after,
 }
 .book-transition-strap-back {
     position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    background: var(--leather-grain), #5d3522;
-    border: 1px solid #482310;
-    outline: 1px dashed var(--stitch);
-    outline-offset: -6px;
+    inset: -1px;
+    border-radius: 34% 0 0 34% / 50% 0 0 50%;
+    background:
+        radial-gradient(ellipse 42% 61% at var(--snap-offset) 50%, #321508d4 14%, transparent 70%),
+        linear-gradient(90deg, #431f0e73, transparent 20%, #bc713227 75%, #431c0a4d 88%, #69381e),
+        linear-gradient(#18080452, transparent 30%, #f4bd6c20 78%, #40190e37),
+        var(--paper-grain) 0 0 / 47px 63px, #714127;
+    box-shadow: inset 1px 2px 2px #2d130ccc, inset 2px -2px 1px #320f0696,
+        inset 3px -3px 1px #d88e5269, -1px 0 1px #210d07c4;
     transform: translateZ(calc(-1 * var(--strap-depth))) rotateX(180deg);
     backface-visibility: hidden;
 }
+.book-transition-strap-back::after {
+    content: "";
+    position: absolute;
+    inset: 8% 0 8% 5%;
+    border: 1px dashed var(--stitch);
+    border-right: 0;
+    border-radius: 31% 0 0 31% / 50% 0 0 50%;
+    box-shadow: -1px 0 1px #220e084a;
+}
+/* 母扣的弹簧圈沉入皮面，内孔的受光面与外圈相反。 */
 .book-transition-strap-back::before {
     content: "";
     position: absolute;
     top: 50%;
-    left: 39%;
-    width: 28%;
+    left: var(--snap-offset);
+    width: 37%;
     aspect-ratio: 1;
     border-radius: 50%;
-    background: #422710;
-    border: 2px solid #a17640;
+    background:
+        radial-gradient(circle closest-side, #1b0c05 22%, #452617 31%, #180b06 36%, #836039 40%, transparent 43%,
+            transparent 51%, #311a09 53%, #643d17 62%, transparent 65%, transparent 82%, #f3d38a 87%, #6e481e 94%, #29150b 99%),
+        conic-gradient(from 20deg, #5c3715, #fff1bb 8%, #b88946 21%, #5e3614 36%, #e7b86c 51%,
+            #fff0b8 62%, #aa7a39 69%, #72491c 87%, #5c3715);
     transform: translate(-50%, -50%);
-    box-shadow: 0 0 0 2px #342211, inset 0 1px 3px #140802, 0 -3px #ae854e;
+    box-shadow: 0 0 0 1px #291005, 1px -1px 1px 1px #eeb87c66, -2px 2px 3px 1px #270c04c7;
 }
 .book-transition-light,
 .book-transition-shade {

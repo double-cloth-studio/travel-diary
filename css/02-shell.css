@@ -213,54 +213,42 @@
 
 .book-binding { display: none; }
 
-/* 与封板铰链同宽的书槽夹在两页之间，皮革翻边高于封壳，露出两端缝合的布头。
+/* 纸面一直卷入折缝。书壳只在天头和地脚露出，压痕叠在原有皮纹和车线上。
    留在平放纸层上，活动纸叠、纸夹和随页的投影从它上方越过。 */
 @media (min-width: 761px) {
     .book-binding {
         display: block;
         position: absolute;
         z-index: 4;
-        inset: -20px calc(50% - var(--joint-half)) -32px;
-        border-radius: 34% 34% 39% 39% / 5px 5px 7px 7px;
-        border-block: 1px solid #2b1009;
+        inset: 0 calc(50% - var(--joint-half));
         background:
-            linear-gradient(180deg, #e9aa787d 0, transparent 4px, #351608c4 12px, transparent 20px,
-                transparent calc(100% - 23px), #200b09ac calc(100% - 10px), #c68c56a6 calc(100% - 5px), #34160b),
-            var(--leather-grain),
-            linear-gradient(90deg, #2c140c, #9c633d 9%, #5c301a 15%, #382014 29%, #70472d 45%, #4b2414 65%, #311508 84%, #96613e 97%, #321607);
-        box-shadow: inset 1px 0 #ffc78457, inset -1px 0 #1a0a035e, 0 2px 2px #0e0504aa;
+            radial-gradient(ellipse 68% 14px at 50% 0, #381a0a8c, transparent),
+            radial-gradient(ellipse 71% 17px at 50% 100%, #31160b96, transparent);
         pointer-events: none;
     }
+
+    /* 同一张皮向铰轴收拢，内侧的褶尖紧贴书芯，向外沿逐渐放宽。 */
     .book-binding::before,
     .book-binding::after {
         content: "";
         position: absolute;
-        inset: 21px auto 33px;
-        width: 22%;
-        border-block: 1px solid #e4bf82;
-        background: var(--paper-grain), linear-gradient(var(--into-fold), #eedbb6, #b2925e 32%, #81572f 80%, #4e2a18);
+        inset-inline: -135%;
+        background:
+            radial-gradient(ellipse 45% 53% at 50% 100%, #160702b5, transparent),
+            radial-gradient(ellipse 30% 176% at 13% 144%, transparent 80%, #edab6c30 87%, #210c0680 94%, transparent),
+            radial-gradient(ellipse 27% 182% at 85% 149%, transparent 79%, #210e0770 88%, #ffc88725 94%, transparent),
+            linear-gradient(90deg, transparent 18%, #e5a5712e 34%, #46211442 39%, #1c0b05a6 49%,
+                #35170893 53%, #f8b47445 64%, #3b160b45 73%, transparent 85%);
     }
-    .book-binding::before {
-        --into-fold: to right;
-        left: -1px;
-        border-radius: 0 95% 90% 0 / 0 11px 9px 0;
-        box-shadow: 2px 0 2px #210e0699;
-    }
-    .book-binding::after {
-        --into-fold: to left;
-        right: -1px;
-        border-radius: 90% 0 0 95% / 10px 0 0 12px;
-        box-shadow: -1px 0 1px #210e0699;
-    }
-}
-/* 堵头布压在两叠书芯与纸折之间，只有弧形缺口露出短短一截经纬线。 */
-@media (min-width: 761px) {
+    .book-binding::before { bottom: 100%; height: 14px; }
+    .book-binding::after { top: 100%; height: 26px; transform: scaleY(-1); }
+
+    /* 堵头布压在书芯下，只露出缝合的凸缘。装订线随两侧的纸量偏移。 */
     .book-endbands {
         position: absolute;
         --sewn-width: min(calc(2 * var(--joint-half)), max(17px, calc(var(--book-height) * var(--band-width))));
-        inset: 9px calc(50% - var(--sewn-width) / 2) 12px;
-        z-index: 5;
-        pointer-events: none;
+        inset: 0 calc(50% - var(--sewn-width) / 2);
+        background: var(--paper-fold);
     }
 
     .book-endbands::before,
@@ -268,31 +256,35 @@
         content: "";
         position: absolute;
         width: 100%;
-        height: 11px;
-        border-radius: 38% 42% 31% 33% / 37% 31% 46% 42%;
+        height: clamp(4px, calc(var(--sewn-width) * .21), 6px);
+        border-radius: 46% 44% 16% 23% / 70% 62% 33% 27%;
         background:
-            linear-gradient(#210a05bb, #ffc57452 21%, transparent 37%, #2b1008a8 83%, #230e08),
+            linear-gradient(90deg, #2c1207a8, transparent 22%, transparent 69%, #240f06ad),
+            linear-gradient(#210a0596, #ffc57452 29%, transparent 38%, #2b100894 76%, #230e08),
             repeating-linear-gradient(72deg, #260e0f44 0 1px, #ffc47327 1px 2px),
             var(--headband-weave);
-        box-shadow: 0 0 2px 1px #190904ad, inset 1px 0 3px #30110894;
+        box-shadow: 0 1px 2px #190904a6, inset 1px 0 2px #30110894;
     }
 
-    .book-endbands::before { top: 0; }
-    /* 从地脚伸入纸芯，覆盖书肩折入处的间隙。 */
-    .book-endbands::after { bottom: 0; height: clamp(14px, calc(var(--sewn-width) * .64), 18px); }
+    .book-endbands::before { bottom: 100%; }
+    .book-endbands::after {
+        top: 100%;
+        height: clamp(5px, calc(var(--sewn-width) * .32), 9px);
+        border-radius: 19% 21% 43% 40% / 23% 29% 56% 65%;
+    }
 }
 
 /* 藏线精装的纸折在两端最深。平摊时居中，卷起时每个面只取靠装订边的一半。 */
 .notebook::after,
 .book-turn-shadow,
 .book-curl-surface::after {
-    --binding-half: clamp(28px, 3vw, 40px);
+    --binding-half: clamp(30px, 4.2vw, 58px);
     --binding-strip: var(--binding-anchor, center) / calc(2 * var(--binding-half)) 100% no-repeat;
     background:
-        radial-gradient(ellipse 12px 16% at 50% 0, #46210b6b, transparent) var(--binding-strip),
-        radial-gradient(ellipse 12px 16% at 50% 100%, #48241262, transparent) var(--binding-strip),
-        linear-gradient(90deg, transparent, #74431907 18%, #6c361620 36%, #4f2c1347 45%,
-            #47251278 48%, #391c0ead 50%, #48260d62 52.5%, #67391927 59%, #8c561209 78%, transparent) var(--binding-strip),
+        radial-gradient(ellipse 19% 15% at 50% 0, #46210b4a, transparent) var(--binding-strip),
+        radial-gradient(ellipse 17% 21% at 50% 100%, #48241250, transparent) var(--binding-strip),
+        linear-gradient(90deg, transparent, #fff3c837 14%, #b97f3006 23%, #693d1929 38%,
+            #4e2e1354 47%, #3b200f70 50%, #58341c32 57%, #7d501617 63%, #fffbdd46 79%, transparent) var(--binding-strip),
         var(--paper-shoulder, none);
 }
 
@@ -301,7 +293,7 @@
     position: absolute;
     z-index: 5;
     top: 15px;
-    bottom: 20px;
+    bottom: 26px;
     left: 50%;
     width: calc(2 * var(--binding-half));
     margin-left: calc(-1 * var(--binding-half));
