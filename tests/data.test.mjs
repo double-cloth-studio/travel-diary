@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadBrowserModule } from './helpers/browser-modules.mjs';
 
-const { loadTravelData, loadTravelRecords, parseMarkdown } = await loadBrowserModule(new URL('../js/data.js', import.meta.url));
+const { loadTravelData, loadTravelRecords, parseMarkdown, recordBodyHtml } = await loadBrowserModule(new URL('../js/data.js', import.meta.url));
 const { buildMarkdown } = await import('../js/record-input.mjs');
 const record = { date: '2024-02-29', country: '中国', locality: '苏州市', desc_md: 'data/note.md' };
 
@@ -198,4 +198,17 @@ test('被后续刷新取消的正文批次停止派发请求，取消不会写�
     assert.ok(signals.every(signal => signal.aborted));
     await assert.rejects(loadTravelData('', controller.signal), { name: 'AbortError' });
     assert.equal(signals.length, 8);
+});
+
+test('仅建立检索文字时不生成 HTML，首次阅读与编辑预览共用正文处理且忽略索引中的 HTML', async t => {
+    const markdown = '  # 标题\r\n\r\n**归档** 与 <img> [危险](javascript:evil)  ';
+    mockRequests(t, async () => new Response(markdown));
+    const [summary] = await loadTravelRecords([{ ...record, descBodyHtml: '<i>伪造</i>' }], '', null, { renderBody: false });
+    const parsed = parseMarkdown(markdown, record);
+    assert.equal(summary.descBodyHtml, undefined);
+    assert.equal(summary.descTitle, parsed.title);
+    assert.equal(summary.searchText, parsed.searchText);
+    assert.equal(recordBodyHtml(summary), parsed.bodyHtml);
+    assert.doesNotMatch(recordBodyHtml(summary), /<img|<i>|javascript:/);
+    assert.equal(recordBodyHtml({ descMarkdown: '# 标题' }), '');
 });

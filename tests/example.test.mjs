@@ -22,7 +22,7 @@ test('示例只请求公共目录，复用页面解析器、路由与装订模�
         return Response.json(catalog);
     };
     const app = await loadBrowserModule(browserFile('app.js'), `
-        export { loadJournal, deriveTravelModel, loadOwnerName, saveOwnerName, parseRoute, example, getRecordMedia };
+        export { loadJournal, recordBodyHtml, deriveTravelModel, loadOwnerName, saveOwnerName, parseRoute, example, getRecordMedia };
     `);
     const records = await app.loadJournal();
     const model = app.deriveTravelModel(records);
@@ -45,11 +45,12 @@ test('示例只请求公共目录，复用页面解析器、路由与装订模�
     }
     const mixed = records.find(record => record.videos.length);
     assert.deepEqual(app.getRecordMedia(mixed).map(item => item.kind), ['image', 'video', 'image']);
-    const html = records.map(record => record.descBodyHtml).join('');
+    assert.ok(records.every(record => record.descBodyHtml === undefined), '构建装订索引不生成正文 HTML');
+    const html = model.records.map(app.recordBodyHtml).join('');
     for (const tag of ['h2', 'h3', 'strong', 'em', 'del', 'mark', 'sub', 'sup', 'ol', 'ul', 'pre', 'code', 'blockquote', 'hr', 'a']) {
         assert.match(html, new RegExp('<' + tag + '[ >]'));
     }
-    assert.ok(records.some(record => !record.descBodyHtml));
+    assert.ok(model.records.some(record => !app.recordBodyHtml(record)));
     for (const panel of ['media', 'recycle', 'delete', 'export']) {
         assert.deepEqual(app.parseRoute('#preface?panel=' + panel).params, {});
         assert.deepEqual(app.parseRoute('#entry?id=1&from=' + panel).params, { id: '1' });

@@ -27,17 +27,23 @@ export function countDistinctVisits(records = []) {
     return new Set(records.map(getVisitKey)).size;
 }
 
-export function buildItineraryGroups(records = []) {
-    const chronologicalRecords = [...records].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+// 调用方已按日期稳定排序，行程次序取第一次出发的顺序。
+export function groupVisitRecords(ordered) {
     const groups = new Map();
+    for (const record of ordered) {
+        const key = getVisitKey(record);
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(record);
+    }
+    return groups;
+}
 
-    chronologicalRecords.forEach((record) => {
-        const visitKey = getVisitKey(record);
-        const group = groups.get(visitKey);
-        if (group) group.count += 1;
-        else groups.set(visitKey, { count: 1, label: String(groups.size + 1) });
-    });
-
+export function buildItineraryGroups(records = []) {
+    const ordered = [...records].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+    const groups = new Map();
+    for (const [key, entries] of groupVisitRecords(ordered)) {
+        groups.set(key, { count: entries.length, label: String(groups.size + 1) });
+    }
     return groups;
 }
 

@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 
 const indexHtml = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 const packageVersion = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version;
+const travelModelJs = await readFile(new URL('../js/travel-model.js', import.meta.url), 'utf8');
 const appJs = await readFile(new URL('../js/app.js', import.meta.url), 'utf8');
 const bookPagesJs = await readFile(new URL('../js/book-pages.mjs', import.meta.url), 'utf8');
 const bookSnapshotJs = await readFile(new URL('../js/book-snapshot.mjs', import.meta.url), 'utf8');
@@ -324,8 +325,8 @@ test('旅行概览渲染新增的可靠统计', () => {
     assert.match(journalCss, /\.overview-location-feature\s*{/);
     assert.match(journalCss, /\.overview-location-secondary\s*{/);
     assert.match(journalCss, /\.overview-repeat-location\s*{/);
-    assert.match(appJs, /overviewAnalytics: deriveOverviewAnalytics\(enhanced,\s*todayDate\)/);
-    assert.match(appJs, /const todayDate = getTodayDate\(\);[\s\S]+const dateRangeLabel = formatDateRange\(firstDate, todayDate, 'day'\);/);
+    assert.match(travelModelJs, /overviewAnalytics: deriveOverviewAnalytics\(entries,\s*todayDate\)/);
+    assert.match(travelModelJs, /function deriveTravelModel\(records, todayDate = getTodayDate\(\)\)[\s\S]+const endDate = latestRecord\?\.date > todayDate \? latestRecord\.date : todayDate;[\s\S]+dateRangeLabel: formatDateRange\(firstDate, endDate, 'day'\)/);
 });
 
 test('本地服务器以 JavaScript MIME 类型提供 mjs 模块', () => {
@@ -756,9 +757,10 @@ test('日记详情作为书内页渲染且返回时恢复路线档案滚动位�
 });
 
 test('每篇日记按最早行程起显示编号但不暴露 trip_id', () => {
-    assert.match(appJs, /import \{ buildItineraryGroups, countDistinctVisits, getVisitKey \} from '\.\/visits\.mjs\?v=[^']+';/);
-    assert.match(appJs, /const itineraryGroups = buildItineraryGroups\(enhancedAsc\);/);
-    assert.match(appJs, /tripRecordCount: tripGroup\?\.count \|\| 0,[\s\S]*tripGroupLabel: tripGroup\?\.label \|\| ''/);
+    assert.match(appJs, /import \{ countDistinctVisits, getVisitKey \} from '\.\/visits\.mjs\?v=[^']+';/);
+    assert.match(travelModelJs, /import \{ getVisitKey, groupVisitRecords \} from '\.\/visits\.mjs\?v=[^']+';/);
+    assert.match(travelModelJs, /const recordsByTrip = groupVisitRecords\(ordered\);/);
+    assert.match(travelModelJs, /entry\.tripRecordCount = group\.length;\s*entry\.tripGroupLabel = String\(index \+ 1\);/);
     assert.match(appJs, /function renderTripGroupHint\(record,[\s\S]*if \(!label\)[\s\S]*const variant = Math\.max\(0,[\s\S]*class="trip-stamp trip-variant-\$\{variant\}"[\s\S]*>行程 \$\{escapeHtml\(label\)\}<\/a>/);
     assert.match(appJs, /class="entry-book-location"[\s\S]*renderTripGroupHint\(record\)/);
     assert.match(appJs, /class="entry-tags"[\s\S]*renderTripGroupHint\(record\)/);

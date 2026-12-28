@@ -1,12 +1,12 @@
-import { buildFallbackTitle, escapeHtml, getMarkdownFileUrl } from './utils.js?v=2.2.12';
-import { isValidDateString } from './analytics.mjs?v=2.2.12';
-import { recordIdentity, validRecordIdentity } from './record-identity.mjs?v=2.2.12';
-import { example } from './example.mjs?v=2.2.12';
+import { buildFallbackTitle, escapeHtml, getMarkdownFileUrl } from './utils.js?v=2.2.13';
+import { isValidDateString } from './analytics.mjs?v=2.2.13';
+import { recordIdentity, validRecordIdentity } from './record-identity.mjs?v=2.2.13';
+import { example } from './example.mjs?v=2.2.13';
 import {
     configureCountryCatalog,
     getLocationSearchValues,
     normalizeTravelLocation
-} from './location.mjs?v=2.2.12';
+} from './location.mjs?v=2.2.13';
 
 const LOAD_TIMEOUT_MS = 20000;
 const MARKDOWN_CONCURRENCY = 8;
@@ -80,7 +80,7 @@ export async function loadTravelData(cacheKey = '', signal) {
     });
 }
 
-export async function loadTravelRecords(records, cacheKey = '', signal) {
+export async function loadTravelRecords(records, cacheKey = '', signal, { renderBody = true } = {}) {
     signal?.throwIfAborted();
     const results = new Array(records.length);
     const markdownRequests = new Map();
@@ -92,7 +92,7 @@ export async function loadTravelRecords(records, cacheKey = '', signal) {
             }
             const markdown = await markdownRequests.get(record.desc_md);
             signal?.throwIfAborted();
-            const parsedMarkdown = parseMarkdown(markdown, record);
+            const parsedMarkdown = parseMarkdown(markdown, record, renderBody);
 
             return {
                 ...record,
@@ -152,12 +152,22 @@ async function fetchMarkdown(markdownPath, cacheKey, signal) {
     }
 }
 
-export function parseMarkdown(markdown, record = {}) {
+function markdownBody(normalized) {
+    return normalized.replace(/^#\s+.*(?:\n|$)/, '').trim();
+}
+
+// 目录和归档只读取检索文字。阅读时再生成正文，编辑预览和单篇重试仍直接返回 HTML。
+export function recordBodyHtml(record) {
+    if (record.descBodyHtml != null) return record.descBodyHtml;
+    return markdownToHtml(markdownBody((record.descMarkdown || '').replace(/\r\n/g, '\n').trim()));
+}
+
+export function parseMarkdown(markdown, record = {}, renderBody = true) {
     const normalized = (markdown || '').replace(/\r\n/g, '\n').trim();
     const titleMatch = normalized.match(/^#\s+(.+)$/m);
     const title = titleMatch ? titleMatch[1].trim() : buildFallbackTitle(record);
-    const bodyMarkdown = normalized.replace(/^#\s+.*(?:\n|$)/, '').trim();
-    const bodyHtml = markdownToHtml(bodyMarkdown);
+    const bodyMarkdown = markdownBody(normalized);
+    const bodyHtml = renderBody ? markdownToHtml(bodyMarkdown) : undefined;
     const searchText = [...getLocationSearchValues(record), title, plainTextFromMarkdown(bodyMarkdown)]
         .filter(Boolean)
         .join(' ')

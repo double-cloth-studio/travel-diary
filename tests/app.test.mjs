@@ -17,6 +17,23 @@ export { getRecordMedia, buildMediaGallery, renderPhotoSleeveItem, parseRoute, d
     deleteTravelRecord, renderEmptyArchiveState, matchesMediaFilter, formatMediaReferenceError, trapPanelFocus, handleDocumentClick,
     restoreFocus, handleDocumentKeydown, updateLedgerRoute, serializeRoute, getRememberedLedgerView, rememberLedgerView, getTripRoutePlaces,
     fitPhotoToStage, updatePhotoViewerTransform, stopPhotoRotation, getInitialPhotoScale, getPhotoViewerBounds, constrainPhotoViewerTransform, getPhotoViewerBackgroundColor, updatePhotoViewerBackground, toggleViewerFullscreen, syncViewerFullscreenButton };
+export function stubStorageImport(importer) {
+    const saved = { activeRoute, openMediaManager, pendingStorageAction, media: storageImports.media };
+    storageImports.media = importer;
+    openMediaManager = null;
+    return {
+        open() {
+            activeRoute = { name: 'preface', params: { panel: 'media' } };
+            return useStorageTool('media', () => openMediaManager());
+        },
+        leave() { activeRoute = { name: 'ledger', params: {} }; },
+        restore() {
+            ({ activeRoute, openMediaManager, pendingStorageAction } = saved);
+            storageImports.media = saved.media;
+            storageLoads.clear();
+        }
+    };
+}
 export function stubSearchNavigation(route) {
     const originals = { navigateTo, activeRoute };
     const calls = [];
@@ -38,6 +55,7 @@ export function stubReadingOrder(records, pages) {
     travelModel = deriveTravelModel(records);
     return {
         records: travelModel.records,
+        areas: travelModel.countries.flatMap(country => country.areas),
         ledger: getLedgerRecords,
         read(record, hash) {
             activeRoute = { name: 'entry', params: { id: record.id } };
@@ -2857,7 +2875,9 @@ test('相邻篇目复用阅读顺序，同日跟随目录排序，筛选变更�
     assert.equal(reading.read(b, hash).next, a);
     assert.equal(reading.read(a, hash), first);
     assert.deepEqual(reading.read(a, filtered), { index: -1, total: 2, previous: null, next: null });
+    assert.doesNotMatch(reading.areas[0].searchText, /a 湖边/);
     await reading.retry(node);
+    assert.match(reading.areas[0].searchText, /a 湖边 湖边 湖边/, '重试成功后归档检索可命中新正文和同组其他记录');
     assert.equal(status.textContent, '正文已重新加载。');
     assert.deepEqual(reading.read(a, filtered), { index: 0, total: 3, previous: null, next: b });
     assert.deepEqual(reading.ledger({ sort: 'title' }), [a, b, c]);
@@ -3996,4 +4016,52 @@ test('纸带分配失败、播放失败、主时钟和子动画被取消，都�
         assert.ok(animations.every(a => a.cancelled), reason);
         assert.ok(![...nodes].some(n => ['book-turn-projection', 'book-turn-leaf', 'mobile-page-transition'].includes(n.className)));
     }
+});
+
+test('档案一次排序建立行程和时间线，倒序阅读保留同日顺序并兼容未来日期', () => {
+    const records = ['2026-01-04', '2026-01-02', '2026-01-02', '2026-01-03'].map((date, i) =>
+        Object.freeze(normalizeTravelLocation({ date, country_code: 'CN', locality: '苏州',
+            desc_md: 'data/' + i + '.md', trip_id: ['a', 'b', 'a', 'c'][i] })));
+    const model = app.deriveTravelModel(records, '2026-01-01');
+    assert.deepEqual(model.recordsDesc.map(item => item.id), ['0', '3', '1', '2']);
+    assert.deepEqual(model.records.map(item => item.tripGroupLabel), ['2', '1', '2', '3']);
+    assert.deepEqual(model.records.map(item => item.tripRecordCount), [2, 1, 2, 1]);
+    assert.equal(model.recordsByTrip.get('trip:a')[0], model.records[2]);
+    assert.equal(model.tripNavigation('trip:a').previous.label, '行程 1');
+    assert.equal(model.tripNavigation('trip:a').next.key, 'trip:c');
+    assert.equal(model.tripNavigation('missing'), null);
+    assert.equal(model.dateRangeLabel, '2026.01.02 - 2026.01.04');
+    assert.equal(app.deriveTravelModel(records, '2026-01-05').dateRangeLabel, '2026.01.02 - 2026.01.05');
+});
+
+test('管理工具共享下载，只响应仍停留在当前页的最后一次请求，失败后可重试', async t => {
+    const attempts = [];
+    const calls = [];
+    const tool = app.stubStorageImport(suffix => {
+        const attempt = { ...Promise.withResolvers(), suffix };
+        attempts.push(attempt);
+        return attempt.promise;
+    });
+    const previous = globalThis.document;
+    globalThis.document = {};
+    t.after(() => { tool.restore(); globalThis.document = previous; });
+    const pending = [tool.open(), tool.open()];
+    assert.equal(attempts.length, 1);
+    tool.leave();
+    attempts[0].reject(new Error('网络中断'));
+    await Promise.all(pending);
+    const second = tool.open();
+    assert.equal(attempts[1].suffix, '&retry=1');
+    tool.leave();
+    attempts[1].resolve({ createMediaManager() {
+        calls.push('初始化');
+        return () => calls.push('打开');
+    } });
+    await second;
+    assert.deepEqual(calls, []);
+    await Promise.all([tool.open(), tool.open()]);
+    assert.deepEqual(calls, ['初始化', '打开']);
+    await tool.open();
+    assert.deepEqual(calls, ['初始化', '打开', '打开']);
+    assert.equal(attempts.length, 2);
 });

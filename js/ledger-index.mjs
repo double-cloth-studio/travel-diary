@@ -1,5 +1,5 @@
-import { formatLocationText, getCountryLocationLabels, isDomesticLocation } from './location.mjs?v=2.2.12';
-import { getVisitKey } from './visits.mjs?v=2.2.12';
+import { formatLocationText, getCountryLocationLabels, isDomesticLocation } from './location.mjs?v=2.2.13';
+import { getVisitKey } from './visits.mjs?v=2.2.13';
 
 const compareChinese = new Intl.Collator('zh-CN').compare;
 
@@ -86,7 +86,17 @@ export function buildLedgerIndex(records) {
         }
         return labels.get(record);
     }
-    return { countries, yearStats, monthStats, topAdminAreas, repeatLocations, filterOptions, locationText };
+    // 只在失败正文重试成功时重算所属区域，同组其他日记仍参与连续文本搜索。
+    function refreshAreaSearch(record) {
+        const countryKey = countryGroupKey(record);
+        const areaKey = areaGroupKey(record);
+        const country = countries.find(item => item.countryKey === countryKey);
+        const area = country?.areas.find(item => item.key === areaKey);
+        if (!area) return;
+        area.searchText = records.filter(item => countryGroupKey(item) === countryKey && areaGroupKey(item) === areaKey)
+            .map(item => item.searchText || '').join(' ').toLowerCase();
+    }
+    return { countries, yearStats, monthStats, topAdminAreas, repeatLocations, filterOptions, locationText, refreshAreaSearch };
 }
 
 function maxDate(current, next) {
@@ -209,12 +219,20 @@ function buildLedgerFilterOptions(records, monthStats) {
     };
 }
 
+function countryGroupKey(record) {
+    return record.countryKey || record.country || '未知国家/地区';
+}
+
+function areaGroupKey(record) {
+    return record.adminAreaKey || 'country:' + countryGroupKey(record);
+}
+
 function buildLocationIndex(records) {
     const countryMap = new Map();
 
     records.forEach((record) => {
-        const countryKey = record.countryKey || record.country || '未知国家/地区';
-        const areaGroupKey = record.adminAreaKey || `country:${countryKey}`;
+        const countryKey = countryGroupKey(record);
+        const areaKey = areaGroupKey(record);
         const country = countryMap.get(countryKey) || {
             countryKey,
             country: countryKey,
@@ -226,8 +244,8 @@ function buildLocationIndex(records) {
             latestDate: ''
         };
         country.country = record.country;
-        const area = country.areas.get(areaGroupKey) || {
-            key: areaGroupKey,
+        const area = country.areas.get(areaKey) || {
+            key: areaKey,
             countryKey,
             country: countryKey,
             adminArea: record.adminArea,
@@ -250,7 +268,7 @@ function buildLocationIndex(records) {
         area.latestDate = maxDate(area.latestDate, record.date);
         area.searchParts.push(record.searchText || '');
 
-        country.areas.set(areaGroupKey, area);
+        country.areas.set(areaKey, area);
         countryMap.set(countryKey, country);
     });
 
