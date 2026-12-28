@@ -6,7 +6,7 @@ import { createMobilePageCurlFrames, createPageCurlFrames } from '../js/page-cur
 import * as bookSnapshot from '../js/book-snapshot.mjs';
 import { bindRibbon } from '../js/book-ribbon.mjs';
 import { createPaper, solvePaper } from '../js/paper-model.mjs';
-import { BOOK, coverCamera, coverHinge, projectBookPoint, sampleCover } from '../js/book-model.mjs';
+import { BOOK, bookSection, coverCamera, coverHinge, projectBookPoint, sampleCover } from '../js/book-model.mjs';
 
 globalThis.document = { addEventListener() {} };
 const app = await loadBrowserModule(new URL('../js/app.js', import.meta.url), `
@@ -2482,6 +2482,50 @@ test('档案按独立跨页装订，旧链接、同日记录、筛选和共享�
     assert.equal(app.deriveTravelModel(records.slice(2)).book.material.sheets, 207);
     assert.equal(app.testReadingDirection(records, null, '#cover'), 'forward');
     assert.equal(app.testReadingDirection(records, '#photos?id=old-1', '#photos?country=CN&area=浙江省'), 'back');
+});
+
+test('666 页封顶后保留逻辑页和三枚布签，均分纸折且共享页位仍能正反翻', () => {
+    const records = Array.from({ length: 1600 }, (_, i) => normalizeTravelLocation({
+        date: '2026-02-03', trip_id: 'lake', country_code: 'CN', admin_area: '浙江省', locality: '杭州',
+        record_id: 'note-' + i, desc_md: 'data/old-' + i + '.md', photos: i ? [] : ['one.jpg'], videos: []
+    }));
+    let limit;
+    for (const count of [319, 320, 321, 1600]) {
+        const { book, records: [first] } = app.deriveTravelModel(records.slice(0, count));
+        const routes = [
+            ...['cover', 'preface', 'ledger', 'archive'].map(name => ({ name })),
+            ...[{ country: first.countryKey }, { area: first.adminAreaKey }, { locality: first.locationKey }]
+                .map(params => ({ name: 'place', params })),
+            { name: 'trip', params: { id: first.visitKey } },
+            ...Array.from({ length: count }, (_, i) => ({ name: 'entry', params: { id: 'old-' + i } })),
+            ...[{ country: first.countryKey }, { area: first.adminAreaKey }, { locality: first.locationKey },
+                { trip: first.visitKey }, { id: 'note-0' }, { all: '1' }].map(params => ({ name: 'photos', params }))
+        ];
+        assert.equal(book.pages, (count + 13) * 2);
+        assert.equal(book.material.sheets, Math.min(334, count + 14));
+        const positions = routes.map(book.position);
+        assert.deepEqual(routes.map(book.logicalPosition), routes.map((_, i) => i));
+        assert.deepEqual(positions.slice(0, 5), [0, 1, 2, 3, 4]);
+        assert.equal(positions.at(-1), book.material.sheets - 1);
+        const sizes = Array(book.material.sheets).fill(0);
+        positions.forEach((position, i) => {
+            if (book.pages <= 666) assert.equal(position, i);
+            if (i) assert.ok(position >= positions[i - 1]);
+            sizes[position]++;
+        });
+        assert.ok(sizes.every(n => n > 0));
+        assert.ok(Math.max(...sizes.slice(4)) - Math.min(...sizes.slice(4)) <= 1);
+        const closed = bookSection(0, 0, 0, book.material).closed;
+        if (count === 319) assert.equal((closed * 1000).toFixed(2), '40.35');
+        if (count === 320) limit = book;
+        if (count >= 320) {
+            assert.equal((closed * 1000).toFixed(2), '40.45');
+            assert.deepEqual(book.fitted, limit.fitted);
+        }
+    }
+    const shared = records.slice(0, 321);
+    assert.equal(app.testReadingDirection(shared, '#photos?all=1', '#photos?id=old-0'), 'back');
+    assert.equal(app.testReadingDirection(shared, '#photos?id=old-0', '#photos?all=1'), 'forward');
 });
 
 test('同名路由按行程顺序、日记时间和地点层级翻动，历史回退与普通链接同向', () => {

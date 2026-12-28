@@ -65,7 +65,9 @@ export function bookPosition(name, index = 0, count = 0) {
     return Math.round(mix(first, last, count > 1 ? ratio(index / (count - 1)) : 0));
 }
 
-// 一个可独立翻到的跨页占一道纸折。第一张的正面和最后一张的背面粘在封板上。
+// 上限按可阅读的两面计，第一张的正面和最后一张的背面粘在封板上。
+const MAX_BOOK_PAGES = 666;
+
 // 目录分类、筛选、弹窗和滚动高度都不改变装订。索引刷新时排一次，翻页只查表。
 export function createBookIndex({ countries, filterOptions, recordsByTrip, recordsById, ordered }) {
     const chapters = { cover: 0, preface: 1, ledger: 2, archive: 3 };
@@ -97,8 +99,9 @@ export function createBookIndex({ countries, filterOptions, recordsByTrip, recor
         }
     }
     const gallery = ++page;
-    const material = { ...BOOK, sheets: page + 1, chapters };
-    function position({ name, params = {} } = {}) {
+    const spreads = Math.min(gallery, Math.floor(MAX_BOOK_PAGES / 2));
+    const material = { ...BOOK, sheets: spreads + 1, chapters };
+    function logicalPosition({ name, params = {} } = {}) {
         if (name === 'place') return places.get(placeKey(params)) ?? chapters.archive;
         if (name === 'trip') return trips.get(params.id) ?? chapters.ledger;
         if (name === 'entry') return entries.get(recordsById.get(params.id)?.id) ?? chapters.ledger;
@@ -110,7 +113,14 @@ export function createBookIndex({ countries, filterOptions, recordsByTrip, recor
         }
         return chapters[name] ?? 0;
     }
-    return { material, fitted: fittedBook(material), pages: page * 2, position };
+    function position(route) {
+        const index = logicalPosition(route);
+        // 三枚章节签各占一道纸缝，其后的跨页按顺序均分纸量，末页始终落在最后一折。
+        const fixed = chapters.archive;
+        if (gallery === spreads || index <= fixed) return index;
+        return fixed + Math.ceil((index - fixed) * (spreads - fixed) / (gallery - fixed));
+    }
+    return { material, fitted: fittedBook(material), pages: gallery * 2, logicalPosition, position };
 }
 
 // 普通开本按 0.10 mm 原厚显示。超厚档案只收敛投影与随板抬起的等效厚度，

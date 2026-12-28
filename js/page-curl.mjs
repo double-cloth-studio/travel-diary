@@ -1,5 +1,5 @@
-import { BOOK, bookSection, gripAngle } from './book-model.mjs?v=2.1.164';
-import { createPaper, equilibriumBend, solvePaper, samplePaper } from './paper-model.mjs?v=2.1.164';
+import { BOOK, bookSection, gripAngle } from './book-model.mjs?v=2.1.165';
+import { createPaper, equilibriumBend, solvePaper, samplePaper } from './paper-model.mjs?v=2.1.165';
 
 const validSurface = (width, height, count) => Number.isFinite(width + height) && Math.min(width, height) > 0
     && Number.isInteger(count) && count > 0 && count <= 48;
