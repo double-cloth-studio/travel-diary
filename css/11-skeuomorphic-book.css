@@ -575,13 +575,14 @@ div.binding-page::after {
 .binding-dial::after {
     content: "";
     inset: 4%;
-    border: 1px solid #391807b8;
+    border: 1px solid #e6bb7699;
     border-radius: 50%;
-    box-shadow: 0 1px #d6935a80;
+    box-shadow: 0 -1px #391807b8;
 }
 .binding-dial::after {
     inset: 19%;
     border-style: dashed;
+    border-color: #e6bb7666;
     box-shadow: none;
 }
 .binding-stamp::before,
@@ -594,13 +595,14 @@ div.binding-page::after {
     scale: 1.04;
     background: #260e06ad;
 }
+/* 只在向光的切面烫金，暗面与侧壁保留皮色。 */
 .binding-rose {
     background: var(--leather-grain),
-        repeating-conic-gradient(#35150880 0 22.5deg, #deb07a33 22.5deg 45deg),
-        linear-gradient(145deg, #915336, #64331c);
+        repeating-conic-gradient(#512411cf 0 22.5deg, transparent 22.5deg 45deg),
+        linear-gradient(145deg, #b78344 14%, #ffe2a1 36%, #e6bb76 52%, #ae713a 74%, #e6bb76);
 }
 .binding-stamp .binding-pivot {
-    background: var(--leather-grain), radial-gradient(circle at 34% 32%, #b57145, #542815 64%);
+    background: var(--brass-rivet);
     box-shadow: 0 0 0 1px #331408, 0 1px 2px 1px #30110893;
 }
 .binding-pivot > .binding-rim { background: #421e0f; }
