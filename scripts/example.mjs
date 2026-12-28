@@ -16,7 +16,7 @@ const publicFiles = [
     'assets/fonts/CormorantSC-Bold.ttf', 'assets/fonts/CormorantSC-OFL.txt',
     'assets/fonts/LXGWWenKaiMono-Regular.ttf', 'assets/fonts/LXGWWenKaiMono-Medium.ttf',
     'assets/fonts/SourceCodePro-Regular.ttf', 'assets/fonts/SourceCodePro-Bold.ttf',
-    'assets/images/icons/travel-diary.svg', 'assets/images/backgrounds/body-background-travel-diary.webp',
+    'assets/images/backgrounds/body-background-travel-diary.webp',
     'assets/images/pages/leather-mountain-cover.webp', 'assets/images/pages/left-page-ledger-travel-diary.webp',
     'assets/images/pages/left-page-profile-travel-diary.webp',
     'assets/textures/paper-grain.png', 'assets/textures/paper-worn-edge.svg'

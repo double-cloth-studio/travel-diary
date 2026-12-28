@@ -129,7 +129,17 @@ test('静态入口只含公共前端与示例，拒绝真实内容、缓存、�
     const html = await (await fetch(url)).text();
     assert.match(html, /data-edition="example"/);
     assert.match(html, /示例手账/);
-    assert.doesNotMatch(await readFile(new URL('../index.html', import.meta.url), 'utf8'), /data-edition/);
+    const personal = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+    assert.doesNotMatch(personal, /data-edition/);
+    const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+    const icon = 'assets/images/icons/travel-diary.svg?v=' + version;
+    for (const entry of [personal, html]) {
+        assert.ok(entry.includes('rel="icon" type="image/svg+xml" sizes="any" href="' + icon + '"'));
+    }
+    const favicon = await fetch(url + icon);
+    assert.equal(favicon.status, 200);
+    assert.match(favicon.headers.get('Content-Type'), /^image\/svg\+xml/);
+    assert.equal(await favicon.text(), await readFile(new URL('../assets/images/icons/travel-diary.svg', import.meta.url), 'utf8'));
     for (const path of ['data/travel_data.json', 'data/profile/owner-name.txt', 'api/travel-records', 'api/travel-data',
         '.cache/fonts/diary-kai-core.css', '.secrets/auth.json', 'js/server.js', 'travel-diary.config.local.json']) {
         assert.equal((await fetch(url + path)).status, 404, path);

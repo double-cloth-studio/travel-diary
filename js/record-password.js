@@ -1,5 +1,5 @@
-import { showFeedback } from './feedback-dialog.js?v=2.1.166';
-import { authenticateWriter, changeWriterPassword, initializeWriterPassword, probeWriterService } from './writer-capability.js?v=2.1.166';
+import { showFeedback } from './feedback-dialog.js?v=2.1.167';
+import { authenticateWriter, changeWriterPassword, initializeWriterPassword, probeWriterService } from './writer-capability.js?v=2.1.167';
 
 const PASSWORD_LENGTH = 6;
 let passwordGateSequence = 0;

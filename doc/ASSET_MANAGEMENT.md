@@ -27,12 +27,14 @@ assets/
 ├── fonts/                 # TTF 源文件及字体许可证
 ├── wasm/                  # 字体构建工具的本地 WASM、加载器、来源与许可证
 ├── images/backgrounds/    # 桌面背景
+├── images/icons/          # 浏览器标签页图标
 ├── images/pages/          # 封面、纸页及页面图像
 └── textures/              # 纸纹等共用材质
 ```
 
 | 资源 | 用途 |
 | --- | --- |
+| `travel-diary.svg` | 个人版与示例共用的标签页图标。皮面上的日轮和双峰呼应封面，纸边与红书签保持小尺寸辨识度。更新时运行 `npm run assets:version`，在浅色和深色背景上检查 16 和 32 像素显示。 |
 | `body-background-travel-diary.webp` | 全局桌面背景。 |
 | `leather-mountain-cover.webp` | 山景按原图比例铺满封板高度，方背前肩从同一张图的素皮区域取材。压金标题只留在正面，封扣、侧面横筋和缝线由 HTML 与 CSS 绘制。 |
 | `left-page-ledger-travel-diary.webp` | 目录、地点、日记及附件页的纸面背景，也是基础纸页的默认背景。 |
