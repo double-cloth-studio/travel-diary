@@ -121,7 +121,7 @@ export function stubViewerImageReveal(image) {
         restore() { ({ getViewerMedia, getPhotoViewerRoot, fitPhotoToStage, updatePhotoViewerBackground, showViewerMediaError, clearPhotoViewerLoading } = originals); }
     };
 }
-export function stubReadingRoutes() {
+export function stubReadingRoutes(records) {
     const originals = { renderLedger, renderCover, renderPreface, renderEntryRoute, renderEntryPhotosRoute,
         renderWithPageTurn, clearPageTurn, restoreFocus,
         restoreReadingScrollPosition, travelModel, activeRoute, renderedPageHash, lastReadingHash,
@@ -147,7 +147,7 @@ export function stubReadingRoutes() {
         else render();
     };
     refs.shell = { dataset: {} };
-    travelModel = { recordsById: new Map([['a', { id: 'a' }], ['b', { id: 'b' }]]) };
+    travelModel = records ? deriveTravelModel(records) : { recordsById: new Map([['a', { id: 'a' }], ['b', { id: 'b' }]]) };
     activeRoute = null;
     renderedPageHash = '';
     lastReadingHash = '#ledger?view=notes';
@@ -741,6 +741,34 @@ test('日记方向键调用可用的翻页按钮，并保留输入框和修饰�
     app.handleDocumentKeydown({ ...event, ctrlKey: true });
     app.handleDocumentKeydown({ ...event, target: { closest: selector => selector.includes('input') ? {} : null } });
     assert.deepEqual(calls, ['prevent', 'next']);
+});
+
+test('连续方向键从排队目标继续选页，遵守日记、行程和地点的顺序与历史策略', t => {
+    const previous = globalThis.document;
+    globalThis.document = { querySelector: () => null };
+    const scenario = app.stubReadingRoutes(['杭州', '湖州', '绍兴'].map((locality, i) => normalizeTravelLocation({
+        country_code: 'CN', admin_area: '浙江省', locality, record_id: 'note-' + i,
+        desc_md: 'data/' + i + '.md', date: '2026-03-0' + (i + 1), trip_id: 'trip-' + i, searchText: ''
+    })));
+    const restoreTurns = app.stubPageTurns({ querySelector() { assert.fail('不能使用旧页按钮'); } });
+    t.after(() => { restoreTurns(); scenario.restore(); globalThis.document = previous; });
+    scenario.queue();
+    for (const [hash, key, params, replace] of [
+        ['#entry?id=note-1', 'ArrowRight', { id: 'note-2' }, true],
+        ['#entry?id=note-1', 'ArrowLeft', { id: 'note-0' }, true],
+        ['#trip?id=trip%3Atrip-1', 'ArrowRight', { id: 'trip:trip-2' }, false],
+        ['#place?country=CN&area=浙江省&locality=杭州', 'ArrowRight', { country: 'CN', area: '浙江省', locality: '湖州' }, true],
+        ['#entry?id=note-2', 'ArrowRight', null]
+    ]) {
+        const route = app.parseRoute(hash);
+        const navigation = app.stubSearchNavigation(route);
+        let prevented = false;
+        try {
+            app.handleDocumentKeydown({ key, preventDefault() { prevented = true; }, target: { closest: () => null } });
+            assert.equal(prevented, Boolean(params));
+            assert.deepEqual(navigation.calls, params ? [{ next: { name: route.name, params }, options: { replace } }] : []);
+        } finally { navigation.restore(); }
+    }
 });
 
 test('拖选目录文字不触发整行跳转，保留原生复制行为', t => {

@@ -2158,6 +2158,31 @@ function getTripRecords(key) {
     return travelModel.recordsByTrip.get(key) || [];
 }
 
+function getTripNavigation(id) {
+    const groups = travelModel.recordsByTrip;
+    const keys = [...groups.keys()];
+    const index = keys.indexOf(id);
+    if (index < 0) return null;
+    const trip = key => key && { key, label: `行程 ${groups.get(key)[0].tripGroupLabel}` };
+    return { previous: trip(keys[index - 1]), next: trip(keys[index + 1]), typeLabel: '行程' };
+}
+
+// 排队和折返期间，页角按钮仍属于正在翻动的那一页。连按方向键要沿最后选中的记录继续走。
+function queuedDetailNeighbor({ name, params }, previous) {
+    const side = previous ? 'previous' : 'next';
+    if (name === 'entry') {
+        const record = travelModel.recordsById.get(params.id);
+        const target = record && getEntryNavigation(record)[side];
+        return target && { name, params: { id: target.id } };
+    }
+    if (name === 'trip') {
+        const target = getTripNavigation(params.id)?.[side];
+        return target && { name, params: { id: target.key } };
+    }
+    const place = getPlaceShortcutNavigation(params)?.[side];
+    return place && { name, params: { country: place.countryKey, area: place.adminArea || '', locality: place.locality || '' } };
+}
+
 function renderTripNeighbor(trip, direction) {
     const label = direction === 'prev' ? '上次行程' : '下次行程';
     if (!trip) return `<div class="entry-neighbor entry-neighbor-empty"><span>${label}</span><span>已到${direction === 'prev' ? '首次' : '末次'}行程</span></div>`;
@@ -2172,8 +2197,7 @@ function renderTrip(params = {}) {
         renderLedger({ view: 'trips' });
         return;
     }
-    const groups = travelModel.recordsByTrip;
-    const records = groups.get(params.id);
+    const records = travelModel.recordsByTrip.get(params.id);
     const returnHash = indexPosition?.hash.startsWith('#ledger') ? escapeHtml(indexPosition.hash)
         : serializeRoute({ name: 'ledger', params: { view: 'trips' } });
     if (!records) {
@@ -2187,9 +2211,7 @@ function renderTrip(params = {}) {
     const places = [...new Map(records.map(record => [record.locationKey, record])).values()];
     const tripId = first.tripId || first.trip_id || params.id;
     const media = records.flatMap(getRecordMedia);
-    const trips = [...groups].map(([key, entries]) => ({ key, label: `行程 ${entries[0].tripGroupLabel}` }));
-    const index = trips.findIndex(trip => trip.key === params.id);
-    const navigation = { previous: trips[index - 1], next: trips[index + 1], typeLabel: '行程' };
+    const navigation = getTripNavigation(params.id);
     setPages(`
         <div class="place-page" aria-labelledby="tripTitle">
             <div class="place-summary">
@@ -5021,6 +5043,14 @@ function handleDocumentKeydown(event) {
     }
 
     if (horizontalArrow && !isMobileContextPanelOpen && ['entry', 'trip', 'place'].includes(activeRoute?.name)) {
+        if (pendingPageTurn || pageFlight?.returnPosition) {
+            const target = queuedDetailNeighbor(activeRoute, previous);
+            if (target) {
+                event.preventDefault();
+                navigateTo(target, { replace: target.name !== 'trip' });
+            }
+            return;
+        }
         const direction = previous ? 'prev' : 'next';
         const selector = activeRoute.name === 'entry' ? `[data-action="entry-${direction}"]` : `.detail-page-turn-${direction}`;
         const button = refs.pageTurns?.querySelector(`${selector}:not(:disabled)`);
