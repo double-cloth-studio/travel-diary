@@ -1436,6 +1436,14 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     transform-origin: 0 0;
 }
 
+/* 只在临时纸带上固定正反两面的取样层。转过侧立位置时不要重新分配可滚动的图文瓦片。 */
+.book-turn-leaf .book-curl-face {
+    isolation: isolate;
+    will-change: transform;
+}
+.book-turn-leaf .book-curl-surface { will-change: transform; }
+:is(.book-turn-leaf, .binding-page, .binding-spread-base) .paper-page.book-page-copy { overflow-y: hidden; }
+
 /* 翻转法线而不移动采样坐标，纸背的文字由对应页面镜像采样。 */
 .book-curl-back { transform: rotateY(180deg) scaleX(-1); }
 

@@ -1,11 +1,12 @@
-import { BOOK, bookSection, createCoverBody, deskShadow } from './book-model.mjs?v=2.2.5';
+import { BOOK, bookSection, createCoverBody, deskShadow } from './book-model.mjs?v=2.2.6';
 import { arc, bindingFrame, coverCorner, createFastener, emboss, mountLettering, part, placeFastener, rim,
-    shoulderProfile, snap } from './book-cover.mjs?v=2.2.5';
-import { createRibbon, ribbonAnchor, ribbonState } from './ribbon-model.mjs?v=2.2.5';
-import { ribbonSections, setRibbonWeave } from './book-ribbon.mjs?v=2.2.5';
-import { chapterSeat } from './bookmark-model.mjs?v=2.2.5';
-import { mountTab, tabShape } from './bookmarks.mjs?v=2.2.5';
-import { cloneTurningPage, createPaperSampler, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.5';
+    shoulderProfile, snap } from './book-cover.mjs?v=2.2.6';
+import { createRibbon, ribbonAnchor, ribbonState } from './ribbon-model.mjs?v=2.2.6';
+import { ribbonSections, setRibbonWeave } from './book-ribbon.mjs?v=2.2.6';
+import { chapterSeat } from './bookmark-model.mjs?v=2.2.6';
+import { mountTab, tabShape } from './bookmarks.mjs?v=2.2.6';
+import { cloneTurningPage, createPaperSampler, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.6';
+import { createTurnPlayback } from './book-motion.mjs?v=2.2.6';
 
 const px = n => `${n}px`;
 const upright = [0, 0, 0, 1];
@@ -197,18 +198,30 @@ function mountSpread(book, pages, block, points, peak, { width, height }, pixels
     const atlas = document.createElement('canvas');
     // 堵头布与缝底的偏移已经按当前左右纸量算好。两种取样方式直接沿用阅读面的折线。
     const fold = book.querySelector('.book-fold').style.transform;
-    for (const surface of [atlas, block]) surface.style.setProperty('--fold-transform', fold);
+    block.style.setProperty('--fold-transform', fold);
+    function mountSource(host) {
+        const source = part(host, 'book-page-atlas');
+        source.setAttribute('drawable', '');
+        Object.assign(source.style, { width: px(width), height: px(height) });
+        pages[1].copy.style.left = '50%';
+        source.append(...pages.map(page => page.copy));
+        part(source, 'binding-gutter', 'span');
+        for (const page of pages) restore(page, page.copy);
+        return source;
+    }
     const ratio = pixels / width;
     let timer, disposed = false;
-    function dispose() {
-        if (disposed) return;
+    function detachSource() {
         disposed = true;
         clearTimeout(timer);
         atlas.onpaint = null;
         atlas.remove();
         atlas.replaceChildren();
-        atlas.width = 0;
         pages.length = 0;
+    }
+    function dispose() {
+        detachSource();
+        atlas.width = 0;
     }
     function build(image) {
         if (disposed) return;
@@ -239,7 +252,7 @@ function mountSpread(book, pages, block, points, peak, { width, height }, pixels
                 const context = strip.getContext('2d');
                 if (!context) return build(false);
                 // 不再二次缩放小数像素宽的字形，重叠处复用相邻条的同一列像素。
-                context.drawImage(atlas, -Math.round(u * ratio), 0);
+                context.drawImage(atlas, Math.round(u * ratio), 0, size, atlas.height, 0, 0, size, atlas.height);
             } else {
                 strip.style.setProperty('--shade-offset', px(-start));
                 const copy = samples[side](start, length);
@@ -254,8 +267,19 @@ function mountSpread(book, pages, block, points, peak, { width, height }, pixels
         }
         block.append(fragment);
         for (const [page, copy] of pending) restore(page, copy);
-        dispose();
-        ready(folds);
+        // 分条可能分批到达合成器。沿用整幅图集或已裁好的原副本垫在曲面下，
+        // 正视交接时即使一条暂未就绪，也只会露出同一位置的正文。
+        const backing = image ? atlas : part(block, 'binding-atlas');
+        if (image) {
+            detachSource();
+            atlas.className = 'binding-spread-base';
+            block.append(atlas);
+        } else {
+            backing.classList.add('binding-spread-base');
+            mountSource(backing);
+            dispose();
+        }
+        ready(folds, backing);
     }
     // 支持 HTML 绘制的设备只排版一次双页。其余浏览器沿用翻页模块的裁剪取样。
     if (!atlas.requestPaint || !globalThis.CanvasRenderingContext2D?.prototype.drawElementImage) {
@@ -266,15 +290,10 @@ function mountSpread(book, pages, block, points, peak, { width, height }, pixels
     atlas.height = Math.ceil(height * ratio);
     atlas.className = 'binding-atlas';
     atlas.setAttribute('content', 'drawable');
-    const source = part(atlas, 'book-page-atlas');
-    source.setAttribute('drawable', '');
-    Object.assign(source.style, { width: px(width), height: px(height) });
-    pages[1].copy.style.left = '50%';
-    source.append(...pages.map(page => page.copy));
-    part(source, 'binding-gutter', 'span');
     // 图集在真实页面后独立排版，不受尚未显现的立体书芯影响。
+    atlas.style.setProperty('--fold-transform', fold);
     book.append(atlas);
-    for (const page of pages) restore(page, page.copy);
+    const source = mountSource(atlas);
     atlas.onpaint = () => {
         if (disposed || !atlas.isConnected) return;
         const context = atlas.getContext('2d');
@@ -723,10 +742,10 @@ export function createBookView(refs, button, reduced) {
         let yaw = position === 0 ? 16 : position > fitted.sheets / 2 ? 12 : -12;
         let pitch = position === 0 ? 13 : 10, zoom = 1;
         let pointer, coast, frame, returning = false;
-        let folds = position === 0 ? [] : null, lifted = false;
-        const motion = [];
-        const volume = mountVolume(refs, fitted, position, strips => {
+        let folds = position === 0 ? [] : null, lifted = false, backing, playback;
+        const volume = mountVolume(refs, fitted, position, (strips, base) => {
             folds = strips;
+            backing = base;
             if (!frame) frame = requestAnimationFrame(paint);
         });
         const camera = viewFrame(volume);
@@ -751,11 +770,10 @@ export function createBookView(refs, button, reduced) {
         const options = { signal: controller.signal };
 
         function clearMotion() {
-            for (const animation of motion) {
-                animation.onfinish = animation.oncancel = null;
-                animation.cancel();
-            }
-            motion.length = 0;
+            if (!playback) return;
+            for (const animation of playback.animations) animation.onfinish = null;
+            playback.stop();
+            playback = null;
         }
 
         function moveBook() {
@@ -765,6 +783,8 @@ export function createBookView(refs, button, reduced) {
             }
             const timing = { duration: 620, fill: 'both', direction: returning ? 'reverse' : 'normal' };
             const ease = returning ? 'cubic-bezier(.64,0,.72,.95)' : 'cubic-bezier(.27,.04,.22,1)';
+            playback = createTurnPlayback(reset);
+            const motion = playback.animations;
             const play = (node, frames, easing = 'linear') => {
                 motion.push(node.animate(frames, { ...timing, easing }));
             };
@@ -787,6 +807,7 @@ export function createBookView(refs, button, reduced) {
                 // opacity 对时。放回时同样保留底层，直到原页完全不透明才一起卸载。
                 const reading = [{ opacity: 1 }, { opacity: 1, offset: .12 }, { opacity: 0, offset: level.offset }];
                 for (const node of [refs.stage, refs.spine]) play(node, reading);
+                if (backing) play(backing, [{ opacity: 1 }, { opacity: 1, offset: .36 }, { opacity: 0, offset: .48 }]);
                 for (const [strip, flat, clipPath] of folds) {
                     play(strip, [flat, { ...flat, offset: level.offset, easing: 'ease-in-out' },
                         { scale: '1 1', translate: '0px', clipPath, offset: .42 }]);
@@ -809,6 +830,11 @@ export function createBookView(refs, button, reduced) {
                 }
                 motion[0].onfinish = () => returning ? reset() : clearMotion();
                 motion[0].oncancel = reset;
+                // 展开时先停在交接前的完整画面，给纸带和底图一次共同提交的机会。
+                // 倒放也先准备原页。准备期间按 Esc 直接清理，迟到的绘制回调不会重启。
+                if (folds.length) playback.prepare(() => {
+                    for (const animation of motion) animation.play();
+                });
             } catch (error) {
                 reset();
                 throw error;
@@ -885,7 +911,8 @@ export function createBookView(refs, button, reduced) {
             returning = true;
             shell.classList.add('book-returning');
             // 刚拿起就放下时，所有表面从当前帧原路返回。
-            if (!motion.length) return moveBook();
+            if (!playback) return moveBook();
+            const motion = playback.animations;
             if (!motion[0].currentTime) return reset();
             for (const animation of motion) animation.reverse();
         }

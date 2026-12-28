@@ -291,10 +291,22 @@ body[data-route="cover"] .book-view-model { border: 0; }
 .binding-pin { position: absolute; right: 0; top: 0; }
 .notebook > .binding-volume > .binding-pin { left: 0; right: auto; }
 .binding-atlas { position: absolute; top: 0; left: 0; opacity: 0; }
+.binding-spread-base {
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    border-radius: var(--outer-arc) / var(--arch);
+    /* 与卷曲纸面下的接触影留出可排序的深度，防止右页阴影盖到垫图上。 */
+    transform: translateZ(calc(-1 * var(--depth) + .2px));
+    backface-visibility: hidden;
+    opacity: 0;
+}
 .binding-page {
     inset: 0 auto 0 0;
     height: 100%;
     backface-visibility: hidden;
+    will-change: transform;
 }
 /* 无画布取样时，单条平面上的图文和受光要一起合成，避免交叠的一列重复提亮。 */
 div.binding-page {
@@ -3084,19 +3096,24 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
 .turning-fore-edge {
     --cut-direction: to right;
     width: var(--turn-depth);
-    height: 100%;
+    top: var(--edge-inset, 0px);
+    height: calc(100% - 2 * var(--edge-inset, 0px));
     transform-origin: left center;
     transform: rotateY(90deg);
 }
+/* 先沿纸厚向下折，再沿每段的椭圆弦斜切。两端与缩短后的书口相接。 */
 .turning-bundle .book-curl-strip::before,
 .turning-bundle .book-curl-strip::after {
     --cut-direction: to bottom;
-    inset: 0 0 auto;
+    inset: var(--cut-start) 0 auto;
     height: var(--turn-depth);
-    transform-origin: center top;
-    transform: rotateX(-90deg);
+    transform-origin: left top;
+    transform: skewY(var(--cut-angle)) rotateX(-90deg);
 }
-.turning-bundle .book-curl-strip::after { top: 100%; }
+.turning-bundle .book-curl-strip::after {
+    top: calc(100% - var(--cut-start));
+    transform: skewY(calc(-1 * var(--cut-angle))) rotateX(-90deg);
+}
 
 /* 连续阅读时只在可见纸面两边保留窄书口，滚动长度不参与纸层合成。 */
 @media (max-width: 760px) {

@@ -1,11 +1,11 @@
 import { captureMobilePage, cloneTurningPage, createPaperSampler, isolateTransitionIds,
-    prepareTransitionClone, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.5';
+    prepareTransitionClone, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.6';
 import { createClipFrames, createMobilePageCurlFrames, createPageCurlFrames, createStackFrames, createTabFrames,
-    getCurlDimensions, mobileStripCuts, paperGrip, turnDepth, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.2.5';
-import { advancePaper, paperState, releasedPaper } from './paper-model.mjs?v=2.2.5';
-import { completesSwipe, fallsOpen, followHand } from './book-drag.mjs?v=2.2.5';
-import { createPaperMesh, meshLayout, supportsPaperMesh } from './book-mesh.mjs?v=2.2.5';
-import { mountTab, tabFace } from './bookmarks.mjs?v=2.2.5';
+    getCurlDimensions, mobileStripCuts, paperGrip, turnDepth, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.2.6';
+import { advancePaper, paperState, releasedPaper } from './paper-model.mjs?v=2.2.6';
+import { completesSwipe, fallsOpen, followHand } from './book-drag.mjs?v=2.2.6';
+import { createPaperMesh, meshLayout, supportsPaperMesh } from './book-mesh.mjs?v=2.2.6';
+import { mountTab, tabFace } from './bookmarks.mjs?v=2.2.6';
 
 // 手持时沿同一分界线只投影当前姿态。松手交给同一组纸带继续播放，正文不随指针重排。
 export function holdPaper(surface, paper, hand, playback, { chapters, ribbon, release, abort }) {
@@ -363,7 +363,8 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
     const { width, height } = bounds;
     const tabs = chapters?.attachments(backwards ? restingPage.getBoundingClientRect() : bounds) ?? [];
     const depth = turnDepth(paper, width);
-    const dimensions = getCurlDimensions(width, height, depth, gripY);
+    const corner = depth ? getComputedStyle(turningPage)[backwards ? 'borderTopLeftRadius' : 'borderTopRightRadius'] : undefined;
+    const dimensions = getCurlDimensions(width, height, depth, gripY, corner);
     const pageInert = [refs.leftPage.inert, refs.rightPage.inert];
     const frontClips = [], backClips = [];
     const front = cloneTurningPage(turningPage, frontClips);
@@ -432,13 +433,21 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
         leaf.style.setProperty('--curl-page-width', `${width}px`);
         if (depth) {
             leaf.style.setProperty('--turn-depth', `${depth}px`);
+            leaf.style.setProperty('--edge-inset', `${dimensions.edgeInset(width)}px`);
             leaf.classList.add('turning-bundle');
         }
         for (let index = 0; index < geometry.count; index++) {
             const strip = document.createElement('div');
             strip.className = 'book-curl-strip';
-            strip.style.width = `${stripWidth + overlap}px`;
+            const last = index === geometry.count - 1;
+            strip.style.width = `${stripWidth + (depth && last ? 0 : overlap)}px`;
             strip.style.height = `${stripHeight}px`;
+            if (depth) {
+                const start = dimensions.edgeInset(index * stripWidth);
+                const end = dimensions.edgeInset(last ? width : (index + 1) * stripWidth);
+                strip.style.setProperty('--cut-start', `${start}px`);
+                strip.style.setProperty('--cut-angle', `${Math.atan2(end - start, stripWidth)}rad`);
+            }
             const sides = [];
             faces.forEach((samplePage, side) => {
                 const face = document.createElement('div');
@@ -466,7 +475,7 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
                 if (scroll) surfaces.push({ copy, scroll });
                 sides.push({ surface, shade });
             });
-            if (depth && index === geometry.count - 1) strip.append(turningEdge(stripWidth));
+            if (depth && last) strip.append(turningEdge(stripWidth));
             leaf.append(strip);
             strips.push({ strip, sides });
         }

@@ -1,4 +1,4 @@
-import { createClipFrames, createTabFrames } from './page-curl.mjs?v=2.2.5';
+import { createClipFrames, createTabFrames } from './page-curl.mjs?v=2.2.6';
 
 // 一次只取正反两个可见面，回形针和跨页布签排在图集末尾，按安装点的切面投影。
 // 每顶点六个浮点数，依次为书页坐标 xyz、纹理坐标 uv 和局部亮度或材质标记。
@@ -89,6 +89,9 @@ export function meshTrack(frames, layout, anchors, reuse) {
     const tabs = layout.tabs.map(({ tab }) => createTabFrames(frames, layout.geometry, tab, true));
     const low = cuts ? 0 : -dimensions.padding;
     const high = cuts ? height : low + dimensions.stripHeight;
+    // 厚叠平行书脊旋转，纸面与三条切边共用同一组裁口。取样坐标与顶点一起内收，避免拉伸文字。
+    const insets = !cuts && layout.geometry.depth
+        ? Array.from({ length: count + 1 }, (_, i) => dimensions.edgeInset(dimensions.extent * i / count)) : null;
     return frames[0].map((frame, k) => {
         const block = reuse?.[k] ?? new Float32Array(layout.length);
         const { tilt = 0, originY = 0, radius, boundary, intensity } = frame;
@@ -106,7 +109,8 @@ export function meshTrack(frames, layout, anchors, reuse) {
                 : frame.block ? -.16 * frame.block.s + .09 * (i / count - .5) * intensity
                 : intensity * (.14 * Math.exp(-4 * (t - .26) ** 2) - .27 * Math.exp(-1.35 * (t - 1.72) ** 2));
             for (let side = 0; side < 2; side++) {
-                const v = side ? high : low;
+                const trim = insets?.[i] ?? 0;
+                const v = side ? high - trim : low + trim;
                 block[p++] = layout.hinge + mirror * (c * along - s * v);
                 block[p++] = originY + s * along + c * v;
                 block[p++] = point.z + (cuts ? 0 : 1);
@@ -267,7 +271,9 @@ function paperDevice() {
     const state = { gl, canvas, program: linkProgram(gl) };
     state.release = () => {
         clearTimeout(state.timer);
-        if (!state.abort && canvas.width !== 1) canvas.width = canvas.height = 1;
+        if (state.abort) return;
+        state.viewport = null;
+        if (canvas.width !== 1) canvas.width = canvas.height = 1;
     };
     window.addEventListener('pagehide', state.release);
     canvas.addEventListener('webglcontextlost', event => {
@@ -304,8 +310,6 @@ export function createPaperMesh(host, layout, source, anchors, onAbort) {
     const outputWidth = cuts ? width : (width + layout.padding) * 2;
     const top = cuts ? 0 : Math.round(host.getBoundingClientRect().top);
     const outputHeight = cuts ? height : window.innerHeight;
-    const ratio = Math.min(window.devicePixelRatio || 1, 2, 4096 / Math.max(outputWidth, outputHeight),
-        Math.sqrt(2400000 / (outputWidth * outputHeight)));
     const vertices = new Float32Array(layout.length);
     const texture = gl.createTexture(), buffer = gl.createBuffer();
     let track, timer, pending, fence, stopped = false;
@@ -333,11 +337,18 @@ export function createPaperMesh(host, layout, source, anchors, onAbort) {
         sampleMesh(track, phase, vertices);
         gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, layout.vertices);
         if (layout.geometry.depth) {
+            // 厚叠的前后两层各自有内外侧。只画朝外的三角形，避免侧立前后重复采样整面图文。
+            // 反翻的桌面纸带镜像了横坐标，手机回翻只倒放时间。
+            const mirrored = backwards && !cuts;
+            gl.enable(gl.CULL_FACE);
+            gl.cullFace(mirrored ? gl.FRONT : gl.BACK);
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, layout.vertices);
+            gl.cullFace(mirrored ? gl.BACK : gl.FRONT);
             gl.drawArrays(gl.TRIANGLE_STRIP, layout.vertices, layout.vertices);
+            gl.disable(gl.CULL_FACE);
             gl.drawArrays(gl.TRIANGLE_STRIP, 2 * layout.vertices, 2 * layout.vertices);
-        }
+        } else gl.drawArrays(gl.TRIANGLE_STRIP, 0, layout.vertices);
         if (layout.extras) gl.drawArrays(gl.TRIANGLES, layout.surfaces, layout.extras);
     }
 
@@ -345,9 +356,18 @@ export function createPaperMesh(host, layout, source, anchors, onAbort) {
         if (!texture || !buffer || gl.isContextLost()) return ready(false);
         clearTimeout(device.timer);
         device.abort = onAbort;
-        const w = Math.round(outputWidth * ratio), h = Math.round(outputHeight * ratio);
-        if (canvas.width !== w) canvas.width = w;
-        if (canvas.height !== h) canvas.height = h;
+        // 同一视口连续翻动时复用空缓冲，避免降档那一页同步重分配。闲置回收或视口改变后再按新档位取样。
+        const density = window.devicePixelRatio || 1;
+        const viewport = `${outputWidth}x${outputHeight}@${density}`;
+        if (device.viewport !== viewport) {
+            const pixels = outputWidth * outputHeight;
+            const budget = Math.min(2400000, Math.max(pixels, layout.geometry.count * 100000));
+            const ratio = Math.min(density, 2, 4096 / Math.max(outputWidth, outputHeight), Math.sqrt(budget / pixels));
+            const w = Math.round(outputWidth * ratio), h = Math.round(outputHeight * ratio);
+            if (canvas.width !== w) canvas.width = w;
+            if (canvas.height !== h) canvas.height = h;
+            device.viewport = viewport;
+        }
         Object.assign(canvas.style, { top: `${-top}px`, left: `${-layout.padding}px`, width: `${outputWidth}px`, height: `${outputHeight}px` });
         gl.viewport(0, 0, canvas.width, canvas.height);
         gl.uniform4f(program.view, outputWidth, outputHeight, perspective, top);

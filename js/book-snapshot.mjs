@@ -319,8 +319,10 @@ export function captureMobilePage(spread, bounds, top, clips) {
     return snapshot;
 }
 
-export function waitForVisibleAssets(pages, onReady, pendingFontStyles, loadPreview) {
+export function waitForVisibleAssets(pages, onReady, pendingFontStyles, loadPreview, previewWait) {
     const pending = [];
+    const previews = [];
+    let previewTimer;
     const backgrounds = new Set();
     const collectBackground = style => {
         for (const match of (style.backgroundImage || '').matchAll(/url\(["']?([^"')]+)["']?\)/g)) {
@@ -349,9 +351,16 @@ export function waitForVisibleAssets(pages, onReady, pendingFontStyles, loadPrev
     // 先完成几何读取，再触发懒加载。重叠容器里同一图片只准备一次。
     for (const image of visible) {
         const preview = loadPreview(image);
-        if (preview) pending.push(preview);
+        if (preview && previewWait != null && image.closest?.('.photo-sleeve')) previews.push(preview);
+        else if (preview) pending.push(preview);
         else if (image.decode) pending.push(image.decode());
     }
+    // 只给可替换的相纸预览留一小段等待时间。慢图沿用纸色占位，真实页面继续原来的加载与重试。
+    // 纸面、字体、头像和开合书仍等到就绪，未解码的原图不会直接复制到动画里。
+    if (previews.length) pending.push(Promise.race([
+        Promise.all(previews),
+        new Promise(resolve => { previewTimer = setTimeout(resolve, previewWait); })
+    ]));
     backgrounds.forEach(src => {
         const image = new Image();
         image.src = src;
@@ -370,10 +379,11 @@ export function waitForVisibleAssets(pages, onReady, pendingFontStyles, loadPrev
         if (finished) return;
         finished = true;
         clearTimeout(timer);
+        clearTimeout(previewTimer);
         onReady(ready);
     };
     // 资源失败或过慢时直接交还真实页面，避免在翻动途中补画资源或阻塞导航。
     timer = setTimeout(() => finish(false), PAGE_TURN_ASSET_WAIT_MS);
     Promise.all(pending).then(() => finish(true), () => finish(false));
-    return () => { finished = true; clearTimeout(timer); };
+    return () => { finished = true; clearTimeout(timer); clearTimeout(previewTimer); };
 }

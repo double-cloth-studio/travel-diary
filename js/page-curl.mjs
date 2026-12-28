@@ -1,5 +1,5 @@
-import { BOOK, bookSection, gripAngle } from './book-model.mjs?v=2.2.5';
-import { createPaper, equilibriumBend, solvePaper, samplePaper } from './paper-model.mjs?v=2.2.5';
+import { BOOK, bookSection, gripAngle } from './book-model.mjs?v=2.2.6';
+import { createPaper, equilibriumBend, solvePaper, samplePaper } from './paper-model.mjs?v=2.2.6';
 
 const validSurface = (width, height, count) => Number.isFinite(width + height) && Math.min(width, height) > 0
     && Number.isInteger(count) && count > 0 && count <= 48;
@@ -38,13 +38,23 @@ const SAMPLES = 48;
 export const MOBILE_PAGE_PERSPECTIVE = 1400;
 const smooth = value => value * value * (3 - 2 * value);
 
-export function getCurlDimensions(width, height, depth = 0, gripY = 1) {
+export function getCurlDimensions(width, height, depth = 0, gripY = 1, corner = '0px') {
     // 抓点越靠近中部，折线越平行于书脊。上半页从地脚量纵坐标，纸带和图文仍按从上到下取样。
     const tilt = depth ? 0 : Math.min(.24, Math.atan2(height, width)) * (2 * gripY - 1);
     const originY = tilt < 0 ? height : 0;
     const c = Math.cos(tilt);
     const s = Math.abs(Math.sin(tilt));
     const extra = depth ? 0 : s * width + 1;
+    // 从装订线量到书口。天头、地脚与纸面共用外角椭圆，不能让竖直书口穿过页角。
+    const [rx, ry = rx] = corner.split(' ');
+    const radius = (value, span) => parseFloat(value) * (value.endsWith('%') ? span / 100 : 1);
+    const reach = Math.min(width, radius(rx, width));
+    const rise = Math.min(height / 2, radius(ry, height));
+    function edgeInset(x) {
+        if (!depth || !reach || !rise || x <= width - reach) return 0;
+        const t = Math.min(1, 1 - (width - x) / reach);
+        return rise * (1 - Math.sqrt(1 - t * t));
+    }
     // 纸带坐标 u = x cosθ + (y - originY) sinθ。倾角绝对值逐渐减到 0。
     // 只给可能露出的横向范围分配绘制层，两端向外取整并为抗锯齿留边。
     function sampleBounds(start, end, flipped) {
@@ -57,7 +67,7 @@ export function getCurlDimensions(width, height, depth = 0, gripY = 1) {
     // 只分割纸页实际扫过的投影范围。瘦长窗口也能把有限的纸带留给可见曲面。
     // 光沿折线方向恒定，四行像素足够覆盖插值边缘，避免每一面都创建整页大小的光层。
     return { tilt, originY, padding: originY ? height + 1 : extra,
-        lightWidth: 96, lightHeight: 4, extent: c * width + s * height, sampleBounds,
+        lightWidth: 96, lightHeight: 4, extent: c * width + s * height, sampleBounds, edgeInset,
         stripHeight: height + extra + (depth ? 0 : 1) };
 }
 

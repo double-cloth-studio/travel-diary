@@ -325,6 +325,34 @@ test('厚纸叠的网格和分条共用两面与三条切边，顶点数及纹�
     }
 });
 
+test('厚叠两面的天头和地脚沿椭圆收口，正反翻到书口时没有突出的直边', () => {
+    const width = 591, height = 776, depth = 21;
+    const arc = 6.83582;
+    const dimensions = getCurlDimensions(width, height, depth, 1, `68% ${arc}px`);
+    near(dimensions.edgeInset(width * .3), 0);
+    near(dimensions.edgeInset(width * .66), arc * (1 - Math.sqrt(.75)));
+    near(dimensions.edgeInset(width), arc);
+    near(getCurlDimensions(width, height, 0, 1, '68% 7px').edgeInset(width), 0);
+    for (const backwards of [false, true]) for (const count of [12, 18, 24]) {
+        const layout = meshLayout({ width, height, count, dimensions, depth, backwards }, 0);
+        const frames = createPageCurlFrames(width, height, backwards, count, undefined, true, depth, dimensions);
+        const face = layout.vertices * 6;
+        for (const points of meshTrack(frames, layout, [])) {
+            for (const side of [0, 1]) {
+                const outer = side * face + count * 12;
+                near(points[outer + 1], arc, .0001);
+                near(points[outer + 7], height - arc, .0001);
+                // 相同裁口同时用于屏幕顶点、图文取样以及书口两端。
+                for (const k of [0, 1]) {
+                    const vertex = outer + 6 * k;
+                    assert.equal(points[vertex + 1], points[vertex + 4]);
+                    assert.equal(points[vertex + 1], points[2 * face + (count + k) * 12 + side * 6 + 1]);
+                }
+            }
+        }
+    }
+});
+
 test('手机倒放与手持回翻都用当前纸叠比例，左右书口一起复位', () => {
     const paper = createPaper({ material: { ...BOOK, sheets: 52 }, from: 48, to: 2, backwards: true });
     const track = solvePaper(paper, { mobile: true });
@@ -447,6 +475,7 @@ test('合书和双页的八个角沿同一束光投到桌面，侧立、翻背�
 
 test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断释放指针与临时截面', t => {
     const saved = { window: globalThis.window, document: globalThis.document,
+        getComputedStyle: globalThis.getComputedStyle, CanvasRenderingContext2D: globalThis.CanvasRenderingContext2D,
         requestAnimationFrame: globalThis.requestAnimationFrame, cancelAnimationFrame: globalThis.cancelAnimationFrame };
     t.after(() => {
         for (const [key, value] of Object.entries(saved)) {
@@ -472,6 +501,7 @@ test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断�
             querySelectorAll: () => [], querySelector: () => element(),
             animate(keys, options) {
                 const effect = { ...options, node: this, keys, currentTime: 0,
+                    pause() { this.paused = true; }, play() { this.paused = false; },
                     reverse() { this.reversed = true; }, cancel() { animations.delete(this); } };
                 animations.add(effect);
                 return effect;
@@ -896,4 +926,63 @@ test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断�
     view.toggle(book, 0);
     assert.equal(shell.inert, false);
     assert.equal(animations.size, 0);
+
+    // 展开后，整幅图文与分条应在原页下方先提交。两种路径都要能在这时立刻取消。
+    reduced = false;
+    globalThis.getComputedStyle = () => ({ borderTopLeftRadius: '8px', borderBottomLeftRadius: '8px' });
+    document.createDocumentFragment = document.createElementNS = element;
+    shell.querySelectorAll = () => [];
+    const sheet = Object.assign(element(), { parentElement: element(), getBoundingClientRect: () => ({
+        left: 15, top: 20, right: 485, bottom: 660, width: 470, height: 640
+    }) });
+    const openView = createBookView({ shell, stage, spine, spread: sheet, leftPage: element(),
+        rightPage: element(), closedBookCover: element() }, button, () => reduced);
+    for (const drawable of [true, false]) {
+        let atlas;
+        document.createElement = tag => {
+            const node = element();
+            if (tag === 'canvas') {
+                node.replaceChildren = () => {};
+                node.getContext = () => ({ drawImage() {}, drawElementImage() {} });
+                node.requestPaint = () => { atlas = node; };
+            }
+            return node;
+        };
+        globalThis.CanvasRenderingContext2D = drawable ? class { drawElementImage() {} } : undefined;
+        function lift() {
+            openView.toggle(book, 2);
+            if (drawable) {
+                assert.equal(frames.size, 0);
+                atlas.isConnected = true;
+                atlas.onpaint();
+            }
+            tick(0);
+            const base = drawable ? atlas : byName('binding-atlas');
+            assert.equal(animation(base).keys[0].opacity, 1);
+            assert.ok(animation(base).keys[1].offset > animation(stage).keys.at(-1).offset);
+            assert.equal(animation(base).keys.at(-1).opacity, 0);
+            assert.ok([...animations].every(effect => effect.paused));
+        }
+        lift();
+        const late = [...frames.values()][0];
+        send(document, 'keydown', { key: 'Escape' });
+        late(16);
+        assert.equal(animations.size, 0);
+        assert.equal(shell.inert, false);
+        assert.equal(frames.size, 0);
+        lift();
+        tick(16);
+        assert.ok(animation(stage).paused);
+        tick(32);
+        assert.ok([...animations].every(effect => !effect.paused));
+        animation(shell).onfinish();
+        openView.toggle(book, 2);
+        assert.equal(animation(stage).direction, 'reverse');
+        tick(48);
+        tick(64);
+        animation(shell).onfinish();
+        assert.equal(shell.inert, false);
+        assert.equal(animations.size, 0);
+        if (drawable) assert.equal(atlas.width, 0);
+    }
 });

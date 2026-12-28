@@ -225,4 +225,49 @@ test('图集只上传一次，等待、丢失与超时均释放资源，迟到�
     assert.equal(canvas.width, width);
     t.mock.timers.tick(5000);
     assert.deepEqual([canvas.width, canvas.height], [1, 1]);
+
+    // 连翻期间复用原缓冲，回收后才按新档位减少采样。两面各画一次，切边不能沿用背面剔除。
+    browser.devicePixelRatio = 2;
+    const draws = [];
+    let cull;
+    Object.assign(gl, {
+        FRONT: 1, BACK: 2, CULL_FACE: 3,
+        cullFace(side) { cull = side; },
+        disable(cap) { if (cap === this.CULL_FACE) cull = null; },
+        drawArrays() { draws.push(cull); }
+    });
+    function turnBundle(count) {
+        const { width, height } = geometry;
+        const backwards = count === 18;
+        const depth = 25;
+        const dimensions = getCurlDimensions(width, height, depth);
+        const bundle = meshLayout({ ...geometry, dimensions, depth, count, backwards }, 0);
+        const source = { style: {}, setAttribute() {}, remove() { canvas.source = null; } };
+        const mesh = createPaperMesh(host, bundle, source, [], () => assert.fail('正常翻页不应中止'));
+        mesh.prepare(ok => assert.ok(ok));
+        canvas.onpaint();
+        advance();
+        assert.ok(canvas.width >= 2 * width);
+        mesh.project(createPageCurlFrames(width, height, backwards, count, undefined, true, depth, dimensions), 0);
+        assert.deepEqual(draws.splice(0), backwards ? [gl.FRONT, gl.BACK, null] : [gl.BACK, gl.FRONT, null]);
+        mesh.clear();
+        clean();
+        return canvas.width * canvas.height;
+    }
+    let area = Infinity;
+    for (const count of [24, 18, 12]) {
+        if (count < 24) {
+            assert.equal(turnBundle(count), area);
+            t.mock.timers.tick(5000);
+            assert.deepEqual([canvas.width, canvas.height], [1, 1]);
+        }
+        const nextArea = turnBundle(count);
+        assert.ok(nextArea < area);
+        area = nextArea;
+    }
+    browser.devicePixelRatio = 1;
+    assert.ok(turnBundle(12) < area);
+    browser.innerHeight = 768;
+    turnBundle(12);
+    assert.equal(canvas.height, 768);
 });

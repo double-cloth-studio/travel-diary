@@ -1733,6 +1733,38 @@ test('翻页等待纸面、可见图片和字体解码，忽略屏外图片并�
     assert.equal(calls.length, 3, '超时后的迟到回调不重复播放');
 });
 
+test('慢缩略图不拖住内页翻动，字体仍须就绪，取消与迟到的图片不会重复交接', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const previous = { document: globalThis.document, window: globalThis.window, getComputedStyle: globalThis.getComputedStyle };
+    t.after(() => Object.assign(globalThis, previous));
+    let finishImage, finishFont;
+    const image = new Promise(resolve => { finishImage = resolve; });
+    const fonts = new Promise(resolve => { finishFont = resolve; });
+    globalThis.document = { fonts: { ready: fonts } };
+    globalThis.window = { innerHeight: 800 };
+    globalThis.getComputedStyle = () => ({});
+    const photo = { getBoundingClientRect: () => ({ top: 20, bottom: 80, width: 80, height: 60 }),
+        closest: selector => selector === '.photo-sleeve' };
+    const page = { getBoundingClientRect: () => ({ top: 0, bottom: 700 }), querySelectorAll: () => [photo] };
+    const calls = [];
+    const wait = (name, limit) => bookSnapshot.waitForVisibleAssets([page], ok => calls.push([name, ok]), null, () => image, limit);
+    const flush = () => new Promise(resolve => setImmediate(resolve));
+    wait('内页', 96);
+    wait('开合');
+    const cancel = wait('取消', 48);
+    cancel();
+    t.mock.timers.tick(96);
+    await flush();
+    assert.deepEqual(calls, []);
+    finishFont();
+    await flush();
+    assert.deepEqual(calls, [['内页', true]]);
+    finishImage();
+    await flush();
+    t.mock.timers.tick(2000);
+    assert.deepEqual(calls, [['内页', true], ['开合', true]]);
+});
+
 test('手机独立衬底参与翻页资源等待，副本保留已冻结的纸面材质', async t => {
     const previous = { document: globalThis.document, window: globalThis.window, getComputedStyle: globalThis.getComputedStyle, Image: globalThis.Image };
     t.after(() => Object.assign(globalThis, previous));
@@ -2079,6 +2111,20 @@ test('桌面连续翻页加速落稳后衔接最新目标，取消会清理副�
     assert.equal(rendered, '首帧期间的最终目标');
     app.clearPageTurn();
     pendingFrames.splice(0).forEach(callback => callback());
+    app.renderWithPageTurn(() => { rendered = '首帧仍在合成'; });
+    const delayed = pendingFrames.shift();
+    const beforeDeadline = animations.length;
+    app.renderWithPageTurn(() => assert.fail('不应显示中间页'));
+    t.mock.timers.tick(100);
+    app.renderWithPageTurn(() => { rendered = '合成期间最后一次导航'; });
+    t.mock.timers.tick(59);
+    assert.equal(rendered, '首帧仍在合成');
+    t.mock.timers.tick(1);
+    assert.equal(rendered, '合成期间最后一次导航');
+    assert.equal(leftPage.inert || rightPage.inert, false);
+    delayed();
+    assert.equal(animations.length, beforeDeadline);
+    assert.equal(pendingFrames.length, 0);
     app.renderWithPageTurn(() => { rendered = '跨越多张纸'; }, { position: 80 });
     const bundle = [...copies].find(node => node.className === 'book-turn-leaf');
     const bundleStrips = bundle.children.filter(item => item.className === 'book-curl-strip');
