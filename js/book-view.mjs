@@ -430,17 +430,23 @@ function mountRibbon(volume, material, position, box, scale, base) {
     }
 }
 
-// 铜圈的侧壁落到后封，刻度盘低于圈口。罗盘随封板缩放，窄双页仍按短边取径。
+// 风玫瑰由牛皮本身压起。表面和侧壁共用轮廓，斜视时只露出薄薄的皮边。
 function mountCompass(back, width, scale) {
-    const size = Math.min(width * .31, BOOK.height * scale * .24);
-    const height = .0016 * scale;
+    const size = Math.min(width * .36, BOOK.height * scale * .27);
+    const rise = .00075 * scale;
     const stamp = part(back, 'binding-stamp');
     stamp.style.width = px(size);
-    stamp.style.setProperty('--bezel', px(height));
-    rim(stamp, arc(size / 2, 32), height);
+    stamp.style.setProperty('--relief', px(rise));
+    const points = Array.from({ length: 16 }, (_, i) => {
+        const angle = i * Math.PI / 8;
+        const radius = i % 2 ? .12 : i % 4 ? .32 : .5;
+        return [size * (.5 + radius * Math.sin(angle)), size * (.5 - radius * Math.cos(angle))];
+    });
+    stamp.style.setProperty('--rose', `polygon(${points.map(([x, y]) => `${px(x)} ${px(y)}`).join(',')})`);
+    rim(stamp, [...points, points[0]], rise);
     part(stamp, 'binding-dial');
     part(stamp, 'binding-rose');
-    snap(stamp, 'binding-rivet', size / 2, size / 2, size * .086, .0007 * scale);
+    snap(stamp, 'binding-pivot', size / 2, size / 2, size * .067, .00035 * scale);
 }
 
 function mountVolume(refs, material, position, ready) {
