@@ -78,7 +78,7 @@ export function getTestPageMediaLoad(image) {
 export function getTestPreviewMedia(html) {
     return pendingPhotoSleeves.get(/data-preview-photos="([0-9]+)"/.exec(html)?.[1])?.media;
 }
-export { pageEdgeTurn };
+export { pageEdgeTurn, renderDetailPageTurns };
 export function stubPageTurns(pageTurns, pages = {}) {
     const previous = { pageTurns: refs.pageTurns, leftPage: refs.leftPage, rightPage: refs.rightPage, spread: refs.spread };
     Object.assign(refs, pages, { pageTurns });
@@ -4064,4 +4064,46 @@ test('管理工具共享下载，只响应仍停留在当前页的最后一次�
     await tool.open();
     assert.deepEqual(calls, ['初始化', '打开', '打开']);
     assert.equal(attempts.length, 2);
+});
+
+test('手机详情页仅在未缩放、无选区的可用纸边接管单指横拖', t => {
+    const saved = globalThis.window;
+    const turns = { hidden: false, querySelector: selector => selector };
+    const target = { closest: () => null };
+    const restore = app.stubPageTurns(turns, { spread: { contains: node => node === target } });
+    globalThis.window = { innerWidth: 390, visualViewport: { scale: 1 } };
+    t.after(() => { restore(); globalThis.window = saved; });
+    const hit = (clientX, pointerType = 'touch', node = target) =>
+        app.pageEdgeTurn({ pointerType, target: node, clientX, clientY: 400 });
+    for (const x of [0, 15, 47, 195, 343, 375, 390]) assert.equal(hit(x), undefined);
+    assert.equal(hit(16), '.detail-page-turn-prev:enabled');
+    assert.equal(hit(344), '.detail-page-turn-next:enabled');
+    assert.equal(hit(24, 'mouse'), undefined);
+    assert.equal(hit(24, 'touch', {}), undefined);
+    turns.hidden = true;
+    assert.equal(hit(24), undefined);
+    turns.hidden = false;
+    window.visualViewport.scale = 1.5;
+    assert.equal(hit(24), undefined);
+    window.visualViewport.scale = 1;
+    window.getSelection = () => ({ isCollapsed: false });
+    assert.equal(hit(24), undefined);
+    window.getSelection = () => null;
+    for (const interactive of ['a,', 'button', 'textarea', 'pre,', 'video', '[contenteditable]']) {
+        target.closest = selector => selector.includes(interactive);
+        assert.equal(hit(24), undefined);
+    }
+});
+
+test('详情页快捷栏按来源显示页码，末页不可越界，单页仍能回到页首', () => {
+    for (const kind of ['place', 'trip', 'entry']) {
+        const html = app.renderDetailPageTurns({ index: 8, total: 9, typeLabel: '地点', previous: { id: '8', key: '8', countryKey: 'CN' } }, kind);
+        assert.match(html, /detail-page-turn-prev.*aria-keyshortcuts="ArrowLeft"/);
+        assert.match(html, /class="detail-page-top" type="button" aria-label="回到页首，当前 09 \/ 9"/);
+        assert.match(html, /detail-page-turn-next" type="button" disabled/);
+    }
+    const single = app.renderDetailPageTurns({ index: 0, total: 1 }, 'entry');
+    assert.match(single, /回到页首，当前 01 \/ 1/);
+    assert.equal(single.match(/ disabled/g).length, 2);
+    assert.equal(app.renderDetailPageTurns(null, 'entry'), '');
 });

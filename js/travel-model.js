@@ -1,8 +1,8 @@
-import { buildLedgerIndex, legacyRecordIds } from './ledger-index.mjs?v=2.2.13';
-import { buildRecordSetSnapshot, deriveOverviewAnalytics } from './analytics.mjs?v=2.2.13';
-import { createBookIndex } from './book-model.mjs?v=2.2.13';
-import { getVisitKey, groupVisitRecords } from './visits.mjs?v=2.2.13';
-import { buildFallbackTitle } from './utils.js?v=2.2.13';
+import { buildLedgerIndex, legacyRecordIds } from './ledger-index.mjs?v=2.2.14';
+import { buildRecordSetSnapshot, deriveOverviewAnalytics } from './analytics.mjs?v=2.2.14';
+import { createBookIndex } from './book-model.mjs?v=2.2.14';
+import { getVisitKey, groupVisitRecords } from './visits.mjs?v=2.2.14';
+import { buildFallbackTitle } from './utils.js?v=2.2.14';
 
 // 索引、行程和装订共享同一条记录。只排一次时间顺序，原数组保持录入顺序。
 export function deriveTravelModel(records, todayDate = getTodayDate()) {
@@ -59,7 +59,7 @@ export function deriveTravelModel(records, todayDate = getTodayDate()) {
         const index = tripPositions.get(key);
         if (index == null) return null;
         const trip = i => tripKeys[i] && { key: tripKeys[i], label: '行程 ' + (i + 1) };
-        return { previous: trip(index - 1), next: trip(index + 1), typeLabel: '行程' };
+        return { index, total: tripKeys.length, previous: trip(index - 1), next: trip(index + 1), typeLabel: '行程' };
     }
 
     return {

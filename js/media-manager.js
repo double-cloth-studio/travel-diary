@@ -1,9 +1,9 @@
-import { escapeHtml, getMediaFileUrl, formatFileSize } from './utils.js?v=2.2.13';
-import { bindManagementSearch, bindManagementList } from './management-dialog.js?v=2.2.13';
-import { createPasswordGate } from './record-password.js?v=2.2.13';
-import { detectWriterCapability } from './writer-capability.js?v=2.2.13';
-import { createMediaFileLink, showMediaFilePreviewError } from './media-file-link.js?v=2.2.13';
-import { enhanceCustomSelects } from './custom-select.js?v=2.2.13';
+import { escapeHtml, getMediaFileUrl, formatFileSize } from './utils.js?v=2.2.14';
+import { bindManagementSearch, bindManagementList } from './management-dialog.js?v=2.2.14';
+import { createPasswordGate } from './record-password.js?v=2.2.14';
+import { detectWriterCapability } from './writer-capability.js?v=2.2.14';
+import { createMediaFileLink, showMediaFilePreviewError } from './media-file-link.js?v=2.2.14';
+import { enhanceCustomSelects } from './custom-select.js?v=2.2.14';
 
 function mediaGroupKey(file) {
     if (!file.records.length) return 'unused';
