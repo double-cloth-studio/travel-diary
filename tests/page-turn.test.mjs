@@ -4,7 +4,7 @@ import { createPageTurn, pageTurnLead } from '../js/page-turn.mjs';
 import { createPaper } from '../js/paper-model.mjs';
 import { waitForVisibleAssets } from '../js/book-snapshot.mjs';
 
-function prepare(t, fallback = false, cold = false) {
+function prepare(t, fallback = false, cold = false, mobile = false) {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const previous = { document: globalThis.document, requestAnimationFrame: globalThis.requestAnimationFrame,
         cancelAnimationFrame: globalThis.cancelAnimationFrame };
@@ -35,7 +35,7 @@ function prepare(t, fallback = false, cold = false) {
         animations.push({ pause() {}, play() {}, cancel() {} });
     };
     const turn = createPageTurn({
-        surface, paper: createPaper(), mobile: false, backwards: false,
+        surface, paper: createPaper(), mobile, backwards: false,
         abort: () => turn.stop(false), finish: () => turn.stop(true),
         budget: { record() {} }
     });
@@ -83,6 +83,19 @@ test('桌面图集冷启动过慢时平页完成翻动，迟到回执不能再�
     d.paint();
     t.mock.timers.tick(420);
     assert.deepEqual(d.log, ['卷角', '投影', ['平页', 420], '清理']);
+});
+
+test('手机显卡迟迟未提交首幅时，先用可见纸面完成翻动并忽略过期回调', t => {
+    const d = prepare(t, true, false, true);
+    d.load();
+    t.mock.timers.tick(209);
+    assert.deepEqual(d.log, ['卷角']);
+    t.mock.timers.tick(1);
+    d.submit();
+    d.upload();
+    d.paint();
+    t.mock.timers.tick(420);
+    assert.deepEqual(d.log, ['卷角', ['平页', 420], '清理']);
 });
 
 test('显卡拒绝后不显示迟到的网格', t => {

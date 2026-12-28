@@ -176,13 +176,13 @@ test('图集只上传一次，等待、丢失与超时均释放资源，迟到�
         assert.equal(canvas.source, null);
         assert.equal(canvas.onpaint, null);
     };
-    function start() {
+    function start(submitted) {
         const node = { style: {}, setAttribute() {}, remove() { canvas.source = null; } };
         const mesh = createPaperMesh(host, layout, node, [], () => { signal.push('丢失'); mesh.clear(); });
         mesh.prepare(ok => {
             signal.push(ok);
             if (!ok) mesh.clear();
-        });
+        }, submitted);
         return mesh;
     }
     function advance() {
@@ -199,7 +199,10 @@ test('图集只上传一次，等待、丢失与超时均释放资源，迟到�
     old.clear();
     old.clear();
     clean();
-    const next = start();
+    const moved = reservePaperBuffer({ ...geometry, maxSheet: 615 });
+    assert.equal(canvas.width, 1330, '书签换侧时保留视口像素缓冲');
+    assert.equal(moved.outputWidth, 1230, '纸面仍按实际开本投影');
+    const next = start(() => assert.equal(fences, 0, '首幅绘制和上传共用其后的显卡回执'));
     stale();
     assert.equal(uploads, 0);
     canvas.onpaint();
@@ -221,6 +224,9 @@ test('图集只上传一次，等待、丢失与超时均释放资源，迟到�
     canvas.dispatchEvent(new Event('webglcontextrestored'));
     assert.ok(supportsPaperMesh());
     const width = canvas.width;
+    const cancelled = start(() => cancelled.clear());
+    canvas.onpaint();
+    clean();
     start();
     canvas.onpaint();
     const late = frames.get(uid);

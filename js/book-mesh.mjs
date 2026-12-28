@@ -1,4 +1,4 @@
-import { createClipFrames, createTabFrames } from './page-curl.mjs?v=2.2.17';
+import { createClipFrames, createTabFrames } from './page-curl.mjs?v=2.2.18';
 
 // 一次只取正反两个可见面，回形针和跨页布签排在图集末尾，按安装点的切面投影。
 // 每顶点六个浮点数，依次为书页坐标 xyz、纹理坐标 uv 和局部亮度或材质标记。
@@ -337,12 +337,11 @@ export function reservePaperBuffer(geometry) {
     const outputWidth = cuts ? width : 2 * (maxSheet + tabPadding(geometry, maxSheet));
     const outputHeight = cuts ? height : window.innerHeight;
     if (!Number.isFinite(outputWidth + outputHeight) || Math.min(outputWidth, outputHeight) <= 0) return;
-    const viewport = viewportKey(outputWidth, outputHeight);
+    // 初始画布按整个视口分配。书签换侧只改变投影范围，连续阅读期间避免反复缩放显卡缓冲。
+    if (device.initial !== viewportKey(window.innerWidth, window.innerHeight)) device.initial = null;
+    const viewport = device.initial || viewportKey(outputWidth, outputHeight);
     if (device.viewport !== viewport) {
-        if (device.initial !== viewportKey(window.innerWidth, window.innerHeight)) {
-            sizeBuffer(canvas, outputWidth, outputHeight, count);
-        }
-        device.initial = null;
+        if (!device.initial) sizeBuffer(canvas, outputWidth, outputHeight, count);
         device.viewport = viewport;
     }
     // 复用时重新计时，避免等图片时被上一页的定时器回收。提前取消或改走纸带仍会释放。
@@ -448,7 +447,9 @@ export function createPaperMesh(host, layout, source, anchors, onAbort) {
             }
             source.remove();
             if (!success) return ready(false);
-            // 不在上传后同步阻塞主线程。等驱动交付纹理再检查分配结果，等待期间旧页仍然可见。
+            // 先提交首幅投影，再让回执覆盖上传和首幅绘制，避免 getError 同步等待队列中的绘制。
+            submitted?.();
+            if (stopped) return;
             fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
             if (!fence) return ready(false);
             gl.flush();
@@ -465,8 +466,6 @@ export function createPaperMesh(host, layout, source, anchors, onAbort) {
                 ready(status !== gl.WAIT_FAILED && gl.getError() === gl.NO_ERROR);
             }
             pending = requestAnimationFrame(check);
-            // 同一上下文按序消费图集和顶点。提交后即可排首幅绘制，交接仍须等上传成功。
-            submitted?.();
         };
         canvas.requestPaint();
     }

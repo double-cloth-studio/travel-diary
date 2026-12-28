@@ -1,11 +1,11 @@
 import { captureMobilePage, cloneTurningPage, createPaperSampler, isolateTransitionIds,
-    prepareTransitionClone, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.17';
+    prepareTransitionClone, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.18';
 import { createClipFrames, createMobilePageCurlFrames, createPageCurlFrames, createStackFrames, createTabFrames,
-    getCurlDimensions, mobileStripCuts, paperGrip, turnDepth, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.2.17';
-import { advancePaper, paperState, releasedPaper } from './paper-model.mjs?v=2.2.17';
-import { completesSwipe, fallsOpen, followHand } from './book-drag.mjs?v=2.2.17';
-import { createPaperMesh, meshLayout, needsPaperBuffer, reservePaperBuffer, supportsPaperMesh } from './book-mesh.mjs?v=2.2.17';
-import { mountTab, tabFace } from './bookmarks.mjs?v=2.2.17';
+    getCurlDimensions, mobileStripCuts, paperGrip, turnDepth, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.2.18';
+import { advancePaper, paperState, releasedPaper } from './paper-model.mjs?v=2.2.18';
+import { completesSwipe, fallsOpen, followHand } from './book-drag.mjs?v=2.2.18';
+import { createPaperMesh, meshLayout, needsPaperBuffer, reservePaperBuffer, supportsPaperMesh } from './book-mesh.mjs?v=2.2.18';
+import { mountTab, tabFace } from './bookmarks.mjs?v=2.2.18';
 
 // 手持时沿同一分界线只投影当前姿态。松手交给同一组纸带继续播放，正文不随指针重排。
 export function holdPaper(surface, paper, hand, playback, { chapters, ribbon, release, abort }) {
@@ -276,7 +276,7 @@ export function mountMobileTurn(refs, renderFn, { paper, backwards, pixelRatio, 
     const geometry = { width: bounds.width, height: Math.max(0, window.innerHeight - top), count, cuts,
         depth: turnDepth(paper, bounds.width), backwards, perspective: MOBILE_PAGE_PERSPECTIVE };
     const edges = refs.spread.parentElement?.querySelectorAll?.('.book-page-stack');
-    let mesh, corner;
+    let mesh, corner, newControls;
 
     function prepare(ready, abort, submitted) {
         const page = backwards ? capture(true) : oldPage;
@@ -288,7 +288,7 @@ export function mountMobileTurn(refs, renderFn, { paper, backwards, pixelRatio, 
             if (geometry.count !== count) geometry.cuts = mobileStripCuts(bounds.width, geometry.count, pixelRatio);
             buildStrips(face, yearScroll);
         }
-        const newControls = captureControls();
+        newControls = captureControls();
         if (oldControls) controls.push(pageControls(oldControls, true));
         if (newControls) {
             viewport.append(newControls);
@@ -350,6 +350,18 @@ export function mountMobileTurn(refs, renderFn, { paper, backwards, pixelRatio, 
     return {
         prepare, project, geometry, needsPaperBuffer,
         lift() { corner = liftCorner(viewport, backwards); },
+        finishFlat(animations, duration) {
+            // 只翻动裁剪到视口的旧页，长文不创建与正文等高的合成层。
+            mesh?.clear();
+            corner?.remove();
+            newControls?.remove();
+            viewport.style.transformOrigin = backwards ? 'right center' : 'left center';
+            const perspective = 'perspective(' + MOBILE_PAGE_PERSPECTIVE + 'px) ';
+            animations.push(viewport.animate([
+                { transform: perspective + 'rotateY(0deg)' },
+                { transform: perspective + (backwards ? 'rotateY(90deg)' : 'rotateY(-90deg)') }
+            ], { duration, fill: 'both', easing: 'ease-in-out' }));
+        },
         get draw() { return mesh?.draw; },
         reveal() {
             corner?.remove();

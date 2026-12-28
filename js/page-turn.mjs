@@ -1,7 +1,7 @@
-import { createTurnPlayback } from './book-motion.mjs?v=2.2.17';
-import { completesSwipe } from './book-drag.mjs?v=2.2.17';
-import { holdPaper, readPaperProjection } from './book-pages.mjs?v=2.2.17';
-import { samplePaper, solvePaper } from './paper-model.mjs?v=2.2.17';
+import { createTurnPlayback } from './book-motion.mjs?v=2.2.18';
+import { completesSwipe } from './book-drag.mjs?v=2.2.18';
+import { holdPaper, readPaperProjection } from './book-pages.mjs?v=2.2.18';
+import { samplePaper, solvePaper } from './paper-model.mjs?v=2.2.18';
 
 const PAGE_TURN_MS = 920;
 const MOBILE_PAGE_TURN_MS = 760;
@@ -25,7 +25,7 @@ export function createPageTurn({ surface, paper, mobile, backwards, chapters, ri
     const started = document.timeline?.currentTime;
     const automatic = !preview;
     let track, duration, reversed;
-    let uploading = false, showFrame, meshDeadline;
+    let uploading = false, flat = false, showFrame, meshDeadline;
     let preparationMs = 0, preparationStart, preparationDeadline;
     let returning = false, playing = false, queued = false, stopped = false;
 
@@ -115,10 +115,12 @@ export function createPageTurn({ surface, paper, mobile, backwards, chapters, ri
         playback.run(() => play(initial, phase, displayed));
     }
 
-    // 首次驱动编译可能远慢于普通纹理上传。超过卷角时间后，用已挂载的两面纸完成翻动，
+    // 首次驱动编译可能远慢于普通纹理上传。超过卷角时间后，用已挂载的纸面完成翻动，
     // 不再等待显卡或临时复制多组纸带。手持、排队及常规曲面播放不走此路径。
     function finishFlat() {
         if (queued) return abort();
+        flat = true;
+        showFrame = null;
         playback.stop();
         playback = createTurnPlayback(abort);
         playback.run(() => {
@@ -129,6 +131,7 @@ export function createPageTurn({ surface, paper, mobile, backwards, chapters, ri
 
     // 绘制机会和显卡回执并行等待。两者都到齐后才移除平页，失败时由播放时钟统一解锁。
     function submitted() {
+        if (flat || stopped || uploading || playing) return;
         uploading = true;
         playback.run(() => play());
     }
