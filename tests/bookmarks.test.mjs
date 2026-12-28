@@ -76,6 +76,8 @@ test('带签纸叠正反跨过装订线时布面取自书口切面，手持和�
         const animations = [];
         motion.join(track, {}, animations);
         for (const { link, source } of motion.carried) {
+            assert.ok(link.flags.has(source.left ? 'chapter-depart-left' : 'chapter-depart-right'),
+                '纸面首帧就绪前，换边的原签应留在出发侧');
             assert.equal(link.style.transform, undefined);
             if (!source.left) assert.equal(link.style['--depart-inset'], source.page === from ? '0px' : '26px');
             assert.ok(!animations.some(a => a.owner === link), '导航不能单独飞过书脊');
@@ -260,8 +262,9 @@ function makeSpine() {
             dataset: { routeLink }, flags, stamp, contact, cloth, animate,
             lastElementChild: { textContent: routeLink }, offsetWidth: 126, offsetHeight: 50, offsetTop: 62 * i,
             setAttribute(key, value) { this[key] = value; },
+            getAttribute(key) { return this[key]; },
             style: { setProperty(key, value) { this[key] = value; } },
-            classList: { add: key => flags.add(key), remove: key => flags.delete(key),
+            classList: { add: key => flags.add(key), remove: key => flags.delete(key), contains: key => flags.has(key),
                 toggle: (key, value) => value ? flags.add(key) : flags.delete(key) },
             matches: () => false,
             querySelector: selector => ({ '.chapter-contact': contact, '.chapter-cloth': cloth, '.chapter-icon': stamp })[selector]
@@ -284,6 +287,31 @@ test('扉页、目录、归档按物理页位揭开。详情和相册按来源�
             assert.equal(link.flags.has('chapter-tab-turned'), i < count);
             assert.equal(link.flags.has('chapter-tab-unturned'), i >= count);
         });
+    }
+});
+
+test('跨章预绘时保留出发页的压印，交接或提前取消后按当前路由还原三枚原签', () => {
+    const material = { ...BOOK, chapters: { preface: 1, ledger: 2, archive: 3 } };
+    const routes = { 1: { name: 'preface' }, 4: { name: 'photos', params: { all: true } } };
+    for (const [from, to] of [[1, 4], [4, 1]]) for (const cancel of [true, false]) {
+        const spine = makeSpine();
+        function checkFace(position) {
+            const active = position === 1 ? 0 : 2;
+            spine.links.forEach((link, index) => {
+                assert.equal(link.flags.has('chapter-tab-active'), index === active);
+                assert.equal(link.flags.has('chapter-tab-unturned'), index + 1 > position);
+            });
+        }
+        updateChapterTabs(spine, routes[from], from, material);
+        const motion = prepareChapterTabs(spine, from, to, false, material);
+        updateChapterTabs(spine, routes[to], to, material);
+        checkFace(from);
+        assert.equal(spine.links[to === 1 ? 0 : 2]['aria-current'], 'page');
+        if (cancel) motion.clear();
+        else motion.reveal();
+        checkFace(to);
+        motion.clear();
+        assert.ok(spine.links.every(link => link.style.opacity === ''));
     }
 });
 

@@ -2629,6 +2629,9 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
     .chapter-tab-left:not(.chapter-depart-right) .chapter-icon,
     .chapter-depart-left .chapter-icon { visibility: hidden; }
     .brand-lockup { top: max(46%, 158px); padding: 12px 18px 12px 5px; }
+    /* 落页淡入动画在预绘时已暂停在透明首帧。原签保持可见，直到投影接手并移除出发侧类名。 */
+    .chapter-depart-left,
+    .chapter-depart-right { opacity: 1 !important; }
     /* 排版目标页时保持原签的命中与朝向。起翻后，布面由纸带或同一份网格绘制。 */
     .journal-shell .chapter-tabs .chapter-tab.chapter-depart-right {
         transform: none;

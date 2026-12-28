@@ -205,7 +205,7 @@ test('不同像素比和纸厚下，拿起的每道分界都落在图集整列�
 });
 
 test('拿放过程中纸折不动，各纸带与切边连续，书肩图文不再集中拉伸', () => {
-    for (const compact of [false, true]) for (const width of [546, 1144]) for (const left of [.3, 36, 71.7]) {
+    for (const compact of [false, true]) for (const width of [546, 620, 1144]) for (const left of [.3, 30, 36, 71.7]) {
         const hinges = boardHinges(width, 118);
         const curve = spreadProfile(width, left, 72 - left, compact, Math.ceil(width * 1.25), hinges);
         const seam = (curve.length - 1) / 2;
@@ -238,7 +238,7 @@ test('前后封板绕两道独立折槽对称收拢，书口末端和纸背贴�
         near(hinges[1].pivot - hinges[0].pivot, spine);
         near(hinges[0].pivot + hinges[1].pivot, width);
         near(hinges[0].angle, -hinges[1].angle);
-        near(hinges[0].angle * 180 / Math.PI, 5.5);
+        near(hinges[0].angle * 180 / Math.PI, 6.5);
         for (const left of [.25, 36, 71.75]) {
             const right = 72 - left;
             const curve = spreadProfile(width, left, right, false, width, hinges);

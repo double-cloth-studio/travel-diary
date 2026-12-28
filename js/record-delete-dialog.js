@@ -1,4 +1,4 @@
-import { example } from './example.mjs?v=2.2.10';
+import { example } from './example.mjs?v=2.2.11';
 
 export function createRecordDeleteDialog() {
     const dialog = document.createElement('dialog');

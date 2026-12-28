@@ -1,12 +1,12 @@
-import { BOOK, bookSection, createCoverBody, deskShadow, foldOffset } from './book-model.mjs?v=2.2.10';
+import { BOOK, bookSection, createCoverBody, deskShadow, foldOffset } from './book-model.mjs?v=2.2.11';
 import { arc, bindingFrame, coverCorner, createFastener, emboss, mountLettering, part, placeFastener, rim,
-    shoulderProfile, snap } from './book-cover.mjs?v=2.2.10';
-import { createRibbon, ribbonAnchor, ribbonState } from './ribbon-model.mjs?v=2.2.10';
-import { ribbonSections, setRibbonWeave } from './book-ribbon.mjs?v=2.2.10';
-import { chapterSeat } from './bookmark-model.mjs?v=2.2.10';
-import { mountTab, tabShape } from './bookmarks.mjs?v=2.2.10';
-import { cloneTurningPage, createPaperSampler, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.10';
-import { createTurnPlayback } from './book-motion.mjs?v=2.2.10';
+    shoulderProfile, snap } from './book-cover.mjs?v=2.2.11';
+import { createRibbon, ribbonAnchor, ribbonState } from './ribbon-model.mjs?v=2.2.11';
+import { ribbonSections, setRibbonWeave } from './book-ribbon.mjs?v=2.2.11';
+import { chapterSeat } from './bookmark-model.mjs?v=2.2.11';
+import { mountTab, tabShape } from './bookmarks.mjs?v=2.2.11';
+import { cloneTurningPage, createPaperSampler, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.11';
+import { createTurnPlayback } from './book-motion.mjs?v=2.2.11';
 
 const px = n => `${n}px`;
 const upright = [0, 0, 0, 1];
@@ -87,7 +87,7 @@ function slice(volume, name, top, left, right = left, depth = Math.max(left, rig
 
 // 握住摊开的书时，两块封板从各自的内缘向上收，整段脊布仍在原位。
 export function boardHinges(width, spine) {
-    const angle = 5.5 * Math.PI / 180;
+    const angle = 6.5 * Math.PI / 180;
     return [{ pivot: (width - spine) / 2, angle }, { pivot: (width + spine) / 2, angle: -angle }];
 }
 
@@ -98,7 +98,7 @@ function bendPoint(x, z, hinge) {
     const distance = (pivot - x) * Math.sign(angle);
     if (distance <= 0) return { x, z };
     // 纸面越高，随板转动时向书沟偏移越多。拉长厚侧的过渡，避免挤窄书肩图文。
-    const turn = angle * Math.min(1, distance / Math.max(80, 2 * z));
+    const turn = angle * Math.min(1, distance / Math.max(96, 2.5 * z));
     const c = Math.cos(turn), s = Math.sin(turn);
     return { x: pivot + (x - pivot) * c + z * s, z: z * c + (pivot - x) * s };
 }
@@ -115,7 +115,8 @@ export function spreadProfile(width, left, right, compact = false, pixels = 0, h
         const count = Math.round(stop * columns);
         const t = columns ? count / columns : stop;
         const u = fold + sign * span * t;
-        const rise = Math.min(half * .07, half * .032 + edge * .31);
+        // 按这一侧的实际纸幅限制拱高，避免封板收拢后靠近书口的斜面拉宽图文。
+        const rise = Math.min(span * .065, half * .032 + edge * .31);
         const stock = edge * (1 - (1 - t) ** Math.min(8, .75 * span / edge));
         const arch = rise * 6.75 * t * (1 - t) ** 2;
         const surface = bendPoint(u, stock + arch, hinge);

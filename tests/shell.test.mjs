@@ -943,6 +943,8 @@ test('桌面章节书签按已翻开和未翻开状态分处书页前后', () =>
     assert.match(journalCss, /\.mobile-page-transition\s*{[^}]*z-index:\s*70;/);
     assert.doesNotMatch(journalCss, /:has\(\.book-turn-leaf\)[^{]*\.journal-stage\s*{[^}]*z-index/);
     assert.match(bookPagesJs, /refs\.shell\.append\(projection\);/);
+    assert.match(journalCss, /\.chapter-depart-left,\s*\.chapter-depart-right\s*\{\s*opacity: 1 !important;/,
+        '原签在准备期必须覆盖暂停在透明首帧的落页动画');
     assert.match(bookPagesJs, /refs\.spread\.append\(projection\);/);
     assert.match(journalCss, /\.journal-shell:has\(\.book-turn-preparing\) > \.book-turn-projection\s*\{[^}]*z-index: -1;[^}]*overflow: clip;/);
     assert.match(journalCss, /\.book-turn-projection\s*\{[^}]*z-index: 100;[^}]*pointer-events: none;/);

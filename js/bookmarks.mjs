@@ -1,8 +1,8 @@
-import { BOOK, BOOK_STEP, interpolationError, keySamples } from './book-model.mjs?v=2.2.10';
-import { part, rim, snap } from './book-cover.mjs?v=2.2.10';
+import { BOOK, BOOK_STEP, interpolationError, keySamples } from './book-model.mjs?v=2.2.11';
+import { part, rim, snap } from './book-cover.mjs?v=2.2.11';
 import {
     CHAPTER, CLOSED_TAB, MOBILE_TAB, YEAR_TAB, bookmarkState, chapterAt, chapterSeat, driveChapter, followChapter, pressAt, solvePress
-} from './bookmark-model.mjs?v=2.2.10';
+} from './bookmark-model.mjs?v=2.2.11';
 
 const round = n => Math.round(n * 1e4) / 1e4;
 const rad = n => `${round(n)}rad`;
@@ -111,6 +111,12 @@ function fold(contact, cloth, reveal, inset) {
     cloth.translate = `${-edge}px`;
 }
 
+function setChapterFace(link, isActive, isTurned) {
+    link.classList.toggle('chapter-tab-active', isActive);
+    link.classList.toggle('chapter-tab-turned', isTurned);
+    link.classList.toggle('chapter-tab-unturned', !isTurned);
+}
+
 export function updateChapterTabs(spine, route, position, material = BOOK) {
     const active = route.name === 'photos' && route.params.all ? 'archive'
         : ['entry', 'photos', 'trip'].includes(route.name) ? 'ledger'
@@ -120,10 +126,11 @@ export function updateChapterTabs(spine, route, position, material = BOOK) {
         const seat = chapterSeat(name, position, 1, material);
         const isActive = name === active;
         const isTurned = seat.page <= position;
-        link.classList.toggle('chapter-tab-active', isActive);
+        // 语义导航立即跟随路由。换边的原签仍在预绘画面上，交接前保留原来的金色压印和缝线。
+        if (!link.classList.contains('chapter-depart-left') && !link.classList.contains('chapter-depart-right')) {
+            setChapterFace(link, isActive, isTurned);
+        }
         link.classList.toggle('chapter-tab-left', seat.left);
-        link.classList.toggle('chapter-tab-turned', isTurned);
-        link.classList.toggle('chapter-tab-unturned', !isTurned);
         link.setAttribute('aria-current', isActive ? 'page' : 'false');
         link.style.setProperty('--tab-seat', seatTransform(seat.z, material));
     });
@@ -287,7 +294,10 @@ export function prepareChapterTabs(spine, from, to, cover = false, material = BO
     }
 
     function releaseSource({ link, source }) {
-        link.classList.remove(source.left ? 'chapter-depart-left' : 'chapter-depart-right');
+        const departure = source.left ? 'chapter-depart-left' : 'chapter-depart-right';
+        if (!link.classList.contains(departure)) return;
+        link.classList.remove(departure);
+        setChapterFace(link, link.getAttribute('aria-current') === 'page', source.page <= to);
         link.style.setProperty('--depart-inset', '');
         link.style.translate = '';
     }
