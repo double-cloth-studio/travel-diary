@@ -1,5 +1,6 @@
 // 只在准备翻动时测量真实页面。裁掉不可见部分后再复制纸带，完成后由过渡层一起释放。
 const PAGE_TURN_ASSET_WAIT_MS = 2000;
+const INNER_PAGE_WAIT_MS = 240;
 
 // 横向位置不能被 cloneNode 复制。等整组纸带挂载后再写入，避免逐条纸带触发布局。
 export function restoreYearBookmarks(scope, yearBookmarksScrollLeft) {
@@ -358,7 +359,10 @@ export function waitForVisibleAssets(pages, onReady, pendingFontStyles, loadPrev
     }
     // 只给可替换的相纸预览留一小段等待时间。慢图沿用纸色占位，真实页面继续原来的加载与重试。
     // 纸面、字体、头像和开合书仍等到就绪，未解码的原图不会直接复制到动画里。
-    if (previews.length) pending.push(Promise.race([
+    if (previews.length && !previewWait) {
+        // 真实相册处理加载失败和重试。此处只观察任务结束，不让预览影响翻动。
+        void Promise.allSettled(previews);
+    } else if (previews.length) pending.push(Promise.race([
         Promise.all(previews),
         new Promise(resolve => { previewTimer = setTimeout(resolve, previewWait); })
     ]));
@@ -384,7 +388,7 @@ export function waitForVisibleAssets(pages, onReady, pendingFontStyles, loadPrev
         onReady(ready);
     };
     // 资源失败或过慢时直接交还真实页面，避免在翻动途中补画资源或阻塞导航。
-    timer = setTimeout(() => finish(false), PAGE_TURN_ASSET_WAIT_MS);
+    timer = setTimeout(() => finish(false), previewWait == null ? PAGE_TURN_ASSET_WAIT_MS : INNER_PAGE_WAIT_MS);
     Promise.all(pending).then(() => finish(true), () => finish(false));
     return () => { finished = true; clearTimeout(timer); clearTimeout(previewTimer); };
 }

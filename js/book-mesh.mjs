@@ -1,4 +1,4 @@
-import { createClipFrames, createTabFrames } from './page-curl.mjs?v=2.2.11';
+import { createClipFrames, createTabFrames } from './page-curl.mjs?v=2.2.12';
 
 // 一次只取正反两个可见面，回形针和跨页布签排在图集末尾，按安装点的切面投影。
 // 每顶点六个浮点数，依次为书页坐标 xyz、纹理坐标 uv 和局部亮度或材质标记。
@@ -390,7 +390,7 @@ export function createPaperMesh(host, layout, source, anchors, onAbort) {
         if (layout.extras) gl.drawArrays(gl.TRIANGLES, layout.surfaces, layout.extras);
     }
 
-    function prepare(ready) {
+    function prepare(ready, submitted) {
         if (!texture || !buffer || gl.isContextLost()) return ready(false);
         const output = reservePaperBuffer(layout.geometry);
         if (!output) return ready(false);
@@ -444,6 +444,8 @@ export function createPaperMesh(host, layout, source, anchors, onAbort) {
                 ready(status !== gl.WAIT_FAILED && gl.getError() === gl.NO_ERROR);
             }
             pending = requestAnimationFrame(check);
+            // 同一上下文按序消费图集和顶点。提交后即可排首幅绘制，交接仍须等上传成功。
+            submitted?.();
         };
         canvas.requestPaint();
     }

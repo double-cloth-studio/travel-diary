@@ -1,42 +1,43 @@
-import { example } from './example.mjs?v=2.2.11';
-import { buildMediaGallery, getRecordMedia } from './media-gallery.js?v=2.2.11';
-import { createRecycleManager } from './recycle-manager.js?v=2.2.11';
-import { loadTravelData, loadTravelRecords } from './data.js?v=2.2.11';
-import { createPasswordChangeDialog, createPasswordGate } from './record-password.js?v=2.2.11';
-import { createDataTransfer } from './data-transfer.js?v=2.2.11';
-import { createMediaManager } from './media-manager.js?v=2.2.11';
-import { detectWriterCapability } from './writer-capability.js?v=2.2.11';
-import { createRecordDeleteDialog } from './record-delete-dialog.js?v=2.2.11';
-import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=2.2.11';
-import { prepareProfilePicture, uploadProfilePicture } from './profile-picture.js?v=2.2.11';
-import { DEFAULT_OWNER_NAME, loadOwnerName, saveOwnerName } from './profile-owner.js?v=2.2.11';
-import { createOwnerNameDialog } from './profile-owner-dialog.js?v=2.2.11';
-import { createOperationProgress, downloadWithProgress, saveBlobDownload } from './operation-progress.js?v=2.2.11';
-import { buildLedgerIndex, compareLedgerRecords, legacyRecordIds, resolveLedgerLocations, resolvePlace } from './ledger-index.mjs?v=2.2.11';
-import { buildRecordSetSnapshot, deriveOverviewAnalytics } from './analytics.mjs?v=2.2.11';
-import { buildFallbackTitle, escapeHtml } from './utils.js?v=2.2.11';
-import { createMediaPreview, getMediaPreviewUrl, loadMediaPreview, releaseMediaPreview, saveMediaPreview, clearMediaPreviewCache, observeMediaVisibility, isMediaPreviewVisible, prefetchMediaPreview, useLocalPreviews } from './media-preview.mjs?v=2.2.11';
-import { loadOriginalImage, releaseOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=2.2.11';
-import { BOOK, bookPosition, createBookIndex, sampleCover } from './book-model.mjs?v=2.2.11';
-import { createCoverMotion, createCoverScene, createCoverView, holdCover, installBookDimensions, liftClasp, mountCoverPages, setBookSection } from './book-cover.mjs?v=2.2.11';
-import { createBookmarkPress, prepareChapterTabs, updateChapterTabs } from './bookmarks.mjs?v=2.2.11';
-import { createBookDrag, completesSwipe } from './book-drag.mjs?v=2.2.11';
+import { example } from './example.mjs?v=2.2.12';
+import { buildMediaGallery, getRecordMedia } from './media-gallery.js?v=2.2.12';
+import { createRecycleManager } from './recycle-manager.js?v=2.2.12';
+import { loadTravelData, loadTravelRecords } from './data.js?v=2.2.12';
+import { createPasswordChangeDialog, createPasswordGate } from './record-password.js?v=2.2.12';
+import { createDataTransfer } from './data-transfer.js?v=2.2.12';
+import { createMediaManager } from './media-manager.js?v=2.2.12';
+import { detectWriterCapability } from './writer-capability.js?v=2.2.12';
+import { createRecordDeleteDialog } from './record-delete-dialog.js?v=2.2.12';
+import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=2.2.12';
+import { prepareProfilePicture, uploadProfilePicture } from './profile-picture.js?v=2.2.12';
+import { DEFAULT_OWNER_NAME, loadOwnerName, saveOwnerName } from './profile-owner.js?v=2.2.12';
+import { createOwnerNameDialog } from './profile-owner-dialog.js?v=2.2.12';
+import { createOperationProgress, downloadWithProgress, saveBlobDownload } from './operation-progress.js?v=2.2.12';
+import { buildLedgerIndex, compareLedgerRecords, legacyRecordIds, resolveLedgerLocations, resolvePlace } from './ledger-index.mjs?v=2.2.12';
+import { buildRecordSetSnapshot, deriveOverviewAnalytics } from './analytics.mjs?v=2.2.12';
+import { buildFallbackTitle, escapeHtml } from './utils.js?v=2.2.12';
+import { createMediaPreview, getMediaPreviewUrl, loadMediaPreview, releaseMediaPreview, saveMediaPreview, clearMediaPreviewCache, observeMediaVisibility, isMediaPreviewVisible, prefetchMediaPreview, useLocalPreviews } from './media-preview.mjs?v=2.2.12';
+import { loadOriginalImage, releaseOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=2.2.12';
+import { BOOK, bookPosition, createBookIndex, sampleCover } from './book-model.mjs?v=2.2.12';
+import { createCoverMotion, createCoverScene, createCoverView, holdCover, installBookDimensions, liftClasp, mountCoverPages, setBookSection } from './book-cover.mjs?v=2.2.12';
+import { createBookmarkPress, prepareChapterTabs, updateChapterTabs } from './bookmarks.mjs?v=2.2.12';
+import { createBookDrag, completesSwipe } from './book-drag.mjs?v=2.2.12';
 import {
     createTransitionBook, findStackBoundary, prepareTransitionClone, restoreYearBookmarks, waitForVisibleAssets
-} from './book-snapshot.mjs?v=2.2.11';
-import { createPageBudget, createTurnPlayback } from './book-motion.mjs?v=2.2.11';
-import { bindRibbon } from './book-ribbon.mjs?v=2.2.11';
-import { supportsPaperMesh } from './book-mesh.mjs?v=2.2.11';
-import { holdPaper, mountDesktopTurn, mountMobileTurn, readPaperProjection } from './book-pages.mjs?v=2.2.11';
-import { createPaper, samplePaper, solvePaper } from './paper-model.mjs?v=2.2.11';
-import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=2.2.11';
-import { enhanceCustomSelects } from './custom-select.js?v=2.2.11';
-import { buildItineraryGroups, countDistinctVisits, getVisitKey } from './visits.mjs?v=2.2.11';
+} from './book-snapshot.mjs?v=2.2.12';
+import { createPageBudget, createTurnPlayback } from './book-motion.mjs?v=2.2.12';
+import { bindRibbon } from './book-ribbon.mjs?v=2.2.12';
+import { supportsPaperMesh } from './book-mesh.mjs?v=2.2.12';
+import { mountDesktopTurn, mountMobileTurn } from './book-pages.mjs?v=2.2.12';
+import { createPageTurn } from './page-turn.mjs?v=2.2.12';
+import { createPaper } from './paper-model.mjs?v=2.2.12';
+import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=2.2.12';
+import { enhanceCustomSelects } from './custom-select.js?v=2.2.12';
+import { buildItineraryGroups, countDistinctVisits, getVisitKey } from './visits.mjs?v=2.2.12';
 import {
     formatLocationText,
     getAdminAreaFilterLabel,
     isDomesticLocation
-} from './location.mjs?v=2.2.11';
+} from './location.mjs?v=2.2.12';
 import {
     constrainPhotoViewerTranslate,
     getInitialPhotoScale as calculateInitialPhotoScale,
@@ -45,7 +46,7 @@ import {
     getPhotoViewerBounds as calculatePhotoViewerBounds,
     getPhotoViewerRenderMetrics,
     getPhotoViewerZoomTranslate
-} from './photo-viewer-transform.mjs?v=2.2.11';
+} from './photo-viewer-transform.mjs?v=2.2.12';
 
 const DEFAULT_LEDGER_SORT = 'desc';
 const LEDGER_VIEW_STORAGE_KEY = 'travel-diary-ledger-view';
@@ -62,10 +63,6 @@ const LEDGER_FILTER_DEFAULTS = {
     q: '',
     sort: DEFAULT_LEDGER_SORT
 };
-const PAGE_TURN_MS = 920;
-const MOBILE_PAGE_TURN_MS = 760;
-const PAGE_TURN_INTERRUPT_MS = 160;
-const PAGE_TURN_PREVIEW_MS = 96;
 const BOOK_COVER_TURN_MS = 1180;
 const MOBILE_BOOK_COVER_OPEN_MS = 1040;
 const MOBILE_BOOK_COVER_CLOSE_MS = 920;
@@ -217,7 +214,7 @@ function loadJournalFonts(href) {
 }
 
 async function initApp() {
-    loadJournalFonts(new URL('../.cache/fonts/diary-kai-core.css?v=2.2.11', import.meta.url));
+    loadJournalFonts(new URL('../.cache/fonts/diary-kai-core.css?v=2.2.12', import.meta.url));
     cacheRefs();
     resizeBinding = installBookDimensions(document.documentElement, refs.spread?.parentElement, refs.spine,
         deriveTravelModel([]).book.fitted);
@@ -239,7 +236,7 @@ async function initApp() {
         trigger?.setAttribute('aria-busy', 'true');
         refs.status.textContent = '正在打开日记编辑器…';
         try {
-            const editor = await import('./record-editor.js?v=2.2.11');
+            const editor = await import('./record-editor.js?v=2.2.12');
             initializeEditors(editor);
         } catch (error) {
             throw new Error('日记编辑器加载失败，请检查网络后重试。', { cause: error });
@@ -470,7 +467,7 @@ function enableDesktopBookView() {
             button.setAttribute('aria-busy', 'true');
             try {
                 // 浏览器会记住加载失败的模块地址，手动重试时才换一个请求地址。
-                const source = './book-view.mjs?v=2.2.11';
+                const source = './book-view.mjs?v=2.2.12';
                 const { createBookView } = await import(retries ? `${source}&retry=${retries}` : source);
                 bookView = createBookView(refs, button, prefersReducedMotion);
                 if (retries) {
@@ -1055,6 +1052,7 @@ function renderRoute(route, options = {}) {
     if (pageFlight && options.animate !== false && !prefersReducedMotion()
         && (targetHash === pageFlight.sourceHash || targetHash === pageFlight.targetHash)) {
         pendingPageTurn = null;
+        pageTurnInterrupt?.(false);
         activeRoute = route;
         if (route.name === 'ledger') rememberLedgerView(route.params.view);
         if (pendingPageFocus) pendingPageFocus.route = route;
@@ -1065,6 +1063,7 @@ function renderRoute(route, options = {}) {
     // 落稳前又选回正在显示的页面时，撤回候选页即可，避免把同一张纸再翻一次。
     if (pendingPageTurn && options.animate !== false && targetHash === renderedPageHash) {
         pendingPageTurn = null;
+        pageTurnInterrupt?.(false);
         activeRoute = route;
         if (pendingPageFocus) pendingPageFocus.route = route;
         return;
@@ -4207,19 +4206,6 @@ function focusReadingPage() {
     (corner || link || refs.stage)?.focus({ preventScroll: true });
 }
 
-// 保留当前曲面和阴影，只加快剩余落页。连续请求合并为最新目标。
-function startPageTurn(playback, duration) {
-    const interrupt = () => playback.hurry(PAGE_TURN_INTERRUPT_MS);
-    pageTurnInterrupt = interrupt;
-    playback.play(duration, () => {
-        if (pageTurnInterrupt !== interrupt) return;
-        const pending = pendingPageTurn;
-        clearPageTurn({ renderPending: false, landed: true });
-        if (pending) renderWithPageTurn(pending.renderFn, { ...pending.options, consecutive: true });
-    });
-    if (pendingPageTurn) interrupt();
-}
-
 function measureBookCover(mobile, closing) {
     const cover = refs.closedBookCover;
     const book = refs.spread.parentElement.getBoundingClientRect();
@@ -4489,7 +4475,7 @@ function renderWithPageTurn(renderFn, options = {}) {
     const pixelRatio = window.devicePixelRatio || 1;
     const overlap = Math.max(1, (mobile ? 2 : 1) / pixelRatio);
     const sourceHash = renderedPageHash;
-    let preview = options.preview;
+    const preview = options.preview;
     const binding = travelModel?.book;
     const from = sourceHash ? physicalPosition(parseRoute(sourceHash)) : 0;
     const paper = createPaper({ grip: preview?.hand.grip, from, to: options.position ?? from, backwards,
@@ -4505,120 +4491,31 @@ function renderWithPageTurn(renderFn, options = {}) {
         stripCount: width => Math.min(budget.limit, getPageCurlStripCount(width)) });
     setBookSection(refs.spread.parentElement, paper.from, binding?.fitted);
 
-    let playback = createTurnPlayback(clearPageTurn);
-    let track, duration, reversed;
-    let preparationMs = 0, preparationStart, preparationDeadline;
-    let returning = false;
+    const turn = createPageTurn({
+        surface, paper, mobile, backwards, chapters, ribbon: mobile ? null : ribbonBinding,
+        preview, budget, abort: clearPageTurn, cancelDrag: () => bookDrag.cancel(),
+        finish() {
+            const pending = pendingPageTurn;
+            clearPageTurn({ renderPending: false, landed: true });
+            if (pending) renderWithPageTurn(pending.renderFn, { ...pending.options, consecutive: true });
+        }
+    });
     if (restoreSource) pageFlight = {
-        sourceHash, targetHash: options.targetHash, redirect,
-        get returnPosition() { return returning ? sourcePosition : null; },
-        get held() { return Boolean(preview); }
+        sourceHash, targetHash: options.targetHash, redirect: turn.redirect,
+        get returnPosition() { return turn.returning ? sourcePosition : null; },
+        get held() { return turn.held; }
     };
     pageTurnCleanup = landed => {
         pageFlight = null;
-        clearTimeout(preparationDeadline);
-        if (landed && !returning && preparationMs) budget.record(surface.geometry.count, preparationMs);
-        if (preview) {
-            decide(false);
-            bookDrag.cancel();
-        }
-        playback.stop();
-        chapters?.clear();
-        surface.clear();
-        if (returning) restoreSource();
-        if (!returning) setBookSection(refs.spread.parentElement, paper.to, binding?.fitted);
+        turn.stop(landed);
+        if (turn.returning) restoreSource?.();
+        else setBookSection(refs.spread.parentElement, paper.to, binding?.fitted);
         if (!mobile) ribbonBinding?.end(landed);
     };
-
-    function decide(accepted) {
-        preview.settle(accepted);
-        preview = null;
-        returning = !accepted;
-    }
-
-    // 等待资源期间也允许立即回落。已经举起纸面后再按角动量和材料约束接续。
-    if (preview) {
-        const { hand } = preview;
-        hand.wake = () => {
-            if (!hand.released) return;
-            decide(completesSwipe(hand));
-            if (returning) clearPageTurn();
-        };
-    }
-
-    function play(initial, phase, displayed) {
-        // 手机沿同一左侧装订边展开新页。首次返回反放原曲面，接手后按实际角度与速度正向积分。
-        reversed = mobile && backwards && !initial;
-        const returnToStart = Boolean(initial) && (mobile && backwards ? !returning : returning);
-        track = solvePaper(paper, { mobile, initial, returnToStart });
-        if (!track) return clearPageTurn();
-        const base = mobile ? MOBILE_PAGE_TURN_MS : PAGE_TURN_MS;
-        duration = initial ? track.duration * 1000 : Math.round(base * (1 + .23 * paper.resistance));
-        const timing = { duration, fill: 'both', easing: 'linear', direction: reversed ? 'reverse' : 'normal' };
-        const { animations } = playback;
-        const apply = (node, keys, direction) => {
-            const start = displayed?.get(node);
-            if (start) keys[0] = { ...keys[0], transform: start };
-            animations.push(node.animate(keys, direction ? { ...timing, direction } : timing));
-        };
-        if (!surface.project(track, apply, returning, phase)) return clearPageTurn();
-        if (!mobile) {
-            chapters?.join(track, timing, animations, phase);
-            ribbonBinding?.join({ track, from: paper.from, to: paper.to, backwards }, timing, animations, phase);
-        }
-        playback.prepare(() => {
-            if (!initial) preparationMs = performance.now() - preparationStart;
-            clearTimeout(preparationDeadline);
-            startPageTurn(playback, duration);
-            surface.reveal();
-            if (surface.draw) playback.follow(surface.draw, reversed);
-        }, Boolean(initial), surface.draw ? 'mesh' : 'paper');
-    }
-
-    function redirect(back) {
-        if (returning === back) return;
-        returning = back;
-        if (!track || pageTurnInterrupt === interruptPreparation) return clearPageTurn();
-        const main = playback.animations[0];
-        const phase = clamp((main.currentTime || 0) / duration, 0, 1);
-        const initial = samplePaper(track, reversed ? 1 - phase : phase);
-        // 播放时长和物理时钟的单位不同。排队时的快进只用于赶到下一个目标，不能凭空给纸张加能量。
-        const rate = (reversed ? -1 : 1) * track.duration * 1000 / duration;
-        initial.velocity *= rate;
-        initial.bendRate *= rate;
-        const displayed = readPaperProjection(playback.animations);
-        playback.stop();
-        playback = createTurnPlayback(clearPageTurn);
-        playback.run(() => play(initial, phase, displayed));
-    }
-
-    function start() {
-        if (!preview) return play();
-        holdPaper(surface, paper, preview.hand, playback, {
-            chapters, ribbon: mobile ? null : ribbonBinding, abort: clearPageTurn,
-            release(accepted, state) {
-                decide(accepted);
-                play(state, 0);
-            }
-        });
-    }
-
-    // 连续导航共用同一个等待上限。图片就绪后图集上传和首帧合成仍可能很慢，
-    // 期间也要能丢弃中间页，且后续连点不能重新计时。
-    function interruptPreparation() {
-        preparationDeadline ??= setTimeout(() => {
-            preparationDeadline = null;
-            if (pendingPageTurn) clearPageTurn();
-        }, PAGE_TURN_INTERRUPT_MS);
-    }
-    pageTurnInterrupt = interruptPreparation;
-    const previewWait = preview || options.consecutive ? PAGE_TURN_PREVIEW_MS / 2 : PAGE_TURN_PREVIEW_MS;
-    playback.run(() => surface.reserve?.());
-    playback.wait(ready => waitForPageTurnAssets([refs.leftPage, refs.rightPage], ready, previewWait), () => {
-        // 只测自动翻页的首次投影，排除等待图片、手持停留和复用曲面的折返。
-        preparationStart = performance.now();
-        playback.wait(ready => surface.prepare(ready, clearPageTurn), start);
-    });
+    pageTurnInterrupt = turn.interrupt;
+    // 正翻的手机只有原页参与弯曲。目标页留在底下继续加载，相纸无需阻塞图集。
+    const previewWait = preview || options.consecutive || (mobile && !backwards) ? 0 : 24;
+    turn.prepare(ready => waitForPageTurnAssets([refs.leftPage, refs.rightPage], ready, previewWait));
 }
 
 function isConstrainedDevice() {

@@ -1377,6 +1377,34 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 .turn-forward > .book-turn-resting { left: 0; }
 .turn-back > .book-turn-resting { right: 0; }
 
+/* 点击当帧就卷起下角。折面与投影合成在一小块纸上，曲面接手前不改动正文的布局。 */
+.book-turn-lift {
+    position: absolute;
+    z-index: 14;
+    right: 0;
+    bottom: 0;
+    width: clamp(52px, 7vw, 86px);
+    height: clamp(112px, 23%, 172px);
+    pointer-events: none;
+    transform-origin: right bottom;
+    border-bottom-right-radius: 12px;
+    background: linear-gradient(var(--lift-angle, 116deg), transparent 46%, #71431812 52%, #61330e4a 60%,
+        #fff8df 61%, #f3dfb7 68%, #c6a679 75%, #76441e70 76%, #512c1026 82%, transparent 94%);
+    animation: page-corner-lift 260ms cubic-bezier(.18, .64, .36, 1) both;
+}
+.book-turn-lift.from-left {
+    right: auto;
+    left: 0;
+    transform-origin: left bottom;
+    border-radius: 0 0 0 12px;
+    --lift-angle: 244deg;
+}
+@keyframes page-corner-lift {
+    from { transform: scale(0); opacity: 0; }
+    30% { opacity: 1; }
+    to { transform: scale(1); opacity: 1; }
+}
+
 .book-turn-projection {
     position: absolute;
     inset: 0;

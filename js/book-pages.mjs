@@ -1,11 +1,11 @@
 import { captureMobilePage, cloneTurningPage, createPaperSampler, isolateTransitionIds,
-    prepareTransitionClone, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.11';
+    prepareTransitionClone, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.12';
 import { createClipFrames, createMobilePageCurlFrames, createPageCurlFrames, createStackFrames, createTabFrames,
-    getCurlDimensions, mobileStripCuts, paperGrip, turnDepth, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.2.11';
-import { advancePaper, paperState, releasedPaper } from './paper-model.mjs?v=2.2.11';
-import { completesSwipe, fallsOpen, followHand } from './book-drag.mjs?v=2.2.11';
-import { createPaperMesh, meshLayout, reservePaperBuffer, supportsPaperMesh } from './book-mesh.mjs?v=2.2.11';
-import { mountTab, tabFace } from './bookmarks.mjs?v=2.2.11';
+    getCurlDimensions, mobileStripCuts, paperGrip, turnDepth, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.2.12';
+import { advancePaper, paperState, releasedPaper } from './paper-model.mjs?v=2.2.12';
+import { completesSwipe, fallsOpen, followHand } from './book-drag.mjs?v=2.2.12';
+import { createPaperMesh, meshLayout, reservePaperBuffer, supportsPaperMesh } from './book-mesh.mjs?v=2.2.12';
+import { mountTab, tabFace } from './bookmarks.mjs?v=2.2.12';
 
 // 手持时沿同一分界线只投影当前姿态。松手交给同一组纸带继续播放，正文不随指针重排。
 export function holdPaper(surface, paper, hand, playback, { chapters, ribbon, release, abort }) {
@@ -142,8 +142,8 @@ function mountMesh(host, geometry, faces, mounts, abort) {
     const mesh = createPaperMesh(host, layout, atlas, mounts.map(item => item.anchor), abort);
     return {
         ...mesh,
-        prepare(ready) {
-            mesh.prepare(ready);
+        prepare(ready, submitted) {
+            mesh.prepare(ready, submitted);
             for (const { page, scroll, years } of faces) {
                 if (scroll) page.scrollTop = scroll;
                 restoreYearBookmarks(page, years);
@@ -221,6 +221,16 @@ function cssStripCount(count, paper, faces, consecutive = false) {
     return count * nodes > 1700 ? 12 : count;
 }
 
+// 先在可见纸面卷起外缘。它不属于正背图集，也不复制正文或跟随长页滚动。
+function liftCorner(host, backwards) {
+    const corner = document.createElement('div');
+    corner.className = 'book-turn-lift';
+    if (backwards) corner.classList.add('from-left');
+    corner.setAttribute('aria-hidden', 'true');
+    host.append(corner);
+    return corner;
+}
+
 export function mountMobileTurn(refs, renderFn, { paper, backwards, pixelRatio, overlap, previousYearScroll, getYearBookmarksScrollLeft, stripCount }) {
     const bounds = refs.spread.getBoundingClientRect();
     const top = Math.max(0, bounds.top, refs.spine?.getBoundingClientRect().bottom || 0);
@@ -249,9 +259,10 @@ export function mountMobileTurn(refs, renderFn, { paper, backwards, pixelRatio, 
     shadow.className = 'mobile-page-shadow';
     if (backwards) viewport.append(oldPage);
     viewport.append(shadow, leaf);
-    const startingPage = isolateTransitionIds(oldPage.cloneNode(true));
+    // 回翻时原页本就在新叶下面。准备期只提升它的层级，交接后复用为底页。
+    const startingPage = backwards ? oldPage : isolateTransitionIds(oldPage.cloneNode(true));
     startingPage.classList.add('mobile-page-starting');
-    viewport.append(startingPage);
+    if (!backwards) viewport.append(startingPage);
     if (oldControls) viewport.append(oldControls);
     // 过渡层在导航下方，只对可见纸面分段变形，不变换长正文或固定夹层。
     refs.shell.append(viewport);
@@ -265,9 +276,9 @@ export function mountMobileTurn(refs, renderFn, { paper, backwards, pixelRatio, 
     const geometry = { width: bounds.width, height: Math.max(0, window.innerHeight - top), count, cuts,
         depth: turnDepth(paper, bounds.width), backwards, perspective: MOBILE_PAGE_PERSPECTIVE };
     const edges = refs.spread.parentElement?.querySelectorAll?.('.book-page-stack');
-    let mesh;
+    let mesh, corner;
 
-    function prepare(ready, abort) {
+    function prepare(ready, abort, submitted) {
         const page = backwards ? capture(true) : oldPage;
         const yearScroll = backwards ? getYearBookmarksScrollLeft() : previousYearScroll;
         const face = mountTurningClips(page, clips, { leaf, mounts, width: bounds.width, mobile: true });
@@ -283,7 +294,7 @@ export function mountMobileTurn(refs, renderFn, { paper, backwards, pixelRatio, 
             viewport.append(newControls);
             controls.push(pageControls(newControls, false));
         }
-        if (mesh) mesh.prepare(ready);
+        if (mesh) mesh.prepare(ready, submitted);
         else ready(true);
     }
 
@@ -338,8 +349,13 @@ export function mountMobileTurn(refs, renderFn, { paper, backwards, pixelRatio, 
 
     return {
         prepare, project, geometry,
+        lift() { corner = liftCorner(viewport, backwards); },
         get draw() { return mesh?.draw; },
-        reveal: () => startingPage.remove(),
+        reveal() {
+            corner?.remove();
+            if (backwards) startingPage.classList.remove('mobile-page-starting');
+            else startingPage.remove();
+        },
         clear() {
             mesh?.clear();
             viewport.remove();
@@ -470,7 +486,7 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
     const count = stripCount(width);
     const maxSheet = Math.ceil(Math.max(width, (width + rest.width + span) / 2));
     const geometry = { width, height, count, backwards, dimensions, depth, tabs, reverseWidth, travel, maxSheet };
-    let mesh, edgesAttached = false;
+    let mesh, lift, edgesAttached = false;
     const mounts = [], strips = [], edges = [];
     const stacks = [];
     const seam = refs.spread.querySelector?.('.book-binding');
@@ -492,7 +508,7 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
         if (Number.isFinite(geometry.perspective)) reservePaperBuffer(geometry);
     }
 
-    function prepare(ready, abort) {
+    function prepare(ready, abort, submitted) {
         const back = cloneTurningPage(reversePage, backClips);
         // 只把纸背的取样坐标换算到正面纸幅。落页时投影会还原比例，文字和回形针仍落在原位置。
         const ratio = width / reverseWidth;
@@ -508,7 +524,7 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
                 scroll: reversePage.scrollTop, years: getYearBookmarksScrollLeft() }
         ];
         mesh = mountMesh(projection, geometry, faces, mounts, abort);
-        if (mesh) return mesh.prepare(ready);
+        if (mesh) return mesh.prepare(ready, submitted);
         buildStrips(faces);
         ready(true);
     }
@@ -662,14 +678,28 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
 
     return {
         reserve, prepare, project, geometry,
+        lift() { lift = liftCorner(refs.spread, backwards); },
+        // 显卡冷启动过慢时沿当前纸折继续翻动两张平页。只使用已经可见的副本。
+        finishFlat(animations, duration) {
+            mesh?.clear();
+            lift?.remove();
+            const direction = backwards ? 1 : -1;
+            front.style.transformOrigin = backwards ? 'right center' : 'left center';
+            front.style.backfaceVisibility = 'hidden';
+            const timing = { duration, fill: 'both', easing: 'ease-in-out' };
+            animations.push(front.animate([{ transform: 'rotateY(0deg)' }, { transform: `rotateY(${direction * 96}deg)` }], timing));
+            animations.push(resting.animate([{ opacity: 1 }, { opacity: 1, offset: .34 }, { opacity: 0 }], timing));
+        },
         get draw() { return mesh?.draw; },
         reveal() {
+            lift?.remove();
             refs.spread.classList.remove('book-turn-preparing');
             chapters?.reveal();
             front.remove();
         },
         clear() {
             mesh?.clear();
+            lift?.remove();
             refs.spread.style.gridTemplateColumns = '';
             for (const stack of stacks) stack.clear();
             for (const { trim } of trims) trim.remove();

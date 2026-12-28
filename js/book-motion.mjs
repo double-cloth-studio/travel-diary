@@ -3,12 +3,13 @@
 export function createTurnPlayback(onAbort) {
     const animations = [];
     let stopped = false, interrupted = false;
-    let cancelAssets, frame, timer, duration, complete;
+    const cleanups = [];
+    let frame, timer, duration, complete;
 
     function stop() {
         if (stopped) return;
         stopped = true;
-        cancelAssets?.();
+        for (const cancel of cleanups.splice(0)) cancel();
         if (frame != null) cancelAnimationFrame(frame);
         clearTimeout(timer);
         for (const animation of animations) {
@@ -38,10 +39,18 @@ export function createTurnPlayback(onAbort) {
 
     function wait(register, build) {
         run(() => {
-            cancelAssets = register(ready => {
+            // 命中缓存时回调可以同步进入下一轮等待。每个取消句柄都归本次播放所有。
+            let settled = false;
+            const cancel = register(ready => {
+                if (settled || stopped) return;
+                settled = true;
                 if (ready) run(build);
                 else abort();
             });
+            if (cancel) {
+                if (stopped) cancel();
+                else cleanups.push(cancel);
+            }
         });
     }
 
@@ -84,20 +93,23 @@ export function createTurnPlayback(onAbort) {
         else next(() => next(surface === 'mesh' ? () => next(start) : start));
     }
 
-    function play(milliseconds, finish) {
+    function play(milliseconds, finish, elapsed = 0) {
         duration = milliseconds;
         complete = () => { if (!stopped) finish(); };
-        for (const animation of animations) animation.play();
+        for (const animation of animations) {
+            if (elapsed) animation.currentTime = elapsed;
+            animation.play();
+        }
         const main = animations[0];
         if (!main?.finished) {
-            timer = setTimeout(complete, duration);
+            timer = setTimeout(complete, duration - elapsed);
             return;
         }
         main.finished.then(complete, error => { if (!stopped) fail(error); });
         // 少数内嵌浏览器丢失完成通知。调试或用户主动暂停时，不能用墙钟强行结束。
         timer = setTimeout(() => {
             if (!stopped && main.playState !== 'paused') abort();
-        }, duration + 1200);
+        }, duration - elapsed + 1200);
     }
 
     // 网格跟随主动画的显示时间。取消、加速与折返不另开计时器，手持时由拖动调度器接管。
@@ -113,7 +125,8 @@ export function createTurnPlayback(onAbort) {
             }
             if (!stopped && main.playState !== 'finished') next(paint);
         }
-        next(paint);
+        if (main.currentTime > 0) paint();
+        else next(paint);
     }
 
     function hurry(budget) {
