@@ -324,7 +324,7 @@ test('桌面解锁才接收鼠标，连续移动合并绘制，回正和中断�
     globalThis.cancelAnimationFrame = id => frames.delete(id);
     let animation, paints = 0;
     const shell = element(), label = {}, button = Object.assign(element(), { querySelector: () => label, focus() {} });
-    shell.animate = () => (animation = { cancel() {} });
+    shell.animate = (_, options) => (animation = { ...options, cancel() {} });
     const links = ['preface', 'ledger', 'archive'].map(routeLink => ({ dataset: { routeLink } }));
     const tabs = links.map(element);
     tabs.forEach((tab, i) => { tab.getBoundingClientRect = () => ({ left: 500, top: 108 + 60 * i, width: 42, height: 48 }); });
@@ -451,7 +451,8 @@ test('桌面解锁才接收鼠标，连续移动合并绘制，回正和中断�
     assert.equal(send(document, 'keydown', { key: 'Escape' }), false);
     assert.equal(layer.pointer, null);
     assert.equal(shell.classList.contains('book-returning'), true);
-    assert.equal(shell.style['--view-return'], '320ms');
+    assert.equal(animation.duration, 620);
+    assert.equal(shell.style['--view-return'], `${animation.duration}ms`);
     animation.onfinish();
     assert.equal(button['aria-pressed'], 'true');
     assert.equal(shell.inert, false);

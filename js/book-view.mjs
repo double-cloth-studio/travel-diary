@@ -637,13 +637,13 @@ export function createBookView(refs, button, reduced) {
             if (reduced() || !shell.animate || !shell.style.transform) return reset();
             try {
                 // 回正末段让真实图文、书口和布签在同一时钟内接回，最后一帧只需释放临时截面。
-                const duration = 320;
+                const duration = 620;
                 if (tilted) {
                     shell.style.setProperty('--view-return', `${duration}ms`);
                     shell.classList.add('book-returning');
                 }
                 returning = shell.animate([{ transform: shell.style.transform }, { transform: 'none' }],
-                    { duration, easing: 'cubic-bezier(.2,.65,.3,1)', fill: 'both' });
+                    { duration, easing: 'cubic-bezier(.32,.08,.22,1)', fill: 'both' });
                 returning.onfinish = returning.oncancel = reset;
             } catch (error) {
                 reset();
