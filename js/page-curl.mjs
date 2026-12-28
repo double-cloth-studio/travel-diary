@@ -1,10 +1,10 @@
-import { BOOK, bookSection, gripAngle } from './book-model.mjs?v=2.2.6';
-import { createPaper, equilibriumBend, solvePaper, samplePaper } from './paper-model.mjs?v=2.2.6';
+import { BOOK, bookSection, gripAngle } from './book-model.mjs?v=2.2.7';
+import { createPaper, equilibriumBend, solvePaper, samplePaper } from './paper-model.mjs?v=2.2.7';
 
 const validSurface = (width, height, count) => Number.isFinite(width + height) && Math.min(width, height) > 0
     && Number.isInteger(count) && count > 0 && count <= 48;
 
-// 两页在同一根线上相接。左右压力差只在半道装订余隙内拉动缝线，整叠纸的侧移由曲面承担。
+// 两页在同一根线上相接。纸折已按页位定位，压力差只在半道装订余隙内拉动缝线。
 export function endbandTransform({ leftSide, rightSide }, material = BOOK) {
     const balance = (rightSide.groove - leftSide.groove) / (rightSide.groove + leftSide.groove);
     const play = balance * material.clearance / 2;
@@ -15,12 +15,19 @@ export function endbandTransform({ leftSide, rightSide }, material = BOOK) {
 
 // 活动纸叠在书口的投影由折线两侧的法线分量分配，真实材料量在落稳时才归还。
 // 只移动两条边，沿用静止截面的投影比例，正文和滚动条不参与重排。
-export function createStackFrames(track, paper, side, { cuts, backwards, depth } = {}) {
+export function createStackFrames(track, paper, side, { cuts, backwards, depth, width, reverseWidth, travel } = {}) {
     const { from, to, fitted: material } = paper;
     const reversed = cuts && backwards;
     return Array.from({ length: track.poses.length === 1 ? 1 : 25 }, (_, i) => {
         const offset = i / 24;
         const portion = (1 - Math.cos(samplePaper(track, offset).angle)) / 2;
+        if (side === 'fold') return { offset, '--turn-shift': `${travel * portion}px` };
+        if (side === 'projection') {
+            // 在纸折坐标系内翻页，正背两面各自在落平时恢复排版宽度。两条渲染路径共用同一变换。
+            const shift = `translateX(${travel * portion}px)`;
+            const scale = 1 + (reverseWidth / width - 1) * portion;
+            return { offset, transform: `${shift} scaleX(${scale})` };
+        }
         if (side === 'endbands') {
             return { offset, transform: endbandTransform(bookSection(from, to, portion, material), material) };
         }
@@ -29,7 +36,8 @@ export function createStackFrames(track, paper, side, { cuts, backwards, depth }
         const lifted = depth ? Math.min(portion, 1 - portion) * Math.abs(to - from) / material.sheets : 0;
         const fill = Math.max(0, (side === 'left' ? left : 1 - left) - lifted);
         if (cuts) return { offset, transform: `scaleX(${fill})` };
-        return { offset, transform: `translateX(calc(var(--stack-x) * ${fill})) scaleY(calc(1 + var(--stack-stretch) * ${fill}))` };
+        // 桌面沿用平放时的纸叠样式，宽度和落影也随纸量连续收放。
+        return { offset, '--fill': fill };
     });
 }
 

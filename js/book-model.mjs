@@ -132,6 +132,11 @@ export function fittedBook(material = BOOK) {
     return { ...material, paper: material.paper * visible / material.sheets };
 }
 
+// 纸帖在脊布上等距排开。由脊布左端数过已翻的纸厚，得到相对书壳中心的纸折位置。
+export function foldOffset(left, right) {
+    return (left - right) / 2;
+}
+
 // 先按页位扣出活动的一叠。只有进入静止姿态才归入目标侧，不累加运动过程中的小数。
 export function bookSection(from, to = from, progress = 0, material = BOOK) {
     const { core, leather, lining, clearance, sheets, paper } = material;

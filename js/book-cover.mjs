@@ -1,9 +1,9 @@
 import { BOOK, bookPosition, bookSection, createCoverBody, solveCover, advanceCover, advanceClasp, coverState, claspPose, claspShadow,
     spinePoint, coverHinge, coverCamera, coverPlane, coverGrip, coverLighting, bindingLayout, coverTabs, tabRelease,
-    spineOpening, halfJoint, foldShade, coverDepthFactor, coverProjection, deskShadow } from './book-model.mjs?v=2.2.6';
-import { completesSwipe, createHandClock, fallsOpen, followHand } from './book-drag.mjs?v=2.2.6';
-import { endbandTransform } from './page-curl.mjs?v=2.2.6';
-import { CLOSED_TAB } from './bookmark-model.mjs?v=2.2.6';
+    spineOpening, halfJoint, foldOffset, foldShade, coverDepthFactor, coverProjection, deskShadow } from './book-model.mjs?v=2.2.7';
+import { completesSwipe, createHandClock, fallsOpen, followHand } from './book-drag.mjs?v=2.2.7';
+import { endbandTransform } from './page-curl.mjs?v=2.2.7';
+import { CLOSED_TAB } from './bookmark-model.mjs?v=2.2.7';
 
 const { PI, sin, cos } = Math;
 const spineTones = ['#26150d', '#32190e', '#422414', '#2d1710', '#59311a', '#754124', '#99643f'];
@@ -284,10 +284,11 @@ export function installBookDimensions(root, book, spine, initial = BOOK) {
     return resize;
 }
 
-// 厚度只属于两侧截面。变量写在纸叠本身，避免整棵正文与数千个翻页副本继承新值。
+// 页位改变时才重排两栏。书口厚度仍只写给纸叠，翻动途中由投影带着折线走。
 export function setBookSection(book, position, material = BOOK) {
     const section = bookSection(position, position, 0, material);
-    const { total, left } = section;
+    const { total, left, right } = section;
+    book?.querySelector?.('.page-spread')?.style.setProperty('--fold-ratio', foldOffset(left, right) / material.height);
     const transform = endbandTransform(section, material);
     book?.querySelectorAll?.('.book-endbands, .book-fold').forEach(node => { node.style.transform = transform; });
     const ratio = left / total;

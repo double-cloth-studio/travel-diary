@@ -426,7 +426,6 @@ body[data-route="cover"] .notebook {
     box-shadow: none;
 }
 body[data-route="cover"] .notebook::before,
-body[data-route="cover"] .notebook::after,
 body[data-route="cover"] .book-spine-lining,
 body[data-route="cover"] .book-page-stack,
 body[data-route="cover"] .book-binding,

@@ -1,12 +1,12 @@
-import { BOOK, bookSection, createCoverBody, deskShadow } from './book-model.mjs?v=2.2.6';
+import { BOOK, bookSection, createCoverBody, deskShadow, foldOffset } from './book-model.mjs?v=2.2.7';
 import { arc, bindingFrame, coverCorner, createFastener, emboss, mountLettering, part, placeFastener, rim,
-    shoulderProfile, snap } from './book-cover.mjs?v=2.2.6';
-import { createRibbon, ribbonAnchor, ribbonState } from './ribbon-model.mjs?v=2.2.6';
-import { ribbonSections, setRibbonWeave } from './book-ribbon.mjs?v=2.2.6';
-import { chapterSeat } from './bookmark-model.mjs?v=2.2.6';
-import { mountTab, tabShape } from './bookmarks.mjs?v=2.2.6';
-import { cloneTurningPage, createPaperSampler, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.6';
-import { createTurnPlayback } from './book-motion.mjs?v=2.2.6';
+    shoulderProfile, snap } from './book-cover.mjs?v=2.2.7';
+import { createRibbon, ribbonAnchor, ribbonState } from './ribbon-model.mjs?v=2.2.7';
+import { ribbonSections, setRibbonWeave } from './book-ribbon.mjs?v=2.2.7';
+import { chapterSeat } from './bookmark-model.mjs?v=2.2.7';
+import { mountTab, tabShape } from './bookmarks.mjs?v=2.2.7';
+import { cloneTurningPage, createPaperSampler, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.7';
+import { createTurnPlayback } from './book-motion.mjs?v=2.2.7';
 
 const px = n => `${n}px`;
 const upright = [0, 0, 0, 1];
@@ -85,30 +85,46 @@ function slice(volume, name, top, left, right = left, depth = Math.max(left, rig
     return side;
 }
 
-// 纸折比书口压得更紧。靠近缝线处斜率最大，纸背离开夹持区后形成拱肩，书口处回到纸叠原高。
-// 展开的页缝沿书脊随已翻张数移动。u 是排版横坐标，x 是装订后的横坐标。
-export function spreadProfile(width, left, right, compact = false, pagePixels = 0) {
+// 握住摊开的书时，两块封板从各自的内缘略向上收，整段脊布仍在原位。
+export function boardHinges(width, spine) {
+    const angle = 2.6 * Math.PI / 180;
+    return [{ pivot: (width - spine) / 2, angle }, { pivot: (width + spine) / 2, angle: -angle }];
+}
+
+// 纸根留在脊布上。越过折槽后平滑转向封板，外书口的整段厚度沿封板法线量取。
+function bendPoint(x, z, hinge) {
+    if (!hinge) return { x, z };
+    const { pivot, angle } = hinge;
+    const distance = (pivot - x) * Math.sign(angle);
+    if (distance <= 0) return { x, z };
+    const turn = angle * Math.min(1, distance / 80);
+    const c = Math.cos(turn), s = Math.sin(turn);
+    return { x: pivot + (x - pivot) * c + z * s, z: z * c + (pivot - x) * s };
+}
+
+// 排版和立体图文从同一道纸折向两边量。u 是实测纸幅内的取样位置，只有封板微收改变横向投影。
+export function spreadProfile(width, left, right, compact = false, pixels = 0, hinges = []) {
     const half = width / 2;
-    const fold = half + (left - right) / 2;
+    const fold = half + foldOffset(left, right);
+    const seam = Math.round(pixels * fold / width);
     const stops = compact ? [0, .04, .13, .29, .51, .78, 1]
         : [0, .016, .04, .075, .12, .18, .26, .36, .48, .62, .77, .9, 1];
-    const side = (edge, sign) => stops.map(stop => {
-        // 图集两页各占整数个像素。只对齐取样分界，再用同一个材料坐标求纸面、纸背和切边。
-        const t = pagePixels ? Math.round(stop * pagePixels) / pagePixels : stop;
-        const rise = Math.min(half * .085, half * .036 + edge * .38);
-        const stock = edge * (1 - (1 - t) ** 8);
+    const side = (edge, sign, span, columns, hinge) => stops.map(stop => {
+        // 两栏独立取整，缝底和外书口各自精确落在图集列线上。
+        const count = Math.round(stop * columns);
+        const t = columns ? count / columns : stop;
+        const u = fold + sign * span * t;
+        const rise = Math.min(half * .07, half * .032 + edge * .31);
+        const stock = edge * (1 - (1 - t) ** Math.min(8, .75 * span / edge));
         const arch = rise * 6.75 * t * (1 - t) ** 2;
-        // 少量纸张会离开内衬，拱肩下的空气不能填成厚厚的一叠纸。
-        const underside = arch * rise / (rise + .55 * stock);
-        const u = half * (1 + sign * t);
-        // 页缝的偏移在书肩内消化，书口和正文区保持原排版宽度。过渡距离略大于整叠纸厚，防止折返。
-        // 两端斜率归零，缝底两侧的同一根纤维才不会一边挤成线、另一边拉成宽暗带。
-        const s = Math.max(0, 1 - half * t / Math.max(72, 1.15 * (left + right)));
-        const spread = s * s * (3 - 2 * s);
-        const x = u + (fold - half) * spread;
-        return { u, x, z: stock + arch, underside, spread };
+        const surface = bendPoint(u, stock + arch, hinge);
+        // 只在纸背收齐各帖。过渡距离大于平滑曲线的最大斜率乘以叠厚，避免厚册切边折返。
+        const s = Math.max(0, 1 - span * t / Math.max(72, 1.8 * edge));
+        const base = bendPoint(u + sign * edge * s * s * (3 - 2 * s), arch * rise / (rise + .55 * stock), hinge);
+        const spread = !t ? 1 : edge ? (base.x - surface.x) / (sign * edge) : 0;
+        return { u, column: seam + sign * count, ...surface, underside: base.z, spread };
     });
-    return [...side(left, -1).reverse(), ...side(right, 1).slice(1)];
+    return [...side(left, -1, fold, seam, hinges[0]).reverse(), ...side(right, 1, width - fold, pixels - seam, hinges[1]).slice(1)];
 }
 
 // 纸层越深，根部离当前页缝越远。每张纸在脊背占一份纸厚，向外逐渐收齐到同一书口。
@@ -137,7 +153,7 @@ export function pageTransform(a, b, peak, back = false) {
     return `matrix3d(${(b.x - a.x) / span},0,${(b.z - a.z) / span},0,0,${sign},0,0,0,0,${sign},0,${a.x},0,${a.z - peak},1)`;
 }
 
-// 只展开书沟附近的横坐标。独立缩放和平移在矩阵之后生效，插值时相邻纸带始终共用端点。
+// 正视交接时消去板角引起的水平缩短。插值期间相邻纸带始终共用端点。
 export function flatPageOffset(a, b) {
     const scale = (b.u - a.u) / (b.x - a.x);
     return { scale: `${scale} 1`, translate: px(a.u - a.x * scale) };
@@ -157,15 +173,21 @@ function lineUnderside(block, bottom, peak) {
     }
 }
 
-function curvedEdges(block, points, { width, height }, peak) {
+function curvedEdges(block, points, { width, height }, peak, depths) {
     const outline = [...points];
     let path = '';
     const center = (points.length - 1) / 2;
     for (const left of [false, true]) {
         const half = left ? points.slice(0, center + 1) : points.slice(center);
-        const edge = (left ? half[0] : half.at(-1)).z;
+        const edge = depths[left ? 0 : 1];
         const project = (point, fraction) => layerPoint(point, left ? -edge : edge, fraction);
         const bottom = half.map(point => project(point, 1));
+        const index = left ? 0 : half.length - 1;
+        const a = half[index], b = bottom[index];
+        const cut = block.querySelector(left ? '.binding-left' : '.binding-right');
+        // 外书口从最上层沿法线落到衬纸，和天头、地脚的两条切边共用端点。
+        Object.assign(cut.style, { left: px(a.x), width: px(edge),
+            transform: `translateZ(${px(a.z - peak)}) rotateY(${Math.atan2(a.z - b.z, b.x - a.x)}rad)` });
         lineUnderside(block, bottom, peak);
         outline.push(...bottom.reverse());
         let side = '';
@@ -175,11 +197,11 @@ function curvedEdges(block, points, { width, height }, peak) {
                 const { x, z } = project(point, t);
                 return `${x.toFixed(2)} ${(peak - z).toFixed(2)}`;
             }).join('L');
-            const x = peak - edge + depth;
+            const x = depth;
             const bow = edge * .14 * t * (1 - t);
             side += `M${x} 0Q${x - bow} ${height / 2} ${x} ${height}`;
         }
-        if (side) block.querySelector(left ? '.binding-left' : '.binding-right').append(grain(peak, height, side));
+        if (side) cut.append(grain(edge, height, side));
     }
     const polygon = outline.map(({ x, z }) => `${100 * x / width}% ${px(peak - z)}`);
     block.style.setProperty('--section-cut', `polygon(${polygon.join(',')})`);
@@ -190,7 +212,9 @@ function curvedEdges(block, points, { width, height }, peak) {
 
 // 旋转期间纸面不再滚动。只取一次裁过的可见图文，再将同一幅画面铺到相邻切面上。
 function mountSpread(book, pages, block, points, peak, { width, height }, pixels, ready) {
-    const half = width / 2;
+    const seam = points[(points.length - 1) / 2];
+    const spans = [seam.u, width - seam.u];
+    const columns = [seam.column, pixels - seam.column];
     const restore = (page, copy) => {
         if (page.scroll) copy.scrollTop = page.scroll;
         restoreYearBookmarks(copy, page.years);
@@ -203,13 +227,16 @@ function mountSpread(book, pages, block, points, peak, { width, height }, pixels
         const source = part(host, 'book-page-atlas');
         source.setAttribute('drawable', '');
         Object.assign(source.style, { width: px(width), height: px(height) });
-        pages[1].copy.style.left = '50%';
+        source.style.setProperty('--left-sheet', px(seam.u));
+        pages.forEach(({ copy }, i) => {
+            copy.style.width = px(spans[i]);
+            copy.style.left = px(i ? seam.u : 0);
+        });
         source.append(...pages.map(page => page.copy));
         part(source, 'binding-gutter', 'span');
         for (const page of pages) restore(page, page.copy);
         return source;
     }
-    const ratio = pixels / width;
     let timer, disposed = false;
     function detachSource() {
         disposed = true;
@@ -229,18 +256,19 @@ function mountSpread(book, pages, block, points, peak, { width, height }, pixels
         const pending = [], folds = [];
         const samples = image ? null : pages.map(page => createPaperSampler(page.copy));
         for (let i = 0; i < points.length - 1; i++) {
-            const { u } = points[i], next = points[i + 1];
-            const span = next.u - u;
-            const side = u < half ? 0 : 1;
-            const start = u - half * side;
+            const { u, column } = points[i], next = points[i + 1];
+            const side = column < seam.column ? 0 : 1;
+            const start = u - (side ? seam.u : 0);
+            const span = spans[side];
             // 相邻两条各有一列抗锯齿边。图集与分条都借用下段的两列原图，遇到装订线立即止步。
-            const size = Math.min(Math.round((half - start) * ratio), Math.round(span * ratio) + 2);
-            const length = size / ratio;
+            const size = Math.min(side ? pixels : seam.column, next.column + 2) - column;
+            const length = size * span / columns[side];
             const strip = part(fragment, 'binding-page', image ? 'canvas' : 'div');
+            strip.style.setProperty('--half-page', px(span));
             strip.style.width = px(length);
             strip.style.transform = pageTransform(points[i], next, peak);
             // 截取整张纸的椭圆边，不能给每根纸带分别倒圆角。倾转后由真实截面接住纸边。
-            const inset = `0 ${px(start + length - half)} 0 ${px(-start)}`;
+            const inset = `0 ${px(start + length - span)} 0 ${px(-start)}`;
             const radius = side ? 'var(--book-right-radius)' : 'var(--book-left-radius)';
             folds.push([strip, {
                 ...flatPageOffset(points[i], next), clipPath: `inset(${inset} round ${radius})`
@@ -252,15 +280,15 @@ function mountSpread(book, pages, block, points, peak, { width, height }, pixels
                 const context = strip.getContext('2d');
                 if (!context) return build(false);
                 // 不再二次缩放小数像素宽的字形，重叠处复用相邻条的同一列像素。
-                context.drawImage(atlas, Math.round(u * ratio), 0, size, atlas.height, 0, 0, size, atlas.height);
+                context.drawImage(atlas, column, 0, size, atlas.height, 0, 0, size, atlas.height);
             } else {
                 strip.style.setProperty('--shade-offset', px(-start));
                 const copy = samples[side](start, length);
-                Object.assign(copy.style, { width: px(half), left: px(-start) });
+                Object.assign(copy.style, { width: px(span), left: px(-start) });
                 strip.append(copy);
                 // 与图集同样先画破边，再把整幅中缝按排版坐标分给相邻的纸带。
-                if (u <= half + gutterLimit && u + length >= half - gutterLimit) {
-                    part(strip, 'binding-gutter', 'span').style.left = px(half - u);
+                if (u <= seam.u + gutterLimit && u + length >= seam.u - gutterLimit) {
+                    part(strip, 'binding-gutter', 'span').style.left = px(seam.u - u);
                 }
                 pending.push([pages[side], copy]);
             }
@@ -287,7 +315,7 @@ function mountSpread(book, pages, block, points, peak, { width, height }, pixels
         return dispose;
     }
     atlas.width = pixels;
-    atlas.height = Math.ceil(height * ratio);
+    atlas.height = Math.ceil(height * pixels / width);
     atlas.className = 'binding-atlas';
     atlas.setAttribute('content', 'drawable');
     // 图集在真实页面后独立排版，不受尚未显现的立体书芯影响。
@@ -418,7 +446,7 @@ function mountClosedBlock(volume, { material, section }, scale, { width, height 
 }
 
 // 直接使用开合书的折轴和扣点，去掉正面阅读时的桌面投影。所有尺寸按书高换算，展开不拉长扣带。
-function mountFastener(volume, source, body, frame, closed, base, shadow) {
+function mountFastener(volume, source, body, frame, frontBoard, base, shadow) {
     const { material, section, clasp } = body;
     const { scale, latch } = frame;
     const parts = createFastener(source.cloneNode(false), true);
@@ -477,10 +505,10 @@ function mountFastener(volume, source, body, frame, closed, base, shadow) {
     }
     const center = length - material.catchRadius * scale;
     snap(band, 'binding-cap', center, width / 2, length * .4, rise);
-    if (!closed) {
+    if (frontBoard) {
         snap(inside, 'binding-socket', center, width / 2, length * .37, rise * .55);
         // 展开后公扣位于左板外面，与打开的皮带分别朝向书壳外侧和纸面。
-        const holder = part(volume, 'binding-stud');
+        const holder = part(frontBoard, 'binding-stud');
         holder.style.transform = `translateZ(${px(-section.board * scale)}) rotateY(180deg)`;
         snap(holder, 'binding-rivet', seat - material.catchRadius * scale, 0, length * .2, rise);
     }
@@ -554,6 +582,14 @@ function mountCompass(back, width, scale) {
     snap(stamp, 'binding-pivot', size / 2, size / 2, size * .067, .00035 * scale);
 }
 
+// 封板、内衬、扣件和桌面投影都绕同一条板边转动。
+function mountWing(parent, { pivot, angle }) {
+    const wing = part(parent, 'binding-wing ' + (angle > 0 ? 'binding-wing-left' : 'binding-wing-right'));
+    wing.style.transformOrigin = px(pivot) + ' center';
+    wing.style.transform = `rotateY(${angle}rad)`;
+    return wing;
+}
+
 function mountVolume(refs, material, position, ready) {
     const { spread, shell, closedBookCover } = refs;
     const closed = position === 0;
@@ -612,10 +648,12 @@ function mountVolume(refs, material, position, ready) {
     if (closed) {
         model.append(casing, front);
     } else {
-        // 内衬、四角、堵头布与平放时共用一层皮面。纸叠的斜投影只保留到倾转露出切边。
-        for (const node of book.querySelectorAll('.book-corner-hardware, .book-spine-lining, .book-page-stack')) {
+        model.classList.add('binding-open');
+        // 脊布和堵头布沿用平放时的原件，并补齐织边侧面。纸叠的斜投影只保留到倾转露出切边。
+        for (const node of book.querySelectorAll('.book-spine-lining, .book-page-stack')) {
             const copy = node.cloneNode(true);
             if (node.classList.contains('book-page-stack')) stacks.push([copy, getComputedStyle(node).transform]);
+            else part(copy.querySelector('.book-endbands'), 'binding-band-edge', 'span');
             model.append(copy);
         }
     }
@@ -626,21 +664,23 @@ function mountVolume(refs, material, position, ready) {
     const silhouette = part(shadow, 'book-cast-volume');
     silhouette.style.setProperty('--strap-line', book.style.getPropertyValue('--strap-line'));
     const base = closed ? -total : -board;
-    let dispose, top = 0, tilt = 0;
-    // 合书的斜投影只作用于地脚与带尾，扣座和布签在正视图中仍对齐封面的扣点和夹缝。
-    const fittings = closed ? casing : volume;
-    const fastener = mountFastener(fittings, strap, body, frame, closed, base, silhouette);
-    const ribbon = mountRibbon(volume, { material, position }, box, paper, frame, base, silhouette);
-    const rear = part(volume, 'binding-rear');
-    rear.style.transform = `translateZ(${px(base)}) rotateY(180deg)`;
-    const back = part(rear, 'binding-leather');
     const spine = closed ? total : section.openSpine * scale;
     const coverWidth = closed ? box.width : (box.width - spine) / 2;
+    const hinges = closed ? [] : boardHinges(box.width, spine);
+    const wings = hinges.map(hinge => mountWing(volume, hinge));
+    const cast = hinges.map(hinge => mountWing(silhouette, hinge));
+    let dispose, top = 0, tilt = 0;
+    // 合书的斜投影只作用于地脚与带尾，扣座和布签在正视图中仍对齐封面的扣点和夹缝。
+    const fastener = mountFastener(wings[1] ?? casing, strap, body, frame, wings[0], base, cast[1] ?? silhouette);
+    const ribbon = mountRibbon(volume, { material, position }, box, paper, frame, base, silhouette);
+    const rear = part(wings[1] ?? volume, 'binding-rear');
+    rear.style.transform = `translateZ(${px(base)}) rotateY(180deg)`;
+    const back = part(rear, 'binding-leather');
     mountCompass(back, coverWidth, scale);
     for (const corner of closedBookCover.querySelectorAll('.closed-book-corner')) back.append(corner.cloneNode(true));
     const corner = coverCorner(coverWidth);
     for (const y of [corner.center, box.height - corner.center]) {
-        const head = part(volume, 'binding-pin');
+        const head = part(wings[0] ?? volume, 'binding-pin');
         head.style.transform = `translateZ(${px(closed ? 0 : base)}) rotateY(${closed ? 0 : 180}deg)`;
         snap(head, 'binding-rivet', -corner.center, y, corner.diameter, BOOK.tabStud * scale);
         snap(rear, 'binding-rivet', corner.center, y, corner.diameter, BOOK.tabStud * scale);
@@ -649,52 +689,63 @@ function mountVolume(refs, material, position, ready) {
     if (closed) {
         mountClosedBlock(volume, body, scale, box, corner);
     } else {
-        mountHandle(volume, pull, handle, box, scale, silhouette);
-        for (const x of [11, box.width - 11]) for (const y of [11, box.height - 11]) {
-            snap(volume, 'binding-rivet', x, y, 6, BOOK.tabStud * scale);
-        }
+        mountHandle(wings[0], pull, handle, box, scale, cast[0]);
         // 前后封板分别止于压槽。书芯缝在中间的包背布上，两侧各留一段能弯折的包皮。
         volume.style.setProperty('--board-gap', px(spine / 2));
         volume.style.setProperty('--head-radius', px(headRadius));
         volume.style.setProperty('--tail-radius', px(tailRadius));
         volume.style.setProperty('--corner-size', px(corner.size));
-        for (const side of ['left', 'right']) {
-            const panel = slice(volume, 'binding-board binding-board-' + side, 0, board);
-            boardCorners(panel, coverWidth, box.height, board, headRadius, tailRadius, side === 'left');
+        for (const [i, wing] of wings.entries()) {
+            const side = i ? 'right' : 'left';
+            const lining = part(wing, 'binding-inlay');
+            for (const corner of book.querySelectorAll(`.book-corner-top-${side}, .book-corner-bottom-${side}`)) {
+                lining.append(corner.cloneNode(true));
+            }
+            for (const y of [11, box.height - 11]) snap(wing, 'binding-rivet', i ? box.width - 11 : 11, y, 6, BOOK.tabStud * scale);
+            const panel = slice(wing, 'binding-board binding-board-' + side, 0, board);
+            boardCorners(panel, coverWidth, box.height, board, headRadius, tailRadius, !i);
         }
         // 打开的封面在左板背后。只复制封皮，扣带仍然跟随后板。
-        rear.append(front);
+        const face = part(wings[0], 'binding-rear');
+        face.style.transform = rear.style.transform;
+        face.append(front);
         const compact = !globalThis.CanvasRenderingContext2D?.prototype.drawElementImage || navigator.hardwareConcurrency <= 4;
-        const pagePixels = Math.ceil(paper.width / 2 * Math.min(1.5, window.devicePixelRatio || 1));
-        const profile = spreadProfile(paper.width, left, right, compact, pagePixels);
+        // 总列数取偶数，恰好翻到一半时两栏严格镜像。
+        const pixels = 2 * Math.ceil(paper.width / 2 * Math.min(1.5, window.devicePixelRatio || 1));
+        const profile = spreadProfile(paper.width, left, right, compact, pixels, boardHinges(paper.width, spine));
         // 当前章节露出的印章沿最外一片纸面贴合。外端下垂到封板外缘时仍要留在内衬上方。
         const penultimate = profile.at(-2);
-        const slope = (penultimate.z - right) / (paper.width - penultimate.x);
+        const edge = profile.at(-1);
+        const slope = (penultimate.z - edge.z) / (edge.x - penultimate.x);
         const trim = box.right - paper.right;
-        tilt = Math.atan(Math.min(slope, right / trim));
+        tilt = Math.min(Math.atan(slope) - hinges[1].angle, Math.atan(right / trim));
         const peak = Math.max(...profile.map(point => point.z));
         top = peak;
-        const block = slice(volume, 'binding-paper binding-curved', peak, left, right, peak);
+        const block = slice(volume, 'binding-paper binding-curved', peak, peak);
         block.style.inset = `${px(paper.top - box.top)} ${px(box.right - paper.right)} ${px(box.bottom - paper.bottom)} ${px(paper.left - box.left)}`;
-        model.style.setProperty('--half-page', px(paper.width / 2));
-        curvedEdges(block, profile, paper, peak);
-        dispose = mountSpread(book, pages, block, profile, peak, paper, 2 * pagePixels, ready);
+        curvedEdges(block, profile, paper, peak, [left, right]);
+        dispose = mountSpread(book, pages, block, profile, peak, paper, pixels, ready);
     }
     marks.forEach(({ shape, left, x, y, z }) => {
-        const cloth = mountTab(fittings, shape);
+        const side = left ? 0 : 1;
+        const cloth = mountTab(wings[side] ?? casing, shape);
         const angle = left ? Math.PI : shape.exposed ? tilt : 0;
         cloth.style.transform = `translate3d(${px(x)},${px(y)},${px(z)}) rotateY(${angle}rad)`;
-        const tab = part(silhouette, 'book-cast-tab');
+        const tab = part(cast[side] ?? silhouette, 'book-cast-tab');
         Object.assign(tab.style, { width: px(shape.width), height: px(shape.height),
             transform: `${cloth.style.transform} translate(${px(-shape.inset)},-50%)` });
     });
     // 软影只保留封板和左右纸叠的外包面。侧立时仍有截面挡光，节点数与总页数无关。
     silhouette.style.transform = `translateZ(${px(-(top + base) / 2)})`;
-    slice(silhouette, 'book-cast-block', 0, -base);
+    const centerBlock = slice(silhouette, 'book-cast-block', 0, -base);
     if (paper) {
+        centerBlock.style.insetInline = px(coverWidth);
         [left, right].forEach((depth, i) => {
-            const stack = slice(silhouette, 'book-cast-block', depth, depth);
-            Object.assign(stack.style, { top: px(paper.top - box.top), left: px(paper.left - box.left + i * paper.width / 2),
+            const side = i ? 'right' : 'left';
+            const panel = slice(cast[i], 'book-cast-block', 0, board);
+            Object.assign(panel.style, { left: 'auto', [side]: 0, width: px(coverWidth) });
+            const stack = slice(cast[i], 'book-cast-block', depth, depth);
+            Object.assign(stack.style, { top: px(paper.top - box.top), left: 'auto', [side]: px(paper.left - box.left),
                 width: px(paper.width / 2), height: px(paper.height) });
         });
     }
@@ -704,7 +755,7 @@ function mountVolume(refs, material, position, ready) {
     shell.style.setProperty('--view-peak', px(top + board));
     return {
         box, shadow, thickness: top - base, casing: closed ? volume : null, stacks, fastener, ribbon,
-        readingScale: frame.stretch,
+        readingScale: frame.stretch, wings: [...wings, ...cast],
         // 双页还要避开右下角按钮和键盘焦点框。合书后扣带贴在封面上。
         side: closed ? 0 : Math.max(102, material.strap * scale + 12),
         width: box.width, height: box.height, depth: top - base + 2 * board,
@@ -802,7 +853,7 @@ export function createBookView(refs, button, reduced) {
                 ]);
                 play(desk, [{ opacity: 0 }, { opacity: 1 }], 'ease');
                 play(hint, [{ opacity: 0 }, { opacity: 1, offset: .6 }]);
-                // 在正投影下交接两层，避免书厚引起正文视差。随后页缝从排版中线移到实际纸折。
+                // 在正投影下交接两层，避免书厚引起正文视差。页缝在交接前后始终对准同一处纸折。
                 // 首帧就在原页下绘制完整书壳。visibility 需要主线程更新，不能拿它和合成线程的
                 // opacity 对时。放回时同样保留底层，直到原页完全不透明才一起卸载。
                 const reading = [{ opacity: 1 }, { opacity: 1, offset: .12 }, { opacity: 0, offset: level.offset }];
@@ -822,6 +873,12 @@ export function createBookView(refs, button, reduced) {
                     const shear = `matrix3d(1,0,0,0, 0,1,0,0, 0,${-BOOK.edgeY},1,0, 0,0,0,1)`;
                     play(volume.casing, [{ transform: shear }, { ...level, transform: shear }, { transform: 'none' }]);
                 } else {
+                    // 先在平面上完成交接，内衬不能提前抬起挡住待绘分条下的完整图文。
+                    const flat = { transform: 'rotateY(0rad)' };
+                    for (const wing of volume.wings) {
+                        play(wing, [flat, { ...flat, offset: level.offset, easing: 'ease-in-out' },
+                            { transform: wing.style.transform, offset: .42 }]);
+                    }
                     // 平放镜头把右板投到半幅阅读区。扣带以书口为轴、织带以书肩为轴，随倾转还原宽度。
                     const scale = `${volume.readingScale} 1`;
                     for (const node of [volume.fastener, volume.ribbon]) {

@@ -20,8 +20,7 @@ test('共用同一页位时只借出一张，章节之间一次转移，两个�
             near(body.left + body.right + body.moving, BOOK.sheets * BOOK.paper);
             assert.ok(Math.min(body.left, body.right, body.moving) >= 0);
             const track = solvePaper(body);
-            const projected = side => createStackFrames(track, body, side)
-                .map(k => Number(k.transform.match(/--stack-x\) \* ([^)]*)/)[1]));
+            const projected = side => createStackFrames(track, body, side).map(key => key['--fill']);
             const left = projected('left'), right = projected('right');
             near(left[0], from / BOOK.sheets);
             near(left.at(-1), to / BOOK.sheets);
@@ -33,20 +32,56 @@ test('共用同一页位时只借出一张，章节之间一次转移，两个�
     }
 });
 
+test('翻动、手持和折返时纸折跟随同一投影，正背两面落平时各自恢复真实页宽', () => {
+    const left = position => 590 + (position - 80) * .38;
+    for (const [from, to] of [[2, 158], [158, 2], [30, 105], [124, 29], [1, 2], [80, 81], [30, 30]]) {
+        const backwards = to < from;
+        const paper = createPaper({ from, to, backwards });
+        const width = backwards ? left(from) : 1180 - left(from);
+        const reverseWidth = backwards ? 1180 - left(to) : left(to);
+        const travel = left(to) - left(from);
+        const geometry = { width, reverseWidth, travel };
+        const initial = { ...paperState(), angle: 1.7 };
+        const returning = solvePaper(paper, { initial, returnToStart: true });
+        for (const track of [solvePaper(paper), { poses: [initial] }, returning]) {
+            const fold = createStackFrames(track, paper, 'fold', geometry);
+            const projection = createStackFrames(track, paper, 'projection', geometry);
+            for (const [index, { transform, offset }] of projection.entries()) {
+                const [, shift, scale] = transform.match(/^translateX\(([^)]+)px\) scaleX\(([^)]+)\)$/);
+                const portion = (1 - Math.cos(samplePaper(track, offset).angle)) / 2;
+                near(parseFloat(fold[index]['--turn-shift']), Number(shift));
+                near(left(from) + Number(shift), left(from) * (1 - portion) + left(to) * portion);
+                near(width * Number(scale), width * (1 - portion) + reverseWidth * portion);
+            }
+            if (track === returning) assert.equal(projection.at(-1).transform, 'translateX(0px) scaleX(1)');
+        }
+    }
+});
+
 test('桌面书口沿天头固定，翻动和落页时纸层从同一个外角向地脚展开', async () => {
     const css = await readFile(new URL('../css/02-shell.css', import.meta.url), 'utf8');
     const stack = css.match(/\.book-page-stack\s*\{([^}]+)\}/)[1];
     assert.match(stack, /--stack-top: calc\(var\(--paper-head\) \+ var\(--arch\) - 1px\);/);
     assert.match(stack, /top: var\(--stack-top\);/);
     assert.match(stack, /transform-origin: var\(--stack-hinge\) top;/);
-    const resting = stack.match(/transform: ([^;]+);/)[1];
-    assert.match(resting, /^translateX\(.+\) scaleY\(.+\)$/);
+    assert.match(css, /@property --fill\s*\{[^}]*syntax: "<number>";[^}]*inherits: false;/);
+    assert.match(stack, /width: calc\(50% - 17px \+ \(var\(--fill\) - .5\) \* var\(--book-height\) \* var\(--sewing-span\)\);/);
+    assert.match(stack, /--cast-x: calc\([^;]+\* var\(--fill\)\);/);
+    assert.match(stack, /--cast-y: calc\([^;]+\* var\(--fill\)\);/);
+    assert.equal(stack.match(/transform: ([^;]+);/)[1],
+        'translateX(calc(var(--stack-x) * var(--fill))) scaleY(calc(1 + var(--stack-stretch) * var(--fill)))');
     const paper = createPaper({ from: 8, to: 152 });
     const track = solvePaper(paper);
     for (const side of ['left', 'right']) {
-        for (const { transform } of createStackFrames(track, paper, side, { depth: 4 })) {
-            const fill = transform.match(/--stack-x\) \* ([^)]*)/)[1];
-            assert.equal(transform, resting.replaceAll('var(--fill)', fill));
+        const frames = createStackFrames(track, paper, side, { depth: 4 });
+        const start = (side === 'left' ? paper.from : BOOK.sheets - paper.from) / BOOK.sheets;
+        near(frames[0]['--fill'], start);
+        near(frames.at(-1)['--fill'], 1 - start);
+        for (const key of frames) {
+            const portion = (1 - Math.cos(samplePaper(track, key.offset).angle)) / 2;
+            const settled = Math.max(0, side === 'left' ? 2 * portion - 1 : 1 - 2 * portion);
+            near(key['--fill'], (8 + 144 * settled) / BOOK.sheets);
+            assert.equal(key.transform, undefined, '关键帧不能覆盖共用的纸叠投影');
         }
     }
 });
@@ -278,7 +313,7 @@ test('跟手纸面只投影一次，条带、书口和堵头布与同姿态合�
             for (const side of ['left', 'right', 'endbands']) {
                 const stack = createStackFrames(held, paper, side);
                 assert.equal(stack.length, 1);
-                assert.equal(stack[0].transform, createStackFrames(track, paper, side)[step / 2].transform);
+                assert.deepEqual(stack[0], { ...createStackFrames(track, paper, side)[step / 2], offset: 0 });
             }
         }
     }

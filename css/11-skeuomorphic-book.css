@@ -37,7 +37,7 @@ div.binding-page:has(> .paper-page-left)::after {
     clip-path: inset(0 round var(--book-right-radius));
 }
 
-/* 左页滚动槽靠纸侧，装订布不能压住滚动条。保留两面完整的取样宽度与对称装订轴。 */
+/* 左页滚动槽靠纸侧，装订布不能压住滚动条。两页各从实际纸折留出半道装订余量。 */
 @media (min-width: 761px) {
     .paper-page.paper-page-left { border-right: var(--joint-half, 0px) solid transparent; }
     /* 从外侧留白借出破边的宽度，滚动槽落在毛边内侧，正文宽度和翻页取样不变。 */
@@ -224,10 +224,53 @@ body:has(.book-view-surface) { overflow: hidden; }
     pointer-events: none;
     box-shadow: var(--lining-inset);
 }
-.book-view-model::after { content: none; }
+.binding-open { background: none; border-color: transparent; box-shadow: none; }
+.binding-open::before { content: none; }
+/* 底板不能横穿两道转轴。板面、车线与包角分别收在各自的折槽外侧。 */
+.binding-wing, .binding-inlay { position: absolute; inset: 0; }
+.binding-wing { transform-style: preserve-3d; }
+.binding-inlay {
+    border: 1px solid #69442e;
+    background: var(--leather-grain), #5d3926;
+    box-shadow: var(--lining-inset);
+    backface-visibility: hidden;
+}
+.binding-wing-left .binding-inlay {
+    right: calc(50% + var(--board-gap));
+    border-radius: var(--head-radius) 0 0 var(--tail-radius);
+}
+.binding-wing-right .binding-inlay {
+    left: calc(50% + var(--board-gap));
+    border-radius: 0 var(--head-radius) var(--tail-radius) 0;
+}
+.binding-inlay::before { border-radius: inherit; }
+/* 纸背接触影贴着各自的内衬，避免两块封板上收后，平面阴影从底下穿到外封。 */
+.binding-inlay::after {
+    content: "";
+    position: absolute;
+    inset: var(--paper-head) 0 var(--paper-tail);
+    background: #26120675;
+}
+.binding-wing-left .binding-inlay::after { left: 18px; border-radius: var(--book-left-radius); }
+.binding-wing-right .binding-inlay::after { right: 18px; border-radius: var(--book-right-radius); }
+/* 两道红金绳芯齐平，织带从地脚绳芯的下方穿出。沿脊布折下同一段织纹，侧看也有厚度。 */
+.binding-open .book-spine-lining, .binding-open .book-endbands, .binding-band-edge { transform-style: preserve-3d; }
+.binding-open .book-endbands {
+    --band-rise: calc(.55 * var(--band-lip));
+    translate: 0 0 var(--band-rise);
+}
+.binding-open .book-endbands::before, .binding-open .book-endbands::after { height: var(--band-lip); }
+.binding-band-edge { position: absolute; inset: 0; }
+.binding-band-edge::before, .binding-band-edge::after {
+    top: 0;
+    height: var(--band-rise);
+    transform-origin: top;
+    transform: rotateX(-90deg);
+}
+.binding-band-edge::after { top: 100%; }
 .book-view-model > .book-page-stack { opacity: 0; }
 /* 纸叠只在内衬上留接触影。越过封板的长影由桌面接收，不能横切伸出的扣带。 */
-.book-view-model > .book-page-stack, .binding-curved::before, .binding-curved::after {
+.book-view-model > .book-page-stack, .binding-inlay::after {
     box-shadow: 0 2px 3px #170c076b, 2px 3px 7px #26120699;
 }
 .journal-shell:not(.book-inspecting) .book-view-model { visibility: hidden; }
@@ -289,7 +332,7 @@ body[data-route="cover"] .book-view-model { border: 0; }
 }
 :is(.book-view-model, .binding-embossed) .binding-gilt { background: none; text-shadow: none; filter: none; }
 .binding-pin { position: absolute; right: 0; top: 0; }
-.notebook > .binding-volume > .binding-pin { left: 0; right: auto; }
+.binding-wing-left .binding-pin { left: 0; right: auto; }
 .binding-atlas { position: absolute; top: 0; left: 0; opacity: 0; }
 .binding-spread-base {
     inset: 0;
@@ -314,8 +357,8 @@ div.binding-page {
     background-color: var(--paper-stock);
     mask-image: linear-gradient(#000, #000);
 }
-.binding-atlas .book-page-atlas::before { --shade-offset: 0; }
-.binding-atlas .book-page-atlas::after { --shade-offset: 50%; }
+.binding-atlas .book-page-atlas::before { --shade-offset: 0; --half-page: var(--left-sheet); }
+.binding-atlas .book-page-atlas::after { --shade-offset: var(--left-sheet); --half-page: calc(100% - var(--left-sheet)); }
 .binding-atlas .book-page-atlas::before,
 .binding-atlas .book-page-atlas::after,
 div.binding-page::after {
@@ -328,7 +371,7 @@ div.binding-page::after {
 /* 毛边和纸浆在光照之下。缝底取平放时的椭圆遮光，两端一直铺到切边。 */
 .binding-gutter {
     z-index: 2;
-    inset: 0 auto 0 50%;
+    inset: 0 auto 0 var(--left-sheet, 50%);
 }
 .binding-gutter::after { content: ""; transform: var(--fold-transform, none); }
 .binding-volume, .binding-slice, .binding-rear {
@@ -455,18 +498,15 @@ div.binding-page::after {
         linear-gradient(#fff3d356, #52270791 10%, #301305b8 50%, #52270791 90%, #fff3d356),
         var(--paper-grain), #ead4a7;
 }
-.binding-curved::before, .binding-curved::after {
+.binding-curved::before {
     content: "";
     position: absolute;
-    inset-block: 0;
-    width: 50%;
+    inset: 0 calc(50% - var(--board-gap));
+    backface-visibility: hidden;
     transform: translateZ(calc(-1 * var(--depth) + .02px));
     /* 纸根压在内脊上，两页接缝下始终是深色的装订布。倾转途中不能透出平放纸叠的亮边。 */
-    background: linear-gradient(var(--to-fold), #26120675 calc(100% - var(--board-gap) - 16px),
-        rgb(var(--fold-rgb)) calc(100% - var(--board-gap)));
+    background: rgb(var(--fold-rgb));
 }
-.binding-curved::before { --to-fold: to right; left: 0; border-radius: var(--book-left-radius); }
-.binding-curved::after { --to-fold: to left; right: 0; border-radius: var(--book-right-radius); }
 .binding-curved > div > svg {
     position: absolute;
     inset: 0;
@@ -771,7 +811,6 @@ div.binding-page::after {
         border-color: transparent;
         box-shadow: none;
     }
-    .book-transition-inner .notebook::after,
     .notebook.book-transition-lining::before { display: none; }
 }
 

@@ -1367,7 +1367,7 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 .book-turn-resting,
 .book-turn-starting { z-index: 2; }
 .book-turn-preparing > .book-turn-projection { z-index: 1; }
-.turn-forward > .book-turn-starting { left: 50%; }
+.turn-forward > .book-turn-starting { right: 0; }
 .turn-back > .book-turn-starting { left: 0; }
 .turn-forward > .book-turn-resting { left: 0; }
 .turn-back > .book-turn-resting { right: 0; }
@@ -1377,7 +1377,7 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     inset: 0;
     z-index: 100;
     perspective: inherit;
-    perspective-origin: inherit;
+    perspective-origin: 50% 42%;
     pointer-events: none;
 }
 
@@ -1488,10 +1488,18 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 
 .book-turn-shadow {
     position: absolute;
-    z-index: 4;
+    z-index: 2;
     inset: 0;
     overflow: hidden;
     pointer-events: none;
+}
+
+/* 大跨度翻页时，底页的字可能越过起始纸折。余量处先垫纸，再由同一副页肩和折影遮光。 */
+.book-turn-shadow::before {
+    content: "";
+    position: absolute;
+    inset: 0 calc(50% - var(--joint-half) - 3px);
+    background: var(--paper-grain), var(--paper-stock);
 }
 
 /* 两种投影分别围绕纸折与受光高度移动。柔边在渐变内预绘，避免逐层模糊。 */

@@ -365,7 +365,6 @@
         box-shadow: none;
     }
     .notebook::before,
-    .notebook::after,
     .book-corner-hardware,
     .book-page-stack,
     .book-ribbon { display: none; }

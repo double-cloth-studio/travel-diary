@@ -1,11 +1,11 @@
 import { captureMobilePage, cloneTurningPage, createPaperSampler, isolateTransitionIds,
-    prepareTransitionClone, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.6';
+    prepareTransitionClone, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.7';
 import { createClipFrames, createMobilePageCurlFrames, createPageCurlFrames, createStackFrames, createTabFrames,
-    getCurlDimensions, mobileStripCuts, paperGrip, turnDepth, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.2.6';
-import { advancePaper, paperState, releasedPaper } from './paper-model.mjs?v=2.2.6';
-import { completesSwipe, fallsOpen, followHand } from './book-drag.mjs?v=2.2.6';
-import { createPaperMesh, meshLayout, supportsPaperMesh } from './book-mesh.mjs?v=2.2.6';
-import { mountTab, tabFace } from './bookmarks.mjs?v=2.2.6';
+    getCurlDimensions, mobileStripCuts, paperGrip, turnDepth, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.2.7';
+import { advancePaper, paperState, releasedPaper } from './paper-model.mjs?v=2.2.7';
+import { completesSwipe, fallsOpen, followHand } from './book-drag.mjs?v=2.2.7';
+import { createPaperMesh, meshLayout, supportsPaperMesh } from './book-mesh.mjs?v=2.2.7';
+import { mountTab, tabFace } from './bookmarks.mjs?v=2.2.7';
 
 // 手持时沿同一分界线只投影当前姿态。松手交给同一组纸带继续播放，正文不随指针重排。
 export function holdPaper(surface, paper, hand, playback, { chapters, ribbon, release, abort }) {
@@ -37,6 +37,8 @@ export function holdPaper(surface, paper, hand, playback, { chapters, ribbon, re
     function draw(node, [key]) {
         if (key.transform != null) node.style.transform = key.transform;
         if (key.opacity != null) node.style.opacity = key.opacity;
+        if (key['--turn-shift'] != null) node.style.setProperty('--turn-shift', key['--turn-shift']);
+        if (key['--fill'] != null) node.style.setProperty('--fill', key['--fill']);
     }
 
     function paint() {
@@ -109,7 +111,7 @@ function projectClips(mounts, frames, apply) {
 function mountMesh(host, geometry, faces, mounts, abort) {
     const layout = meshLayout(geometry, mounts.length);
     if (!layout || !Number.isFinite(geometry.perspective) || !supportsPaperMesh()) return;
-    const { width, height, cuts } = geometry;
+    const { height, cuts } = geometry;
     const atlas = document.createElement('div');
     atlas.className = 'book-page-atlas';
     for (let side = 0; side < 2; side++) {
@@ -122,7 +124,7 @@ function mountMesh(host, geometry, faces, mounts, abort) {
             const { page } = faces[side];
             const image = page.isConnected ? isolateTransitionIds(page.cloneNode(true)) : page;
             image.classList.remove('book-turn-starting');
-            if (!cuts) image.style.width = `${width}px`;
+            if (!cuts) image.style.width = `${faces[side].width}px`;
             surface.append(image);
             faces[side].page = image;
         }
@@ -361,7 +363,8 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
     const restingPage = backwards ? refs.rightPage : refs.leftPage;
     const bounds = turningPage.getBoundingClientRect();
     const { width, height } = bounds;
-    const tabs = chapters?.attachments(backwards ? restingPage.getBoundingClientRect() : bounds) ?? [];
+    const rest = restingPage.getBoundingClientRect();
+    const tabs = chapters?.attachments(backwards ? rest : bounds) ?? [];
     const depth = turnDepth(paper, width);
     const corner = depth ? getComputedStyle(turningPage)[backwards ? 'borderTopLeftRadius' : 'borderTopRightRadius'] : undefined;
     const dimensions = getCurlDimensions(width, height, depth, gripY, corner);
@@ -374,6 +377,13 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
     const book = refs.spread.parentElement;
     renderFn();
     const reversePage = backwards ? refs.rightPage : refs.leftPage;
+    // 原页按出发时的纸幅保留，底下的正文一次排到目标纸折。翻动期间只移动投影，不反复排版。
+    const reverseWidth = reversePage.getBoundingClientRect().width;
+    const travel = (backwards ? -1 : 1) * (reverseWidth - rest.width);
+    const targetLeft = backwards ? width + travel : reverseWidth;
+    refs.spread.style.gridTemplateColumns = `${targetLeft}px minmax(0, 1fr)`;
+    front.style.width = `${width}px`;
+    resting.style.width = `${rest.width}px`;
     const leaf = document.createElement('div');
     leaf.className = 'book-turn-leaf';
     leaf.setAttribute('aria-hidden', 'true');
@@ -387,6 +397,10 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
     resting.classList.add('book-turn-resting');
     const shadow = document.createElement('div');
     shadow.className = 'book-turn-shadow';
+    for (const node of [projection, shadow]) {
+        node.style.width = `${2 * width}px`;
+        node.style.left = `${backwards ? 0 : rest.width - width}px`;
+    }
     refs.spread.classList.add('book-turn-preparing');
     front.classList.add('book-turn-starting');
     refs.spread.append(resting, shadow, projection, front);
@@ -398,7 +412,7 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
     restoreYearBookmarks(resting, previousYearScroll);
     refs.spread.classList.add(backwards ? 'turn-back' : 'turn-forward');
     const count = stripCount(width);
-    const geometry = { width, height, count, backwards, dimensions, depth, tabs };
+    const geometry = { width, height, count, backwards, dimensions, depth, tabs, reverseWidth, travel };
     let mesh;
     const mounts = [], strips = [], edges = [];
     const fadeRest = handoff(.9, .96);
@@ -408,11 +422,18 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
 
     function prepare(ready, abort) {
         const back = cloneTurningPage(reversePage, backClips);
+        // 只把纸背的取样坐标换算到正面纸幅。落页时投影会还原比例，文字和回形针仍落在原位置。
+        const ratio = width / reverseWidth;
+        if (ratio !== 1) {
+            back.style.transformOrigin = 'left top';
+            back.style.scale = `${ratio} 1`;
+            for (const clip of backClips) clip.x *= ratio;
+        }
         geometry.perspective = parseFloat(getComputedStyle(refs.spread).perspective) || Infinity;
         const binding = { leaf, mounts, width, backwards };
         const faces = [
-            { page: mountTurningClips(front, frontClips, binding), scroll: frontScroll, years: previousYearScroll },
-            { page: mountTurningClips(back, backClips, { ...binding, back: true }),
+            { page: mountTurningClips(front, frontClips, binding), width, scroll: frontScroll, years: previousYearScroll },
+            { page: mountTurningClips(back, backClips, { ...binding, back: true }), width: reverseWidth,
                 scroll: reversePage.scrollTop, years: getYearBookmarksScrollLeft() }
         ];
         mesh = mountMesh(projection, geometry, faces, mounts, abort);
@@ -460,9 +481,10 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
                 surface.style.left = `${sample.left}px`;
                 surface.style.width = `${sample.width}px`;
                 surface.style.height = `${height}px`;
-                const copy = samplePage(sample.left, sample.width);
+                const pageWidth = pages[side].width;
+                const copy = samplePage(sample.left * pageWidth / width, sample.width * pageWidth / width);
                 copy.classList.remove('book-turn-starting');
-                copy.style.width = `${width}px`;
+                copy.style.width = `${pageWidth}px`;
                 copy.style.height = `${height}px`;
                 const shade = document.createElement('div');
                 shade.className = 'book-curl-shade';
@@ -490,6 +512,8 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
         ambient.className = 'book-curl-ambient';
         ambient.style.height = contact.style.height;
         shadow.append(ambient, contact);
+        if (travel) edges.push([[refs.spread], 'fold']);
+        if (travel || reverseWidth !== width) edges.push([[projection, shadow], 'projection']);
         if (paper.from !== paper.to) {
             const bands = book?.querySelectorAll?.('.book-endbands, .book-fold');
             if (bands?.length) edges.push([bands, 'endbands']);
@@ -551,6 +575,8 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
         },
         clear() {
             mesh?.clear();
+            refs.spread.style.gridTemplateColumns = '';
+            refs.spread.style.removeProperty?.('--turn-shift');
             leaf.remove();
             projection.remove();
             front.remove();

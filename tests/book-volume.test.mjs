@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BOOK, bookSection, createCoverBody, deskShadow, fittedBook, solveCover } from '../js/book-model.mjs';
-import { bindingFrame, coverCorner, createFastener, installBookDimensions, placeFastener } from '../js/book-cover.mjs';
+import { bindingFrame, coverCorner, createFastener, installBookDimensions, placeFastener, setBookSection } from '../js/book-cover.mjs';
 import { ribbonSections } from '../js/book-ribbon.mjs';
 import { createRibbon, ribbonAnchor, ribbonState } from '../js/ribbon-model.mjs';
 import { chapterSeat } from '../js/bookmark-model.mjs';
@@ -9,7 +9,7 @@ import { createPaper, equilibriumBend, solvePaper } from '../js/paper-model.mjs'
 import { createMobilePageCurlFrames, createPageCurlFrames, createStackFrames, endbandTransform, getCurlDimensions,
     mobileStripCuts, turnDepth } from '../js/page-curl.mjs';
 import { meshLayout, meshTrack } from '../js/book-mesh.mjs';
-import { caseProfile, createBookView, flatPageOffset, layerPoint, moveView, pageTransform, rotateView, spreadProfile,
+import { boardHinges, caseProfile, createBookView, flatPageOffset, layerPoint, moveView, pageTransform, rotateView, spreadProfile,
     viewFrame, viewShadow, viewTransform } from '../js/book-view.mjs';
 
 const near = (a, b, tolerance = 1e-10) => assert.ok(Math.abs(a - b) < tolerance, `${a} ≠ ${b}`);
@@ -90,7 +90,7 @@ test('两页在书沟相接，分层切线随拱肩起伏，首尾薄页下的�
         const mid = (curve.length - 1) / 2;
         assert.equal(mid, compact ? 6 : 12);
         near(curve[0].x, 0);
-        near(curve[mid].u, 572);
+        near(curve[mid].u, 572 + (left - right) / 2);
         near(curve[mid].x, 572 + (left - right) / 2);
         near(curve.at(-1).x, 1144);
         near(curve[0].z, left);
@@ -115,7 +115,7 @@ test('两页在书沟相接，分层切线随拱肩起伏，首尾薄页下的�
     }
 });
 
-test('堵头布长度与整段纸根相符，书沟折影只在装订余隙内随页位偏转', () => {
+test('纸折沿整段堵头布逐页移动，平放与拿起的坐标相同，只有压紧微调受装订余隙限制', () => {
     const props = {};
     const resize = installBookDimensions({ style: { setProperty(key, value) { props[key] = value; } } });
     for (const sheets of [5, 160, 251, 334, 1500]) {
@@ -128,12 +128,20 @@ test('堵头布长度与整段纸根相符，书沟折影只在装订余隙内�
         near(parseFloat(props['--paper-root']) * foot, closed.paperRoot, 1e-9);
         near(parseFloat(props['--band-foot']) * foot, material.bandLip, 1e-9);
         near(props['--band-gauge'] * 820, BOOK.bandLip * scale);
-        for (const page of [1, Math.floor(sheets / 2), sheets - 1]) {
+        const spread = { style: { setProperty(key, value) { props[key] = value; } } };
+        const book = { querySelector: selector => selector === '.page-spread' ? spread : null };
+        for (const page of [1, Math.floor(sheets / 2), sheets / 2, sheets - 1]) {
             const section = bookSection(page, page, 0, material);
-            const curve = spreadProfile(1182, section.left * scale, section.right * scale);
+            setBookSection(book, page, material);
+            const curve = spreadProfile(1182, section.left * scale, section.right * scale, false, 1773,
+                boardHinges(1182, section.openSpine * scale));
             const fold = curve[(curve.length - 1) / 2];
             const start = layerPoint(fold, -section.left * scale, 1);
             const end = layerPoint(fold, section.right * scale, 1);
+            near(591 + props['--fold-ratio'] * 820, fold.u);
+            near(fold.u, fold.x);
+            near(fold.x - start.x, page * material.paper * scale);
+            near(end.x - fold.x, (sheets - page) * material.paper * scale);
             near(end.x - start.x, props['--sewing-span'] * 820);
             near(start.x + end.x, 1182);
             const transform = endbandTransform(section, material);
@@ -152,14 +160,15 @@ test('地脚留边只改变露出的带根，贴合封板后与五片带尾原�
         assert.deepEqual(closed.start, anchor.exit);
         for (const height of [393, 700, 820]) {
             const scale = height / BOOK.height;
-            const inset = position ? 27 : BOOK.overhang * scale;
-            const [root, ...parts] = ribbonSections(anchor, state, inset / scale);
-            near(root.start.y * scale, height - inset);
-            near(root.end.y * scale, height);
-            near(root.start.x, root.end.x);
-            near(root.start.z, root.end.z);
-            assert.equal(root.end, parts[0].start);
-            assert.deepEqual(parts, tail);
+            for (const inset of position ? [15, 27] : [BOOK.overhang * scale]) {
+                const [root, ...parts] = ribbonSections(anchor, state, inset / scale);
+                near(root.start.y * scale, height - inset);
+                near(root.end.y * scale, height);
+                near(root.start.x, root.end.x);
+                near(root.start.z, root.end.z);
+                assert.equal(root.end, parts[0].start);
+                assert.deepEqual(parts, tail);
+            }
         }
     }
 });
@@ -167,39 +176,77 @@ test('地脚留边只改变露出的带根，贴合封板后与五片带尾原�
 test('不同像素比和纸厚下，拿起的每道分界都落在图集整列，书口和纸折仍与截面对齐', () => {
     for (const compact of [false, true]) for (const width of [546, 604.5, 1182]) {
         for (const ratio of [1, 1.25, 1.5]) for (const left of [.3, 36, 71.7]) {
-            const pixels = Math.ceil(width / 2 * ratio);
+            const pixels = 2 * Math.ceil(width / 2 * ratio);
             const curve = spreadProfile(width, left, 72 - left, compact, pixels);
             const fold = curve[(curve.length - 1) / 2];
-            near(fold.u, width / 2);
+            near(fold.u, width / 2 + left - 36);
+            near(fold.column, Math.round(fold.u * pixels / width));
             near(fold.x, width / 2 + left - 36);
             near(curve[0].x, 0);
             near(curve.at(-1).x, width);
-            // 正视与倾转之间的位移由整个书肩吸收，紧邻接缝的两条不能单侧塌缩或过度拉宽。
+            // 无封板转角时，真实纸幅与图文应一一对应，靠缝两边都不应压缩或放大。
             for (const step of [-1, 1]) {
                 const other = curve[(curve.length - 1) / 2 + step];
                 const stretch = (other.x - fold.x) / (other.u - fold.u);
-                assert.ok(stretch > .65 && stretch < 1.35);
+                near(stretch, 1);
             }
-            curve.forEach(({ u, x }, i) => {
-                const column = u * 2 * pixels / width;
+            curve.forEach(({ u, x, column }, i) => {
                 near(column, Math.round(column));
-                near(u + curve.at(-1 - i).u, width);
-                if (i) assert.ok(curve[i - 1].u < u && curve[i - 1].x < x);
+                const span = u < fold.u ? fold.u : width - fold.u;
+                const count = u < fold.u ? fold.column : pixels - fold.column;
+                near((u - fold.u) * count / span, column - fold.column);
+                near(u, x);
+                if (i) assert.ok(curve[i - 1].u < u && curve[i - 1].x < x && curve[i - 1].column < column);
             });
+            const reverse = spreadProfile(width, 72 - left, left, compact, pixels);
+            curve.forEach(({ u }, i) => near(u + reverse.at(-1 - i).u, width));
         }
     }
 });
 
-test('拿放过程中书沟从排版中线移到实际页缝，相邻分条在每个采样点都贴合', () => {
+test('拿放过程中纸折不动，各纸带与切边连续，书肩图文不再集中拉伸', () => {
     for (const compact of [false, true]) for (const width of [546, 1144]) for (const left of [.3, 36, 71.7]) {
-        const curve = spreadProfile(width, left, 72 - left, compact);
+        const curve = spreadProfile(width, left, 72 - left, compact, Math.ceil(width * 1.25), boardHinges(width, 118));
+        const seam = (curve.length - 1) / 2;
+        near(curve[seam].x, curve[seam].u);
+        near(curve[seam].z, 0);
         for (let i = 1; i < curve.length; i++) {
             const a = curve[i - 1], b = curve[i];
             const flat = flatPageOffset(a, b);
+            const stretch = (b.x - a.x) / (b.u - a.u);
+            assert.ok(stretch > .93 && stretch < 1.01);
+            const edge = i <= seam ? -left : 72 - left;
+            for (const fraction of [0, .25, .5, .75, 1]) {
+                assert.ok(layerPoint(a, edge, fraction).x < layerPoint(b, edge, fraction).x);
+            }
             for (const t of [0, .1, .25, .5, .8, 1]) {
                 const scale = (1 - t) * parseFloat(flat.scale) + t;
                 const offset = (1 - t) * parseFloat(flat.translate);
                 for (const point of [a, b]) near(point.x * scale + offset, point.u + t * (point.x - point.u));
+            }
+        }
+    }
+});
+
+test('前后封板绕两道独立折槽微收，书口末端和纸背贴合对应的封板', () => {
+    for (const width of [545, 845, 1182]) for (const spine of [42, 116, 124]) {
+        const hinges = boardHinges(width, spine);
+        near(hinges[1].pivot - hinges[0].pivot, spine);
+        near(hinges[0].pivot + hinges[1].pivot, width);
+        near(hinges[0].angle, -hinges[1].angle);
+        assert.ok(hinges[0].angle > 0 && hinges[0].angle < Math.PI / 45);
+        for (const left of [.25, 36, 71.75]) {
+            const right = 72 - left;
+            const curve = spreadProfile(width, left, right, false, width, hinges);
+            for (const [i, { pivot, angle }] of hinges.entries()) {
+                const surface = i ? curve.at(-1) : curve[0];
+                const edge = i ? right : -left;
+                const base = layerPoint(surface, edge, 1);
+                near(base.x, pivot + (surface.u - pivot) * Math.cos(angle));
+                near(base.z, (pivot - surface.u) * Math.sin(angle));
+                near(surface.x - base.x, Math.abs(edge) * Math.sin(angle));
+                near(surface.z - base.z, Math.abs(edge) * Math.cos(angle));
+                assert.ok(base.z > 0);
             }
         }
     }
@@ -958,6 +1005,26 @@ test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断�
             }
             tick(0);
             const base = drawable ? atlas : byName('binding-atlas');
+            const hinges = boardHinges(500, bookSection(2).openSpine * ratio);
+            for (const [index, side] of ['left', 'right'].entries()) {
+                const wings = parts('binding-wing binding-wing-' + side);
+                assert.equal(wings.length, 2, '封板和投影各有一条转轴');
+                for (const wing of wings) {
+                    near(parseFloat(wing.style.transformOrigin), hinges[index].pivot);
+                    const keys = animation(wing).keys;
+                    assert.equal(keys[0].transform, 'rotateY(0rad)');
+                    assert.equal(keys[1].offset, animation(stage).keys.at(-1).offset);
+                    assert.equal(keys.at(-1).transform, `rotateY(${hinges[index].angle}rad)`);
+                }
+                const wing = byName('binding-slice binding-board binding-board-' + side).parentElement;
+                assert.ok(wings.includes(wing));
+                if (side === 'left') {
+                    assert.equal(byName('binding-handle').parentElement, wing);
+                    assert.equal(byName('binding-stud').parentElement, wing);
+                } else {
+                    assert.equal(byName('binding-seat').parentElement.parentElement, wing);
+                }
+            }
             assert.equal(animation(base).keys[0].opacity, 1);
             assert.ok(animation(base).keys[1].offset > animation(stage).keys.at(-1).offset);
             assert.equal(animation(base).keys.at(-1).opacity, 0);

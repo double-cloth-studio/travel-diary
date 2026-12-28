@@ -575,10 +575,14 @@ test('平放和拿起共用圆角扣座，横轴穿过中面，背面缝片固�
 test('旋转图集和分条在破边上方共用平放时的中缝，投影在桌面合并后才模糊', async () => {
     const view = await readFile(new URL('../js/book-view.mjs', import.meta.url), 'utf8');
     assert.match(view, /part\(source, 'binding-gutter', 'span'\)/);
-    assert.match(view, /part\(strip, 'binding-gutter', 'span'\)\.style\.left = px\(half - u\)/);
+    assert.match(view, /part\(strip, 'binding-gutter', 'span'\)\.style\.left = px\(seam\.u - u\)/);
+    assert.match(view, /source\.style\.setProperty\('--left-sheet', px\(seam\.u\)\)/);
     assert.match(journalCss, /\.binding-gutter::after,\s*\.book-fold\s*\{[^}]*background: var\(--paper-fold\)/);
-    assert.match(journalCss, /\.binding-gutter,\s*\.notebook::after,/);
-    assert.match(journalCss, /\.binding-gutter\s*\{[^}]*z-index: 2;[^}]*inset: 0 auto 0 50%;/);
+    assert.match(journalCss, /\.binding-gutter,\s*\.book-binding::before,/);
+    assert.match(journalCss, /\.binding-gutter\s*\{[^}]*z-index: 2;[^}]*inset: 0 auto 0 var\(--left-sheet, 50%\);/);
+    assert.match(journalCss, /\.book-binding\s*\{[^}]*inset: 0 auto 0 calc\(var\(--left-sheet\) \+ var\(--turn-shift, 0px\) - var\(--joint-half\)\)/);
+    assert.match(journalCss, /@property --turn-shift\s*\{[^}]*inherits: false;[^}]*initial-value: 0px;/);
+    assert.match(journalCss, /\.book-binding, \.page-spread::before, \.page-spread::after \{ --turn-shift: inherit; \}/);
     assert.match(journalCss, /\.book-view-penumbra\s*\{[^}]*overflow: clip;[^}]*filter: blur\(/);
     assert.doesNotMatch(journalCss, /\.book-view-desk\s*\{[^}]*backdrop-filter:/);
 });
@@ -586,7 +590,12 @@ test('旋转图集和分条在破边上方共用平放时的中缝，投影在�
 test('书沟内侧平直接合，堵头布沿纸根展开，红织带从纸边露到封板外沿', () => {
     assert.match(journalCss, /--book-left-radius: var\(--outer-arc\) 0 0 var\(--outer-arc\)/);
     assert.match(journalCss, /--book-right-radius: 0 var\(--outer-arc\) var\(--outer-arc\) 0/);
-    assert.match(journalCss, /\.binding-gutter,\s*\.notebook::after,\s*\.book-turn-shadow::before\s*\{[^}]*mask-image:/);
+    assert.match(journalCss, /\.binding-gutter,\s*\.book-binding::before\s*\{[^}]*mask-image:/);
+    assert.match(journalCss, /\.notebook\s*\{[^}]*--paper-head: 14px;[^}]*--paper-tail: var\(--paper-head\);/);
+    assert.match(journalCss, /\.book-endbands\s*\{[^}]*inset-block: calc\(var\(--paper-head\) - var\(--band-lip\)\);/);
+    assert.match(journalCss, /\.binding-open \.book-endbands\s*\{[^}]*--band-rise: calc\(\.55 \* var\(--band-lip\)\);[^}]*translate: 0 0 var\(--band-rise\);/);
+    assert.match(journalCss, /\.binding-band-edge::before, \.binding-band-edge::after\s*\{[^}]*height: var\(--band-rise\);[^}]*rotateX\(-90deg\)/);
+    assert.match(journalCss, /\.binding-band-edge::after \{ top: 100%; \}/);
     assert.match(journalCss, /\.book-endbands::after\s*\{[^}]*width:[^;]*var\(--sewing-span\)[^}]*height:[^;]*var\(--band-lip\)[^}]*var\(--headband-weave\)/);
     assert.match(journalCss, /\.ribbon-fold\s*\{[^}]*min-height: var\(--sheet-tail,/);
     assert.match(bookCoverJs, /scene\.style\.setProperty\('--sheet-tail',/);
@@ -647,7 +656,7 @@ test('纸带沿用整页的左右弧度和上下裁口，折返的相纸不再�
     assert.doesNotMatch(journalCss, /\.book-curl-surface > \.paper-page\.book-page-copy\s*\{[^}]*border-radius: 0/);
     assert.match(journalCss, /\.turn-back \.book-curl-front \.book-curl-surface::after,\s*\.turn-forward \.book-curl-back \.book-curl-surface::after\s*\{[^}]*clip-path: inset\(0 round var\(--book-left-radius\)\)/);
     assert.match(journalCss, /\.page-spread::after,\s*\.book-curl-surface::after\s*\{[^}]*clip-path: inset\(0 round var\(--book-right-radius\)\)/);
-    assert.match(journalCss, /\.notebook::after,\s*\.book-turn-shadow::before\s*\{[^}]*mask-image: linear-gradient\(transparent,[^}]*transparent\)/);
+    assert.match(journalCss, /\.binding-gutter,\s*\.book-binding::before\s*\{[^}]*mask-image: linear-gradient\(transparent,[^}]*transparent\)/);
     assert.match(journalCss, /\.photo-sleeve-preview \.is-media-ready:not\(\.is-media-restored\) > img\s*\{ animation: photo-develop/);
 });
 
@@ -659,7 +668,7 @@ test('扉页的两枚铜角按相纸宽度缩放，只旋转右下铜片，铆�
 });
 
 test('翻页准备保留平页的破边和中缝，纸带正反面沿各自装订边取半幅阴影', () => {
-    assert.match(journalCss, /\.notebook::after,\s*\.book-turn-shadow::before,\s*\.book-curl-surface::after\s*\{[^}]*var\(--binding-anchor, center\)[^}]*var\(--paper-shoulder, none\)/);
+    assert.match(journalCss, /\.book-binding::before,\s*\.book-curl-surface::after\s*\{[^}]*var\(--binding-anchor, center\)[^}]*var\(--paper-shoulder, none\)/);
     assert.match(journalCss, /\.page-spread::before,\s*\.turn-back \.book-curl-front \.book-curl-surface::after,\s*\.turn-forward \.book-curl-back \.book-curl-surface::after\s*\{[^}]*--binding-side: right;/);
     assert.match(journalCss, /\.page-spread::after,\s*\.book-curl-surface::after\s*\{[^}]*--binding-side: left;/);
     assert.match(journalCss, /\.book-curl-surface::after\s*\{[^}]*--binding-anchor: var\(--binding-side\) calc\(-1 \* var\(--binding-half\)\) top;/);
@@ -867,7 +876,7 @@ test('章节书签保留语义导航并贴合书页上沿', () => {
     assert.match(indexHtml, /<nav class="chapter-tabs"[^>]*aria-label="章节导航"/);
     assert.match(journalCss, /\.journal-spine\s*{[^}]*align-items: center;/);
     assert.match(journalCss, /\.chapter-tabs\s*{[^}]*align-self: end;/);
-    assert.match(journalCss, /\.page-spread\s*{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);[^}]*gap: 0;/);
+    assert.match(journalCss, /\.page-spread\s*{[^}]*--left-sheet: calc\(50% \+ var\(--book-height, 0px\) \* var\(--fold-ratio, 0\)\);[^}]*grid-template-columns: var\(--left-sheet\) minmax\(0, 1fr\);[^}]*gap: 0;/);
 });
 
 test('手机导航、页高与聚焦偏移共享安全区，短横屏的章节与铭牌并排', () => {

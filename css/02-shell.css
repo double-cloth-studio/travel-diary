@@ -96,7 +96,7 @@
 .notebook {
     --cast-height: calc(var(--book-height) * var(--board-gauge));
     --paper-head: 14px;
-    --paper-tail: 26px;
+    --paper-tail: var(--paper-head);
     --band-lip: calc(var(--book-height) * var(--band-gauge));
     --lining-inset: inset 1px 1px #eab56b96, inset -1px -2px #29170f, inset 0 0 0 3px #372115;
     position: relative;
@@ -111,7 +111,8 @@
         var(--cast-offset) calc(2 * var(--cast-height)) #10070373;
 }
 
-.notebook::before {
+.notebook::before,
+.binding-inlay::before {
     content: "";
     position: absolute;
     inset: 5px;
@@ -175,6 +176,12 @@
 .book-corner-top-left::after, .book-corner-bottom-left::after { left: 4px; }
 .book-corner-top-right::after, .book-corner-bottom-right::after { right: 4px; }
 
+/* 书口的宽度、斜投影和落影都按当前纸量插值，纸叠本身不向正文传播动画。 */
+@property --fill {
+    syntax: "<number>";
+    inherits: false;
+    initial-value: .5;
+}
 /* 纸芯只用两个平面。底部成叠的纸层间距不一，侧面细线朝装订处收拢。 */
 .book-page-stack {
     position: absolute;
@@ -186,14 +193,15 @@
     --fill: .5;
     --depth: calc(var(--book-height) * var(--block-gauge));
     --stack-x: calc(var(--depth) * .08 * var(--outward));
-    --stack-stretch: calc(var(--block-gauge) * .24);
+    /* 地脚与天头等宽，正视投影最多占去留边的三分之二。 */
+    --stack-stretch: calc(var(--block-gauge) * .115);
     --stack-y: calc((var(--book-height) - 2px - var(--stack-top) - var(--stack-bottom)) * var(--stack-stretch));
     /* 最底层从脊布两端起弧，压在纸面下的部分由纸面遮住。厚书也不会在缝底露出一堵直边。 */
     --stack-root: calc(5px + 1.8 * var(--stack-y));
     /* 纸口已向外和向下偏移。扣掉这段斜投影，避免把同一叠纸的位移算两次。 */
     --cast-x: calc((var(--depth) * var(--light-x) - var(--stack-x)) * var(--fill));
     --cast-y: calc((var(--depth) * var(--light-y) - var(--stack-y)) * var(--fill));
-    width: calc(50% - 17px);
+    width: calc(50% - 17px + (var(--fill) - .5) * var(--book-height) * var(--sewing-span));
     transform-origin: var(--stack-hinge) top;
     transform: translateX(calc(var(--stack-x) * var(--fill))) scaleY(calc(1 + var(--stack-stretch) * var(--fill)));
     background: linear-gradient(var(--edge-inward), #82573055, transparent 10px, transparent 86%, #66412330 97%, #47281185), #e5cfa6;
@@ -260,8 +268,8 @@
         display: block;
         position: absolute;
         inset-block: 0;
-        left: 50%;
-        translate: -50% 0;
+        inset-inline: 0;
+        margin-inline: auto;
         width: calc(var(--book-height) * var(--spine-span));
         background:
             linear-gradient(90deg, #29140b, transparent 18% 82%, #29140b),
@@ -274,11 +282,12 @@
         display: block;
         position: absolute;
         z-index: 4;
-        inset: 0 calc(50% - var(--joint-half));
+        inset: 0 auto 0 calc(var(--left-sheet) + var(--turn-shift, 0px) - var(--joint-half));
+        width: calc(2 * var(--joint-half));
         pointer-events: none;
     }
 
-    /* 缝线共用同一条定位轴。折影限于书沟，红金绳芯则横跨全部纸根。 */
+    /* 折影跟随当前纸折，红金绳芯横跨全部纸根，只随压紧程度轻微偏转。 */
     .book-endbands,
     .binding-gutter::after,
     .book-fold {
@@ -292,9 +301,13 @@
     .binding-gutter::after,
     .book-fold { background: var(--paper-fold); }
     .book-endbands {
-        inset-block: calc(var(--paper-head) - var(--band-lip)) calc(var(--paper-tail) - var(--band-lip));
+        /* 织带穿在绳芯下方。脊布不建立单独的堆叠上下文，纸面仍盖住缝入的部分。 */
+        z-index: 5;
+        inset-block: calc(var(--paper-head) - var(--band-lip));
     }
 
+    .binding-band-edge::before,
+    .binding-band-edge::after,
     .book-endbands::before,
     .book-endbands::after {
         content: "";
@@ -319,10 +332,9 @@
     }
 }
 
-/* 藏线精装的纸折在两端最深。平摊时居中，卷起时每个面只取靠装订边的一半。 */
+/* 纸折在两端最深。宽窄两层遮光跟随同一条纸折，翻动时每个面只取靠装订边的一半。 */
 .binding-gutter,
-.notebook::after,
-.book-turn-shadow::before,
+.book-binding::before,
 .book-curl-surface::after {
     --binding-half: clamp(30px, 4.2vw, 58px);
     --binding-strip: var(--binding-anchor, center) / calc(2 * var(--binding-half)) 100% no-repeat;
@@ -336,8 +348,7 @@
 
 /* 只在纸纤维外缘收掉窄折影。拿起取样、平放和翻动共用同一幅遮光。 */
 .binding-gutter,
-.notebook::after,
-.book-turn-shadow::before {
+.book-binding::before {
     content: "";
     position: absolute;
     inset-block: 0;
@@ -346,12 +357,6 @@
     margin-left: calc(-1 * var(--binding-half));
     mask-image: linear-gradient(transparent, #000 2px, #000 calc(100% - 2px), transparent);
     pointer-events: none;
-}
-
-.notebook::after {
-    z-index: 5;
-    top: var(--paper-head);
-    bottom: var(--paper-tail);
 }
 
 .book-ribbon {
@@ -411,10 +416,18 @@
     border-radius: 16%;
 }
 
+/* 只有折影和两张毛边继承翻动中的位移。正文、图集和每条纸带不随之重新计算样式。 */
+@property --turn-shift {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+.book-binding, .page-spread::before, .page-spread::after { --turn-shift: inherit; }
 .page-spread {
     position: relative;
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    --left-sheet: calc(50% + var(--book-height, 0px) * var(--fold-ratio, 0));
+    grid-template-columns: var(--left-sheet) minmax(0, 1fr);
     align-items: stretch;
     gap: 0;
     height: 100%;
@@ -427,7 +440,7 @@
 .page-spread:is(.turn-back, .turn-forward) {
     z-index: 10;
     perspective: 2600px;
-    perspective-origin: 50% 42%;
+    perspective-origin: var(--left-sheet) 42%;
 }
 .page-spread:is(.turn-back, .turn-forward) > .paper-page:not(.book-page-copy) { z-index: 0; pointer-events: none; }
 
@@ -441,13 +454,20 @@
     z-index: 1;
     top: 0;
     bottom: 0;
-    width: 50%;
     background: var(--paper-shoulder);
     pointer-events: none;
 }
 
-.page-spread::before { left: 0; border-radius: var(--book-left-radius); }
-.page-spread::after { right: 0; border-radius: var(--book-right-radius); }
+.page-spread::before {
+    left: 0;
+    width: calc(var(--left-sheet) + var(--turn-shift, 0px));
+    border-radius: var(--book-left-radius);
+}
+.page-spread::after {
+    right: 0;
+    width: calc(100% - var(--left-sheet) - var(--turn-shift, 0px));
+    border-radius: var(--book-right-radius);
+}
 
 /* 正翻的背面与反翻的正面落在左页，页肩的受光方向随纸面交换。 */
 .binding-atlas .book-page-atlas::before,
@@ -489,11 +509,14 @@ div.binding-page:has(> .paper-page-right)::after,
         place-items: center;
         height: calc(100dvh - 56px);
     }
+    .page-spread { z-index: 6; }
     /* 纸折从天头到地脚对齐缝线，拱肩只在外书口形成浅弧。 */
     .notebook {
         isolation: isolate;
         --arch: clamp(4px, calc(4px + var(--book-height) * var(--block-gauge) * .04), 7px);
-        /* 旋转分条的百分比会相对窄条解析，交接时改用原单页的实测宽度。 */
+    }
+    /* 自定义属性在声明处求值。分条要在获得自己的整页尺寸后再计算纸边弧度。 */
+    .notebook, .binding-page {
         --outer-arc: calc(.68 * var(--half-page, 100%));
         --inner-arc: calc(.32 * var(--half-page, 100%));
         --book-left-radius: var(--outer-arc) 0 0 var(--outer-arc) / var(--arch) 0 0 var(--arch);
