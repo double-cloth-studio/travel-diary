@@ -84,7 +84,8 @@ test('相册解码异常只重试一次，重试等待期间卸载的旧请求�
         const first = app.loadPhotoSleeveMedia(image);
         await failed;
         await new Promise(resolve => setImmediate(resolve));
-        assert.ok(classes.has('is-media-error'));
+        assert.ok(!classes.has('is-media-error'), '自动重试期间只显示加载占位');
+        assert.ok(!classes.has('is-media-ready'));
         image.decode = async () => {};
         if (detached) {
             app.releasePhotoSleeveMedia(image);

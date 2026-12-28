@@ -26,6 +26,7 @@ const MAXIMUM_PREVIEW_COUNT = 256;
 let previewBytes = 0;
 let cacheGeneration = 0;
 const CACHE_NAME = 'travel-media-previews-canvas-v1';
+let retryGeneratorAt = 0;
 
 function releasePreviewUrl(blob) {
     const entry = previewUrls.get(blob);
@@ -61,6 +62,7 @@ function rememberPreview(key, blob) {
 
 export function clearMediaPreviewCache() {
     cacheGeneration++;
+    retryGeneratorAt = 0;
     for (const request of pending.values()) request.controller?.abort();
     pending.clear();
     pendingReads.clear();
@@ -207,7 +209,7 @@ const generatePreview = createPreviewQueue(2);
 // 虚拟窗口的图片显示单独排队，避免一批缓存同时解码并上传纹理。
 const displayPreview = createPreviewQueue(2);
 
-function waitForPreview(task, signal, releaseLate) {
+function waitForPreview(task, signal, { releaseLate, timeout = 20000 } = {}) {
     return new Promise((resolve, reject) => {
         let finished = false;
         function finish(done, value) {
@@ -221,7 +223,7 @@ function waitForPreview(task, signal, releaseLate) {
             done(value);
         }
         const cancel = () => finish(reject, signal.reason);
-        const timer = setTimeout(() => finish(reject, new DOMException('缩略图处理超时。', 'TimeoutError')), 20000);
+        const timer = timeout ? setTimeout(() => finish(reject, new DOMException('缩略图处理超时。', 'TimeoutError')), timeout) : undefined;
         signal?.addEventListener('abort', cancel, { once: true });
         Promise.resolve(task).then(value => finish(resolve, value), error => finish(reject, error));
         if (signal?.aborted) cancel();
@@ -230,7 +232,7 @@ function waitForPreview(task, signal, releaseLate) {
 
 function readCachedPreview(source, kind, isNeeded) {
     const key = `${kind}:${source}`;
-    if (previews.has(key)) return Promise.resolve(previews.get(key));
+    if (previews.has(key)) return Promise.resolve({ blob: previews.get(key) });
     let request = pendingReads.get(key);
     if (!request) {
         const generation = cacheGeneration;
@@ -242,11 +244,11 @@ function readCachedPreview(source, kind, isNeeded) {
             const response = await fetch(`${url}${url.includes('?') ? '&' : '?'}cached=1`, { cache: 'no-cache', signal: AbortSignal.timeout(20000) });
             if (response.status === 200 && response.headers.get('content-type')?.startsWith('image/jpeg')) {
                 const blob = await response.blob();
-                return pendingReads.get(key) === request ? rememberPreview(key, blob) : blob;
+                return { blob: pendingReads.get(key) === request ? rememberPreview(key, blob) : blob };
             }
             await response.body?.cancel();
             if (response.status !== 204) throw new Error('无法读取预览缓存。');
-            return null;
+            return { etag: response.headers.get('etag') };
         }).finally(() => { if (pendingReads.get(key) === request) pendingReads.delete(key); });
     } else request.consumers.add(isNeeded);
     return request.promise;
@@ -257,7 +259,10 @@ export async function prefetchMediaPreview(source, kind, isNeeded) {
     if (localBlob || !getMediaPreviewUrl(source)) return;
     // 屏外预读最多占用两个读取名额，当前视口不必排在整批预读之后。
     const generation = cacheGeneration;
-    try { await prefetchPreview(() => generation === cacheGeneration && readCachedPreview(source, kind, isNeeded)); }
+    try {
+        await prefetchPreview(() => generation === cacheGeneration && !pending.has(`${kind}:${source}`)
+            && readCachedPreview(source, kind, isNeeded));
+    }
     catch { /* 可见时沿用正常加载与重试，不将预读失败显示为附件错误。 */ }
 }
 
@@ -278,7 +283,7 @@ export async function createMediaPreview(source, kind, { width: limitWidth = 640
                     ? createImageBitmap(source, { resizeWidth: limitWidth, resizeQuality: 'medium' })
                     : createImageBitmap(source);
                 // 位图解码不能从外部强制终止。取消后不再等待，迟到的结果就地释放。
-                bitmap = await waitForPreview(decoding, signal, late => late.close());
+                bitmap = await waitForPreview(decoding, signal, { releaseLate: late => late.close() });
             } catch (error) {
                 signal?.throwIfAborted();
                 if (error?.name === 'TimeoutError') throw error;
@@ -356,7 +361,33 @@ async function browserPreview(source, kind, isNeeded, signal) {
     return blob;
 }
 
-async function getPreview(source, kind, isNeeded, signal) {
+async function requestGeneratedPreview(url, { kind, etag, repair, signal }) {
+    // 只在已确认原图版本时允许提前接手。视频保持原时限，避免慢转码引发大文件下载。
+    const canFallback = !repair && kind === 'image' && etag;
+    if (canFallback && Date.now() < retryGeneratorAt) return { etag };
+    const timeout = AbortSignal.timeout(canFallback ? 3500 : 20000);
+    try {
+        // JPEG 解码失败时只复核原件版本，不再取回同一份损坏的缓存。
+        const response = await fetch(url, { method: repair ? 'HEAD' : 'GET', cache: 'no-cache',
+            signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+        if (!repair && response.status === 200 && response.headers.get('content-type')?.startsWith('image/jpeg')) {
+            return { blob: await response.blob() };
+        }
+        await response.body?.cancel();
+        if (response.status !== 204 && !(repair && response.status === 200)) throw new Error('无法读取预览缓存。');
+        const version = response.headers.get('etag');
+        if (repair && !version) throw new Error('无法确认原文件版本。');
+        return { etag: version };
+    } catch (error) {
+        signal?.throwIfAborted();
+        if (!canFallback || error.name !== 'TimeoutError') throw error;
+        // 后台浏览器卡住时，后续可见图片无需逐批重复等待。
+        retryGeneratorAt = Date.now() + 30000;
+        return { etag };
+    }
+}
+
+async function getPreview(source, kind, isNeeded, signal, repair) {
     // 静态示例仅使用当前页面的预览池，不读取或回传磁盘缓存。
     if (localBlob) return generatePreview(() => {
         requirePreview(isNeeded);
@@ -370,19 +401,15 @@ async function getPreview(source, kind, isNeeded, signal) {
         return generatePreview(() => browserPreview(source, kind, isNeeded, signal));
     }
     requirePreview(isNeeded);
-    const cached = await readCachedPreview(source, kind, isNeeded);
-    if (cached) return cached;
+    const cached = repair ? null : await readCachedPreview(source, kind, isNeeded);
+    if (cached?.blob) return cached.blob;
     return generatePreview(async () => {
         requirePreview(isNeeded);
-        // 仅真正可见且缓存缺失的媒体进入后台生成或原图解码队列。
-        const timeout = AbortSignal.timeout(20000);
-        const response = await fetch(url, { cache: 'no-cache', signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
-        if (response.status === 200 && response.headers.get('content-type')?.startsWith('image/jpeg')) return response.blob();
-        await response.body?.cancel();
-        if (response.status !== 204) throw new Error('无法读取预览缓存。');
+        const result = await requestGeneratedPreview(url, { kind, etag: cached?.etag, repair, signal });
+        if (result.blob) return result.blob;
         requirePreview(isNeeded);
         const blob = await createMediaPreview(source, kind, { signal });
-        try { await putPreview(url, blob, response.headers.get('etag')); }
+        try { await putPreview(url, blob, result.etag); }
         catch (error) {
             if (error.status === 409) throw error;
             // 缓存只读或空间不足时仍显示本次生成结果。
@@ -391,7 +418,7 @@ async function getPreview(source, kind, isNeeded, signal) {
     });
 }
 
-export async function getMediaPreviewBlob(source, kind, isNeeded = () => true, signal) {
+export async function getMediaPreviewBlob(source, kind, isNeeded = () => true, signal, repair = false) {
     signal?.throwIfAborted();
     const key = `${kind}:${source}`;
     if (previews.has(key)) {
@@ -410,7 +437,7 @@ export async function getMediaPreviewBlob(source, kind, isNeeded = () => true, s
             await Promise.resolve();
             const needed = () => generation === cacheGeneration && [...request.consumers].some(check => check());
             requirePreview(needed);
-            const blob = await getPreview(source, kind, needed, request.controller?.signal);
+            const blob = await getPreview(source, kind, needed, request.controller?.signal, repair);
             if (pending.get(key) === request) return rememberPreview(key, blob);
             return previews.get(key) ?? blob;
         })().finally(() => { if (pending.get(key) === request) pending.delete(key); });
@@ -425,7 +452,8 @@ export async function getMediaPreviewBlob(source, kind, isNeeded = () => true, s
         request.controller?.abort();
     };
     signal.addEventListener('abort', release, { once: true });
-    try { return await waitForPreview(request.promise, signal); }
+    // 各次网络读写、解码和编码各有时限。排队只监听取消，不占用处理时间。
+    try { return await waitForPreview(request.promise, signal, { timeout: 0 }); }
     finally {
         signal.removeEventListener('abort', release);
         release();
@@ -450,7 +478,7 @@ export async function saveMediaPreview(source, blob) {
     rememberPreview(key, blob);
 }
 
-export function loadMediaPreview(image, source, kind, isNeeded = () => image.isConnected, beforeDisplay) {
+export function loadMediaPreview(image, source, kind, isNeeded = () => image.isConnected, beforeDisplay, repair = false) {
     const previous = imageRequests.get(image);
     if (previous?.source === source && previous.kind === kind && previous.generation === cacheGeneration) return previous.promise;
     previous?.controller.abort();
@@ -462,7 +490,7 @@ export function loadMediaPreview(image, source, kind, isNeeded = () => image.isC
         && request.generation === cacheGeneration && isNeeded();
     request.promise = (async () => {
         try {
-            const blob = await waitForPreview(getMediaPreviewBlob(source, kind, needed), signal);
+            const blob = await getMediaPreviewBlob(source, kind, needed, signal, repair);
             const display = async () => {
                 // 旧窗口在进入队列时就跳过，不再为每张废弃图片占用一个动画帧。
                 requirePreview(needed);

@@ -3533,16 +3533,21 @@ function handleMediaLoadError(event) {
 
     const sleeveButton = media.closest?.('.photo-sleeve-button');
     if (sleeveButton) {
-        const message = `预览不可用：${sleeveButton.dataset.mediaName}，点击查看原文件。`;
-        sleeveButton.classList.remove('is-media-ready');
-        sleeveButton.classList.add('is-media-error');
-        sleeveButton.setAttribute('aria-label', message);
-        sleeveButton.title = message;
-        sleeveButton.querySelector('.photo-sleeve-media-error')?.removeAttribute('hidden');
+        // 原生 error 可能早于 decode() 拒绝。交给当前加载任务重试，期间保留可观察的相框。
+        if (!pageMediaLoads.has(media) || sleeveButton.classList.contains('is-media-ready')) showSleeveError(sleeveButton);
         return;
     }
 
     showViewerMediaError(media);
+}
+
+function showSleeveError(button) {
+    const message = `预览不可用：${button.dataset.mediaName}，点击查看原文件。`;
+    button.classList.remove('is-media-ready');
+    button.classList.add('is-media-error');
+    button.setAttribute('aria-label', message);
+    button.title = message;
+    button.querySelector('.photo-sleeve-media-error')?.removeAttribute('hidden');
 }
 
 function showViewerMediaError(media) {
@@ -5909,19 +5914,24 @@ function loadPhotoSleeveMedia(image, retry = true, beforeDisplay) {
         }
         // 视口检测已由调用方完成，主动解码不再等待浏览器的第二轮懒加载。
         image.loading = 'eager';
-        const ready = loadMediaPreview(image, button.dataset.mediaSrc, button.dataset.mediaKind, () => isMediaPreviewVisible(image), beforeDisplay)
-            .then(() => {
-                if (image.isConnected && image.naturalWidth > 0) button.classList.add('is-media-ready');
-            })
+        const current = () => pageMediaLoads.get(image) === ready && image.isConnected;
+        const load = repair => loadMediaPreview(image, button.dataset.mediaSrc, button.dataset.mediaKind,
+            () => isMediaPreviewVisible(image), beforeDisplay, repair);
+        const ready = load(false)
             .catch(async error => {
-                if (error.name === 'AbortError' || !retry || !image.isConnected) throw error;
+                if (error.name === 'AbortError' || !retry || !current()) throw error;
                 await new Promise(resolve => setTimeout(resolve, 250));
-                if (pageMediaLoads.get(image) !== ready || !image.isConnected || !isMediaPreviewVisible(button)) {
+                if (!current() || !isMediaPreviewVisible(button)) {
                     throw new DOMException('预览已离开可见区域', 'AbortError');
                 }
                 releaseMediaPreview(image);
-                pageMediaLoads.delete(image);
-                return loadPhotoSleeveMedia(image, false, beforeDisplay);
+                return load(error.name === 'EncodingError');
+            })
+            .then(() => {
+                if (current() && image.naturalWidth > 0) button.classList.add('is-media-ready');
+            }, error => {
+                if (current() && error.name !== 'AbortError') showSleeveError(button);
+                throw error;
             });
         pageMediaLoads.set(image, ready);
     }

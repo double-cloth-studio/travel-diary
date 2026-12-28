@@ -586,15 +586,46 @@ test('卸载卡住的解码会立即释放显示名额，旧排队图片不再�
     images[7].dispatchEvent(new Event('load'));
 });
 
+test('生成排队时间不占解码时限，等待时卸载仍会立即退出', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const finish = [];
+    let start;
+    const busy = new Promise(resolve => { start = resolve; });
+    const preview = await previewModule(t, { fetch: async url => {
+        if (url.endsWith('?cached=1')) return new Response(null, { status: 204 });
+        if (finish.length === 2) return imageResponse();
+        return new Promise(resolve => {
+            finish.push(() => resolve(imageResponse()));
+            if (finish.length === 2) start();
+        });
+    } });
+    const images = Array.from({ length: 4 }, () => Object.assign(new EventTarget(), { isConnected: true }));
+    const tasks = images.map((image, index) => preview.loadMediaPreview(image, `data/photos/queued-${index}.jpg`, 'image'));
+    await busy;
+    preview.releaseMediaPreview(images[3]);
+    await assert.rejects(tasks[3], { name: 'AbortError' });
+    t.mock.timers.tick(20000);
+    assert.equal(images[2].src, undefined);
+    finish.forEach(done => done());
+    await Promise.all(tasks.slice(0, 3));
+    assert.match(images[2].src, /^blob:/);
+    assert.equal(images[3].src, undefined);
+    images.forEach(image => preview.releaseMediaPreview(image));
+});
+
 test('解码长时间无结果时显示失败并放行后续图片，避免一直加载中', async t => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const preview = await previewModule(t, { fetch: async () => imageResponse() });
     let errors = 0;
-    const stuck = Object.assign(new EventTarget(), { isConnected: true, decode: () => new Promise(() => {}) });
+    let start;
+    const decoding = new Promise(resolve => { start = resolve; });
+    const stuck = Object.assign(new EventTarget(), { isConnected: true, decode: () => new Promise(() => start()) });
     stuck.addEventListener('error', () => errors++);
     const rejected = assert.rejects(preview.loadMediaPreview(stuck, 'data/photos/timeout.jpg', 'image', () => true, async () => {}), { name: 'TimeoutError' });
-    await tick();
-    t.mock.timers.tick(20000);
+    await decoding;
+    t.mock.timers.tick(19999);
+    assert.equal(errors, 0);
+    t.mock.timers.tick(1);
     await rejected;
     assert.equal(errors, 1);
     const next = Object.assign(new EventTarget(), { isConnected: true, decode: async () => {} });

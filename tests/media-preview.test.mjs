@@ -204,6 +204,43 @@ test('缓存缺失只生成一次并保存，重复列表共享生成任务，�
     await assert.rejects(getMediaPreviewBlob('data/photos/trip/image.png', 'image'), /无法读取预览缓存/);
 });
 
+test('后台生成超时后按已验证的版本压缩，后续图片跳过慢生成，修复损坏预览先复核版本', async t => {
+    clearMediaPreviewCache();
+    const saved = globalThis.document;
+    t.after(() => { globalThis.document = saved; clearMediaPreviewCache(); });
+    const originals = [], calls = [];
+    globalThis.document = {
+        createElement(tag) {
+            if (tag === 'canvas') return {
+                getContext: () => ({ fillRect() {}, drawImage() {} }),
+                toBlob: callback => callback(new Blob([jpeg], { type: 'image/jpeg' }))
+            };
+            return { naturalWidth: 900, naturalHeight: 600, removeAttribute() {},
+                set src(value) { originals.push(value); queueMicrotask(() => this.onload()); } };
+        }
+    };
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+        const method = options.method || 'GET';
+        calls.push(url.endsWith('?cached=1') ? '缓存' : method);
+        if (method === 'PUT') {
+            assert.equal(options.headers['If-Match'], url.includes('broken') ? 'fresh' : 'original');
+            return new Response(null, { status: url.includes('stale') ? 409 : 204 });
+        }
+        if (method === 'HEAD') return new Response(null, { headers: { ETag: 'fresh' } });
+        if (url.endsWith('?cached=1')) return new Response(null, { status: 204, headers: { ETag: 'original' } });
+        throw new DOMException('后台无响应', 'TimeoutError');
+    });
+    const sources = ['slow', 'next', 'stale', 'broken'].map(name => `data/photos/trip/${name}.jpg`);
+    for (const source of sources.slice(0, 2)) {
+        const blob = await getMediaPreviewBlob(source, 'image');
+        assert.equal(blob.size, jpeg.length);
+    }
+    await assert.rejects(getMediaPreviewBlob(sources[2], 'image'), { status: 409 });
+    await getMediaPreviewBlob(sources[3], 'image', () => true, undefined, true);
+    assert.deepEqual(calls, ['缓存', 'GET', 'PUT', '缓存', 'PUT', '缓存', 'PUT', 'HEAD', 'PUT']);
+    assert.deepEqual(originals, sources);
+});
+
 test('上传后的缓存保存只验证缩略图版本并写入本地压缩结果', async t => {
     const previousFetch = globalThis.fetch;
     t.after(() => { globalThis.fetch = previousFetch; });
