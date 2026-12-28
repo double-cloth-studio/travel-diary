@@ -1,4 +1,4 @@
-import { requestWriterJson } from './writer-capability.js?v=2.2.9';
+import { requestWriterJson } from './writer-capability.js?v=2.2.10';
 
 // 管理弹窗各有一个常驻搜索框。筛选、勾选和预览始终只读已确认的查询，
 // 避免输入法漏报 isComposing，或 compositionend 后跟同值 input 导致重复拆装列表。

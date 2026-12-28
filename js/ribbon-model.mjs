@@ -1,4 +1,4 @@
-import { BOOK, BOOK_STEP, bookSection, spineOpening, coverDepthFactor } from './book-model.mjs?v=2.2.9';
+import { BOOK, BOOK_STEP, bookSection, spineOpening, coverDepthFactor } from './book-model.mjs?v=2.2.10';
 
 // 一条织带从堵头布缝入，斜穿最后几层纸，沿后封板伸出。夹持段不设活动节点。
 // 质量用 kg/m，抗弯刚度用 N·m²。只解外露段的横向一阶弯曲和离桌高度。
