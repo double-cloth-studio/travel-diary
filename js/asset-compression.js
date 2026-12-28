@@ -19,15 +19,24 @@ function acceptsGzip(header = '') {
   });
 }
 
+function sameSource(current, stats) {
+  return current.isFile() && current.dev === stats.dev && current.ino === stats.ino
+    && current.size === stats.size && current.mtimeMs === stats.mtimeMs && current.ctimeMs === stats.ctimeMs;
+}
+
+// undefined 表示文件已改变，调用方应重新校验。null 表示这个版本用原始内容更小。
 async function compress(file, stats) {
   const handle = await fs.open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   try {
-    const current = await handle.stat();
-    if (!current.isFile() || current.dev !== stats.dev || current.ino !== stats.ino
-        || current.size !== stats.size || current.mtimeMs !== stats.mtimeMs || current.ctimeMs !== stats.ctimeMs) return null;
+    if (!sameSource(await handle.stat(), stats)) return;
     const buffer = Buffer.alloc(stats.size);
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    if (bytesRead !== stats.size) return null;
+    let offset = 0;
+    while (offset < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, offset, buffer.length - offset, offset);
+      if (!bytesRead) return;
+      offset += bytesRead;
+    }
+    if (!sameSource(await handle.stat(), stats)) return;
     const result = await gzip(buffer);
     return result.length < buffer.length ? result : null;
   } finally { await handle.close(); }
@@ -39,18 +48,25 @@ function createCompressionCache() {
   const cache = new Map();
   let bytes = 0;
   return async (file, stats, etag) => {
-    if (cache.has(etag)) return cache.get(etag);
+    if (cache.has(etag)) {
+      const hit = cache.get(etag);
+      cache.delete(etag);
+      cache.set(etag, hit);
+      return hit;
+    }
     if (pending.has(etag)) return pending.get(etag);
     if (pending.size >= MAX_PENDING) return null;
     const task = compress(file, stats).then(data => {
-      if (!data) return null;
-      while (bytes + data.length > MAX_CACHE_BYTES || cache.size >= 128) {
+      if (data === undefined) return;
+      // 无压缩收益也记一次，受相同的条目上限和最近使用顺序约束。
+      const size = data?.length ?? 0;
+      while (bytes + size > MAX_CACHE_BYTES || cache.size >= 128) {
         const oldest = cache.keys().next().value;
-        bytes -= cache.get(oldest).length;
+        bytes -= cache.get(oldest)?.length ?? 0;
         cache.delete(oldest);
       }
       cache.set(etag, data);
-      bytes += data.length;
+      bytes += size;
       return data;
     }).finally(() => pending.delete(etag));
     pending.set(etag, task);

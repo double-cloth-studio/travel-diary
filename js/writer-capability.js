@@ -1,4 +1,4 @@
-import { WRITER_SERVICE, WRITER_FEATURES } from './writer-protocol.mjs?v=2.2.14';
+import { WRITER_SERVICE, WRITER_FEATURES } from './writer-protocol.mjs?v=2.2.15';
 
 function writerError(message, code = 'WRITER_UNAVAILABLE') {
     return Object.assign(new Error(message), { code });

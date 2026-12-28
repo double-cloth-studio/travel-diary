@@ -426,6 +426,7 @@ test('HTTP 字体缓存冷启动、并发、失效、清理、跨实例复用及
     for (const response of fonts.slice(1)) assert.deepEqual(Buffer.from(await response.arrayBuffer()), full);
     assert.deepEqual(readCmap(await decompressFont(full)), readCmap(fixture));
     const etag = fonts[0].headers.get('etag');
+    assert.equal(etag, '"' + createHash('sha256').update(full).digest('hex') + '"');
     assert.equal((await fetch(url + fontPath, { headers: { 'If-None-Match': etag } })).status, 304);
     const head = await fetch(url + fontPath, { method: 'HEAD' });
     assert.equal(head.status, 200);
@@ -438,6 +439,7 @@ test('HTTP 字体缓存冷启动、并发、失效、清理、跨实例复用及
     assert.equal((await stat(fontFile)).mtimeMs, modified, '服务重启复用有效磁盘缓存');
     const cssResponse = await fetch(url + cssPath);
     const css = await cssResponse.text();
+    assert.equal(cssResponse.headers.get('etag'), '"' + createHash('sha256').update(css).digest('hex') + '"');
     assert.match(css, /unicode-range:/);
     assert.match(css, /format\("woff2"\), url\("\.\.\/\.\.\/assets\/fonts\/LXGWWenKaiMono-Regular.ttf"\) format\("truetype"\)/);
     assert.equal(await readFile(join(directory, cssPath), 'utf8'), css);

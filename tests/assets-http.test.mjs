@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import fs, { mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { gunzipSync } from 'node:zlib';
+import { createCompressionCache } from '../js/asset-compression.js';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createAssetHandler } from '../js/asset-handler.js';
@@ -93,4 +96,73 @@ test('个人文件及其别名不参与公共缓存和跨源读取，部署私�
         assert.equal((await fetch(base + '/' + path)).status, 403);
     }
     assert.equal((await fetch(base + '/api/travel-records')).status, 404);
+});
+
+test('公共资源允许分段短读，读取途中变化时重新验证，持续变动不缓存半份内容', async t => {
+    const { root, base } = await fixture(t);
+    const file = join(root, 'js/page.js');
+    let content = 'a'.repeat(3400);
+    await writeFile(file, content);
+    let changes = 1;
+    let reads = 0;
+    const open = fs.open;
+    t.mock.method(fs, 'open', async (...args) => {
+        const handle = await open(...args);
+        const read = handle.read.bind(handle);
+        handle.read = async (buffer, offset, count, position) => {
+            reads++;
+            const part = await read(buffer, offset, Math.min(517, count), position);
+            if (changes && offset === 0) {
+                changes--;
+                content += 'b'.repeat(13);
+                await writeFile(file, content);
+            }
+            return part;
+        };
+        return handle;
+    });
+    const get = () => fetch(base + '/js/page.js', { headers: { 'Accept-Encoding': 'gzip' } });
+    const first = await get();
+    assert.equal(first.status, 200);
+    assert.equal(await first.text(), content);
+    assert.ok(reads > 7);
+    assert.equal(first.headers.get('content-encoding'), 'gzip');
+    const count = reads;
+    const cached = await get();
+    assert.equal(await cached.text(), content);
+    assert.equal(reads, count);
+    changes = 2;
+    content += 'c';
+    await writeFile(file, content);
+    const busy = await get();
+    assert.equal(busy.status, 503);
+    assert.equal(busy.headers.get('cache-control'), 'no-store');
+    assert.equal(busy.headers.get('retry-after'), '1');
+    assert.equal(await busy.text(), '');
+    const stable = await get();
+    assert.equal(stable.status, 200);
+    assert.notEqual(stable.headers.get('etag'), first.headers.get('etag'));
+    assert.equal(await stable.text(), content);
+});
+
+test('无收益压缩只尝试一次，条目达到上限后优先保留常读版本', async t => {
+    const { root } = await fixture(t);
+    const file = join(root, 'js/raw.js');
+    await writeFile(file, randomBytes(1024));
+    const stats = await stat(file);
+    const cache = createCompressionCache();
+    const open = t.mock.method(fs, 'open');
+    for (let i = 0; i < 128; i++) assert.equal(await cache(file, stats, i), null);
+    assert.equal(await cache(file, stats, 0), null);
+    assert.equal(open.mock.callCount(), 128);
+    const text = '行程'.repeat(1024);
+    await writeFile(file, text);
+    const updated = await stat(file);
+    const data = await cache(file, updated, 128);
+    assert.equal(gunzipSync(data).toString(), text);
+    assert.equal(await cache(file, stats, 0), null);
+    assert.equal(open.mock.callCount(), 129, '最近命中的空标记仍在缓存中');
+    assert.equal(await cache(file, stats, 1), undefined, '已淘汰的旧版本重新核对文件身份');
+    assert.equal(await cache(file, stats, 1), undefined, '不缓存文件变化导致的失败');
+    assert.equal(open.mock.callCount(), 131);
 });

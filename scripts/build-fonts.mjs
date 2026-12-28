@@ -196,7 +196,7 @@ export function createFontCache(root, { background = false } = {}) {
             const metadata = JSON.parse(await readFile((await safePath(root, `${output}.json`)).file, 'utf8'));
             if (metadata?.signature === signature) {
                 const data = await readFile((await safePath(root, output)).file);
-                if (metadata.hash === hash(data)) return { job, data, ranges: metadata.ranges, cached: true };
+                if (metadata.hash === hash(data)) return { job, data, digest: metadata.hash, ranges: metadata.ranges, cached: true };
             }
         } catch (error) {
             if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
@@ -213,8 +213,9 @@ export function createFontCache(root, { background = false } = {}) {
         const destination = await safePath(root, output, true);
         const metadataPath = await safePath(root, `${output}.json`, true);
         await atomicWrite(destination.file, data);
-        await atomicWrite(metadataPath.file, JSON.stringify({ signature, hash: hash(data), ranges }));
-        return { job, data, ranges, cached: false };
+        const digest = hash(data);
+        await atomicWrite(metadataPath.file, JSON.stringify({ signature, hash: digest, ranges }));
+        return { job, data, digest, ranges, cached: false };
     }
 
     async function ensure(name, subsetMode = false, projectText = () => scanText(true)) {
@@ -256,11 +257,15 @@ export function createFontCache(root, { background = false } = {}) {
         return data;
     }
 
+    // 字体命中或重建时都已核过同一份字节。响应头和磁盘清单复用摘要，CSS 单独计算。
+    async function getAsset(name) {
+        const { data, digest } = name === 'diary-kai-core.css' ? { data: await styles() } : await ensure(name);
+        return { data, etag: '"' + (digest ?? hash(data)) + '"' };
+    }
+
     return {
-        async get(name) {
-            if (name === 'diary-kai-core.css') return styles();
-            return (await ensure(name)).data;
-        },
+        getAsset,
+        async get(name) { return (await getAsset(name)).data; },
         async build({ coreOnly = false, subsetMode = false, log } = {}) {
             const total = (coreOnly ? 0 : fontJobs.length) + fontJobs.filter(job => job.family === 'Diary Kai').length + 1;
             let completed = 0;

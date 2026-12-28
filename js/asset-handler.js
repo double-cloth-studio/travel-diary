@@ -93,8 +93,7 @@ function createAssetHandler(rootDir, { basePath = '/', generateMediaPreview = nu
       try {
         fontCache ??= import('../scripts/build-fonts.mjs').then(({ createFontCache }) => createFontCache(rootDir, { background: true }))
           .catch(error => { fontCache = undefined; throw error; });
-        const data = await (await fontCache).get(pathname.slice('/.cache/fonts/'.length));
-        const etag = `"${createHash('sha256').update(data).digest('hex')}"`;
+        const { data, etag } = await (await fontCache).getAsset(pathname.slice('/.cache/fonts/'.length));
         sendCachedFile(req, res, guessContentType(pathname), data, etag);
       } catch (error) {
         res.writeHead(error.status || 503, { ...STATIC_SECURITY_HEADERS,
@@ -143,7 +142,7 @@ function createAssetHandler(rootDir, { basePath = '/', generateMediaPreview = nu
     return serveStatic(req, res, requestUrl, pathname);
   };
 
-  async function serveStatic(req, res, requestUrl, pathname) {
+  async function serveStatic(req, res, requestUrl, pathname, retry = true) {
     const filePath = isPrivateStaticPath(pathname) ? null : safeJoin(rootDir, pathname);
     if (!filePath) {
       res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -197,6 +196,13 @@ function createAssetHandler(rootDir, { basePath = '/', generateMediaPreview = nu
         }
         if (canCompress && !requestedRange && acceptsGzip(req.headers['accept-encoding'])) {
           compressed = await compressedAsset(targetPath, stats, etag);
+          // 发布期间文件可能被替换。重新解析路径并验证一次，避免新内容带着旧长度和验证器返回。
+          if (compressed === undefined) {
+            if (retry) return serveStatic(req, res, requestUrl, pathname, false);
+            res.writeHead(503, { ...STATIC_SECURITY_HEADERS, 'Cache-Control': 'no-store', 'Retry-After': '1' });
+            res.end();
+            return;
+          }
         }
       }
       const range = requestedRange ? parseByteRange(requestedRange, stats.size) : null;

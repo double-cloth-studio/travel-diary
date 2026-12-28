@@ -8,6 +8,7 @@ import { listenOnFetchSafePort } from '../helpers/http.mjs';
 const server = createServer(createHandler(new URL('../../', import.meta.url), { generateMediaPreviews: false }));
 const base = await listenOnFetchSafePort(server);
 const queue = new Set(['/index.html']);
+const scripts = new Map();
 let plain = 0;
 let encoded = 0;
 let compressed = 0;
@@ -25,12 +26,29 @@ try {
             if (response.headers.get('content-encoding') === 'gzip') compressed++;
         }
         const imports = /['"]((?:js\/|css\/|\.\.?\/)[^'"?]+\.(?:m?js|css))(?:\?[^'"]*)?['"]/g;
-        for (const match of original.toString().matchAll(imports)) {
+        const source = original.toString();
+        if (/\.m?js$/.test(path)) {
+            // 单独计量阅读入口，动态 import 的编辑和管理工具只进入全量统计。
+            const dependencies = [...source.matchAll(/(?:from\s*|import\s*)['"](\.\.?\/[^'"?]+\.m?js)(?:\?[^'"]*)?['"]/g)]
+                .map(match => new URL(match[1], base + path).pathname);
+            scripts.set(path, { plain: original.length, encoded: bytes, dependencies });
+        }
+        for (const match of source.matchAll(imports)) {
             const url = new URL(match[1], base + path);
             if (/^\/(?:js|css)\//.test(url.pathname)) queue.add(url.pathname);
         }
     }
-    console.log({ files: queue.size - 1, compressed, plain, encoded, reduction: (100 * (1 - encoded / plain)).toFixed(1) + '%' });
+    const entry = new Set(['/js/app.js']);
+    const initial = { plain: 0, encoded: 0 };
+    for (const path of entry) {
+        const script = scripts.get(path);
+        assert.ok(script, path);
+        initial.plain += script.plain;
+        initial.encoded += script.encoded;
+        for (const dependency of script.dependencies) entry.add(dependency);
+    }
+    console.log('阅读入口静态脚本', { files: entry.size, ...initial });
+    console.log('全部脚本与样式', { files: queue.size - 1, compressed, plain, encoded, reduction: (100 * (1 - encoded / plain)).toFixed(1) + '%' });
 } finally {
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));
