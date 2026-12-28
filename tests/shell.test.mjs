@@ -1076,6 +1076,12 @@ test('相册和媒体整理搜索分别关联自己的标签，虚拟相纸按�
     assert.match(journalCss, /\.detail-page-turns:has\(:enabled\)::before\s*\{[^}]*pointer-events:\s*none/);
 });
 
+test('翻页箭头在悬停和按下时保持居中，只加深纸面压痕，右箭头保留镜像', () => {
+    assert.match(journalCss, /\.detail-page-turn-next svg\s*\{\s*transform: scaleX\(-1\);/);
+    assert.match(journalCss, /\.detail-page-turn:enabled:is\(:active, \[data-touch-press\]\)::before\s*\{[^}]*box-shadow: inset/);
+    assert.doesNotMatch(journalCss, /\.detail-page-turn[^{}]*(?:hover|active|data-touch-press)[^{}]*\{[^}]*(?:translate|transform):/);
+});
+
 test('手机翻页区拦住纸面下的误触，按钮避开安全区且装饰不截获点按', () => {
     assert.match(journalCss, /\.detail-page-turn\s*\{[^}]*touch-action: pan-y pinch-zoom;/);
     assert.match(appJs, /const corner = event\.target\.closest\('\.detail-page-turn:enabled'\)/);
