@@ -1,4 +1,4 @@
-import { createClipFrames, createTabFrames } from './page-curl.mjs?v=2.2.7';
+import { createClipFrames, createTabFrames } from './page-curl.mjs?v=2.2.8';
 
 // 一次只取正反两个可见面，回形针和跨页布签排在图集末尾，按安装点的切面投影。
 // 每顶点六个浮点数，依次为书页坐标 xyz、纹理坐标 uv 和局部亮度或材质标记。
@@ -60,7 +60,11 @@ export function meshLayout(geometry, clips) {
     let extras = clips * CLIP_CORNERS.length;
     for (const tab of geometry.tabs ?? []) {
         if (tab.width + 4 > width || cuts || tabs.length >= 3) return null;
-        padding = Math.max(padding, Math.ceil(tab.width - tab.inset) + 8);
+        // 燕尾抬起时会投到平放位置之外。按视线与签尖旋转轨迹相切时的投影留出画布。
+        const radius = width + tab.width - tab.inset;
+        const ratio = radius / (geometry.perspective ?? Infinity);
+        if (ratio >= 1) return null;
+        padding = Math.max(padding, Math.ceil(radius / Math.sqrt(1 - ratio * ratio) - width) + 8);
         if (x + 2 * (tab.width + 4) > 2 * width) {
             x = 0;
             rows += row;

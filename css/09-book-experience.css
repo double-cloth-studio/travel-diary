@@ -30,17 +30,29 @@
 
 /* 两块封板共用左右边线，接触影和向右下方投出的软影分开。 */
 .closed-book-depth,
-.book-transition-volume {
+.book-transition-volume,
+.book-transition-scene::before {
     --case-height: calc(var(--board-width, var(--cover-width)) / var(--case-ratio));
-    --cast-height: calc(var(--case-height) * var(--case-gauge));
     position: absolute;
     inset: 0;
     pointer-events: none;
     border-radius: var(--cover-radius);
+}
+.closed-book-depth,
+.book-transition-volume {
     isolation: isolate;
     background: var(--leather-dark);
+}
+.closed-book-depth,
+.book-transition-scene::before {
+    --cast-height: calc(var(--case-height) * var(--case-gauge));
     box-shadow: 0 3px 6px #1309058c, var(--cast-offset) calc(var(--cast-height) * .26) #100603a6,
         var(--cast-offset) calc(var(--cast-height) * .52) #10060359;
+}
+/* 开合时布签和扣座会退到书芯平面下方，整书投影再沿厚度退到桌面。 */
+.book-transition-scene::before {
+    content: "";
+    transform: translateZ(calc(-1 * var(--cast-height)));
 }
 
 /* 后板外伸的部分朝上，最下一道立边与前板等厚。 */

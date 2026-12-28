@@ -155,6 +155,8 @@ test('同一份网格承载布签正反面、截面和铆钉，正反翻与纸�
         const frames = createPageCurlFrames(width, height, backwards, count, turn, true, depth);
         const css = createPageCurlFrames(width, height, backwards, count, turn, false, depth);
         const track = meshTrack(frames, layout, [{ width, x: 46, y: 28, wire: 1, backwards }]);
+        const perspective = 2600;
+        const projected = meshLayout({ ...geometry, perspective }, 1);
         const out = new Float32Array(layout.length);
         let start = (layout.surfaces + 6) * 6;
         for (const { tab, points } of layout.tabs) {
@@ -170,6 +172,8 @@ test('同一份网格承载布签正反面、截面和铆钉，正反翻与纸�
                 for (const i of [0, 2, 9, 16, 23, 48, 51, 143]) {
                     const [x, y, z, u, v, kind] = points[i];
                     const p = start + 6 * i;
+                    const distance = Math.abs(out[p] - width) / (1 - out[p + 2] / perspective);
+                    assert.ok(distance <= width + projected.padding, '透视放大后的布签不能被画布左右边缘裁断');
                     for (let d = 0; d < 3; d++) {
                         const expected = m[12 + d] + m[d] * x + m[4 + d] * y + m[8 + d] * z;
                         assert.ok(Math.abs(out[p + d] - expected) < .0002);

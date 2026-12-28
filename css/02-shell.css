@@ -88,7 +88,7 @@
 }
 
 /* 先量遮挡面到承影面的高度，再沿左上方的主光平移。接触处保留窄而深的暗边。 */
-.notebook, .closed-book-depth, .book-transition-volume, .closed-book-tabs,
+.notebook, .closed-book-depth, .book-transition-scene::before, .closed-book-tabs,
 .closed-book-clasp, .closed-book-clasp i, .binding-cap, .brand-lockup, .chapter-tabs {
     --cast-offset: calc(var(--cast-height) * var(--light-x)) calc(var(--cast-height) * var(--light-y));
 }

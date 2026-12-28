@@ -1367,6 +1367,11 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 .book-turn-resting,
 .book-turn-starting { z-index: 2; }
 .book-turn-preparing > .book-turn-projection { z-index: 1; }
+/* 跨章节的投影在书外预绘，首帧就绪前由原纸面和书签遮住。 */
+.journal-shell:has(.book-turn-preparing) > .book-turn-projection {
+    z-index: -1;
+    overflow: clip;
+}
 .turn-forward > .book-turn-starting { right: 0; }
 .turn-back > .book-turn-starting { left: 0; }
 .turn-forward > .book-turn-resting { left: 0; }

@@ -558,6 +558,13 @@ test('拿起书本限定在桌面按需启用，合书时脊面仍贯穿书高�
     assert.match(journalCss, /\.binding-title\s*\{[^}]*writing-mode: vertical-rl;/);
 });
 
+test('开合时整书投影落在桌面，不能随书芯盖住布签和扣座', () => {
+    assert.doesNotMatch(journalCss, /\.book-transition-volume\b[^{]*\{[^}]*box-shadow:/);
+    assert.match(journalCss, /\.book-transition-scene::before,[^{]*\{[^}]*--cast-offset:/);
+    assert.match(journalCss, /\.closed-book-depth,\s*\.book-transition-scene::before\s*\{[^}]*--cast-height: calc\(var\(--case-height\) \* var\(--case-gauge\)\);[^}]*box-shadow:[^;]*var\(--cast-offset\)/);
+    assert.match(journalCss, /\.book-transition-scene::before\s*\{[^}]*content: "";[^}]*transform: translateZ\(calc\(-1 \* var\(--cast-height\)\)\)/);
+});
+
 test('平放和拿起共用圆角扣座，横轴穿过中面，背面缝片固定在后封', () => {
     assert.match(journalCss, /\.book-transition-mount::before,\s*\.binding-seat\s*\{\s*transform: translateZ\(calc\(-1 \* var\(--strap-depth\)\)\)/);
     assert.match(journalCss, /\.book-transition-mount::before,\s*\.binding-seat::before\s*\{[^}]*border-radius: 0 65% 65% 0 \/ 0 27% 27% 0;[^}]*var\(--leather-grain\)/);
@@ -935,6 +942,10 @@ test('桌面章节书签按已翻开和未翻开状态分处书页前后', () =>
     assert.match(journalCss, /\.page-spread:is\(\.turn-back, \.turn-forward\)\s*{\s*z-index:\s*10;/);
     assert.match(journalCss, /\.mobile-page-transition\s*{[^}]*z-index:\s*70;/);
     assert.doesNotMatch(journalCss, /:has\(\.book-turn-leaf\)[^{]*\.journal-stage\s*{[^}]*z-index/);
+    assert.match(bookPagesJs, /refs\.shell\.append\(projection\);/);
+    assert.match(bookPagesJs, /refs\.spread\.append\(projection\);/);
+    assert.match(journalCss, /\.journal-shell:has\(\.book-turn-preparing\) > \.book-turn-projection\s*\{[^}]*z-index: -1;[^}]*overflow: clip;/);
+    assert.match(journalCss, /\.book-turn-projection\s*\{[^}]*z-index: 100;[^}]*pointer-events: none;/);
     assert.match(bookPagesJs, /refs\.shell\.append\(viewport\);/);
     assert.doesNotMatch(bookPagesJs, /refs\.spread\.append\(viewport\);/);
 });

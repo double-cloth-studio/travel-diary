@@ -1,11 +1,11 @@
 import { captureMobilePage, cloneTurningPage, createPaperSampler, isolateTransitionIds,
-    prepareTransitionClone, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.7';
+    prepareTransitionClone, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.8';
 import { createClipFrames, createMobilePageCurlFrames, createPageCurlFrames, createStackFrames, createTabFrames,
-    getCurlDimensions, mobileStripCuts, paperGrip, turnDepth, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.2.7';
-import { advancePaper, paperState, releasedPaper } from './paper-model.mjs?v=2.2.7';
-import { completesSwipe, fallsOpen, followHand } from './book-drag.mjs?v=2.2.7';
-import { createPaperMesh, meshLayout, supportsPaperMesh } from './book-mesh.mjs?v=2.2.7';
-import { mountTab, tabFace } from './bookmarks.mjs?v=2.2.7';
+    getCurlDimensions, mobileStripCuts, paperGrip, turnDepth, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.2.8';
+import { advancePaper, paperState, releasedPaper } from './paper-model.mjs?v=2.2.8';
+import { completesSwipe, fallsOpen, followHand } from './book-drag.mjs?v=2.2.8';
+import { createPaperMesh, meshLayout, supportsPaperMesh } from './book-mesh.mjs?v=2.2.8';
+import { mountTab, tabFace } from './bookmarks.mjs?v=2.2.8';
 
 // 手持时沿同一分界线只投影当前姿态。松手交给同一组纸带继续播放，正文不随指针重排。
 export function holdPaper(surface, paper, hand, playback, { chapters, ribbon, release, abort }) {
@@ -365,6 +365,8 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
     const { width, height } = bounds;
     const rest = restingPage.getBoundingClientRect();
     const tabs = chapters?.attachments(backwards ? rest : bounds) ?? [];
+    const shellBounds = tabs.length ? refs.shell.getBoundingClientRect() : null;
+    const direction = backwards ? 'turn-back' : 'turn-forward';
     const depth = turnDepth(paper, width);
     const corner = depth ? getComputedStyle(turningPage)[backwards ? 'borderTopLeftRadius' : 'borderTopRightRadius'] : undefined;
     const dimensions = getCurlDimensions(width, height, depth, gripY, corner);
@@ -397,20 +399,29 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
     resting.classList.add('book-turn-resting');
     const shadow = document.createElement('div');
     shadow.className = 'book-turn-shadow';
-    for (const node of [projection, shadow]) {
-        node.style.width = `${2 * width}px`;
-        node.style.left = `${backwards ? 0 : rest.width - width}px`;
-    }
+    shadow.style.width = projection.style.width = `${2 * width}px`;
+    shadow.style.left = `${backwards ? 0 : rest.width - width}px`;
     refs.spread.classList.add('book-turn-preparing');
     front.classList.add('book-turn-starting');
-    refs.spread.append(resting, shadow, projection, front);
+    refs.spread.append(resting, shadow, front);
+    // 书签导航在整本笔记之上。换边时只把翻动的纸和布签提到导航前方，原生链接仍留在书边。
+    if (shellBounds) {
+        projection.classList.add(direction);
+        projection.style.left = `${bounds.left - shellBounds.left - (backwards ? 0 : width)}px`;
+        projection.style.top = `${bounds.top - shellBounds.top}px`;
+        projection.style.height = `${height}px`;
+        refs.shell.append(projection);
+    } else {
+        projection.style.left = shadow.style.left;
+        refs.spread.append(projection);
+    }
     refs.leftPage.inert = true;
     refs.rightPage.inert = true;
     if (restingScroll) resting.scrollTop = restingScroll;
     if (frontScroll) front.scrollTop = frontScroll;
     restoreYearBookmarks(front, previousYearScroll);
     restoreYearBookmarks(resting, previousYearScroll);
-    refs.spread.classList.add(backwards ? 'turn-back' : 'turn-forward');
+    refs.spread.classList.add(direction);
     const count = stripCount(width);
     const geometry = { width, height, count, backwards, dimensions, depth, tabs, reverseWidth, travel };
     let mesh;
@@ -429,7 +440,14 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
             back.style.scale = `${ratio} 1`;
             for (const clip of backClips) clip.x *= ratio;
         }
-        geometry.perspective = parseFloat(getComputedStyle(refs.spread).perspective) || Infinity;
+        const style = getComputedStyle(refs.spread);
+        geometry.perspective = parseFloat(style.perspective) || Infinity;
+        if (shellBounds) {
+            projection.style.perspective = style.perspective;
+            for (const name of ['--joint-half', '--book-left-radius', '--book-right-radius']) {
+                projection.style.setProperty(name, style.getPropertyValue(name));
+            }
+        }
         const binding = { leaf, mounts, width, backwards };
         const faces = [
             { page: mountTurningClips(front, frontClips, binding), width, scroll: frontScroll, years: previousYearScroll },
