@@ -5711,7 +5711,7 @@ function renderLedgerGroups(records, params = {}, renderEntry = renderLedgerEntr
     `).join('');
 }
 
-// 标题排序可能只有一个分组。按整组生成条目再分段，保留链接顺序和每组第一张日期牌的回形针。
+// 标题排序可能只有一个分组。按整组生成条目再分段，保留链接顺序。
 function renderLedgerBlocks(entries, firstGroup) {
     const blocks = [];
     for (let start = 0; start < entries.length; start += LEDGER_BLOCK_SIZE) {
@@ -5777,7 +5777,7 @@ function getLedgerTrips(filtered) {
     });
 }
 
-function renderLedgerTripEntry(record, index) {
+function renderLedgerTripEntry(record) {
     const records = record.tripRecords;
     const first = records[0];
     const last = records.at(-1);
@@ -5786,7 +5786,7 @@ function renderLedgerTripEntry(record, index) {
     const dates = [...new Set([first.date, last.date])].map(date => `<time>${escapeHtml(date)}</time>`).join(' 至 ');
     const dateChip = `<time datetime="${escapeHtml(record.date)}" class="entry-date-chip"><strong>${escapeHtml(record.date.slice(8, 10))}</strong><span>${escapeHtml(record.date.slice(0, 7))}</span></time>`;
     return `<a class="ledger-entry ledger-trip-entry" href="${serializeRoute({ name: 'trip', params: { id: record.tripKey } })}" aria-label="打开行程 ${escapeHtml(record.tripGroupLabel)}：${escapeHtml(places)}">
-        ${index === 0 ? renderRecordPaperclip(dateChip) : dateChip}
+        ${records.length > 1 ? renderRecordPaperclip(dateChip) : dateChip}
         <div class="entry-note"><h3>${escapeHtml(places)}</h3><span class="entry-location">${dates}</span>
             <div class="entry-tags"><span class="ledger-trip-summary"><span>${records.length} 篇笔记</span><span>${snapshot.photoCount} 张图片</span><span>${snapshot.videoCount} 段视频</span></span>${renderTripGroupHint(record, { linked: false })}</div>
         </div></a>`;
