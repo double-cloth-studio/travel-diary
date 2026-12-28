@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BOOK, bookSection, createCoverBody, fittedBook, solveCover } from '../js/book-model.mjs';
+import { BOOK, bookSection, createCoverBody, deskShadow, fittedBook, solveCover } from '../js/book-model.mjs';
 import { chapterSeat } from '../js/bookmark-model.mjs';
 import { createPaper, equilibriumBend, solvePaper } from '../js/paper-model.mjs';
 import { createMobilePageCurlFrames, createPageCurlFrames, createStackFrames, getCurlDimensions,
     mobileStripCuts, turnDepth } from '../js/page-curl.mjs';
 import { meshLayout, meshTrack } from '../js/book-mesh.mjs';
 import { caseProfile, createBookView, flatPageOffset, layerPoint, moveView, pageTransform, rotateView, spreadProfile,
-    viewFrame, viewTransform } from '../js/book-view.mjs';
+    viewFrame, viewShadow, viewTransform } from '../js/book-view.mjs';
 
 const near = (a, b, tolerance = 1e-10) => assert.ok(Math.abs(a - b) < tolerance, `${a} ≠ ${b}`);
 
@@ -310,6 +310,42 @@ test('正常桌面沿用阅读倍率，原书超出窗口时按包围球取景�
     }
 });
 
+test('合书和双页的八个角沿同一束光投到桌面，侧立、翻背和缩放不把影子压成一条线', () => {
+    const camera = { scale: .92, distance: 5100 };
+    const rad = degrees => degrees * Math.PI / 180;
+    for (const width of [500, 1144]) for (const zoom of [.5, 1, 3]) {
+        const box = { width, height: 700, thickness: width === 500 ? 82 : 108 };
+        for (const [yaw, pitch] of [[0, 0], [16, 13], [-12, 10], [90, 0], [-90, 88], [138, -88], [180, 0]]) {
+            const rotation = rotateView(rotateView([0, 0, 0, 1], yaw, 0), 0, pitch);
+            const transform = viewShadow(box, camera, rotation, zoom);
+            const [dx, dy, scale] = transform.match(/^translate\(([^,]+),([^)]+)\) scale\(([^)]+)\)/).slice(1).map(parseFloat);
+            const matrix = transform.split('matrix3d(')[1].split(',').map(parseFloat);
+            const distance = camera.distance * zoom;
+            const c = Math.cos(rad(yaw)), s = Math.sin(rad(yaw));
+            const a = Math.cos(rad(pitch)), b = Math.sin(rad(pitch));
+            // 独立按偏航、俯仰逐次旋转，再用最低角确定桌面高度。
+            const corners = [];
+            for (const x of [-width / 2, width / 2]) for (const y of [-350, 350]) for (const z of [-box.thickness / 2, box.thickness / 2]) {
+                const h = z * c - x * s;
+                corners.push([x * c + z * s, y * a - h * b, y * b + h * a].map(v => v * camera.scale * zoom));
+            }
+            const height = box.height * .1 * camera.scale * zoom - Math.min(...corners.map(p => p[2]));
+            const footprint = [];
+            for (const [x, y, z] of corners) {
+                const point = deskShadow(x, y, height + z);
+                const w = 1 - z / distance + matrix[11] * z;
+                near(w, 1);
+                const u = dx + scale * (x + matrix[8] * z) / w;
+                const v = dy + scale * (y + matrix[9] * z) / w;
+                near(u, point.x / (1 + height / distance));
+                near(v, point.y / (1 + height / distance));
+                footprint.push(u);
+            }
+            assert.ok(Math.max(...footprint) - Math.min(...footprint) > box.thickness * zoom * .5);
+        }
+    }
+});
+
 test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断释放指针与临时截面', t => {
     const saved = { window: globalThis.window, document: globalThis.document,
         requestAnimationFrame: globalThis.requestAnimationFrame, cancelAnimationFrame: globalThis.cancelAnimationFrame };
@@ -323,7 +359,8 @@ test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断�
     function element() {
         const classes = new Set();
         const node = Object.assign(new EventTarget(), {
-            style: { transform: '', setProperty(key, value) { this[key] = value; }, removeProperty(key) { delete this[key]; } },
+            style: { transform: '', setProperty(key, value) { this[key] = value; },
+                getPropertyValue(key) { return this[key] ?? ''; }, removeProperty(key) { delete this[key]; } },
             classList: { add: name => classes.add(name), contains: name => classes.has(name),
                 remove: (...names) => names.forEach(name => classes.delete(name)),
                 toggle: (name, enabled) => enabled ? classes.add(name) : classes.delete(name) },
@@ -407,6 +444,22 @@ test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断�
     near(top(hub), .00035 * ratio);
     near(parseFloat(hub.style.left) + parseFloat(hub.style.width) / 2, parseFloat(compass.style.width) / 2);
     const volume = byName('binding-volume');
+    // 内衬、直边和铜角共用切点。上下两组弦段都要止于书口，且与板芯等厚。
+    const radius = parseFloat(volume.style['--board-radius']);
+    near(radius, (500 - 2) * .088 * .34);
+    near(parseFloat(volume.style['--corner-lip']) + radius, (500 - 2) * .088);
+    for (const name of ['binding-slice binding-board', 'binding-slice binding-board binding-front']) {
+        const bends = walls(byName(name));
+        assert.equal(bends.length, 10);
+        bends.forEach((wall, i) => {
+            const [x, y] = wall.style.transform.split('translate(')[1].split(')')[0].split(',').map(parseFloat);
+            const center = i < 5 ? radius : 700 - radius;
+            near(Math.hypot(x - (500 - radius), y - center), radius, 1e-6);
+            if (i === 4) near(x, 500);
+            if (i === 9) near(y, 700);
+            near(parseFloat(wall.style.height), section.board * ratio);
+        });
+    }
     near(parseFloat(volume.style['--band-lip']), .0018 * ratio);
     assert.ok(BOOK.bandLip < BOOK.endband / 3);
     assert.equal(parts('binding-wrap').length, 2);
@@ -454,6 +507,17 @@ test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断�
     const held = pose(16, 13);
     assert.equal(shell.style.transform, held);
     assert.equal(byName('book-view-shadow').style.transform, held);
+    const projection = byName('book-view-projection');
+    const cast = projection.style.transform;
+    assert.equal(byName('book-view-shadow').parentElement, projection);
+    assert.equal(parts('book-cast-tab').length, tabs.length);
+    assert.equal(parts('book-cast-strap').length, 2);
+    near(depth(byName('binding-slice book-cast-block')), section.closed * ratio);
+    assert.equal(animation(projection).keys.at(-1).offset, animation(shell).keys.at(-1).offset);
+    // 不依赖主线程的离散显隐去追合成线程的淡出。原页仍完全不透明时，底层必须已经可画。
+    assert.ok([...animations].every(effect => effect.keys.every(frame => !('visibility' in frame))));
+    assert.equal(animation(stage).keys[1].opacity, 1);
+    assert.ok(animation(stage).keys[1].offset > 0);
     assert.equal(byName('book-view-desk').hidden, false);
     assert.equal(animation(shell).direction, 'normal');
     assert.equal(animation(shell).keys[0].transform, 'none');
@@ -477,6 +541,7 @@ test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断�
     frames.clear();
     assert.equal(paints, 1);
     assert.equal(shell.style.transform, pose(82, 13));
+    assert.notEqual(projection.style.transform, cast);
     const scale = () => Number(shell.style.transform.match(/scale3d\(([\d.]+)/)[1]);
     const original = scale();
     assert.equal(original, 1);
@@ -534,6 +599,8 @@ test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断�
     for (const tab of tabs) assert.equal(tab.style['--tab-z'], undefined);
     assert.equal(byName('binding-volume'), undefined);
     assert.equal(byName('book-view-shadow'), undefined);
+    assert.equal(byName('book-view-projection'), undefined);
+    assert.equal(byName('book-cast-volume'), undefined);
     assert.equal(byName('book-view-desk'), undefined);
     assert.equal(byName('book-view-surface'), undefined);
     assert.equal(wheel(120), true);

@@ -137,15 +137,44 @@ body:has(.book-view-surface) { overflow: hidden; }
     inset: 0;
     overflow: clip;
     pointer-events: none;
-    background: radial-gradient(ellipse at 45% 36%, #2b160512, #10070470);
-    backdrop-filter: blur(3px);
 }
-.book-view-shadow {
+/* 木纹是独立的静止底图，拿放时不必反复读取和模糊全屏背景。 */
+.book-view-desk::before {
+    content: "";
     position: absolute;
-    border-radius: 18px;
-    background: #0c0402bf;
-    filter: blur(clamp(18px, 3.6dvh, 36px));
-    translate: min(4vw, 56px) min(9dvh, 84px);
+    inset: 0;
+    background: radial-gradient(ellipse at 45% 36%, #2b16050c, #10070452), var(--desk);
+    filter: blur(3px);
+}
+/* 统一合成不透明遮挡面，只模糊一次。放大时限制离屏缓冲区，并给半影留出采样范围。 */
+.book-view-penumbra {
+    position: absolute;
+    inset: 0;
+    overflow: clip;
+    overflow-clip-margin: 90px;
+    opacity: .84;
+    filter: blur(clamp(14px, 2.8dvh, 30px));
+}
+.book-view-projection, .book-view-shadow, .book-cast-volume {
+    position: absolute;
+    inset: 0;
+    transform-style: preserve-3d;
+}
+.book-view-projection { translate: 0 min(-4px, -.7dvh); }
+.book-cast-block, .book-cast-block::after, .book-cast-block > div,
+.book-cast-strap, .book-cast-tab { background: #080301; }
+.book-cast-block::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateZ(calc(-1 * var(--depth)));
+}
+.book-cast-tab { position: absolute; top: 0; left: 0; transform-origin: left top; }
+.book-cast-strap {
+    position: absolute;
+    top: calc(var(--strap-line, 48.9%) - var(--strap-band) / 2);
+    height: var(--strap-band);
+    transform-origin: left center;
 }
 .book-view-surface {
     position: fixed;
@@ -214,6 +243,7 @@ body:has(.book-view-surface) { overflow: hidden; }
 /* 只在拿起期间保留合成面，避免第一次转过直角时才光栅化整张封皮。 */
 .book-inspecting,
 .binding-rear { will-change: transform; }
+body[data-route="cover"] .book-view-model { border: 0; }
 .book-view-model .closed-book-depth {
     background: transparent;
     box-shadow: none;
@@ -251,8 +281,8 @@ body:has(.book-view-surface) { overflow: hidden; }
     backface-visibility: hidden;
 }
 div.binding-page { overflow: hidden; }
-.binding-atlas .book-page-atlas::before { --shade-offset: 0; --shade-side: left; }
-.binding-atlas .book-page-atlas::after { --shade-offset: 50%; --shade-side: right; }
+.binding-atlas .book-page-atlas::before { --shade-offset: 0; }
+.binding-atlas .book-page-atlas::after { --shade-offset: 50%; }
 .binding-atlas .book-page-atlas::before,
 .binding-atlas .book-page-atlas::after,
 div.binding-page::after {
@@ -261,10 +291,16 @@ div.binding-page::after {
     z-index: 1;
     inset: 0 auto 0 var(--shade-offset);
     width: var(--half-page, 50%);
-    background: linear-gradient(to var(--shade-side), #361708c7, #64412183 1.8%, #85593538 5.5%,
-        #c69c5d12 11%, #fffbed28 24%, transparent 47%, #9455250c 79%, #7841181e);
-    box-shadow: inset 0 1px #fff6d8ad, inset 0 -1px #9166355e;
 }
+/* 毛边和纸浆在光照之下。缝底取平放时的椭圆遮光，两端一直铺到切边。 */
+.binding-gutter {
+    position: absolute;
+    z-index: 2;
+    inset: 0 auto 0 50%;
+    width: calc(2 * var(--binding-half));
+    margin-left: calc(-1 * var(--binding-half));
+}
+.binding-gutter::after { content: ""; }
 .binding-volume, .binding-slice, .binding-rear {
     position: absolute;
     inset: 0;
@@ -295,10 +331,11 @@ div.binding-page::after {
     position: absolute;
     inset: 0;
     border: calc(var(--overhang) + 1px) solid #633318;
+    border-radius: 0 var(--board-radius) var(--board-radius) 0;
     box-shadow: inset 0 0 2px #2a1006;
     backface-visibility: hidden;
 }
-.binding-front::before { transform: translateZ(calc(-1 * var(--depth))) rotateY(180deg); }
+.binding-front::before { transform: translateZ(calc(-1 * var(--depth))) rotateX(180deg); }
 .closed-book-depth .binding-board > .binding-left,
 .closed-book-depth .binding-paper > .binding-left,
 .binding-lining > .binding-left,
@@ -471,10 +508,22 @@ div.binding-page::after {
     background: var(--leather-grain), linear-gradient(#6b3619, #a46334 74%, #48210f);
 }
 .closed-book-depth .binding-board :is(.binding-head, .binding-tail) {
+    width: calc(100% - var(--board-radius));
     background: linear-gradient(90deg, #6b3619, transparent calc(var(--board-depth) * 1.25),
             #2e1006aa calc(var(--board-depth) * 1.54), #f0a55d57 calc(var(--board-depth) * 1.7), transparent calc(var(--board-depth) * 2.2)),
-        var(--corner-bend) right top / 4% 100% no-repeat, var(--leather-grain),
+        var(--corner-bend) right top / var(--corner-lip) 100% no-repeat, var(--leather-grain),
         linear-gradient(var(--cut-direction), #321507, #a26032 19%, #693719 55%, #381807 92%);
+}
+.closed-book-depth .binding-board > .binding-right {
+    top: var(--board-radius);
+    height: calc(100% - 2 * var(--board-radius));
+    background:
+        var(--corner-bend) top / 100% var(--corner-lip) no-repeat,
+        var(--corner-bend) bottom / 100% var(--corner-lip) no-repeat,
+        var(--leather-grain), linear-gradient(to right, #371709, #b37a49 18%, #773c21 42%, #3d210f 90%);
+}
+.closed-book-depth .binding-board > .binding-rim {
+    background: linear-gradient(#75441c, #ffe8aa 17%, #bf9454 39%, #936837 77%, #e7c283 90%, #60411e);
 }
 .closed-book-depth .binding-board:not(.binding-front) :is(.binding-head, .binding-tail) { --cut-direction: to top; }
 .binding-hinge,
@@ -526,7 +575,10 @@ div.binding-page::after {
         var(--leather-grain), url("../assets/images/pages/leather-mountain-cover.webp") 64% 7% / 274% auto #572f1c;
     box-shadow: inset 2px 2px 2px #ffbe717a, inset -3px -4px 4px #1c0b06ae, inset 0 0 22px #220d068c;
 }
-.closed-book-depth .binding-leather { right: 0; }
+.closed-book-depth .binding-leather { right: 0; border-radius: var(--board-radius) 0 0 var(--board-radius); }
+.closed-book-depth .binding-leather .closed-book-corner { width: calc(var(--board-radius) + var(--corner-lip)); }
+.closed-book-depth .binding-leather .closed-book-corner-top { top: 0; }
+.closed-book-depth .binding-leather .closed-book-corner-bottom { bottom: 0; }
 .binding-leather::before {
     content: "";
     position: absolute;
@@ -2129,6 +2181,7 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
 }
 
 .closed-book-tabs {
+    --cast-height: calc(var(--case-height) * (var(--case-gauge) - var(--board-gauge)));
     position: absolute;
     z-index: -1;
     left: 100%;
@@ -2139,7 +2192,7 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
     grid-template-rows: repeat(3, 1fr);
     row-gap: 6.9%;
     pointer-events: none;
-    filter: drop-shadow(2px 4px 3px #180d0970);
+    filter: drop-shadow(var(--cast-offset) calc(.14 * var(--cast-height)) #11080399);
 }
 .closed-book-tabs > i {
     position: relative;
@@ -2174,11 +2227,13 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
         --fold-x: 26px;
     }
     .brand-lockup {
+        --cast-height: calc(var(--book-height) * (var(--board-gauge) + var(--strap-gauge)));
         left: -27px;
         border: 1px solid #281810;
         border-radius: 4px 2px 2px 4px;
         background: var(--leather-grain), linear-gradient(90deg, #5b311e, #89593a 34%, #774022 64%, #49210e 69%, #693719 75%, #4c2815);
-        box-shadow: inset 0 1px #eeaf6a8c, inset 0 -2px #2c100a, 0 2px #401c0c, 0 5px 7px #130c0777;
+        box-shadow: inset 0 1px #eeaf6a8c, inset 0 -2px #2c100a, 0 2px #401c0c,
+            var(--cast-offset) calc(.45 * var(--cast-height)) #130c0777;
     }
     .brand-lockup::before {
         content: "";
@@ -2200,13 +2255,14 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
     .brand-lockup strong::after { content: '合上笔记'; font-size: 12px; }
     /* 书签本身的裁切会切掉阴影，统一从三条布带的实际轮廓向桌面投影。 */
     .chapter-tabs {
+        --cast-height: calc(var(--book-height) * var(--board-gauge));
         /* 三枚布签最多占 174px，另留 80px 给翻页角，并避开落在书口旁的扣带。 */
         top: clamp(8px, min(100% - 254px, var(--tab-ceiling, 132px)), 132px);
         right: -82px;
         grid-template-columns: 126px;
         gap: var(--tab-gap, 12px);
         pointer-events: none;
-        filter: drop-shadow(2px 4px 3px #180d0970);
+        filter: drop-shadow(var(--cast-offset) calc(.25 * var(--cast-height)) #180d098f);
     }
     .chapter-tab {
         --fold-x: 0px;

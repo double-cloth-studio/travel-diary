@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
     BOOK, BOOK_STEP, bookPosition, bookSection, createCoverBody, coverHinge, coverPoint,
     coverState, claspPose, advanceCover, coverGravity, solveCover, sampleCover, spinePoint, spineOpening, halfJoint,
-    coverCamera, projectBookPoint, coverLighting, bindingLayout, coverTabs, tabRelease, foldShade, claspShadow
+    coverCamera, projectBookPoint, coverLighting, bindingLayout, coverTabs, tabRelease, foldShade, claspShadow, deskShadow
 } from '../js/book-model.mjs';
 import { createCoverMotion, installBookDimensions } from '../js/book-cover.mjs';
 
@@ -48,6 +48,27 @@ test('页位只依赖阅读顺序，跳章、反打与落稳只转移一次纸�
         const { left, right, moving, total } = bookSection(value, value, value);
         near(left + right + moving, total);
         assert.ok(left >= 0 && right >= 0);
+    }
+});
+
+test('平放时封板、纸叠、皮带和铜帽按各自实高沿桌面光源投影，改动页数同步更新书厚', () => {
+    const props = new Map();
+    const resize = installBookDimensions({ style: { setProperty: (key, value) => props.set(key, value) } });
+    function check(gauge, height) {
+        const rise = BOOK.height * props.get(gauge);
+        const projected = deskShadow(0, 0, height);
+        near(rise * props.get('--light-x'), projected.x);
+        near(rise * props.get('--light-y'), projected.y);
+    }
+    check('--strap-gauge', BOOK.strapGap);
+    near(props.get('--snap-gauge') * BOOK.strapGap, BOOK.snapRise);
+    for (const sheets of [5, 160, 334]) {
+        const material = { ...BOOK, sheets };
+        resize(material);
+        const { closed, board, rightSide } = bookSection(0, 0, 0, material);
+        check('--case-gauge', closed);
+        check('--board-gauge', board);
+        check('--block-gauge', rightSide.edge - board);
     }
 });
 

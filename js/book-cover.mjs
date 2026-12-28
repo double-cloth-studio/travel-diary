@@ -1,6 +1,6 @@
 import { BOOK, bookPosition, bookSection, createCoverBody, solveCover, advanceCover, advanceClasp, coverState, claspPose, claspShadow,
     spinePoint, coverHinge, coverCamera, coverPlane, coverGrip, coverLighting, bindingLayout, coverTabs, tabRelease,
-    spineOpening, halfJoint, foldShade, coverDepthFactor, coverProjection } from './book-model.mjs?v=2.2.0';
+    spineOpening, halfJoint, foldShade, coverDepthFactor, coverProjection, deskShadow } from './book-model.mjs?v=2.2.0';
 import { completesSwipe, createHandClock, fallsOpen, followHand } from './book-drag.mjs?v=2.2.0';
 import { endbandTransform } from './page-curl.mjs?v=2.2.0';
 
@@ -178,6 +178,12 @@ function installOpenFastener(book, spine) {
 export function installBookDimensions(root, book, spine, initial = BOOK) {
     const { width, height, overhang } = BOOK;
     const percent = v => `${round(100 * v)}%`;
+    // 平放的封板、纸叠和五金共用单位高度的投影，视口变化时由 CSS 按各自的厚度换算。
+    const ray = deskShadow(0, 0, 1);
+    root.style.setProperty('--light-x', ray.x);
+    root.style.setProperty('--light-y', ray.y);
+    root.style.setProperty('--strap-gauge', BOOK.strapGap / height);
+    root.style.setProperty('--snap-gauge', BOOK.snapRise / BOOK.strapGap);
     root.style.setProperty('--paper-inset', percent(overhang / width));
     root.style.setProperty('--round-lap', percent(BOOK.spineRadius / BOOK.shoulder));
     // 在曲率最大的谷底加密采样。纸折和堵头布一起移动，翻页过程中不用重画渐变。
@@ -211,6 +217,8 @@ export function installBookDimensions(root, book, spine, initial = BOOK) {
         root.style.setProperty('--case-lip', percent(lip / height));
         root.style.setProperty('--paper-foot', percent(foot / height));
         root.style.setProperty('--case-depth', percent(closed / width));
+        root.style.setProperty('--case-gauge', closed / height);
+        root.style.setProperty('--board-gauge', board / height);
         root.style.setProperty('--spine-span', body.section.openSpine / height);
         root.style.setProperty('--block-gauge', (rightSide.edge - board) / height);
         root.style.setProperty('--case-board', percent(lip / foot));

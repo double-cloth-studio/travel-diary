@@ -87,7 +87,14 @@
     min-height: 0;
 }
 
+/* 先量遮挡面到承影面的高度，再沿左上方的主光平移。接触处保留窄而深的暗边。 */
+.notebook, .closed-book-depth, .book-transition-volume, .closed-book-tabs,
+.closed-book-clasp, .closed-book-clasp i, .brand-lockup, .chapter-tabs {
+    --cast-offset: calc(var(--cast-height) * var(--light-x)) calc(var(--cast-height) * var(--light-y));
+}
+
 .notebook {
+    --cast-height: calc(var(--book-height) * var(--board-gauge));
     position: relative;
     width: min(1220px, 100%);
     height: var(--book-height);
@@ -97,7 +104,8 @@
     background: var(--leather-grain), #5d3926;
     box-shadow:
         inset 1px 1px #eab56b96, inset -1px -2px #29170f, inset 0 0 0 3px #372115,
-        2px 6px 7px #10070394, 9px 22px 36px #10070373;
+        0 2px 4px #10070394, var(--cast-offset) calc(.65 * var(--cast-height)) #10070399,
+        var(--cast-offset) calc(2 * var(--cast-height)) #10070373;
 }
 
 .notebook::before {
@@ -174,12 +182,15 @@
     --stack-x: calc(var(--depth) * .11 * var(--outward));
     --stack-y: calc(var(--depth) * .24);
     --stack-roll: calc(3.6deg * var(--block-gauge) * var(--outward));
+    /* 纸口已向外和向下偏移。扣掉这段斜投影，避免把同一叠纸的位移算两次。 */
+    --cast-x: calc((var(--depth) * var(--light-x) - var(--stack-x)) * var(--fill));
+    --cast-y: calc((var(--depth) * var(--light-y) - var(--stack-y)) * var(--fill));
     bottom: 24px;
     width: calc(50% - 17px);
     transform: translate(calc(var(--stack-x) * var(--fill)), calc(var(--stack-y) * var(--fill))) rotate(calc(var(--stack-roll) * var(--fill)));
     background: linear-gradient(var(--edge-inward), #82573055, transparent 10px, transparent 86%, #66412330 97%, #47281185), #e5cfa6;
     border: 1px solid #b39a73;
-    box-shadow: 1px 3px 4px #170c077a;
+    box-shadow: 0 2px 3px #170c076b, var(--cast-x) var(--cast-y) calc(1px + var(--depth) * var(--fill) * .25) #170a048c;
     transform-origin: var(--stack-hinge) center;
     pointer-events: none;
 }
@@ -264,9 +275,10 @@
     .book-binding::after { top: 100%; height: 26px; transform: scaleY(-1); }
 
     /* 堵头布压在书芯下，只露出缝合的凸缘。装订线随两侧的纸量偏移。 */
+    .binding-gutter::after,
     .book-endbands {
-        position: absolute;
         --sewn-width: min(calc(2 * var(--joint-half)), max(17px, calc(var(--book-height) * var(--band-width))));
+        position: absolute;
         inset: 0 calc(50% - var(--sewn-width) / 2);
         background: var(--paper-fold);
     }
@@ -295,6 +307,7 @@
 }
 
 /* 藏线精装的纸折在两端最深。平摊时居中，卷起时每个面只取靠装订边的一半。 */
+.binding-gutter,
 .notebook::after,
 .book-turn-shadow,
 .book-curl-surface::after {
@@ -417,6 +430,8 @@
 .page-spread::after { right: 0; border-radius: var(--book-right-radius); }
 
 /* 正翻的背面与反翻的正面落在左页，页肩的受光方向随纸面交换。 */
+.binding-atlas .book-page-atlas::before,
+div.binding-page:has(> .paper-page-left)::after,
 .page-spread::before,
 .turn-back .book-curl-front .book-curl-surface::after,
 .turn-forward .book-curl-back .book-curl-surface::after {
@@ -426,6 +441,8 @@
     box-shadow: inset 0 1px #fff6d8ad, inset 0 -1px #9166355e;
 }
 
+.binding-atlas .book-page-atlas::after,
+div.binding-page:has(> .paper-page-right)::after,
 .page-spread::after,
 .book-curl-surface::after {
     --binding-side: left;
@@ -459,6 +476,9 @@
         --book-left-radius: 68% 32% 32% 68% / var(--arch) 16px 15px var(--arch);
         --book-right-radius: 32% 68% 68% 32% / 16px var(--arch) var(--arch) 15px;
     }
+    .binding-atlas .book-page-atlas::before,
+    .binding-atlas .book-page-atlas::after,
+    div.binding-page::after,
     .page-spread::before,
     .page-spread::after {
         background: linear-gradient(to var(--binding-side), #572d0b1a, transparent 26%, #fffdf334 69%,

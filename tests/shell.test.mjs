@@ -558,6 +558,17 @@ test('拿起书本限定在桌面按需启用，合书时脊面仍贯穿书高�
     assert.match(journalCss, /\.binding-title\s*\{[^}]*writing-mode: vertical-rl;/);
 });
 
+test('旋转图集和分条在破边上方共用平放时的中缝，投影在桌面合并后才模糊', async () => {
+    const view = await readFile(new URL('../js/book-view.mjs', import.meta.url), 'utf8');
+    assert.match(view, /part\(source, 'binding-gutter', 'span'\)/);
+    assert.match(view, /part\(strip, 'binding-gutter', 'span'\)\.style\.left = px\(half - u\)/);
+    assert.match(journalCss, /\.binding-gutter::after,\s*\.book-endbands\s*\{[^}]*background: var\(--paper-fold\)/);
+    assert.match(journalCss, /\.binding-gutter,\s*\.notebook::after,/);
+    assert.match(journalCss, /\.binding-gutter\s*\{[^}]*z-index: 2;[^}]*inset: 0 auto 0 50%;/);
+    assert.match(journalCss, /\.book-view-penumbra\s*\{[^}]*overflow: clip;[^}]*filter: blur\(/);
+    assert.doesNotMatch(journalCss, /\.book-view-desk\s*\{[^}]*backdrop-filter:/);
+});
+
 test('桌面旋转准备期间保留原页，破边遮盖断墨且不占用滚动高度', async () => {
     assert.match(journalCss, /\.journal-shell:not\(\.book-inspecting\) \.book-view-model\s*\{ visibility: hidden; \}/);
     assert.match(journalCss, /\.book-inspecting > :is\(\.journal-stage, \.journal-spine\)\s*\{[^}]*translate: 0 0 var\(--view-peak\);\s*opacity: 0;/);
