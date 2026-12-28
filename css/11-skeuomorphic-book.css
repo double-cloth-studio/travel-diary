@@ -1969,27 +1969,32 @@ button.entry-neighbor:is(:active, [data-touch-press]) {
 .detail-page-turns { position: absolute; z-index: 12; inset: auto 24px 28px; height: 48px; pointer-events: none; }
 .detail-page-turns[hidden] { display: none; }
 .detail-page-turn { position: absolute; isolation: isolate; bottom: 0; display: grid; place-items: center; width: 48px; height: 48px; padding: 11px; border: 0; border-radius: 50%; color: #8b7658; background: transparent; box-shadow: none; cursor: pointer; pointer-events: auto; touch-action: pan-y pinch-zoom; transition: color 160ms ease-out; }
-.detail-page-turn-prev { left: 0; }
-.detail-page-turn-next { right: 0; }
+.detail-page-turn-prev { left: 0; --turn-nudge: -2px; }
+.detail-page-turn-next { right: 0; --turn-nudge: 2px; }
 .detail-page-turn::before {
     content: "";
     position: absolute;
     z-index: -1;
-    inset: 0;
-    background: linear-gradient(45deg, #986d3e50, #fff8e4 35%, #dfcc9f 48%, #63411d52 49%, transparent 56%);
+    inset: 5px;
+    border: 1px solid #9b6c3a69;
+    border-radius: 50%;
+    background: radial-gradient(ellipse at 56% 75%, #ffefc68a, #c3995929 72%);
+    box-shadow: inset 0 1px 3px #77441236, 0 1px #fff9e4ce;
     opacity: 0;
-    transform: scale(.72);
-    transform-origin: left bottom;
-    transition: opacity var(--release-duration), transform var(--switch-duration) var(--ease-settle);
+    transition: opacity var(--release-duration);
     pointer-events: none;
 }
-.detail-page-turn-next::before { scale: -1 1; transform-origin: center; }
-.detail-page-turn:focus-visible::before { opacity: .9; transform: scale(1); }
+.detail-page-turn:focus-visible::before { opacity: 1; }
 .detail-page-turn svg { width: 26px; height: 26px; fill: currentColor; stroke: none; }
 .detail-page-turn-next svg { transform: scaleX(-1); }
 @media (hover: hover) and (pointer: fine) {
-    .detail-page-turn:hover:not(:disabled) { color: #684b30; }
-    .detail-page-turn:hover:not(:disabled)::before { opacity: .9; transform: scale(1); }
+    .detail-page-turn:hover:not(:disabled) { color: #784425; }
+    .detail-page-turn:hover:not(:disabled)::before { opacity: 1; }
+    @media (prefers-reduced-motion: no-preference) {
+        .detail-page-turn svg { transition: translate var(--switch-duration) var(--ease-settle); }
+        .detail-page-turn:hover:not(:disabled) svg { translate: var(--turn-nudge); }
+        .detail-page-turn:active:not(:disabled) svg { translate: 0 1px; transition-duration: var(--press-duration); }
+    }
 }
 .detail-page-turn:focus-visible { color: #684b30; outline: 1px dashed #815535; outline-offset: -5px; }
 .detail-page-turn:is(:active, [data-touch-press]):not(:disabled) { color: #4e3623; }
@@ -2000,13 +2005,17 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
     scroll-padding-bottom: 76px;
 }
 @media (min-width: 761px) {
-    /* 箭头落在纸边，命中区向封皮扩展，纸面滚动时不盖住文字和链接。 */
-    .detail-page-turns { inset-inline: 0; }
-    .detail-page-turn { width: 44px; height: 44px; padding: 0 2px 0 20px; }
-    .detail-page-turn-next { padding-inline: 2px 20px; }
+    /* 让整枚箭头落在纸内，留出滚动槽的末端与正文链接的点按位置。 */
+    .detail-page-turns { inset: auto 24px 42px; }
+    .detail-page-turn { width: 44px; height: 44px; padding: 0; }
     .detail-page-turn svg { width: 22px; height: 22px; }
-    .detail-page-turn::before { inset: auto auto 0 18px; width: 29px; height: 29px; }
-    .detail-page-turn-next::before { inset-inline: auto 18px; }
+    body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .paper-page-left { padding-left: 50px; }
+    body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .paper-page-right {
+        padding-right: calc(max(40px, var(--page-gutter)) - var(--edge-space));
+    }
+    body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .paper-page-right::-webkit-scrollbar-track {
+        margin-bottom: 64px;
+    }
 }
 @media (max-width: 760px) {
     .detail-page-turns {
@@ -2033,7 +2042,7 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
         background: linear-gradient(#eedece00, #ebddc3e8 18px, #eddfc6 30px, #e9d9bf);
         pointer-events: none;
     }
-    .detail-page-turn::before { opacity: .48; transform: none; }
+    .detail-page-turn::before { opacity: .48; }
     .detail-page-turn:is(:active, [data-touch-press]):not(:disabled)::before { opacity: 1; }
     @media (prefers-reduced-motion: no-preference) {
         .detail-page-turn:is(:active, [data-touch-press]):not(:disabled) svg { translate: 0 2px; }
@@ -2043,9 +2052,6 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
     body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebook { padding-bottom: 0; }
     body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .page-spread { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
     body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebook .paper-page { padding-bottom: 24px; }
-}
-@media (prefers-reduced-motion: reduce) {
-    .detail-page-turn::before { transform: none; }
 }
 .entry-book-index .sheet-record-actions { margin: 0 0 0 auto; padding: 0; border: 0; flex-wrap: wrap; }
 .entry-running-head {
