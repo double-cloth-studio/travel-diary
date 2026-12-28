@@ -180,8 +180,10 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
         if (needsLayout || resized) {
             headerHeight = clipped ? 0 : parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
         }
-        const top = clipped ? Math.max(0, pageBounds.top) : headerHeight;
-        const bottom = clipped ? Math.min(innerHeight, pageBounds.bottom) : innerHeight;
+        // 桌面上、下两道纸边等宽，不在可滚动的相册窗口内。
+        const trim = clipped ? page.clientTop || 0 : 0;
+        const top = clipped ? Math.max(0, pageBounds.top + trim) : headerHeight;
+        const bottom = clipped ? Math.min(innerHeight, pageBounds.bottom - trim) : innerHeight;
         let contentTop = content.getBoundingClientRect().top;
         if (needsLayout || resized) {
             windowFrom = Infinity;

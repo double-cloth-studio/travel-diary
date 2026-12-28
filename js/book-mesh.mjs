@@ -1,4 +1,4 @@
-import { createClipFrames } from './page-curl.mjs?v=2.1.162';
+import { createClipFrames } from './page-curl.mjs?v=2.1.163';
 
 // 一次只取正反两个可见面。回形针在图集末尾平放，单独按安装点的刚性切面投影。
 // 每顶点六个浮点数，依次为书页坐标 xyz、图集坐标 uv（CSS 像素）和局部亮度。

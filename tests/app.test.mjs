@@ -3170,6 +3170,11 @@ test('在双页与连续纸面间切换保留首个可见条目和段内比例�
     const anchor = app.captureReadingAnchor();
     assert.deepEqual(anchor.path, [0, 1]);
     assert.equal(anchor.fraction, .25);
+    page.clientTop = 24;
+    const trimmed = app.captureReadingAnchor();
+    assert.deepEqual(trimmed.path, anchor.path);
+    assert.equal(trimmed.fraction, .4);
+    page.clientTop = 0;
     window.innerWidth = 760;
     list.children[1] = row(210, 240);
     app.restoreReadingAnchor(anchor);
@@ -3182,6 +3187,10 @@ test('在双页与连续纸面间切换保留首个可见条目和段内比例�
     list.children.push(row(170, 120));
     app.restoreReadingAnchor(anchor);
     assert.equal(page.scrollTop, 134 + 170 - 60 + 30);
+    page.clientTop = 24;
+    const restored = page.scrollTop;
+    app.restoreReadingAnchor(trimmed);
+    assert.equal(page.scrollTop, restored + 170 - 84 + 48);
 });
 
 test('合书后重开保留筛选、详情与附件位置，且不覆盖详情返回目录的位置', t => {

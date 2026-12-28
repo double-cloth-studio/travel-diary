@@ -556,6 +556,13 @@ test('视角锁限定在桌面按需启用，合书时脊面仍贯穿书高，�
     assert.match(journalCss, /\.binding-title\s*\{[^}]*writing-mode: vertical-rl;/);
 });
 
+test('桌面旋转准备期间保留原页，纸面和副本从内边距预留不滚动的上下纸边', () => {
+    assert.match(journalCss, /\.journal-shell:not\(\.book-inspecting\) \.binding-volume\s*\{ visibility: hidden; \}/);
+    assert.match(journalCss, /\.book-inspecting\.book-arched \.notebook > \.page-spread,/);
+    assert.match(journalCss, /\.paper-page:is\(\.paper-page-left, \.paper-page-right\)\s*\{[^}]*border-block: var\(--trim\) solid transparent;[^}]*padding-block: [^;]*- var\(--trim\)\) [^;]*- var\(--trim\)\);/);
+    assert.match(journalCss, /\.binding-lining > \.binding-right\s*\{[^}]*var\(--headband-weave\)/);
+});
+
 test('栗棕皮脊沿用封皮素纹，藏线织带留在纸芯后，封板三面共用坐标', () => {
     assert.match(journalCss, /\.ribbon-weave\s*{[^}]*--weave-inset: min\(-1px, -\.029em\);/);
     assert.match(journalCss, /\.ribbon-weave::before\s*{[^}]*inset: var\(--weave-inset\) 0;/);

@@ -1,8 +1,8 @@
 import { BOOK, bookPosition, bookSection, createCoverBody, solveCover, advanceCover, advanceClasp, coverState, claspPose, claspShadow,
     spinePoint, coverHinge, coverCamera, coverPlane, coverGrip, coverLighting, bindingLayout, coverTabs, tabRelease,
-    spineOpening, halfJoint, foldShade, coverDepthFactor, coverProjection } from './book-model.mjs?v=2.1.162';
-import { completesSwipe, createHandClock, fallsOpen, followHand } from './book-drag.mjs?v=2.1.162';
-import { endbandTransform } from './page-curl.mjs?v=2.1.162';
+    spineOpening, halfJoint, foldShade, coverDepthFactor, coverProjection } from './book-model.mjs?v=2.1.163';
+import { completesSwipe, createHandClock, fallsOpen, followHand } from './book-drag.mjs?v=2.1.163';
+import { endbandTransform } from './page-curl.mjs?v=2.1.163';
 
 const { PI, sin, cos } = Math;
 const spineTones = ['#26150d', '#32190e', '#422414', '#2d1710', '#59311a', '#754124', '#99643f'];

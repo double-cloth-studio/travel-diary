@@ -31,6 +31,13 @@
 @media (min-width: 761px) {
     .paper-page.paper-page-left { border-right: var(--joint-half, 0px) solid transparent; }
     .paper-page.paper-page-right { border-left: var(--joint-half, 0px) solid transparent; }
+    /* 从原有内边距里分出不滚动的天头和地脚。纸纹一直铺到裁口，正文、焦点和滚动条留在纸边内。 */
+    .paper-page:is(.paper-page-left, .paper-page-right) {
+        --trim: 24px;
+        border-block: var(--trim) solid transparent;
+        padding-block: calc(var(--page-top, 66px) - var(--trim)) calc(var(--page-bottom, 36px) - var(--trim));
+        background-origin: border-box;
+    }
 }
 /* 平放的两张旧页沿用跨页的破边，避免同一层纤维重复压暗。 */
 .page-spread > .book-turn-starting,
@@ -104,20 +111,14 @@
         stroke-width: 1.8;
         stroke-linecap: round;
     }
-    .book-view-lock[aria-pressed="false"] {
-        color: #fff0cd;
-        background: var(--leather-grain), linear-gradient(#895035, #4a2818);
-        box-shadow: inset 0 0 0 2px #ab7845, inset 0 0 12px #250c05, 0 3px 10px #130904c4;
-        text-shadow: 0 1px #241307;
-    }
-    .book-view-lock[aria-pressed="false"] path:first-child { transform: translateX(10px); }
+    .book-view-lock[aria-pressed="false"] path:first-child { transform: translate(7px, -1px) rotate(8deg); }
     .book-view-lock:hover { outline: 1px solid #ffda87; outline-offset: 1px; }
     .book-view-lock:focus-visible { outline: 2px solid var(--brass-glint); outline-offset: 4px; }
     .book-view-lock:active { translate: 0 1px; }
 }
 
 /* 仅解锁时铺开实体截面。整本书只改变外层镜头，桌面、锁和提示留在原位。 */
-body:has(.book-inspecting) { overflow: hidden; }
+body:has(.book-view-surface) { overflow: hidden; }
 .book-view-surface {
     position: fixed;
     z-index: 91;
@@ -129,19 +130,25 @@ body:has(.book-inspecting) { overflow: hidden; }
 .book-view-hint {
     position: absolute;
     left: 50%;
-    bottom: 12px;
+    top: clamp(2px, 5.88dvh - 38px, 14px);
     translate: -50%;
-    padding: 7px 19px;
+    padding: 5px 16px;
     border: 1px solid #b9925d94;
     border-radius: 4px;
     background: #29170eee;
     color: #f4dba9;
     font-size: 14px;
+    line-height: 20px;
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    box-shadow: 0 3px 12px #180c0690;
+    box-shadow: 0 1px 4px #180c0690;
 }
-@media (max-width: 880px) {
-    .book-view-hint { padding-inline: 10px; font-size: 12px; }
+@media (max-width: 880px), (max-height: 599px) {
+    .book-view-hint { padding: 2px 10px; font-size: 12px; line-height: 16px; }
+}
+.journal-shell:not(.book-inspecting) .binding-volume { visibility: hidden; }
+.book-view-lock[aria-pressed="false"] + .journal-shell {
+    transform-origin: calc(50% - 11px) center var(--view-center);
 }
 .book-inspecting,
 .book-inspecting :is(.journal-stage, .notebook, .closed-book-depth),
@@ -153,7 +160,6 @@ body:has(.book-inspecting) { overflow: hidden; }
 }
 .book-inspecting {
     overflow: visible;
-    transform-origin: calc(50% - 11px) center var(--view-center);
 }
 /* 只在解锁期间保留合成面。背板由前方实体遮挡，避免第一次转过直角时才光栅化整张封皮。 */
 .book-inspecting,
@@ -188,25 +194,33 @@ body:has(.book-inspecting) { overflow: hidden; }
 .book-inspecting .detail-page-turns,
 .book-inspecting .notebook::after { backface-visibility: hidden; }
 .book-inspecting .notebook > .closed-book-cover { box-shadow: var(--cover-inset), 1px 2px 6px #2e0a0870; }
+/* 侧转后由书脊的圆角接住封皮，收起正视时额外画出的包边。 */
+.book-inspecting .closed-book-spine { overflow: hidden; }
 .book-inspecting .notebook { background: transparent; border-color: transparent; box-shadow: none; }
 .book-inspecting .notebook::before { display: none; }
-.book-arched .notebook > .page-spread,
-.book-arched .notebook::after,
-.book-arched .detail-page-turns { visibility: hidden; }
+.book-inspecting.book-arched .notebook > .page-spread,
+.book-inspecting.book-arched .notebook::after,
+.book-inspecting.book-arched .detail-page-turns { visibility: hidden; }
 .binding-atlas { position: absolute; top: 0; left: 0; opacity: 0; }
 .binding-page {
     inset: 0 auto 0 0;
-    overflow: hidden;
+    height: 100%;
     backface-visibility: hidden;
 }
-.binding-page canvas { display: block; width: 100%; height: 100%; }
-.binding-page::after {
+div.binding-page { overflow: hidden; }
+.binding-atlas .book-page-atlas::before { --shade-offset: 0; --shade-side: left; }
+.binding-atlas .book-page-atlas::after { --shade-offset: 50%; --shade-side: right; }
+.binding-atlas .book-page-atlas::before,
+.binding-atlas .book-page-atlas::after,
+div.binding-page::after {
     content: "";
     position: absolute;
+    z-index: 1;
     inset: 0 auto 0 var(--shade-offset);
-    width: var(--half-page);
+    width: var(--half-page, 50%);
     background: linear-gradient(to var(--shade-side), #361708c7, #64412183 1.8%, #85593538 5.5%,
         #c69c5d12 11%, #fffbed28 24%, transparent 47%, #9455250c 79%, #7841181e);
+    box-shadow: inset 0 1px #fff6d8ad, inset 0 -1px #9166355e;
 }
 .book-inspecting .journal-spine { transform-style: preserve-3d; }
 .book-inspecting .brand-lockup { translate: 0 0 calc(var(--book-height) * var(--strap-gauge)); }
@@ -215,13 +229,58 @@ body:has(.book-inspecting) { overflow: hidden; }
 .book-inspecting .book-open-fastener .book-transition-mount::before,
 .book-inspecting .book-open-fastener .book-transition-mount > :not(.book-ribbon),
 .book-inspecting .closed-book-cover > :is(.closed-book-clasp, .closed-book-stud) { display: none; }
+
+/* 只在回正末段接回原页。纸叠、正文和书沟依次压在曲面之上，字和下沿都在落稳前就位。 */
+.book-returning.book-arched .book-page-stack { display: block; }
+.book-returning.book-arched .book-page-stack,
+.book-returning.book-arched .notebook > .page-spread,
+.book-returning.book-arched .notebook::after,
+.book-returning.book-arched .detail-page-turns:not([hidden]) {
+    visibility: visible;
+    translate: 0 0 var(--view-peak);
+    animation: settle-reading-page var(--view-return) linear both;
+}
+.book-returning.book-arched .notebook > .page-spread {
+    translate: 0 0 calc(var(--view-peak) + 1px);
+}
+.book-returning.book-arched .notebook::after,
+.book-returning.book-arched .detail-page-turns:not([hidden]) {
+    translate: 0 0 calc(var(--view-peak) + 2px);
+}
+.book-returning.book-arched.book-facing-away :is(.brand-lockup strong, .chapter-icon, .chapter-tab > span:last-child) {
+    visibility: visible;
+    animation: settle-tab-ink var(--view-return) linear both;
+}
+.book-returning.book-arched .chapter-tab-active:not(.chapter-tab-left) {
+    animation: settle-tab-height var(--view-return) linear both;
+}
+/* 合书阅读时厚度朝地脚投影，回正时让后板逐渐露出相同的厚度。 */
+.book-returning:not(.book-arched) .closed-book-depth {
+    animation: settle-book-depth var(--view-return) linear both;
+}
+@keyframes settle-reading-page {
+    0%, 82% { opacity: 0; }
+    100% { opacity: 1; }
+}
+@keyframes settle-tab-height {
+    0%, 72% { translate: 0 0 var(--tab-z); }
+    82%, 100% { translate: 0 0 calc(var(--view-peak) + 3px); }
+}
+@keyframes settle-tab-ink {
+    0%, 24% { visibility: hidden; }
+    25%, 100% { visibility: visible; }
+}
+@keyframes settle-book-depth {
+    0%, 60% { transform: none; }
+    100% { transform: matrix3d(1,0,0,0, 0,1,0,0, 0,var(--view-shear),1,0, 0,0,0,1); }
+}
 .binding-volume, .binding-slice, .binding-rear {
     position: absolute;
     inset: 0;
     pointer-events: none;
 }
 .notebook > .binding-volume { inset: -1px; }
-.binding-slice > div, .binding-joint > div { position: absolute; transform-origin: left top; }
+.binding-slice > :is(div, canvas), .binding-joint > div { position: absolute; transform-origin: left top; }
 .binding-head, .binding-tail {
     --cut-direction: to bottom;
     left: 0;
@@ -249,6 +308,23 @@ body:has(.book-inspecting) { overflow: hidden; }
     backface-visibility: hidden;
 }
 .binding-front::before { transform: translateZ(calc(-1 * var(--depth))) rotateY(180deg); }
+.closed-book-depth .binding-board > .binding-left,
+.closed-book-depth .binding-paper > .binding-left,
+.binding-lining > .binding-left,
+.binding-guard > .binding-left { display: none; }
+.binding-lining > div {
+    background: var(--leather-grain), linear-gradient(var(--cut-direction), #371b0b, #88542d 14%, #603015 78%, #34180b);
+}
+.binding-lining > .binding-right {
+    background: linear-gradient(#32180bcc, transparent 5%, transparent 94%, #2e1408cc), var(--headband-weave);
+}
+.binding-guard > div { background: #af8b58; }
+.binding-guard::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--paper-grain), #ebd4a6;
+}
 .binding-board-left { right: calc(50% + var(--board-gap)); }
 .binding-board-right { left: calc(50% + var(--board-gap)); }
 .notebook > .binding-volume .binding-board::before,
@@ -269,7 +345,6 @@ body:has(.book-inspecting) { overflow: hidden; }
 .binding-board > div {
     --corner-bend: linear-gradient(110deg, #835527, #e2c084 18%, #ffe3a4 26%, #a1743d 55%, #f5d190 88%, #674322);
     background:
-        var(--corner-bend) left top / 4% 100% no-repeat,
         var(--corner-bend) right top / 4% 100% no-repeat,
         var(--leather-grain), linear-gradient(#2f170b, #99562d 17%, #63341a 44%, #371a0b 82%, #985e36);
 }
@@ -350,7 +425,12 @@ body:has(.book-inspecting) { overflow: hidden; }
 }
 .binding-curved > div > svg path + path { stroke: #fff3cfb3; translate: 0 .9px; }
 .binding-curved > :is(.binding-left, .binding-right) > svg path + path { translate: .9px 0; }
-.closed-book-depth .binding-paper :is(.binding-head, .binding-tail)::before { --band: left / 5% 100% no-repeat; }
+.closed-book-depth .binding-paper > div::before {
+    --cut-paper:
+        linear-gradient(var(--cut-direction), #72451d66, #ffefcd21 12%, transparent 75%, #47220780),
+        repeating-linear-gradient(var(--cut-direction), #b59160, #fff0cf .8px, #e5cba1 var(--grain-step));
+}
+.closed-book-depth .binding-paper :is(.binding-head, .binding-tail)::before { --band: left / var(--sewing-span) 100% no-repeat; }
 /* 包背布走在封板之间，纸帖沿整条堵头布均匀缝合。折槽向内压，背脊独立向外隆起。 */
 .binding-joint {
     position: absolute;
@@ -424,6 +504,7 @@ body:has(.book-inspecting) { overflow: hidden; }
         var(--leather-grain), url("../assets/images/pages/leather-mountain-cover.webp") 64% 7% / 274% auto #572f1c;
     box-shadow: inset 2px 2px 2px #ffbe717a, inset -3px -4px 4px #1c0b06ae, inset 0 0 22px #220d068c;
 }
+.binding-rear { box-shadow: 2px 6px 7px #10070394, 9px 22px 36px #10070373; }
 .closed-book-depth .binding-leather { right: 0; }
 .binding-leather::before {
     content: "";
@@ -1861,7 +1942,7 @@ button.entry-neighbor:is(:active, [data-touch-press]) {
 .detail-page-turn:disabled { color: #b6a88d; cursor: default; }
 .notebook:has(.page-spread:is([inert], .turn-back, .turn-forward)) .detail-page-turns { visibility: hidden; }
 body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebook .paper-page {
-    padding-bottom: 88px;
+    --page-bottom: 88px;
     scroll-padding-bottom: 76px;
 }
 @media (min-width: 761px) {
@@ -2216,8 +2297,8 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
     }
     .page-head h1 { font-size: clamp(28px, 2.35vw, 36px); line-height: 1.4; }
     .page-head h1 { text-wrap: balance; }
-    .entry-book-page { padding-top: 48px; padding-bottom: 40px; }
-    body[data-route='entry'] .paper-page-left { padding-top: 48px; padding-bottom: 40px; }
+    .entry-book-page,
+    body[data-route='entry'] .paper-page-left { --page-top: 48px; --page-bottom: 40px; }
     /* 翻过的布签绕到左书口。布面和铆钉一起翻面，文字保持正读，合书拉片位于整组布签下方。 */
     .journal-shell .chapter-tabs .chapter-tab.chapter-tab-left {
         --fold-x: 38px;
@@ -2241,7 +2322,7 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
         transform-origin: var(--fold-x) center;
         transform: translateX(calc(126px - 2 * var(--fold-x) - var(--tab-travel))) scaleX(-1) rotateY(-2deg);
     }
-    body[data-route='preface'] .paper-page-left { padding-top: 42px; }
+    body[data-route='preface'] .paper-page-left { --page-top: 42px; }
 }
 
 /* 移动端页眉右侧头像：桌面端不显示，避免破坏书脊布局。 */
@@ -2782,9 +2863,10 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
 body.media-viewer-open { overflow: hidden; }
 
 @media (min-width: 761px) and (max-height: 540px) {
+    .paper-page:is(.paper-page-left, .paper-page-right) { --trim: 14px; }
     .paper-page,
     body[data-route='entry'] .paper-page-left,
-    body[data-route='preface'] .paper-page-left { padding-top: clamp(20px, 6dvh, 32px); }
+    body[data-route='preface'] .paper-page-left { --page-top: clamp(20px, 6dvh, 32px); }
     .page-head { margin-bottom: 12px; }
     .entry-book-index { gap: 14px; }
     .entry-book-heading { gap: 8px; padding-block: 0 12px; }

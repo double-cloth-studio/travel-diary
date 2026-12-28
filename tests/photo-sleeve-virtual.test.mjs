@@ -270,6 +270,11 @@ test('虚拟相册跨滚动容器换列时跟随可见焦点，滚离后保留�
     window.scrollY = 0;
     resize(true);
     assert.equal(window.scrollY, 620 + 188 * 110 + 20 - 112, '无焦点时也按原来浏览的媒体定位');
+    page.clientTop = 24;
+    resize(false);
+    assert.equal(page.scrollTop, 94 * 110 + 20 - 24, '桌面换列后首行从天头的内沿量起');
+    resize(true);
+    assert.equal(window.scrollY, 620 + 188 * 110 + 20 - 112, '手机不沿用桌面的纸边');
     window.scrollY = 0;
     listeners.get('scroll')({ target: document });
     tick();

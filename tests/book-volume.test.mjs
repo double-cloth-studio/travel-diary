@@ -6,7 +6,7 @@ import { createPaper, equilibriumBend, solvePaper } from '../js/paper-model.mjs'
 import { createMobilePageCurlFrames, createPageCurlFrames, createStackFrames, getCurlDimensions,
     mobileStripCuts, turnDepth } from '../js/page-curl.mjs';
 import { meshLayout, meshTrack } from '../js/book-mesh.mjs';
-import { caseProfile, createBookView, layerPoint, pageTransform, rotateView, spreadProfile, viewFrame, viewTransform } from '../js/book-view.mjs';
+import { caseProfile, createBookView, layerPoint, moveView, pageTransform, rotateView, spreadProfile, viewFrame, viewTransform } from '../js/book-view.mjs';
 
 const near = (a, b, tolerance = 1e-10) => assert.ok(Math.abs(a - b) < tolerance, `${a} ≠ ${b}`);
 
@@ -127,6 +127,9 @@ test('所有页根按纸厚等距落在脊布上，翻页只改变纸层分向�
             const left = position * paper, right = (sheets - position) * paper;
             const points = spreadProfile(width, left, right);
             const fold = points[(points.length - 1) / 2];
+            for (const point of points) {
+                if (Math.abs(point.u - width / 2) >= Math.max(72, 1.15 * (left + right))) near(point.x, point.u);
+            }
             for (let n = 0; n <= sheets; n++) {
                 const root = n <= position
                     ? layerPoint(fold, -left, (position - n) / position)
@@ -140,6 +143,11 @@ test('所有页根按纸厚等距落在脊布上，翻页只改变纸层分向�
             const points = caseProfile(span, board, shut);
             near(points[0].x, 0);
             near(points[0].z, shut ? 0 : -board);
+            if (shut) {
+                near(points[3].x, BOOK.spineRadius);
+                near(points[3].z, -BOOK.spineRadius);
+                near(points.at(-4).x - points[3].x, closed - 2 * BOOK.spineRadius);
+            }
             if (!shut) assert.ok(points[1].z > points[0].z && points[1].z > points[2].z);
             assert.ok(points[3].z < points[0].z);
             for (const [i, point] of points.entries()) {
@@ -222,7 +230,21 @@ test('手机倒放与手持回翻都用当前纸叠比例，左右书口一起�
     }
 });
 
-test('拖动能越过两极，跨轴累积、反向和连续整周不改变角度或尺度', () => {
+test('视角输入只限制俯仰，水平连续绕转和斜拖不产生侧倾，抵达极限后能立即回拉', () => {
+    let yaw = 0, pitch = 0;
+    for (let i = 0; i < 1080; i++) {
+        ({ yaw, pitch } = moveView(yaw, pitch, 10, 10));
+        assert.ok(yaw >= -180 && yaw < 180);
+        assert.equal(pitch, Math.min(88, (i + 1) * 10));
+    }
+    assert.equal(yaw, 0);
+    assert.deepEqual(moveView(yaw, pitch, -370, -1), { yaw: -10, pitch: 87 });
+    assert.deepEqual(moveView(yaw, pitch, 725, -540), { yaw: 5, pitch: -88 });
+    assert.deepEqual(moveView(179, -88, 4, 1), { yaw: -177, pitch: -87 });
+    assert.deepEqual(moveView(-179, 0, -4, -3), { yaw: 177, pitch: -3 });
+});
+
+test('四元数跨轴合成、反向和连续整周不改变角度或尺度', () => {
     const start = [0, 0, 0, 1];
     for (const [dx, dy] of [[10, 0], [0, 10], [-6, -8]]) {
         let rotation = start;
@@ -240,11 +262,15 @@ test('拖动能越过两极，跨轴累积、反向和连续整周不改变角�
     near(back[3], 1);
 });
 
-test('桌面取景在整周旋转和大俯角下保持倍率，为封板、书签与厚度留出空间', () => {
+test('正常桌面沿用阅读倍率，原书超出窗口时按包围球取景，整周旋转和大俯角下保持倍率', () => {
+    for (const width of [519, 1182]) {
+        const { scale } = viewFrame({ width, height: 750, depth: 100, roomX: 669, roomY: 425 });
+        assert.equal(scale, 1);
+    }
     for (const width of [480, 1410]) {
         const height = 752, depth = 210, roomX = 385, roomY = 246;
         const camera = viewFrame({ width, height, depth, roomX, roomY });
-        for (let yaw = -180; yaw <= 180; yaw += 15) for (const pitch of [-180, -108, -90, -82, -25, 0, 54, 82, 90, 136, 180]) {
+        for (let yaw = -180; yaw <= 180; yaw += 15) for (const pitch of [-180, -108, -90, -88, -82, -25, 0, 54, 82, 88, 90, 136, 180]) {
             const rotation = rotateView(rotateView([0, 0, 0, 1], yaw, 0), 0, pitch);
             const style = viewTransform(camera, rotation);
             const [, distance, scale] = style.match(/^perspective\(([\d.]+)px\) scale3d\(([\d.]+),/).map(Number);
@@ -278,7 +304,8 @@ test('桌面解锁才接收鼠标，连续移动合并绘制，回正和中断�
         const classes = new Set();
         const node = Object.assign(new EventTarget(), {
             style: { setProperty(key, value) { this[key] = value; }, removeProperty(key) { delete this[key]; } },
-            classList: { add: name => classes.add(name), remove: (...names) => names.forEach(name => classes.delete(name)),
+            classList: { add: name => classes.add(name), contains: name => classes.has(name),
+                remove: (...names) => names.forEach(name => classes.delete(name)),
                 toggle: (name, enabled) => enabled ? classes.add(name) : classes.delete(name) },
             append(child) { nodes.add(child); child.parentElement = this; }, remove() { nodes.delete(this); },
             setAttribute(name, value) { this[name] = value; }, querySelectorAll: () => [],
@@ -310,6 +337,21 @@ test('桌面解锁才接收鼠标，连续移动合并绘制，回正和中断�
     const ratio = 700 / BOOK.height;
     const section = bookSection(0);
     near(parseFloat(shell.style['--view-center']), -section.closed * ratio / 2);
+    const joint = byName('binding-joint');
+    const lining = byName('binding-slice binding-lining');
+    const paper = byName('binding-slice binding-paper');
+    const guard = byName('binding-slice binding-guard');
+    const depth = node => parseFloat(node.style['--depth']);
+    const top = node => parseFloat(node.style.transform.slice('translateZ('.length));
+    near(parseFloat(joint.style.width), section.closed * ratio);
+    near(parseFloat(lining.style.width) + depth(joint), section.board * ratio);
+    near(top(lining), top(paper));
+    near(depth(lining), depth(paper) + depth(guard));
+    near(depth(paper), BOOK.sheets * BOOK.paper * ratio);
+    near(top(guard), top(paper) - depth(paper));
+    near(top(guard) - depth(guard), (-section.closed + section.board) * ratio);
+    assert.equal(paper.style.inset.split(' ').at(-1), lining.style.width);
+    assert.equal(guard.style.inset, paper.style.inset);
     tabs.forEach((tab, i) => near(parseFloat(tab.style['--tab-z']), -(section.board + (i + 1) * BOOK.paper) * ratio));
     const flap = byName('closed-book-clasp binding-flap');
     const cap = byName('binding-snap binding-cap');
@@ -324,6 +366,9 @@ test('桌面解锁才接收鼠标，连续移动合并绘制，回正和中断�
     assert.equal(button['aria-pressed'], 'false');
     assert.equal(shell.inert, true);
     const before = shell.style.transform;
+    assert.equal(before, '');
+    assert.equal(animation, undefined);
+    assert.equal(shell.classList.contains('book-inspecting'), false);
     const pointer = { isPrimary: true, pointerType: 'mouse', pointerId: 2, button: 0, clientX: 130, clientY: 310 };
     send(layer, 'pointerdown', { ...pointer, pointerType: 'touch' });
     assert.equal(layer.pointer, undefined);
@@ -337,7 +382,8 @@ test('桌面解锁才接收鼠标，连续移动合并绘制，回正和中断�
     assert.notEqual(shell.style.transform, before);
     const scale = () => Number(shell.style.transform.match(/scale3d\(([\d.]+)/)[1]);
     const original = scale();
-    assert.ok(before.includes(`scale3d(${original},`));
+    assert.equal(original, 1);
+    assert.equal(shell.classList.contains('book-inspecting'), true);
     const flush = () => {
         assert.equal(frames.size, 1);
         for (const callback of frames.values()) callback();
@@ -373,11 +419,15 @@ test('桌面解锁才接收鼠标，连续移动合并绘制，回正和中断�
     wheel(100);
     assert.equal(send(document, 'keydown', { key: 'Escape' }), false);
     assert.equal(layer.pointer, null);
+    assert.equal(shell.classList.contains('book-returning'), true);
+    assert.equal(shell.style['--view-return'], '320ms');
     animation.onfinish();
     assert.equal(button['aria-pressed'], 'true');
     assert.equal(shell.inert, false);
     assert.equal(shell.style.transform, '');
     assert.equal(shell.style['--view-center'], undefined);
+    assert.equal(shell.style['--view-return'], undefined);
+    assert.equal(shell.classList.contains('book-returning'), false);
     for (const tab of tabs) assert.equal(tab.style['--tab-z'], undefined);
     assert.equal(byName('binding-volume'), undefined);
     assert.equal(byName('book-view-surface'), undefined);
@@ -385,6 +435,21 @@ test('桌面解锁才接收鼠标，连续移动合并绘制，回正和中断�
     assert.equal(send(document, 'keydown', { key: 'ArrowRight' }), true);
     view.toggle(book, 0);
     assert.equal(shell.style.transform, before);
+    view.toggle(book, 0);
+    assert.equal(button['aria-pressed'], 'true');
+    assert.equal(shell.inert, false);
+    view.toggle(book, 0);
+    for (let i = 0; i < 20; i++) send(document, 'keydown', { key: 'ArrowUp' });
+    flush();
+    const camera = viewFrame({ width: 500, height: 700, depth: 100, roomX: 669, roomY: 425 });
+    const vertical = pitch => viewTransform(camera, rotateView([0, 0, 0, 1], 0, pitch));
+    assert.equal(shell.style.transform, vertical(88));
+    send(document, 'keydown', { key: 'ArrowUp' });
+    assert.equal(frames.size, 0);
+    send(byName('book-view-surface'), 'pointerdown', pointer);
+    send(byName('book-view-surface'), 'pointermove', { ...pointer, clientY: 999 });
+    flush();
+    assert.equal(shell.style.transform, vertical(-88));
     send(document, 'keydown', { key: 'ArrowRight' });
     view.reset();
     assert.equal(frames.size, 0);
