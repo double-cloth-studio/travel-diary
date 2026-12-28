@@ -1400,7 +1400,7 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     --lift-angle: 244deg;
 }
 @keyframes page-corner-lift {
-    from { transform: scale(0); opacity: 0; }
+    from { transform: scale(.32); opacity: .75; }
     30% { opacity: 1; }
     to { transform: scale(1); opacity: 1; }
 }

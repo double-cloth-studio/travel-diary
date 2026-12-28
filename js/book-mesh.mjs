@@ -1,4 +1,4 @@
-import { createClipFrames, createTabFrames } from './page-curl.mjs?v=2.2.15';
+import { createClipFrames, createTabFrames } from './page-curl.mjs?v=2.2.16';
 
 // 一次只取正反两个可见面，回形针和跨页布签排在图集末尾，按安装点的切面投影。
 // 每顶点六个浮点数，依次为书页坐标 xyz、纹理坐标 uv 和局部亮度或材质标记。
@@ -263,6 +263,20 @@ function linkProgram(gl) {
 
 // 当前文档只创建一套程序。图集和顶点在退出翻页时删除，同尺寸的空绘制缓冲只短暂保留。
 let device;
+
+function sizeBuffer(canvas, width, height, count) {
+    const pixels = width * height;
+    const budget = Math.min(2400000, Math.max(pixels, count * 100000));
+    const ratio = Math.min(window.devicePixelRatio || 1, 2, 4096 / Math.max(width, height), Math.sqrt(budget / pixels));
+    const w = Math.max(1, Math.round(width * ratio)), h = Math.max(1, Math.round(height * ratio));
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
+}
+
+function viewportKey(width, height) {
+    return [width, height, window.devicePixelRatio || 1].join(':');
+}
+
 function paperDevice() {
     if (device !== undefined) return device;
     if (typeof globalThis.WebGL2RenderingContext?.prototype.texElementSubImage2D !== 'function'
@@ -275,6 +289,9 @@ function paperDevice() {
     canvas.inert = true;
     // 企业策略或图形加速被关闭时保留原有纸带实现，避免每次翻页都重试创建上下文。
     device = null;
+    // 在取得上下文之前选定首张画布的像素数。渲染坐标仍以纸面计算，避免首击触发两次显卡同步。
+    const initial = window.innerWidth > 0 && window.innerHeight > 0 && viewportKey(window.innerWidth, window.innerHeight);
+    if (initial) sizeBuffer(canvas, window.innerWidth, window.innerHeight, 24);
     let gl;
     try {
         gl = canvas.getContext('webgl2', { antialias: false, depth: true, failIfMajorPerformanceCaveat: true });
@@ -282,13 +299,14 @@ function paperDevice() {
         if (!(error instanceof DOMException)) throw error;
     }
     if (!gl) return;
-    const state = { gl, canvas, program: linkProgram(gl) };
+    const state = { gl, canvas, initial, program: linkProgram(gl) };
     state.release = () => {
         clearTimeout(state.timer);
         if (state.abort) return;
-        state.viewport = null;
+        state.viewport = state.initial = null;
         if (canvas.width !== 1 || canvas.height !== 1) canvas.width = canvas.height = 1;
     };
+    if (initial) state.timer = setTimeout(state.release, 5000);
     window.addEventListener('pagehide', state.release);
     canvas.addEventListener('webglcontextlost', event => {
         event.preventDefault();
@@ -298,6 +316,12 @@ function paperDevice() {
     canvas.addEventListener('webglcontextrestored', () => { state.program = linkProgram(gl); });
     device = state;
     return state;
+}
+
+// 空绘制缓冲首次改尺寸可能同步等候显卡，此处只查询状态，不主动申请上下文。
+export function needsPaperBuffer() {
+    return device !== null && !device?.viewport && device?.initial !== viewportKey(window.innerWidth, window.innerHeight)
+        && typeof globalThis.WebGL2RenderingContext?.prototype.texElementSubImage2D === 'function';
 }
 
 export function supportsPaperMesh() {
@@ -313,15 +337,12 @@ export function reservePaperBuffer(geometry) {
     const outputWidth = cuts ? width : 2 * (maxSheet + tabPadding(geometry, maxSheet));
     const outputHeight = cuts ? height : window.innerHeight;
     if (!Number.isFinite(outputWidth + outputHeight) || Math.min(outputWidth, outputHeight) <= 0) return;
-    const density = window.devicePixelRatio || 1;
-    const viewport = `${outputWidth}x${outputHeight}@${density}`;
+    const viewport = viewportKey(outputWidth, outputHeight);
     if (device.viewport !== viewport) {
-        const pixels = outputWidth * outputHeight;
-        const budget = Math.min(2400000, Math.max(pixels, count * 100000));
-        const ratio = Math.min(density, 2, 4096 / Math.max(outputWidth, outputHeight), Math.sqrt(budget / pixels));
-        const w = Math.round(outputWidth * ratio), h = Math.round(outputHeight * ratio);
-        if (canvas.width !== w) canvas.width = w;
-        if (canvas.height !== h) canvas.height = h;
+        if (device.initial !== viewportKey(window.innerWidth, window.innerHeight)) {
+            sizeBuffer(canvas, outputWidth, outputHeight, count);
+        }
+        device.initial = null;
         device.viewport = viewport;
     }
     // 复用时重新计时，避免等图片时被上一页的定时器回收。提前取消或改走纸带仍会释放。

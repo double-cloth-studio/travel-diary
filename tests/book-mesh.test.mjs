@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPageCurlFrames, createMobilePageCurlFrames, createClipFrames,
     getCurlDimensions, mobileStripCuts } from '../js/page-curl.mjs';
-import { createPaperMesh, meshLayout, meshTrack, reservePaperBuffer, sampleMesh, supportsPaperMesh } from '../js/book-mesh.mjs';
+import { createPaperMesh, meshLayout, meshTrack, needsPaperBuffer, reservePaperBuffer, sampleMesh, supportsPaperMesh } from '../js/book-mesh.mjs';
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < .0002, `${a} 不接近 ${b}`);
 const elements = s => s.slice(s.indexOf('(') + 1, -1).split(',').map(Number);
@@ -110,6 +110,7 @@ test('图集只上传一次，等待、丢失与超时均释放资源，迟到�
     const values = [], frames = new Map();
     let uid = 0, uploads = 0, buffers = 0, textures = 0, fences = 0, expired = true;
     const browser = new EventTarget();
+    browser.innerWidth = 1330;
     browser.innerHeight = 800;
     class Canvas extends EventTarget {
         style = {};
@@ -118,7 +119,10 @@ test('图集只上传一次，等待、丢失与超时均释放资源，迟到�
         remove() { this.parent = null; }
         replaceChildren() { this.source = null; }
         requestPaint() {}
-        getContext() { return gl; }
+        getContext() {
+            assert.deepEqual([this.width, this.height], [1330, 800], '先定初始尺寸，再创建图形上下文');
+            return gl;
+        }
         getElementImageDefaultSize() { return { width: 1142.5, height: 708.25 }; }
     }
     class Context {
@@ -188,7 +192,9 @@ test('图集只上传一次，等待、丢失与超时均释放资源，迟到�
     }
 
     assert.ok(supportsPaperMesh());
+    assert.equal(needsPaperBuffer(), false);
     const old = start();
+    assert.equal(canvas.width, 1330, '首张直接使用已就绪的缓冲区');
     const stale = canvas.onpaint;
     old.clear();
     old.clear();
@@ -226,6 +232,7 @@ test('图集只上传一次，等待、丢失与超时均释放资源，迟到�
     t.mock.timers.tick(5000);
     assert.deepEqual([canvas.width, canvas.height], [1, 1]);
 
+    assert.equal(needsPaperBuffer(), true);
     // 连翻期间复用原缓冲，回收后才按新档位减少采样。两面各画一次，切边不能沿用背面剔除。
     browser.devicePixelRatio = 2;
     const draws = [];

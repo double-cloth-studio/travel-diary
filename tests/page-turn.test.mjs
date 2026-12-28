@@ -4,7 +4,7 @@ import { createPageTurn, pageTurnLead } from '../js/page-turn.mjs';
 import { createPaper } from '../js/paper-model.mjs';
 import { waitForVisibleAssets } from '../js/book-snapshot.mjs';
 
-function prepare(t, fallback = false) {
+function prepare(t, fallback = false, cold = false) {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const previous = { document: globalThis.document, requestAnimationFrame: globalThis.requestAnimationFrame,
         cancelAnimationFrame: globalThis.cancelAnimationFrame };
@@ -17,6 +17,8 @@ function prepare(t, fallback = false) {
     let assets, upload, submit;
     const surface = {
         geometry: { count: 18 },
+        needsPaperBuffer: () => cold,
+        reserve() { if (cold) log.push('分配'); },
         lift() { log.push('卷角'); },
         prepare(ready, abort, submitted) { upload = ready; submit = submitted; },
         project(track, apply) {
@@ -41,9 +43,11 @@ function prepare(t, fallback = false) {
     return {
         log, turn,
         start() { assets(true); submit(); },
+        load() { assets(true); },
+        submit() { submit(); },
         upload(ready = true) { upload(ready); },
-        paint() {
-            for (let i = 0; i < 3; i++) {
+        paint(count = 3) {
+            for (let i = 0; i < count; i++) {
                 timeline.currentTime += 16;
                 for (const run of [...frames.values()]) {
                     frames.delete(run);
@@ -130,4 +134,31 @@ test('内页字体超时直接落页，开合书仍等待原始资源期限', as
     resolve();
     await new Promise(done => setImmediate(done));
     assert.deepEqual(log, [['内页', false], ['封面', true]]);
+});
+
+for (const early of [true, false]) {
+    test('冷缓冲先绘制一次可见卷角，资源' + (early ? '提前' : '稍后') + '到齐均只投影一次', t => {
+        const d = prepare(t, false, true);
+        if (early) d.load();
+        d.paint(1);
+        assert.deepEqual(d.log, ['卷角']);
+        d.paint(1);
+        assert.deepEqual(d.log, ['卷角', '分配']);
+        if (!early) d.load();
+        d.submit();
+        d.upload();
+        d.paint();
+        assert.deepEqual(d.log.slice(0, 3), ['卷角', '分配', '投影']);
+        assert.equal(d.log.filter(item => item === '交接').length, 1);
+        d.turn.stop(true);
+    });
+}
+
+test('首帧时撤销翻页，不留下后台画布分配', t => {
+    const d = prepare(t, false, true);
+    d.paint(1);
+    d.turn.stop(false);
+    d.load();
+    d.paint();
+    assert.deepEqual(d.log, ['卷角', '清理']);
 });

@@ -1,7 +1,7 @@
-import { createTurnPlayback } from './book-motion.mjs?v=2.2.15';
-import { completesSwipe } from './book-drag.mjs?v=2.2.15';
-import { holdPaper, readPaperProjection } from './book-pages.mjs?v=2.2.15';
-import { samplePaper, solvePaper } from './paper-model.mjs?v=2.2.15';
+import { createTurnPlayback } from './book-motion.mjs?v=2.2.16';
+import { completesSwipe } from './book-drag.mjs?v=2.2.16';
+import { holdPaper, readPaperProjection } from './book-pages.mjs?v=2.2.16';
+import { samplePaper, solvePaper } from './paper-model.mjs?v=2.2.16';
 
 const PAGE_TURN_MS = 920;
 const MOBILE_PAGE_TURN_MS = 760;
@@ -164,11 +164,9 @@ export function createPageTurn({ surface, paper, mobile, backwards, chapters, ri
     }
 
     function prepare(waitForAssets) {
-        playback.run(() => {
-            if (automatic) surface.lift();
-            surface.reserve?.();
-        });
-        playback.wait(waitForAssets, () => {
+        let assetsReady = false, bufferReady = false;
+        function draw() {
+            if (!assetsReady || !bufferReady) return;
             preparationStart = performance.now();
             playback.wait(ready => {
                 surface.prepare(ready, abort, automatic ? submitted : undefined);
@@ -176,6 +174,21 @@ export function createPageTurn({ surface, paper, mobile, backwards, chapters, ri
                     meshDeadline = setTimeout(finishFlat, MESH_WAIT_MS);
                 }
             }, start);
+        }
+        function reserve() {
+            surface.reserve?.();
+            bufferReady = true;
+            draw();
+        }
+        playback.run(() => {
+            if (automatic) surface.lift();
+            // 冷缓冲先交付一帧纸角。取图与这帧并行，连续翻动或抓页时无需额外等待。
+            if (automatic && surface.needsPaperBuffer?.()) playback.next(() => playback.next(reserve));
+            else reserve();
+        });
+        playback.wait(waitForAssets, () => {
+            assetsReady = true;
+            draw();
         });
     }
 

@@ -1,11 +1,11 @@
 import { captureMobilePage, cloneTurningPage, createPaperSampler, isolateTransitionIds,
-    prepareTransitionClone, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.15';
+    prepareTransitionClone, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.16';
 import { createClipFrames, createMobilePageCurlFrames, createPageCurlFrames, createStackFrames, createTabFrames,
-    getCurlDimensions, mobileStripCuts, paperGrip, turnDepth, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.2.15';
-import { advancePaper, paperState, releasedPaper } from './paper-model.mjs?v=2.2.15';
-import { completesSwipe, fallsOpen, followHand } from './book-drag.mjs?v=2.2.15';
-import { createPaperMesh, meshLayout, reservePaperBuffer, supportsPaperMesh } from './book-mesh.mjs?v=2.2.15';
-import { mountTab, tabFace } from './bookmarks.mjs?v=2.2.15';
+    getCurlDimensions, mobileStripCuts, paperGrip, turnDepth, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.2.16';
+import { advancePaper, paperState, releasedPaper } from './paper-model.mjs?v=2.2.16';
+import { completesSwipe, fallsOpen, followHand } from './book-drag.mjs?v=2.2.16';
+import { createPaperMesh, meshLayout, needsPaperBuffer, reservePaperBuffer, supportsPaperMesh } from './book-mesh.mjs?v=2.2.16';
+import { mountTab, tabFace } from './bookmarks.mjs?v=2.2.16';
 
 // 手持时沿同一分界线只投影当前姿态。松手交给同一组纸带继续播放，正文不随指针重排。
 export function holdPaper(surface, paper, hand, playback, { chapters, ribbon, release, abort }) {
@@ -348,7 +348,7 @@ export function mountMobileTurn(refs, renderFn, { paper, backwards, pixelRatio, 
     }
 
     return {
-        prepare, project, geometry,
+        prepare, project, geometry, needsPaperBuffer,
         lift() { corner = liftCorner(viewport, backwards); },
         get draw() { return mesh?.draw; },
         reveal() {
@@ -677,7 +677,7 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
     }
 
     return {
-        reserve, prepare, project, geometry,
+        reserve, prepare, project, geometry, needsPaperBuffer,
         lift() { lift = liftCorner(refs.spread, backwards); },
         // 显卡冷启动过慢时沿当前纸折继续翻动两张平页。只使用已经可见的副本。
         finishFlat(animations, duration) {
