@@ -1,4 +1,4 @@
-import { BOOK, BOOK_STEP, bookPosition, motionSample } from './book-model.mjs?v=2.2.3';
+import { BOOK, BOOK_STEP, bookPosition, motionSample } from './book-model.mjs?v=2.2.4';
 
 // 短签视为一端受夹的悬臂。加强缝边、布身和缀件折算到固定边，铆钉与压印不单独运动。
 // 单位依次为 m、kg、kg、N·m/rad、阻尼比和 N。角度以压向纸面为正。
@@ -12,6 +12,8 @@ function cantilever(length, mass, rivet, spring, damping, force) {
 export const CHAPTER = cantilever(.026, .00046, .00026, .00061, .51, .0025);
 export const MOBILE_TAB = cantilever(.011, .00029, 0, .000065, .62, .00061);
 export const YEAR_TAB = cantilever(.008, .00005, 0, .000009, .57, .000092);
+// 合书时以封板外的布长为单位，从布端向内量取燕尾、铆钉中心和钉帽半径。
+export const CLOSED_TAB = Object.freeze({ notch: .28, stud: .475, radius: .1 });
 const clamp = t => Math.max(0, Math.min(1, t));
 const smooth = t => t * t * (3 - 2 * t);
 

@@ -1,8 +1,8 @@
-import { BOOK, BOOK_STEP, interpolationError, keySamples } from './book-model.mjs?v=2.2.3';
-import { part, rim, snap } from './book-cover.mjs?v=2.2.3';
+import { BOOK, BOOK_STEP, interpolationError, keySamples } from './book-model.mjs?v=2.2.4';
+import { part, rim, snap } from './book-cover.mjs?v=2.2.4';
 import {
-    CHAPTER, MOBILE_TAB, YEAR_TAB, bookmarkState, chapterAt, chapterSeat, driveChapter, followChapter, pressAt, solvePress
-} from './bookmark-model.mjs?v=2.2.3';
+    CHAPTER, CLOSED_TAB, MOBILE_TAB, YEAR_TAB, bookmarkState, chapterAt, chapterSeat, driveChapter, followChapter, pressAt, solvePress
+} from './bookmark-model.mjs?v=2.2.4';
 
 const round = n => Math.round(n * 1e4) / 1e4;
 const rad = n => `${round(n)}rad`;
@@ -132,11 +132,13 @@ export function updateChapterTabs(spine, route, position, material = BOOK) {
 // 材料坐标从布签左上角起算。折口、针脚、铆钉的位置在正反两面保持相同。
 export function tabShape(link, width, height, inset, scale, exposed, closed = false) {
     const start = exposed || closed ? 0 : Math.max(0, inset - 1);
-    const notch = width * (closed ? .72 : .91);
+    // 合书时封板遮住一截布身。燕尾和铆钉都从露在封板外的布端量起。
+    const reach = closed ? width - inset : width;
+    const notch = width - reach * (closed ? CLOSED_TAB.notch : .09);
     const outline = [[start, 0], [width, 0], [notch, height / 2], [width, height], [start, height], [start, 0]];
-    const radius = closed ? width * .09 : exposed ? 4.5 : 4;
+    const radius = closed ? reach * CLOSED_TAB.radius : exposed ? 4.5 : 4;
     return { name: link.dataset.routeLink, width, height, inset, start, outline, radius, closed, exposed,
-        stud: closed ? width * .52 : width - 15 - radius, gauge: BOOK.tabGauge * scale, rise: BOOK.tabStud * scale,
+        stud: width - (closed ? reach * CLOSED_TAB.stud : 15 + radius), gauge: BOOK.tabGauge * scale, rise: BOOK.tabStud * scale,
         stamp: closed ? '' : link.querySelector('.chapter-icon').textContent, label: closed ? '' : link.lastElementChild.textContent };
 }
 
@@ -148,9 +150,10 @@ export function tabFace(parent, tab, back) {
     face.style.setProperty('--fold-x', tab.start + 'px');
     if (tab.closed) {
         face.classList.add('fabric-closed');
+        face.style.setProperty('--cloth-end', tab.width - tab.inset + 'px');
     } else {
         face.classList.add('chapter-tab');
-        if (tab.exposed && !back) face.classList.add('chapter-tab-active');
+        if (tab.active ?? (tab.exposed && !back)) face.classList.add('chapter-tab-active');
         const clip = part(face, 'chapter-contact', 'span');
         const cloth = part(clip, 'chapter-cloth', 'span');
         if (tab.exposed && !back) part(cloth, 'chapter-icon', 'span').textContent = tab.stamp;

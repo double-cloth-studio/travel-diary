@@ -1,10 +1,17 @@
 /* 合盖时山景按原比例覆盖封板，书肩只留窄压槽。展开后复用同一块封板。 */
+.binding-fastener,
 .closed-book-cover,
 .closed-book-depth,
 .book-transition-overlay {
     --cover-leather: url("../assets/images/pages/leather-mountain-cover.webp");
+}
+
+.closed-book-cover,
+.closed-book-depth,
+.book-transition-overlay {
     --cover-radius: .6% 3% 3% .6% / .45% 2.13% 2.13% .45%;
     --cover-width: min(calc(min(var(--book-height), 86dvh) * var(--case-ratio)), calc(100vw - 116px));
+    --paper-cut-shade: #40230cbf, #8c591f30 68%, #54311145;
 }
 
 .closed-book-cover,
@@ -66,7 +73,7 @@
     position: absolute;
     background:
         var(--foot-stitch, none),
-        linear-gradient(var(--section-edge), #40230cbf, #8c591f30 68%, #54311145),
+        linear-gradient(var(--section-edge), var(--paper-cut-shade)),
         repeating-linear-gradient(var(--section-edge), #b8996c, #e2cca0 .8px, #f8eac9 1.4px, #dfc595 2.1px,
             #f9eaca 3.4px, #c7ab7d 3.8px, #fff1ce 5.1px, #ead6a9 6px, #ceaf7c 7.5px);
     box-shadow: inset 0 0 3px #45281690, 0 2px 3px #190a059c;
@@ -180,9 +187,10 @@
 
 .closed-book-spine i::after {
     border-radius: inherit;
-    background:
-        linear-gradient(90deg, #180704b0, #a0693830 14%, #ffcf8757 24%, #ffc9881c 48%,
-            #511f0926 71%, #240a059c 94%, #1b0704b3);
+    background: var(--leather-grain), var(--shoulder-tone);
+    opacity: .78;
+}
+.closed-book-spine i::after, .binding-fold, .binding-round {
     box-shadow: inset 0 1px 1px #ffdaa470, inset 0 -3px 3px #27110c96;
 }
 
@@ -298,8 +306,15 @@
     box-shadow: 1px 1px 1px #1909049c;
 }
 
-.closed-book-clasp i {
+.closed-book-clasp i,
+.closed-book-clasp .binding-cap {
     --cast-height: calc(var(--band-height) * var(--snap-gauge));
+    background: var(--brass-rivet);
+    box-shadow: inset 1px 1px #fff3c69c, inset -1px -1px #4a280e66, 0 0 0 1px #c69b59,
+        0 0 0 3px #41200c91, var(--cast-offset) calc(.7 * var(--cast-height)) #1d0906;
+}
+
+.closed-book-clasp i {
     position: absolute;
     top: 50%;
     left: var(--snap-offset);
@@ -308,12 +323,10 @@
     transform: translate(-50%, -50%);
     border: 1px solid #583517;
     border-radius: 50%;
-    background: var(--brass-rivet);
-    box-shadow: inset 1px 1px #fff3c69c, inset -1px -1px #4a280e66, 0 0 0 1px #c69b59,
-        0 0 0 3px #41200c91, var(--cast-offset) calc(.7 * var(--cast-height)) #1d0906;
 }
 
-.closed-book-clasp i::before {
+.closed-book-clasp i::before,
+.binding-cap::before {
     content: "";
     position: absolute;
     inset: 17%;
@@ -326,7 +339,7 @@
     position: absolute;
     right: -1px;
     z-index: 5;
-    width: 8.8%;
+    width: calc(100% * var(--corner-width));
     aspect-ratio: 1;
     background: linear-gradient(132deg, var(--brass-300), var(--brass-100) 12%, #ab8249 27%,
         var(--brass-glint) 39%, #cba363 50%, #8b6335 65%, #debd80 81%, var(--brass-patina));
@@ -335,26 +348,26 @@
 
 .closed-book-corner-top {
     top: -1px;
-    border-top-right-radius: 34%;
+    border-top-right-radius: calc(100% * var(--corner-bend-ratio));
     clip-path: polygon(0 0, 100% 0, 100% 100%, 79% 96%, 75% 88%, 72% 60%, 60% 41%, 42% 30%, 9% 25%, 0 19%);
 }
 .closed-book-corner-bottom {
     bottom: -1px;
-    border-bottom-right-radius: 34%;
+    border-bottom-right-radius: calc(100% * var(--corner-bend-ratio));
     clip-path: polygon(0 100%, 100% 100%, 100% 0, 79% 4%, 75% 12%, 72% 40%, 60% 59%, 42% 70%, 9% 75%, 0 81%);
 }
 .closed-book-corner::after {
     content: "";
     position: absolute;
-    right: 15%;
-    width: 17%;
+    right: var(--corner-inset);
+    width: var(--corner-stud);
     aspect-ratio: 1;
     border-radius: 50%;
     background: var(--brass-rivet);
     box-shadow: 0 0 0 1px #5c3e216b, 0 1px 1px #3b1d09;
 }
-.closed-book-corner-top::after { top: 15%; }
-.closed-book-corner-bottom::after { bottom: 15%; }
+.closed-book-corner-top::after { top: var(--corner-inset); }
+.closed-book-corner-bottom::after { bottom: var(--corner-inset); }
 
 /* 整个封面只有一个命中区。高光落在扣头上，悬停时不用拆出带纹理的皮带层。 */
 @media (hover: hover) and (pointer: fine) {

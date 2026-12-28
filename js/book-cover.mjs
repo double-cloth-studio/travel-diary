@@ -1,11 +1,18 @@
 import { BOOK, bookPosition, bookSection, createCoverBody, solveCover, advanceCover, advanceClasp, coverState, claspPose, claspShadow,
     spinePoint, coverHinge, coverCamera, coverPlane, coverGrip, coverLighting, bindingLayout, coverTabs, tabRelease,
-    spineOpening, halfJoint, foldShade, coverDepthFactor, coverProjection, deskShadow } from './book-model.mjs?v=2.2.3';
-import { completesSwipe, createHandClock, fallsOpen, followHand } from './book-drag.mjs?v=2.2.3';
-import { endbandTransform } from './page-curl.mjs?v=2.2.3';
+    spineOpening, halfJoint, foldShade, coverDepthFactor, coverProjection, deskShadow } from './book-model.mjs?v=2.2.4';
+import { completesSwipe, createHandClock, fallsOpen, followHand } from './book-drag.mjs?v=2.2.4';
+import { endbandTransform } from './page-curl.mjs?v=2.2.4';
+import { CLOSED_TAB } from './bookmark-model.mjs?v=2.2.4';
 
 const { PI, sin, cos } = Math;
 const spineTones = ['#26150d', '#32190e', '#422414', '#2d1710', '#59311a', '#754124', '#99643f'];
+const corner = { width: .088, bend: .34, stud: .17, inset: .15 };
+// 横坐标按书肩宽度、起伏按包皮厚度计。平放取投影色标，拿起沿同一组切点展开皮面。
+export const shoulderProfile = [
+    [0, 0, '#7c5635'], [.22, .7, '#704b30'], [.56, .87, '#4d2b1b'], [.81, .63, '#36180e'],
+    [.96, .02, '#240d07'], [1.09, .46, '#37180e'], [1.33, 0, '#593620']
+];
 const SPINE_PANELS = spineTones.length - 1;
 const round = value => Math.round(value * 1e6) / 1e6;
 const px = value => `${round(value)}px`;
@@ -61,6 +68,12 @@ export function emboss(text, rise) {
     text.style.setProperty('--emboss', `${rise}px`);
 }
 
+// 铜片按封板内宽裁切。平放的伪元素、开合的钉帽和拿起后的包边共用这一处尺寸。
+export function coverCorner(width) {
+    const size = (width - 2) * corner.width;
+    return { size, radius: size * corner.bend, diameter: size * corner.stud, center: size * (corner.inset + corner.stud / 2) };
+}
+
 export function mountLettering(cover, scale) {
     for (const line of cover.querySelectorAll('.closed-book-title, .closed-book-subtitle, .closed-book-invitation')) {
         emboss(line, (line.classList.contains('closed-book-title') ? .00046 : .00029) * scale);
@@ -104,20 +117,52 @@ export function strapTransform(latch, scale) {
     };
 }
 
-function fastener(clasp) {
+// 平放、开合、拿起都从封面上的同一个扣带模板装配。立体视图有独立投影和侧壁，
+// 不需要贴在桌面上的两片影子与折缝处的平面包边。
+export function createFastener(clasp, solid = false) {
     const mount = layer('mount');
     const stem = layer('stem');
     const crease = layer('crease');
-    const stemShadow = layer('stem-shadow');
-    const claspShadow = layer('clasp-shadow');
+    const parts = { mount, stem, clasp, crease };
+    if (solid) {
+        mount.className += ' binding-fastener';
+        clasp.className = 'closed-book-clasp binding-flap';
+    } else {
+        parts.stemShadow = layer('stem-shadow');
+        parts.claspShadow = layer('clasp-shadow');
+        mount.append(parts.stemShadow, parts.claspShadow);
+    }
     stem.append(layer('strap-surface'));
-    mount.append(stemShadow, claspShadow, stem);
+    mount.append(stem);
     if (clasp) {
-        clasp.append(layer('strap-back'), layer('strap-edge'));
+        parts.inside = layer('strap-back');
+        clasp.append(parts.inside);
+        if (!solid) clasp.append(layer('strap-edge'));
         mount.append(clasp);
     }
     mount.append(crease);
-    return { mount, stem, clasp, crease, stemShadow, claspShadow };
+    return parts;
+}
+
+// 同一块后板的阅读投影。width 是合书宽或展开后的右半幅，扣带与织带共用板宽和书肩。
+export function bindingFrame(body, width, height, open) {
+    const { angle, flap } = coverState(body, open);
+    const scale = height / body.material.height;
+    const span = body.material.width * scale;
+    const camera = coverCamera({ left: 0, top: 0, width: span, height }, { left: 0, top: 0, width, height }, angle);
+    const latch = claspPose(body, angle, flap);
+    // 正视交接没有透视缩短。按两端的落点取宽度，避免把相机的有限焦距带入纸面。
+    return { scale, span, camera, latch, stretch: (width - camera.x) / span };
+}
+
+export function placeFastener(parts, { scale, span, latch }) {
+    parts.mount.style.width = px(span);
+    parts.mount.style.setProperty('--strap-depth', px(BOOK.strapGap * scale));
+    const pose = strapTransform(latch, scale);
+    for (const [name, style] of Object.entries(pose)) {
+        if (parts[name]) Object.assign(parts[name].style, style);
+    }
+    return pose;
 }
 
 function alignBinding(book, tabs, { width, height }, material) {
@@ -140,35 +185,28 @@ function installOpenFastener(book, spine) {
     const seat = document.createElement('div');
     seat.className = 'book-open-fastener';
     seat.setAttribute('aria-hidden', 'true');
-    const parts = fastener(source.cloneNode(true));
+    const parts = createFastener(source.cloneNode(true));
     const { mount } = parts;
     seat.append(mount);
     book.append(seat);
-    let size, material, latch;
+    let size, body;
     function place() {
-        if (!size || !latch) return;
+        if (!size || !body) return;
         const { width, height } = size;
         if (!width || !height) return;
-        alignBinding(book, tabs, size, material);
-        const scale = height / BOOK.height;
-        const span = BOOK.width * scale;
-        const camera = coverCamera({ left: 0, top: 0, width: span, height }, { left: 0, top: 0, width, height }, PI);
-        mount.style.width = px(span);
-        mount.style.left = px(camera.x);
-        mount.style.transform = cameraTransform(camera);
-        mount.style.setProperty('--strap-depth', px(BOOK.strapGap * scale));
-        for (const [name, style] of Object.entries(strapTransform(latch, scale))) {
-            Object.assign(parts[name].style, style);
-        }
+        alignBinding(book, tabs, size, body.material);
+        const frame = bindingFrame(body, width, height, true);
+        placeFastener(parts, frame);
+        mount.style.left = px(frame.camera.x);
+        mount.style.transform = cameraTransform(frame.camera);
     }
     const observer = new ResizeObserver(([entry]) => {
         size = entry.contentRect;
         place();
     });
     observer.observe(seat);
-    return body => {
-        material = body.material;
-        latch = claspPose(body, PI, coverState(body, true).flap);
+    return next => {
+        body = next;
         place();
     };
 }
@@ -185,7 +223,10 @@ export function installBookDimensions(root, book, spine, initial = BOOK) {
     root.style.setProperty('--strap-gauge', BOOK.strapGap / height);
     root.style.setProperty('--snap-gauge', BOOK.snapRise / BOOK.strapGap);
     root.style.setProperty('--paper-inset', percent(overhang / width));
-    root.style.setProperty('--round-lap', percent(BOOK.spineRadius / BOOK.shoulder));
+    const lap = BOOK.spineRadius / BOOK.shoulder;
+    root.style.setProperty('--round-lap', percent(lap));
+    const shoulder = shoulderProfile.map(([x, , color]) => `${color} ${percent((x + lap) / (1 + lap))}`);
+    root.style.setProperty('--shoulder-tone', `linear-gradient(90deg, #442315, ${shoulder.join(', ')})`);
     // 在曲率最大的谷底加密采样。纸折和堵头布一起移动，翻页过程中不用重画渐变。
     const fold = [-1, -.72, -.5, -.3, -.16, -.07, -.02, 0, .02, .07, .16, .3, .5, .72, 1];
     const stops = fold.map(x => `rgb(54 27 13 / ${round(foldShade(x))}) ${percent((x + 1) / 2)}`);
@@ -197,6 +238,13 @@ export function installBookDimensions(root, book, spine, initial = BOOK) {
     root.style.setProperty('--tab-head', percent(BOOK.tabHead / height));
     root.style.setProperty('--tab-reach', percent(BOOK.tabReach / width));
     root.style.setProperty('--tab-span', percent(BOOK.tabSpan / height));
+    root.style.setProperty('--tab-notch', CLOSED_TAB.notch);
+    root.style.setProperty('--tab-stud-inset', percent(CLOSED_TAB.stud - CLOSED_TAB.radius));
+    root.style.setProperty('--tab-stud-width', percent(2 * CLOSED_TAB.radius));
+    root.style.setProperty('--corner-width', corner.width);
+    root.style.setProperty('--corner-bend-ratio', corner.bend);
+    root.style.setProperty('--corner-stud', percent(corner.stud));
+    root.style.setProperty('--corner-inset', percent(corner.inset));
     root.style.setProperty('--case-inset', percent(overhang / height));
     root.style.setProperty('--case-ratio', width / height);
     root.style.setProperty('--strap-seat', percent(BOOK.claspSeat / width));
@@ -450,7 +498,7 @@ export function createCoverScene(cover, bounds, tabs) {
     const foot = layer('foot');
     volume.append(rear, foot);
     if (tabs) volume.append(tabs.cloneNode(true));
-    const straps = fastener(cover.querySelector('.closed-book-clasp'));
+    const straps = createFastener(cover.querySelector('.closed-book-clasp'));
     const { mount, clasp } = straps;
     if (clasp) clasp.style.transform = bounds.claspTransform || 'none';
     cover.append(light);
@@ -469,9 +517,9 @@ export function mountCoverPages(parts, motion, cover, target, book, lining, navi
         // 开合时仍沿封板法线压出金字和铜帽，背衬与封板一起遮住背面。
         face.classList.add('binding-embossed');
         mountLettering(face, motion.scale);
-        const corner = (cover.width - 2) * .088;
-        for (const y of [corner * .235, cover.height - corner * .235]) {
-            snap(board, 'binding-rivet', cover.width - corner * .235, y, corner * .17, BOOK.tabStud * motion.scale);
+        const { center, diameter } = coverCorner(cover.width);
+        for (const y of [center, cover.height - center]) {
+            snap(board, 'binding-rivet', cover.width - center, y, diameter, BOOK.tabStud * motion.scale);
         }
     }
     for (let i = 0; i < SPINE_PANELS; i++) {

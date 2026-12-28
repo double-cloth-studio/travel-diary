@@ -1,7 +1,7 @@
-import { BOOK, BOOK_STEP, interpolationError, keySamples, motionSample, coverDepthFactor, deskShadow } from './book-model.mjs?v=2.2.3';
+import { BOOK, BOOK_STEP, interpolationError, keySamples, motionSample, coverDepthFactor, deskShadow } from './book-model.mjs?v=2.2.4';
 import {
     RIBBON_PANELS, createRibbon, ribbonAnchor, ribbonShape, ribbonState, ribbonProjection, driveRibbon, followRibbon, releaseRibbon
-} from './ribbon-model.mjs?v=2.2.3';
+} from './ribbon-model.mjs?v=2.2.4';
 
 // 各片沿材料宽、长方向采样。1em 对应 10mm，开合和静止分别继承同一镜头下的书高。
 const body = createRibbon();
@@ -11,27 +11,38 @@ const em = metres => `${round(metres * 100)}em`;
 const move = (x, y, a, b, c, d) =>
     `translate(${em(x)}, ${em(y)}) matrix(${round(a)},${round(b)},${round(c)},${round(d)},0,0)`;
 
+// 夹在最后几张纸下的一段始终贴着后板，带尾从板边开始弯曲。平放与拿起只改变观察方向。
+export function ribbonSections(anchor, state) {
+    const root = { start: anchor.exit, end: anchor.lip, across: { x: 1, y: 0, z: 0 }, normal: { x: 0, y: 0, z: 1 } };
+    return [root, ...ribbonShape(body, anchor, state)];
+}
+
 function project({ anchor, state }) {
-    const parts = ribbonShape(body, anchor, state);
+    const parts = ribbonSections(anchor, state);
     const half = body.width / 2;
     const tip = ribbonProjection(parts.at(-1).end, anchor.open, anchor.closed);
     const root = ribbonProjection(anchor.lip, anchor.open, anchor.closed);
     const depth = coverDepthFactor(Math.PI * anchor.open);
     const from = deskShadow(root.x, root.y, anchor.lip.z);
     const to = deskShadow(tip.x, tip.y, parts.at(-1).end.z);
-    const result = [
-        move(root.x - half, root.y - BOOK.overhang, 1, 0, 0, 1),
-        move(from.x - half, from.y, 1, 0, (to.x - from.x) / body.span, (to.y - from.y) / body.span)
-    ];
-    let a = root;
-    for (const { end, across } of parts) {
+    const result = [];
+    let a = ribbonProjection(anchor.exit, anchor.open, anchor.closed);
+    for (const [i, { end, across }] of parts.entries()) {
+        const length = i ? step : BOOK.overhang;
         const b = ribbonProjection(end, anchor.open, anchor.closed);
         const dx = across.x - across.z * BOOK.edgeX * depth;
         const dy = across.y - across.z * BOOK.edgeY * depth;
-        result.push(move(a.x - half * dx, a.y - half * dy, dx, dy, (b.x - a.x) / step, (b.y - a.y) / step));
+        result.push(move(a.x - half * dx, a.y - half * dy, dx, dy, (b.x - a.x) / length, (b.y - a.y) / length));
         a = b;
     }
+    result.splice(1, 0, move(from.x - half, from.y, 1, 0, (to.x - from.x) / body.span, (to.y - from.y) / body.span));
     return result;
+}
+
+// 织纹沿同一条带连续排布，离开书口后逐段走出封板的阴影。
+export function setRibbonWeave(node, index) {
+    node.style.setProperty('--thread', em(-index * step));
+    node.style.setProperty('--weave-shade', String(Math.max(0, (3 - index) / 10)));
 }
 
 function mountPanels(ribbon) {
@@ -40,10 +51,7 @@ function mountPanels(ribbon) {
         node.className = i === 0 ? 'ribbon-fold' : i === 1 ? 'ribbon-cast' : 'ribbon-weave';
         node.style.width = em(body.width);
         node.style.height = em(i === 0 ? BOOK.overhang : i === 1 ? body.span : step);
-        if (i > 1) {
-            node.style.setProperty('--thread', em(-(i - 2) * step));
-            node.style.setProperty('--weave-shade', String(Math.max(0, (5 - i) / 10)));
-        }
+        if (i > 1) setRibbonWeave(node, i - 2);
         return node;
     });
     ribbon.append(...parts);

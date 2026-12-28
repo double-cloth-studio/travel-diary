@@ -89,13 +89,14 @@
 
 /* 先量遮挡面到承影面的高度，再沿左上方的主光平移。接触处保留窄而深的暗边。 */
 .notebook, .closed-book-depth, .book-transition-volume, .closed-book-tabs,
-.closed-book-clasp, .closed-book-clasp i, .brand-lockup, .chapter-tabs {
+.closed-book-clasp, .closed-book-clasp i, .binding-cap, .brand-lockup, .chapter-tabs {
     --cast-offset: calc(var(--cast-height) * var(--light-x)) calc(var(--cast-height) * var(--light-y));
 }
 
 .notebook {
     --cast-height: calc(var(--book-height) * var(--board-gauge));
     --paper-head: 14px;
+    --lining-inset: inset 1px 1px #eab56b96, inset -1px -2px #29170f, inset 0 0 0 3px #372115;
     position: relative;
     width: min(1220px, 100%);
     height: var(--book-height);
@@ -103,8 +104,7 @@
     border: 1px solid #69442e;
     border-radius: 12px 12px 16px 16px;
     background: var(--leather-grain), #5d3926;
-    box-shadow:
-        inset 1px 1px #eab56b96, inset -1px -2px #29170f, inset 0 0 0 3px #372115,
+    box-shadow: var(--lining-inset),
         0 2px 4px #10070394, var(--cast-offset) calc(.65 * var(--cast-height)) #10070399,
         var(--cast-offset) calc(2 * var(--cast-height)) #10070373;
 }
@@ -377,6 +377,7 @@
     box-shadow: inset 1px 0 #ffd3a660, inset 3px 0 #3b0c0a57, inset -1px 0 #2d100d75, inset -3px 0 #ffae9b3b;
 }
 
+.binding-ribbon:first-child > .ribbon-weave:first-child::after,
 .ribbon-fold::before {
     content: "";
     position: absolute;
@@ -389,6 +390,7 @@
     box-shadow: 0 .028em .038em #240a07bd, 0 -.017em #ffecbd80;
 }
 
+.notebook > .binding-volume .binding-ribbon:first-child > .ribbon-weave:first-child::after,
 .book-open-fastener .ribbon-fold::before {
     top: -.052em;
     height: .09em;
@@ -406,6 +408,7 @@
 }
 
 .ribbon-weave:last-child::before { bottom: 0; }
+.binding-ribbon:last-child > .ribbon-weave,
 .ribbon-weave:last-child {
     clip-path: polygon(0 var(--weave-inset), 100% var(--weave-inset), 100% 100%, 50% 46%, 0 100%);
 }
@@ -497,8 +500,11 @@ div.binding-page:has(> .paper-page-right)::after,
     .notebook {
         isolation: isolate;
         --arch: clamp(7px, calc(6px + var(--book-height) * var(--block-gauge) * .09), 12px);
-        --book-left-radius: 68% 32% 32% 68% / var(--arch) 16px 15px var(--arch);
-        --book-right-radius: 32% 68% 68% 32% / 16px var(--arch) var(--arch) 15px;
+        /* 旋转分条的百分比会相对窄条解析，交接时改用原单页的实测宽度。 */
+        --outer-arc: calc(.68 * var(--half-page, 100%));
+        --inner-arc: calc(.32 * var(--half-page, 100%));
+        --book-left-radius: var(--outer-arc) var(--inner-arc) var(--inner-arc) var(--outer-arc) / var(--arch) 16px 15px var(--arch);
+        --book-right-radius: var(--inner-arc) var(--outer-arc) var(--outer-arc) var(--inner-arc) / 16px var(--arch) var(--arch) 15px;
     }
     .binding-atlas .book-page-atlas::before,
     .binding-atlas .book-page-atlas::after,

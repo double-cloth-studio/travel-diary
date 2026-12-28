@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BOOK, bookSection, createCoverBody, deskShadow, fittedBook, solveCover } from '../js/book-model.mjs';
+import { bindingFrame, coverCorner, createFastener, installBookDimensions, placeFastener } from '../js/book-cover.mjs';
 import { chapterSeat } from '../js/bookmark-model.mjs';
 import { createPaper, equilibriumBend, solvePaper } from '../js/paper-model.mjs';
 import { createMobilePageCurlFrames, createPageCurlFrames, createStackFrames, getCurlDimensions,
@@ -10,6 +11,27 @@ import { caseProfile, createBookView, flatPageOffset, layerPoint, moveView, page
     viewFrame, viewShadow, viewTransform } from '../js/book-view.mjs';
 
 const near = (a, b, tolerance = 1e-10) => assert.ok(Math.abs(a - b) < tolerance, `${a} ≠ ${b}`);
+
+test('展开后的扣座落在书口，织带随同一书肩投影，铜角和铆钉按封面内宽定位', () => {
+    const vars = {};
+    installBookDimensions({ style: { setProperty(key, value) { vars[key] = value; } } });
+    const fraction = key => parseFloat(vars[key]) / 100;
+    for (const [width, height] of [[321, 820], [610, 800], [470, 393]]) {
+        for (const sheets of [5, 251, 1500]) {
+            const material = fittedBook({ ...BOOK, sheets });
+            const frame = bindingFrame(createCoverBody(1, material), width, height, true);
+            near(frame.camera.x + frame.span * frame.stretch, width);
+            near(frame.camera.x * 2, BOOK.joint * frame.scale * frame.stretch);
+            near(frame.latch.x * frame.scale * frame.stretch + frame.camera.x,
+                width + BOOK.claspSeat * frame.scale * frame.stretch);
+        }
+        const corner = coverCorner(width);
+        near(corner.size, (width - 2) * vars['--corner-width']);
+        near(corner.radius, corner.size * vars['--corner-bend-ratio']);
+        near(corner.diameter, corner.size * fraction('--corner-stud'));
+        near(corner.center - corner.diameter / 2, corner.size * fraction('--corner-inset'));
+    }
+});
 
 test('空档到万张纸保持原厚和纸量，装订投影连续增加，封板和章节签能落稳', () => {
     let previous = 0;
@@ -87,6 +109,26 @@ test('两页在书沟相接，分层切线随拱肩起伏，首尾薄页下的�
             for (const side of [heights.slice(0, mid + 1), heights.slice(mid)]) {
                 assert.ok(Math.max(...side) > Math.max(side[0], side.at(-1)));
             }
+        }
+    }
+});
+
+test('不同像素比和纸厚下，拿起的每道分界都落在图集整列，书口和纸折仍与截面对齐', () => {
+    for (const compact of [false, true]) for (const width of [546, 604.5, 1182]) {
+        for (const ratio of [1, 1.25, 1.5]) for (const left of [.3, 36, 71.7]) {
+            const pixels = Math.ceil(width / 2 * ratio);
+            const curve = spreadProfile(width, left, 72 - left, compact, pixels);
+            const fold = curve[(curve.length - 1) / 2];
+            near(fold.u, width / 2);
+            near(fold.x, width / 2 + left - 36);
+            near(curve[0].x, 0);
+            near(curve.at(-1).x, width);
+            curve.forEach(({ u, x }, i) => {
+                const column = u * 2 * pixels / width;
+                near(column, Math.round(column));
+                near(u + curve.at(-1 - i).u, width);
+                if (i) assert.ok(curve[i - 1].u < u && curve[i - 1].x < x);
+            });
         }
     }
 });
@@ -394,6 +436,21 @@ test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断�
     const stage = element(), spine = element(), shell = element(), label = {};
     const button = Object.assign(element(), { querySelector: () => label, focus() {} });
     const animation = node => [...animations].find(effect => effect.node === node);
+    // 平放与拿起的长带、短带和折缝共用姿态，只有桌面投影和立体侧壁各自装配。
+    for (const open of [false, true]) {
+        const pose = bindingFrame(createCoverBody(Number(open)), 500, 700, open);
+        const flat = createFastener(element());
+        const held = createFastener(element(), true);
+        placeFastener(flat, pose);
+        placeFastener(held, pose);
+        for (const key of ['stem', 'clasp', 'crease']) {
+            assert.ok(flat[key].style.transform);
+            assert.equal(flat[key].style.transform, held[key].style.transform);
+        }
+        assert.ok(flat.claspShadow && !held.claspShadow);
+        flat.mount.remove();
+        held.mount.remove();
+    }
     const links = ['preface', 'ledger', 'archive'].map(routeLink => ({ dataset: { routeLink } }));
     const tabs = links.map(element);
     tabs.forEach((tab, i) => { tab.getBoundingClientRect = () => ({ left: 500, top: 108 + 60 * i, width: 42, height: 48 }); });
@@ -444,6 +501,8 @@ test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断�
     near(top(hub), .00035 * ratio);
     near(parseFloat(hub.style.left) + parseFloat(hub.style.width) / 2, parseFloat(compass.style.width) / 2);
     const volume = byName('binding-volume');
+    assert.equal(byName('book-transition-mount binding-fastener').parentElement, volume.parentElement);
+    assert.ok(seats.every(tab => tab.parentElement === volume.parentElement));
     // 内衬、直边和铜角共用切点。上下两组弦段都要止于书口，且与板芯等厚。
     const radius = parseFloat(volume.style['--board-radius']);
     near(radius, (500 - 2) * .088 * .34);
@@ -477,7 +536,10 @@ test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断�
         assert.match(strip.style.transform, /^matrix3d\(/);
         for (const wall of walls(strip)) near(parseFloat(wall.style.height), .00028 * ratio, 1e-6);
     }
+    for (const strip of parts('binding-ribbon').slice(0, -1)) assert.equal(walls(strip).length, 2);
     assert.equal(walls(parts('binding-ribbon').at(-1)).length, 4);
+    assert.deepEqual(parts('book-cast-ribbon').map(strip => strip.style.transform),
+        parts('binding-ribbon').slice(1).map(strip => strip.style.transform));
     assert.equal(parts('binding-cloth').length, 3);
     for (const body of parts('binding-cloth')) {
         assert.equal(walls(body).length, 5);
@@ -485,6 +547,14 @@ test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断�
         const stud = parts('binding-snap binding-rivet').find(node => node.parentElement === body);
         assert.equal(walls(stud).length, 8);
         near(parseFloat(stud.style['--pin-back']), -(BOOK.tabGauge + 1.48 * BOOK.tabStud) * ratio);
+        // 只按封皮外露出的 42px 定位燕尾与铆钉，藏在纸缝里的布料不计入。
+        const exposed = tabs[0].getBoundingClientRect().width;
+        near(parseFloat(stud.style.width), exposed * .2);
+        near(parseFloat(body.style.left) + parseFloat(stud.style.left) + parseFloat(stud.style.width) / 2, exposed * .525);
+        for (const face of ['fabric-face', 'fabric-face fabric-back']) {
+            const copy = parts(face).find(node => node.parentElement === body);
+            near(parseFloat(copy.style['--cloth-end']), exposed);
+        }
     }
     near(parseFloat(flap.style.width), BOOK.strap * ratio);
     near(parseFloat(cap.style.left) + parseFloat(cap.style.width) / 2, (BOOK.strap - BOOK.catchRadius) * ratio);
@@ -574,6 +644,10 @@ test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断�
     near(top(byName('book-cast-seat')), -section.closed * ratio);
     near(depth(byName('binding-slice book-cast-block')), section.closed * ratio);
     assert.equal(animation(projection).keys.at(-1).offset, animation(shell).keys.at(-1).offset);
+    // 正视交接时地脚保留整段斜投影，扣座和布签不应随纸层一起向下滑。
+    assert.equal(animation(volume).keys[0].transform, animation(volume).keys[1].transform);
+    assert.equal(animation(volume).keys[1].offset, animation(stage).keys.at(-1).offset);
+    assert.equal(animation(volume).keys.at(-1).transform, 'none');
     // 不依赖主线程的离散显隐去追合成线程的淡出。原页仍完全不透明时，底层必须已经可画。
     assert.ok([...animations].every(effect => effect.keys.every(frame => !('visibility' in frame))));
     assert.equal(animation(stage).keys[1].opacity, 1);

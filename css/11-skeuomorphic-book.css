@@ -167,14 +167,20 @@ body:has(.book-view-surface) { overflow: hidden; }
 }
 .book-view-projection { translate: 0 min(-4px, -.7dvh); }
 .book-cast-block, .book-cast-block::after, .book-cast-block > div,
-.book-cast-strap, .book-cast-seat, .book-cast-tab { background: #080301; }
+.book-cast-strap, .book-cast-seat { background: #080301; }
 .book-cast-block::after {
     content: "";
     position: absolute;
     inset: 0;
     transform: translateZ(calc(-1 * var(--depth)));
 }
-.book-cast-tab { position: absolute; top: 0; left: 0; transform-origin: left top; }
+.book-cast-tab, .book-cast-handle, .book-cast-ribbon {
+    position: absolute;
+    top: 0;
+    left: 0;
+    background: #080301;
+}
+.book-cast-tab, .book-cast-ribbon { transform-origin: left top; }
 .book-cast-seat, .book-cast-strap {
     position: absolute;
     top: calc(var(--strap-line, 48.9%) - var(--strap-band) / 2);
@@ -216,11 +222,14 @@ body:has(.book-view-surface) { overflow: hidden; }
     inset: 0 var(--book-right-space) 0 var(--book-left-space);
     margin: auto;
     pointer-events: none;
-    background: transparent;
-    border-color: transparent;
-    box-shadow: none;
+    box-shadow: var(--lining-inset);
 }
-.book-view-model::before, .book-view-model::after { content: none; }
+.book-view-model::after { content: none; }
+.book-view-model > .book-page-stack { opacity: 0; }
+/* 纸叠只在内衬上留接触影。越过封板的长影由桌面接收，不能横切伸出的扣带。 */
+.book-view-model > .book-page-stack, .binding-curved::before, .binding-curved::after {
+    box-shadow: 0 2px 3px #170c076b, 2px 3px 7px #26120699;
+}
 .journal-shell:not(.book-inspecting) .book-view-model { visibility: hidden; }
 .book-inspecting > :is(.journal-stage, .journal-spine) {
     translate: 0 0 var(--view-peak);
@@ -255,13 +264,14 @@ body[data-route="cover"] .book-view-model { border: 0; }
     box-shadow: none;
 }
 .book-view-model .closed-book-depth::before, .book-view-model .closed-book-depth::after { content: none; }
+.binding-bookmark { position: absolute; inset: 0; transform-style: preserve-3d; }
 .binding-ribbon {
     position: absolute;
     inset: 0 auto auto 0;
     transform-origin: left top;
     transform-style: preserve-3d;
 }
-.binding-ribbon > .ribbon-weave { position: absolute; inset: 0; backface-visibility: hidden; --weave-inset: 0px; --weave-shade: .12; }
+.binding-ribbon > .ribbon-weave { position: absolute; inset: 0; backface-visibility: hidden; }
 .binding-ribbon > .ribbon-weave + .ribbon-weave { --weave-shade: .29; }
 .binding-ribbon .binding-rim { background: linear-gradient(#cb7252, #80291c 44%, #40100b); }
 .book-view-model > .closed-book-cover {
@@ -286,7 +296,11 @@ body[data-route="cover"] .book-view-model { border: 0; }
     height: 100%;
     backface-visibility: hidden;
 }
-div.binding-page { overflow: hidden; }
+/* 无画布取样时，单条平面上的图文和受光要一起合成，避免交叠的一列重复提亮。 */
+div.binding-page {
+    overflow: hidden;
+    mask-image: linear-gradient(#000, #000);
+}
 .binding-atlas .book-page-atlas::before { --shade-offset: 0; }
 .binding-atlas .book-page-atlas::after { --shade-offset: 50%; }
 .binding-atlas .book-page-atlas::before,
@@ -306,7 +320,7 @@ div.binding-page::after {
     width: calc(2 * var(--binding-half));
     margin-left: calc(-1 * var(--binding-half));
 }
-.binding-gutter::after { content: ""; }
+.binding-gutter::after { content: ""; transform: var(--fold-transform, none); }
 .binding-volume, .binding-slice, .binding-rear {
     position: absolute;
     inset: 0;
@@ -336,9 +350,10 @@ div.binding-page::after {
     content: "";
     position: absolute;
     inset: 0;
-    border: calc(var(--overhang) + 1px) solid #633318;
     border-radius: 0 var(--board-radius) var(--board-radius) 0;
-    box-shadow: inset 0 0 2px #2a1006;
+    /* 纸芯遮住内衬，只在伸出纸口的包边上逐渐见光。 */
+    background: var(--leather-grain), #281009;
+    box-shadow: inset 0 0 0 1px #321a0c, inset 0 0 var(--overhang) #ae693d;
     backface-visibility: hidden;
 }
 .binding-front::before { transform: translateZ(calc(-1 * var(--depth))) rotateX(180deg); }
@@ -361,21 +376,6 @@ div.binding-page::after {
 }
 .binding-board-left { right: calc(50% + var(--board-gap)); }
 .binding-board-right { left: calc(50% + var(--board-gap)); }
-.notebook > .binding-volume .binding-board::before,
-.notebook > .binding-volume .binding-board::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: var(--leather-grain), #63381e;
-    box-shadow: inset 0 0 0 1px #c38852, inset 0 0 7px 2px #271005;
-}
-.notebook > .binding-volume .binding-board::after {
-    inset: 5px;
-    background: none;
-    border: 1px dashed var(--stitch);
-    border-radius: 6px;
-    box-shadow: 0 1px 1px #341706;
-}
 .binding-board > div {
     --corner-bend: linear-gradient(110deg, #835527, #e2c084 18%, #ffe3a4 26%, #a1743d 55%, #f5d190 88%, #674322);
     background:
@@ -390,9 +390,21 @@ div.binding-page::after {
 }
 .binding-board-left { --corner-side: left; }
 .binding-board-right { --corner-side: right; }
+.binding-board-left > :is(.binding-head, .binding-tail) { right: 0; left: auto; }
+.notebook > .binding-volume .binding-board > .binding-head { --bend: var(--head-radius); }
+.notebook > .binding-volume .binding-board > .binding-tail { --bend: var(--tail-radius); }
 :is(.binding-board-left, .binding-board-right) :is(.binding-head, .binding-tail) {
-    background: var(--corner-bend) var(--corner-side) / 6% 100% no-repeat,
+    width: calc(100% - var(--bend));
+    background: var(--corner-bend) var(--corner-side) / calc(var(--corner-size) - var(--bend)) 100% no-repeat,
         var(--leather-grain), linear-gradient(#a36434, #4a2212 55%, #301406);
+}
+.binding-board-left > .binding-left, .binding-board-right > .binding-right {
+    top: var(--head-radius);
+    height: calc(100% - var(--head-radius) - var(--tail-radius));
+    background:
+        var(--corner-bend) top / 100% calc(var(--corner-size) - var(--head-radius)) no-repeat,
+        var(--corner-bend) bottom / 100% calc(var(--corner-size) - var(--tail-radius)) no-repeat,
+        var(--leather-grain), linear-gradient(to right, #371709, #b37a49 18%, #773c21 42%, #3d210f 90%);
 }
 .binding-board-left .binding-right,
 .binding-board-right .binding-left { background: var(--leather-grain), #391a0b; }
@@ -433,16 +445,16 @@ div.binding-page::after {
         linear-gradient(#fff3d356, #52270791 10%, #301305b8 50%, #52270791 90%, #fff3d356),
         var(--paper-grain), #ead4a7;
 }
-.binding-curved::before {
+.binding-curved::before, .binding-curved::after {
     content: "";
     position: absolute;
-    inset: 0;
-    transform: translateZ(calc(-1 * var(--depth) + .1px));
-    background: linear-gradient(to right, #8a633d, #51301b 35%, #2c160a calc(50% - var(--board-gap)),
-        transparent calc(50% - var(--board-gap)), transparent calc(50% + var(--board-gap)),
-        #2c160a calc(50% + var(--board-gap)), #51301b 65%, #8a633d);
-    box-shadow: 0 3px 7px #261206aa;
+    inset-block: 0;
+    width: 50%;
+    transform: translateZ(calc(-1 * var(--depth) + .02px));
+    background: #26120675;
 }
+.binding-curved::before { left: 0; border-radius: var(--book-left-radius); }
+.binding-curved::after { right: 0; border-radius: var(--book-right-radius); }
 .binding-curved > div > svg {
     position: absolute;
     inset: 0;
@@ -456,7 +468,7 @@ div.binding-page::after {
 .binding-curved > :is(.binding-left, .binding-right) > svg path + path { translate: .9px 0; }
 .closed-book-depth .binding-paper > div::before {
     --cut-paper:
-        linear-gradient(var(--cut-direction), #72451d66, #ffefcd21 12%, transparent 75%, #47220780),
+        linear-gradient(var(--cut-direction), var(--paper-cut-shade)),
         repeating-linear-gradient(var(--cut-direction), #b59160, #fff0cf .8px, #e5cba1 var(--grain-step));
 }
 /* 堵头布缝入纸根，只有圆绳的窄边外露。两端收进环衬，红金针脚横跨绳芯。 */
@@ -474,11 +486,6 @@ div.binding-page::after {
 .binding-joint {
     position: absolute;
     inset: 0 auto 0 0;
-    background:
-        linear-gradient(90deg, #29140b, transparent 18% 82%, #29140b),
-        var(--headband-weave) center top 8px / var(--sewing-span) 6px no-repeat,
-        var(--headband-weave) center bottom 20px / var(--sewing-span) 6px no-repeat,
-        var(--leather-grain), #40200e;
 }
 .notebook > .binding-volume .binding-joint { left: calc(50% - var(--board-gap)); }
 .closed-book-depth .binding-joint {
@@ -498,9 +505,9 @@ div.binding-page::after {
     background: linear-gradient(90deg, #783f1d, #985934 25%, #3c190a 72%, #814827);
 }
 .binding-fold { background: var(--leather-grain), var(--fold-tone); }
-.binding-round { background: var(--leather-grain), #723a1c; }
-.binding-round:nth-child(3), .binding-round:last-child { background-color: #8c4b27; }
-.binding-round:nth-child(4), .binding-round:nth-last-child(2) { background-color: #a96839; }
+.binding-round { background: var(--leather-grain), #442315; }
+.binding-round:nth-child(3), .binding-round:last-child { background-color: #674229; }
+.binding-round:nth-child(4), .binding-round:nth-last-child(2) { background-color: #53311f; }
 .binding-joint :is(.binding-head, .binding-tail)::before {
     content: "";
     position: absolute;
@@ -528,7 +535,7 @@ div.binding-page::after {
         var(--corner-bend) bottom / 100% var(--corner-lip) no-repeat,
         var(--leather-grain), linear-gradient(to right, #371709, #b37a49 18%, #773c21 42%, #3d210f 90%);
 }
-.closed-book-depth .binding-board > .binding-rim {
+.binding-board > .binding-rim {
     background: linear-gradient(#75441c, #ffe8aa 17%, #bf9454 39%, #936837 77%, #e7c283 90%, #60411e);
 }
 .closed-book-depth .binding-board:not(.binding-front) :is(.binding-head, .binding-tail) { --cut-direction: to top; }
@@ -582,9 +589,13 @@ div.binding-page::after {
     box-shadow: inset 2px 2px 2px #ffbe717a, inset -3px -4px 4px #1c0b06ae, inset 0 0 22px #220d068c;
 }
 .closed-book-depth .binding-leather { right: 0; border-radius: var(--board-radius) 0 0 var(--board-radius); }
-.closed-book-depth .binding-leather .closed-book-corner { width: calc(var(--board-radius) + var(--corner-lip)); }
-.closed-book-depth .binding-leather .closed-book-corner-top { top: 0; }
-.closed-book-depth .binding-leather .closed-book-corner-bottom { bottom: 0; }
+.binding-leather .closed-book-corner { width: var(--corner-size, calc(var(--board-radius) + var(--corner-lip))); }
+.binding-leather .closed-book-corner-top { top: 0; }
+.binding-leather .closed-book-corner-bottom { bottom: 0; }
+.notebook > .binding-volume .binding-leather { border-radius: var(--head-radius) 0 0 var(--tail-radius); }
+.binding-rear > .closed-book-cover { border-radius: 0 var(--head-radius) var(--tail-radius) 0; }
+.notebook > .binding-volume .closed-book-corner-top { border-top-right-radius: var(--head-radius); }
+.notebook > .binding-volume .closed-book-corner-bottom { border-bottom-right-radius: var(--tail-radius); }
 .binding-leather::before {
     content: "";
     position: absolute;
@@ -802,8 +813,9 @@ div.binding-page::after {
 }
 
 .book-transition-edge {
-    --board-radius: calc(.03 * var(--board-width));
-    --corner-lip: calc(.088 * var(--board-width) - var(--board-radius));
+    --corner-size: calc(var(--corner-width) * (var(--board-width) - 2px));
+    --board-radius: calc(var(--corner-bend-ratio) * var(--corner-size));
+    --corner-lip: calc(var(--corner-size) - var(--board-radius));
     --brass-edge: linear-gradient(to left, #614220, #daa661 15%, #705026 75%, #402714);
     --sheet-head: var(--sheet-trim);
     --sheet-tail: var(--sheet-trim);
@@ -1077,7 +1089,7 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
 /* 拿起后使用同一条折缝和同一副扣件。缝片、短带、圆头皮带与铜件的厚度分别沿局部法线量取。 */
 .binding-fastener {
     left: auto;
-    --cover-leather: var(--paper-grain);
+    transform-origin: right center;
 }
 .binding-fastener::before,
 .binding-fastener .book-transition-stem::after,
@@ -1091,6 +1103,8 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
 .binding-fastener .closed-book-clasp {
     border: 0;
     border-radius: var(--strap-band-radius) 0 0 var(--strap-band-radius);
+}
+.notebook > .binding-volume .binding-flap {
     box-shadow: inset 0 1px #d89a57, inset 0 -2px 2px #2e1106;
 }
 .binding-patch {
@@ -1208,24 +1222,21 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
 .binding-snap .binding-rim {
     background: linear-gradient(#edc17e, #a06c2e 30%, #51290f 84%, #301307);
 }
-.binding-barrel .binding-rim {
-    background: linear-gradient(#381907, #e7ad64 8%, #633314 15%, #a56c32 20%, #edc588 72%, #562913 85%, #dda55a 92%, #451e0b);
+/* 沿横轴圆周分配亮暗，正视时高光和静止短带一样落在轴心偏左。 */
+.binding-barrel .binding-rim { background: linear-gradient(90deg, #75431a, #381907); }
+.binding-barrel .binding-rim:nth-child(4n) {
+    background: linear-gradient(90deg, #e5b16a, #f9d995 33%, #ad6d32);
 }
-.binding-rivet, .binding-cap {
+.binding-barrel .binding-rim:nth-child(4n + 1) {
+    background: linear-gradient(90deg, #633314, #995b27 57%, #e5b16a);
+}
+.binding-rivet {
     background: var(--brass-rivet);
     box-shadow: inset 0 0 0 1px #744416, inset 0 -1px 2px #331603, 1px 2px 3px #240d04ab;
 }
 .binding-fastener .book-transition-stem .binding-rivet {
     background: radial-gradient(circle at 36% 63%, var(--pivot-brass));
     box-shadow: 0 0 0 .5px #edc579, 0 0 1px 1px #34180a;
-}
-.binding-cap::before {
-    content: "";
-    position: absolute;
-    inset: 18%;
-    border-radius: 50%;
-    background: radial-gradient(ellipse at 27% 22%, #fff6d5, #eac37f 31%, #9f743d 73%, #69421d);
-    box-shadow: 0 -1px #65451f, 0 1px #fff4b17d;
 }
 .book-transition-light,
 .book-transition-shade {
@@ -2313,22 +2324,22 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
     pointer-events: none;
     filter: drop-shadow(var(--cast-offset) calc(.14 * var(--cast-height)) #11080399);
 }
-.closed-book-tabs > i {
-    position: relative;
-    clip-path: polygon(0 0, 100% 0, 72% 50%, 100% 100%, 0 100%);
+.closed-book-tabs > i { position: relative; }
+.closed-book-tabs > i, .fabric-closed {
+    clip-path: polygon(0 0, 100% 0, calc(100% - var(--cloth-end, 100%) * var(--tab-notch)) 50%, 100% 100%, 0 100%);
 }
 .closed-book-tabs > i::before, .fabric-closed::before {
     content: '';
     position: absolute;
-    inset: 10% 32% 10% 0;
+    inset: 10% calc(var(--cloth-end, 100%) * .32) 10% 0;
     border-block: 1px dashed color-mix(in srgb, var(--bookmark-thread) 70%, transparent);
 }
 .closed-book-tabs > i::after {
     content: '';
     position: absolute;
     top: 50%;
-    right: 37.5%;
-    width: 20%;
+    right: var(--tab-stud-inset);
+    width: var(--tab-stud-width);
     aspect-ratio: 1;
     border: 1px solid #3f2b18;
     border-radius: 50%;
@@ -2595,14 +2606,15 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
         transform: translateZ(var(--pin-back));
     }
     .binding-cloth > .fabric-face { backface-visibility: hidden; }
-    .fabric-closed { clip-path: polygon(0 0, 100% 0, 72% 50%, 100% 100%, 0 100%); }
     .fabric-face.chapter-tab:is([data-fabric]) {
+        /* 副本不在导航容器里，沿用实测的布高，矮屏也要与侧壁和铆钉对齐。 */
+        min-height: 0;
         transform: none;
         translate: none;
         clip-path: polygon(var(--fold-x) 0, 100% 0, 91% 50%, 100% 100%, var(--fold-x) 100%);
     }
     .fabric-face.chapter-tab::after { content: none; }
-    .fabric-back .fabric-label { scale: -1 1; }
+    .fabric-back.chapter-tab .fabric-label { scale: -1 1; left: 2px; }
     .fabric-face .chapter-cloth { pointer-events: none; }
     .binding-tab .chapter-contact, .binding-tab .chapter-cloth { transition: none; }
     body[data-route='preface'] .paper-page-left { --page-top: 42px; }
