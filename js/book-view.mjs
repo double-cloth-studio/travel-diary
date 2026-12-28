@@ -1,9 +1,9 @@
-import { BOOK, bookSection, claspPose, coverState, createCoverBody } from './book-model.mjs?v=2.1.168';
-import { arc, emboss, mountLettering, part, rim, snap, strapTransform } from './book-cover.mjs?v=2.1.168';
-import { createRibbon, ribbonAnchor, ribbonShape, ribbonState } from './ribbon-model.mjs?v=2.1.168';
-import { chapterSeat } from './bookmark-model.mjs?v=2.1.168';
-import { mountTab, tabShape } from './bookmarks.mjs?v=2.1.168';
-import { cloneTurningPage, createPaperSampler, restoreYearBookmarks } from './book-snapshot.mjs?v=2.1.168';
+import { BOOK, bookSection, claspPose, coverState, createCoverBody, halfJoint } from './book-model.mjs?v=2.2.0';
+import { arc, emboss, mountLettering, part, rim, snap, strapTransform } from './book-cover.mjs?v=2.2.0';
+import { createRibbon, ribbonAnchor, ribbonShape, ribbonState } from './ribbon-model.mjs?v=2.2.0';
+import { chapterSeat } from './bookmark-model.mjs?v=2.2.0';
+import { mountTab, tabShape } from './bookmarks.mjs?v=2.2.0';
+import { cloneTurningPage, createPaperSampler, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.0';
 
 const px = n => `${n}px`;
 const upright = [0, 0, 0, 1];
@@ -29,10 +29,13 @@ export function rotateView([x, y, z, w], horizontal, vertical) {
     return next.map(n => n / length);
 }
 
-// 解锁沿用阅读尺寸。只有书壳本身已放不下时才按包围球退远，拖动期间不重新取景。
-export function viewFrame({ width, height, depth, roomX, roomY }) {
+// 取景时为上方提示和侧边扣带留出空间。只有书壳本身已放不下时才按包围球退远。
+export function viewFrame({ width, height, depth, roomX, roomY, side = 0 }) {
     const distance = Math.max(width, height) * 6;
-    if (width <= 2 * roomX && height <= 2 * roomY) return { distance, scale: 1 };
+    if (width <= 2 * roomX && height <= 2 * roomY) {
+        const scale = Math.min(1, 2 * (roomX - side) / width, 2 * (roomY - 40) / height);
+        if (scale > 0) return { distance, scale };
+    }
     const radius = Math.hypot(width, height, depth) / 2;
     const room = Math.min(roomX, roomY);
     const scale = Math.min(.92, room / (radius * Math.hypot(1, room / distance)));
@@ -108,6 +111,12 @@ export function pageTransform(a, b, peak, back = false) {
     return `matrix3d(${(b.x - a.x) / span},0,${(b.z - a.z) / span},0,0,${sign},0,0,0,0,${sign},0,${a.x},0,${a.z - peak},1)`;
 }
 
+// 只展开书沟附近的横坐标。独立缩放和平移在矩阵之后生效，插值时相邻纸带始终共用端点。
+export function flatPageOffset(a, b) {
+    const scale = (b.u - a.u) / (b.x - a.x);
+    return { scale: `${scale} 1`, translate: px(a.u - a.x * scale) };
+}
+
 // 最底层与切边共用顶点。书沟左右的两列纸根各自终止于脊布，不能跨过页缝连成一块平面。
 function lineUnderside(block, bottom, peak) {
     const shade = z => `rgb(72 38 11 / ${.48 - .29 * Math.min(1, z / 18)})`;
@@ -179,10 +188,10 @@ function mountSpread(refs, block, points, peak, { width, height }, ready) {
     function build(image) {
         if (disposed) return;
         const fragment = document.createDocumentFragment();
-        const pending = [];
+        const pending = [], folds = [];
         const samples = image ? null : pages.map(page => createPaperSampler(page.copy));
         for (let i = 0; i < points.length - 1; i++) {
-            const { u } = points[i], next = points[i + 1];
+            const { u, x } = points[i], next = points[i + 1];
             const span = next.u - u;
             const side = u < half ? 0 : 1;
             const start = u - half * side;
@@ -190,6 +199,7 @@ function mountSpread(refs, block, points, peak, { width, height }, ready) {
             const strip = part(fragment, 'binding-page', image ? 'canvas' : 'div');
             strip.style.width = px(length);
             strip.style.transform = pageTransform(points[i], next, peak);
+            if (x !== u || next.x !== next.u) folds.push([strip, flatPageOffset(points[i], next)]);
             if (image) {
                 // 图集已含两侧的破边与明暗，直接把画布作为纸面，避免每段再叠一层整页装饰。
                 strip.width = Math.ceil(length * ratio);
@@ -210,7 +220,7 @@ function mountSpread(refs, block, points, peak, { width, height }, ready) {
         block.append(fragment);
         for (const [page, copy] of pending) restore(page, copy);
         dispose();
-        ready();
+        ready(folds);
     }
     // 支持 HTML 绘制的设备只排版一次双页。其余浏览器沿用翻页模块的裁剪取样。
     if (!atlas.requestPaint || !globalThis.CanvasRenderingContext2D?.prototype.drawElementImage) {
@@ -391,12 +401,13 @@ function mountFastener(volume, body, scale, closed, base) {
     }
 }
 
-function mountHandle(volume, { left, top, width, height }, box, scale) {
+function mountHandle(volume, face, { left, top, width, height }, box, scale) {
     const depth = BOOK.strapGap * scale;
     const pull = part(volume, 'binding-handle');
     Object.assign(pull.style, { left: px(left - box.left), top: px(top - box.top), width: px(width), height: px(height),
         transform: `translateZ(${px(depth)})` });
     pull.style.setProperty('--strap-depth', px(depth));
+    pull.append(face.cloneNode(true));
     rim(pull, [[0, 0], [width, 0], [width, height], [0, height], [0, 0]], depth);
     for (const y of [8, height - 8]) snap(pull, 'binding-rivet', width - 9, y, 6, BOOK.snapRise * scale * .6);
 }
@@ -408,7 +419,8 @@ function mountRibbon(volume, material, position, box, scale, base) {
     const width = body.width * scale, depth = body.gauge * scale;
     const sections = ribbonShape(body, anchor, ribbonState());
     sections.unshift({ start: anchor.exit, end: anchor.lip, across: { x: 1, y: 0, z: 0 }, normal: { x: 0, y: 0, z: 1 } });
-    const x = position ? box.width / 2 : 0;
+    // 平放时织带装在右板上，拿起后沿用同一条书肩作为起点。
+    const x = position ? box.width / 2 + halfJoint(box.width / 2) : 0;
     for (const [i, { start, end, across, normal }] of sections.entries()) {
         const strip = part(volume, 'binding-ribbon');
         const length = Math.hypot(end.x - start.x, end.y - start.y, end.z - start.z);
@@ -456,7 +468,8 @@ function mountVolume(refs, material, position, ready) {
     const host = closed ? book.querySelector('.closed-book-depth') : book;
     const box = host.getBoundingClientRect();
     const paper = closed ? null : spread.getBoundingClientRect();
-    const handle = closed ? null : refs.spine.querySelector('.brand-lockup').getBoundingClientRect();
+    const pull = closed ? null : refs.spine.querySelector('.brand-lockup');
+    const handle = pull?.getBoundingClientRect();
     const scale = box.height / BOOK.height;
     const body = createCoverBody(position, material);
     const { section } = body;
@@ -479,8 +492,26 @@ function mountVolume(refs, material, position, ready) {
         return { shape: tabShape(link, width, height, inset, scale, seat.page === position, closed),
             left: seat.left, x, y, z: z * scale };
     });
-    const volume = part(host, 'binding-volume');
-    volume.setAttribute('aria-hidden', 'true');
+    // 只复制空书壳和随板的装饰。原页、书签、扣带与接触影始终是一幅完整的阅读画面。
+    const model = book.cloneNode(false);
+    model.classList.add('book-view-model');
+    model.setAttribute('aria-hidden', 'true');
+    model.style.width = px(box.width);
+    const front = closedBookCover.cloneNode(true);
+    front.removeAttribute('id');
+    front.removeAttribute('data-action');
+    front.querySelector('.closed-book-clasp').remove();
+    front.querySelector('.closed-book-spine').remove();
+    front.querySelector('.closed-book-stud').remove();
+    mountLettering(front, scale);
+    const casing = closed ? host.cloneNode(false) : model;
+    if (closed) {
+        model.append(casing, front);
+    } else {
+        for (const corner of book.querySelectorAll('.book-corner-hardware')) model.append(corner.cloneNode(true));
+    }
+    shell.append(model);
+    const volume = part(casing, 'binding-volume');
     const base = closed ? -total : -board;
     let dispose, top = 0, tilt = 0;
     mountFastener(volume, body, scale, closed, base);
@@ -499,11 +530,9 @@ function mountVolume(refs, material, position, ready) {
         snap(rear, 'binding-rivet', corner * .235, y, corner * .17, BOOK.tabStud * scale);
     }
     if (closed) {
-        mountLettering(closedBookCover, scale);
         mountClosedBlock(volume, body, scale);
-        shell.style.setProperty('--view-shear', -BOOK.edgeY);
     } else {
-        mountHandle(volume, handle, box, scale);
+        mountHandle(volume, pull, handle, box, scale);
         for (const x of [11, box.width - 11]) for (const y of [11, box.height - 11]) {
             snap(volume, 'binding-rivet', x, y, 6, BOOK.tabStud * scale);
         }
@@ -515,13 +544,7 @@ function mountVolume(refs, material, position, ready) {
         slice(volume, 'binding-board binding-board-right', 0, board);
         mountSpine(volume, spine, board, false);
         // 打开的封面在左板背后。只复制封皮，扣带仍然跟随后板。
-        const front = closedBookCover.cloneNode(true);
-        front.removeAttribute('id');
-        front.removeAttribute('data-action');
-        front.querySelector('.closed-book-clasp').remove();
-        front.querySelector('.closed-book-spine').remove();
         rear.append(front);
-        mountLettering(front, scale);
         const compact = !globalThis.CanvasRenderingContext2D?.prototype.drawElementImage || navigator.hardwareConcurrency <= 4;
         const profile = spreadProfile(paper.width, left, right, compact);
         // 当前章节露出的印章沿最外一片纸面贴合。外端下垂到封板外缘时仍要留在内衬上方。
@@ -531,38 +554,33 @@ function mountVolume(refs, material, position, ready) {
         tilt = Math.atan(Math.min(slope, right / trim));
         const peak = Math.max(...profile.map(point => point.z));
         top = peak;
-        shell.style.setProperty('--view-peak', px(peak + 1));
         const block = slice(volume, 'binding-paper binding-curved', peak, left, right, peak);
         block.style.inset = `${px(paper.top - box.top)} ${px(box.right - paper.right)} ${px(box.bottom - paper.bottom)} ${px(paper.left - box.left)}`;
         block.style.setProperty('--half-page', px(paper.width / 2));
         curvedEdges(block, profile, paper, peak);
         dispose = mountSpread(refs, block, profile, peak, paper, ready);
     }
-    marks.forEach(({ shape, left, x, y, z }, i) => {
+    marks.forEach(({ shape, left, x, y, z }) => {
         const cloth = mountTab(volume, shape);
         const angle = left ? Math.PI : shape.exposed ? tilt : 0;
         cloth.style.transform = `translate3d(${px(x)},${px(y)},${px(z)}) rotateY(${angle}rad)`;
-        tabs[i].style.setProperty('--tab-z', px(z));
     });
     // 旋转轴穿过厚度中点，侧立时整本书不会绕着封面偏移。
     const center = box.left + box.width / 2;
     shell.style.setProperty('--view-center', px((top + base) / 2));
+    shell.style.setProperty('--view-peak', px(top + board));
     return {
+        box, model, casing: closed ? casing : null,
+        // 双页还要避开右下角按钮和键盘焦点框。合书后扣带贴在封面上。
+        side: closed ? 0 : Math.max(102, material.strap * scale + 12),
         width: box.width, height: box.height, depth: top - base + 2 * board,
         roomX: Math.max(1, Math.min(center, window.innerWidth - center)), roomY: Math.max(1, window.innerHeight / 2),
         remove() {
             dispose?.();
-            if (closed) {
-                closedBookCover.querySelectorAll('.binding-gilt').forEach(edge => edge.remove());
-                closedBookCover.querySelectorAll('.closed-book-title, .closed-book-subtitle, .closed-book-invitation')
-                    .forEach(line => line.style.removeProperty('--emboss'));
-            }
-            volume.remove();
-            shell.classList.remove('book-inspecting', 'book-facing-away', 'book-arched', 'book-returning');
-            tabs.forEach(tab => tab.style.removeProperty('--tab-z'));
-            for (const name of ['--view-center', '--view-peak', '--view-shear', '--view-return']) {
-                shell.style.removeProperty(name);
-            }
+            model.remove();
+            shell.classList.remove('book-inspecting', 'book-returning');
+            shell.style.removeProperty('--view-center');
+            shell.style.removeProperty('--view-peak');
         }
     };
 }
@@ -578,33 +596,92 @@ export function createBookView(refs, button, reduced) {
         const previous = active;
         active = null;
         previous.clear();
-        button.setAttribute('aria-pressed', 'true');
-        label.textContent = '解锁旋转';
+        button.setAttribute('aria-pressed', 'false');
+        label.textContent = '拿起书本';
         button.title = title;
     }
 
     function toggle({ fitted, pages }, position) {
-        if (active) return active.lock();
+        if (active) return active.putDown();
         if (shell.inert) return;
-        let yaw = 0, pitch = 0, zoom = 1;
-        let pointer, coast, frame, returning, rear = false;
-        let prepared = position === 0, tilted = false;
-        const volume = mountVolume(refs, fitted, position, () => {
-            prepared = true;
-            shell.classList.add('book-arched');
-            if ((yaw || pitch) && !frame && !returning) frame = requestAnimationFrame(paint);
+        // 合书露出书脊，展开时稍稍抬起纸量较多的一侧。后续输入从当前朝向继续。
+        let yaw = position === 0 ? 16 : position > fitted.sheets / 2 ? 12 : -12;
+        let pitch = position === 0 ? 13 : 10, zoom = 1;
+        let pointer, coast, frame, returning = false;
+        let folds = position === 0 ? [] : null, lifted = false;
+        const motion = [];
+        const volume = mountVolume(refs, fitted, position, strips => {
+            folds = strips;
+            if (!frame) frame = requestAnimationFrame(paint);
         });
         const camera = viewFrame(volume);
+        const desk = part(document.body, 'book-view-desk');
+        desk.hidden = true;
+        desk.setAttribute('aria-hidden', 'true');
+        const shadow = part(desk, 'book-view-shadow');
+        const { top, left, width, height } = volume.box;
+        Object.assign(shadow.style, { top: px(top), left: px(left), width: px(width), height: px(height) });
         const surface = part(document.body, 'book-view-surface');
         const hint = part(surface, 'book-view-hint');
-        hint.textContent = `共 ${pages} 页　·　Esc 回正`;
-        button.setAttribute('aria-pressed', 'false');
-        label.textContent = '锁定回正';
-        button.title = `锁定回正（Esc），左右环绕、上下各 ${pitchLimit}°，滚轮或加减键缩放，按 0 恢复大小`;
+        hint.hidden = true;
+        hint.textContent = `共 ${pages} 页　·　拖动旋转　·　Esc 放回`;
+        button.setAttribute('aria-pressed', 'true');
+        label.textContent = '放回桌面';
+        button.title = `放回桌面（Esc），左右环绕、上下各 ${pitchLimit}°，滚轮或加减键缩放，按 0 恢复大小`;
         button.focus({ preventScroll: true });
         shell.inert = true;
         const controller = new AbortController();
         const options = { signal: controller.signal };
+
+        function clearMotion() {
+            for (const animation of motion) {
+                animation.onfinish = animation.oncancel = null;
+                animation.cancel();
+            }
+            motion.length = 0;
+        }
+
+        function moveBook() {
+            if (reduced() || !shell.animate) {
+                if (returning) reset();
+                return;
+            }
+            const timing = { duration: 620, fill: 'both', direction: returning ? 'reverse' : 'normal' };
+            const ease = returning ? 'cubic-bezier(.64,0,.72,.95)' : 'cubic-bezier(.27,.04,.22,1)';
+            const play = (node, frames, easing = 'linear') => {
+                motion.push(node.animate(frames, { ...timing, easing }));
+            };
+            try {
+                // 先平移离桌再倾转。旋转终点沿用实时姿态，途中拖动或缩放也能接着走。
+                const level = { offset: .24, transform: 'none', easing: ease };
+                play(shell, [
+                    { offset: 0, transform: 'none', translate: '0 0', easing: 'ease-in-out' },
+                    { ...level, translate: '0 -1.1dvh' }
+                ]);
+                play(shadow, [{ offset: 0, transform: 'none', translate: '0 0' }, level]);
+                play(desk, [{ opacity: 0 }, { opacity: 1 }], 'ease');
+                play(hint, [{ opacity: 0 }, { opacity: 1, offset: .6 }]);
+                // 在正投影下交接两层，避免书厚引起正文视差。随后页缝从排版中线移到实际纸折。
+                // 给立体容器设置透明度会把封扣和书脊压平，只让上层的阅读画面淡出。
+                play(volume.model, [{ visibility: 'hidden', easing: 'step-end' }, { visibility: 'visible', offset: .08 }]);
+                const reading = [{ opacity: 1 }, { opacity: 1, offset: .08 }, { opacity: 0, offset: .24 }];
+                for (const node of [refs.stage, refs.spine]) play(node, reading);
+                for (const [strip, flat] of folds) {
+                    play(strip, [flat, { ...flat, offset: .18, easing: 'ease-in-out' },
+                        { scale: '1 1', translate: '0px', offset: .42 }]);
+                }
+                if (volume.casing) {
+                    // 地脚纸层从桌面斜投影连续变为封板的真实厚度。
+                    const shear = `matrix3d(1,0,0,0, 0,1,0,0, 0,${-BOOK.edgeY},1,0, 0,0,0,1)`;
+                    play(volume.casing, [{ transform: shear }, { transform: 'none', offset: .55 }]);
+                }
+                motion[0].onfinish = () => returning ? reset() : clearMotion();
+                motion[0].oncancel = reset;
+            } catch (error) {
+                reset();
+                throw error;
+            }
+        }
 
         function paint(now) {
             frame = 0;
@@ -619,23 +696,16 @@ export function createBookView(refs, button, reduced) {
                     frame = requestAnimationFrame(paint);
                 } else coast = null;
             }
-            // 正视时直接保留可阅读的原页。图文就绪后，才在倾转的同一帧交给立体书。
-            if (!tilted && prepared && (yaw || pitch)) {
-                tilted = true;
-                shell.classList.add('book-inspecting');
-            }
-            const away = tilted && Math.abs(yaw) > 90;
-            if (rear !== away) {
-                rear = away;
-                shell.classList.toggle('book-facing-away', rear);
-            }
-            if (!tilted) {
-                // 透视原点在书厚中点，正视时也会改变像素大小。平面缩放无需透视。
-                shell.style.transform = zoom === 1 ? '' : `scale3d(${zoom},${zoom},${zoom})`;
-                return;
-            }
+            if (!folds) return;
             const rotation = rotateView(rotateView(upright, yaw, 0), 0, pitch);
             shell.style.transform = viewTransform(camera, rotation, zoom);
+            shadow.style.transform = shell.style.transform;
+            if (!lifted) {
+                lifted = true;
+                desk.hidden = hint.hidden = false;
+                shell.classList.add('book-inspecting');
+                moveBook();
+            }
         }
 
         function rotate(horizontal, vertical) {
@@ -674,42 +744,32 @@ export function createBookView(refs, button, reduced) {
             release();
         }
 
-        function lock() {
+        function putDown() {
             if (returning) return;
             stop();
             if (frame) cancelAnimationFrame(frame);
-            if (reduced() || !shell.animate || !shell.style.transform) return reset();
-            try {
-                // 回正末段让真实图文、书口和布签在同一时钟内接回，最后一帧只需释放临时截面。
-                const duration = 620;
-                if (tilted) {
-                    shell.style.setProperty('--view-return', `${duration}ms`);
-                    shell.classList.add('book-returning');
-                }
-                returning = shell.animate([{ transform: shell.style.transform }, { transform: 'none' }],
-                    { duration, easing: 'cubic-bezier(.32,.08,.22,1)', fill: 'both' });
-                returning.onfinish = returning.oncancel = reset;
-            } catch (error) {
-                reset();
-                throw error;
-            }
+            if (!lifted || reduced()) return reset();
+            returning = true;
+            shell.classList.add('book-returning');
+            // 刚拿起就放下时，所有表面从当前帧原路返回。
+            if (!motion.length) return moveBook();
+            if (!motion[0].currentTime) return reset();
+            for (const animation of motion) animation.reverse();
         }
 
         function clear() {
             stop();
             controller.abort();
             if (frame) cancelAnimationFrame(frame);
-            if (returning) {
-                returning.onfinish = returning.oncancel = null;
-                returning.cancel();
-            }
+            clearMotion();
+            desk.remove();
             surface.remove();
             volume.remove();
             shell.style.transform = '';
             shell.inert = false;
         }
 
-        active = { clear, lock };
+        active = { clear, putDown };
         surface.addEventListener('pointerdown', event => {
             if (returning || pointer || event.button !== 0 || event.pointerType !== 'mouse' || !event.isPrimary) return;
             event.preventDefault();
@@ -755,12 +815,12 @@ export function createBookView(refs, button, reduced) {
                 case '+': magnify(zoom * 1.2); break;
                 case '-': magnify(zoom / 1.2); break;
                 case '0': magnify(1); break;
-                case 'Escape': lock(); break;
+                case 'Escape': putDown(); break;
                 default: return;
             }
             event.preventDefault();
         }, { ...options, capture: true });
-        paint();
+        if (folds && !frame) frame = requestAnimationFrame(paint);
     }
 
     return { toggle, reset };

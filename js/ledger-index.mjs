@@ -1,5 +1,5 @@
-import { formatLocationText, getCountryLocationLabels, isDomesticLocation } from './location.mjs?v=2.1.168';
-import { getVisitKey } from './visits.mjs?v=2.1.168';
+import { formatLocationText, getCountryLocationLabels, isDomesticLocation } from './location.mjs?v=2.2.0';
+import { getVisitKey } from './visits.mjs?v=2.2.0';
 
 const compareChinese = new Intl.Collator('zh-CN').compare;
 

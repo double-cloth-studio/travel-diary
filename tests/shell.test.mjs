@@ -547,8 +547,9 @@ test('全部数据导入分别提交当前密码和备份密码，由服务端�
     assert.match(authJs, /PASSWORD_LENGTH = 6/);
 });
 
-test('视角锁限定在桌面按需启用，合书时脊面仍贯穿书高，不依赖展开后的折槽变量', () => {
-    assert.match(indexHtml, /id="bookViewLock" hidden aria-controls="appShell" aria-pressed="true"/);
+test('拿起书本限定在桌面按需启用，合书时脊面仍贯穿书高，不依赖展开后的折槽变量', () => {
+    assert.match(indexHtml, /id="bookViewLock" hidden aria-controls="appShell" aria-pressed="false"/);
+    assert.match(indexHtml, /<span>拿起书本<\/span>/);
     assert.doesNotMatch(indexHtml, /book-view\.mjs/);
     assert.match(appJs, /matchMedia\('\(min-width: 761px\) and \(hover: hover\) and \(pointer: fine\)'\)/);
     assert.match(journalCss, /\.binding-joint\s*\{[^}]*position: absolute;\s*inset: 0 auto 0 0;/);
@@ -558,8 +559,8 @@ test('视角锁限定在桌面按需启用，合书时脊面仍贯穿书高，�
 });
 
 test('桌面旋转准备期间保留原页，破边遮盖断墨且不占用滚动高度', async () => {
-    assert.match(journalCss, /\.journal-shell:not\(\.book-inspecting\) \.binding-volume\s*\{ visibility: hidden; \}/);
-    assert.match(journalCss, /\.book-inspecting\.book-arched \.notebook > \.page-spread,/);
+    assert.match(journalCss, /\.journal-shell:not\(\.book-inspecting\) \.book-view-model\s*\{ visibility: hidden; \}/);
+    assert.match(journalCss, /\.book-inspecting > :is\(\.journal-stage, \.journal-spine\)\s*\{[^}]*translate: 0 0 var\(--view-peak\);\s*opacity: 0;/);
     assert.doesNotMatch(journalCss, /--trim\b|\.paper-page:is\(\.paper-page-left, \.paper-page-right\)\s*\{[^}]*border-block:/);
     assert.match(journalCss, /padding-block: var\(--page-top, 66px\) var\(--page-bottom, 36px\);/);
     const edge = await readFile(new URL('../assets/textures/paper-worn-edge.svg', import.meta.url), 'utf8');

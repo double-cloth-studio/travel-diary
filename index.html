@@ -4,20 +4,19 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Travel Diary</title>
-    <link rel="icon" type="image/svg+xml" sizes="any" href="assets/images/icons/travel-diary.svg?v=2.1.168">
-    <link rel="modulepreload" href="js/app.js?v=2.1.168">
-    <link rel="stylesheet" href="css/journal.css?v=2.1.168">
+    <link rel="icon" type="image/svg+xml" sizes="any" href="assets/images/icons/travel-diary.svg?v=2.2.0">
+    <link rel="modulepreload" href="js/app.js?v=2.2.0">
+    <link rel="stylesheet" href="css/journal.css?v=2.2.0">
 </head>
 <body>
     <a class="skip-link" href="#journalStage">跳到档案内容</a>
-    <button type="button" class="book-view-lock" id="bookViewLock" hidden aria-controls="appShell" aria-pressed="true"
-        title="解锁后拖动鼠标或按方向键旋转，左右环绕、上下各 88°，滚轮或加减键缩放">
+    <button type="button" class="book-view-lock" id="bookViewLock" hidden aria-controls="appShell" aria-pressed="false"
+        title="拿起书本后，拖动鼠标或按方向键旋转，滚轮或加减键缩放">
         <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M7 10V7a5 5 0 0 1 10 0v3"/>
-            <rect x="4" y="10" width="16" height="12" rx="2"/>
-            <path d="M12 15v3"/>
+            <path d="M12 10V2m-4 4 4-4 4 4"/>
+            <path d="M20 13H6a2 2 0 0 0 0 4h14m0-4a4 4 0 0 0 0 4M2 21h20"/>
         </svg>
-        <span>解锁旋转</span>
+        <span>拿起书本</span>
     </button>
 
     <div class="journal-shell" id="appShell" data-route="cover">
@@ -95,6 +94,6 @@
         </main>
     </div>
 
-    <script type="module" src="js/app.js?v=2.1.168"></script>
+    <script type="module" src="js/app.js?v=2.2.0"></script>
 </body>
 </html>

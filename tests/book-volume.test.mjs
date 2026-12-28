@@ -6,7 +6,8 @@ import { createPaper, equilibriumBend, solvePaper } from '../js/paper-model.mjs'
 import { createMobilePageCurlFrames, createPageCurlFrames, createStackFrames, getCurlDimensions,
     mobileStripCuts, turnDepth } from '../js/page-curl.mjs';
 import { meshLayout, meshTrack } from '../js/book-mesh.mjs';
-import { caseProfile, createBookView, layerPoint, moveView, pageTransform, rotateView, spreadProfile, viewFrame, viewTransform } from '../js/book-view.mjs';
+import { caseProfile, createBookView, flatPageOffset, layerPoint, moveView, pageTransform, rotateView, spreadProfile,
+    viewFrame, viewTransform } from '../js/book-view.mjs';
 
 const near = (a, b, tolerance = 1e-10) => assert.ok(Math.abs(a - b) < tolerance, `${a} ≠ ${b}`);
 
@@ -85,6 +86,21 @@ test('两页在书沟相接，分层切线随拱肩起伏，首尾薄页下的�
             const heights = curve.map((point, i) => layerPoint(point, i < mid ? -left : right, layer).z);
             for (const side of [heights.slice(0, mid + 1), heights.slice(mid)]) {
                 assert.ok(Math.max(...side) > Math.max(side[0], side.at(-1)));
+            }
+        }
+    }
+});
+
+test('拿放过程中书沟从排版中线移到实际页缝，相邻分条在每个采样点都贴合', () => {
+    for (const compact of [false, true]) for (const width of [546, 1144]) for (const left of [.3, 36, 71.7]) {
+        const curve = spreadProfile(width, left, 72 - left, compact);
+        for (let i = 1; i < curve.length; i++) {
+            const a = curve[i - 1], b = curve[i];
+            const flat = flatPageOffset(a, b);
+            for (const t of [0, .1, .25, .5, .8, 1]) {
+                const scale = (1 - t) * parseFloat(flat.scale) + t;
+                const offset = (1 - t) * parseFloat(flat.translate);
+                for (const point of [a, b]) near(point.x * scale + offset, point.u + t * (point.x - point.u));
             }
         }
     }
@@ -267,6 +283,10 @@ test('正常桌面沿用阅读倍率，原书超出窗口时按包围球取景�
         const { scale } = viewFrame({ width, height: 750, depth: 100, roomX: 669, roomY: 425 });
         assert.equal(scale, 1);
     }
+    const narrow = viewFrame({ width: 583, height: 794, depth: 120, roomX: 380.5, roomY: 450, side: 108 });
+    near(narrow.scale * 583 / 2 + 108, 380.5);
+    const short = viewFrame({ width: 666, height: 344, depth: 50, roomX: 422, roomY: 195, side: 102 });
+    near(short.scale * 344 / 2 + 40, 195);
     for (const width of [480, 1410]) {
         const height = 752, depth = 210, roomX = 385, roomY = 246;
         const camera = viewFrame({ width, height, depth, roomX, roomY });
@@ -290,7 +310,7 @@ test('正常桌面沿用阅读倍率，原书超出窗口时按包围球取景�
     }
 });
 
-test('桌面解锁才接收鼠标，连续移动合并绘制，回正和中断释放指针与临时截面', t => {
+test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断释放指针与临时截面', t => {
     const saved = { window: globalThis.window, document: globalThis.document,
         requestAnimationFrame: globalThis.requestAnimationFrame, cancelAnimationFrame: globalThis.cancelAnimationFrame };
     t.after(() => {
@@ -299,16 +319,27 @@ test('桌面解锁才接收鼠标，连续移动合并绘制，回正和中断�
             else globalThis[key] = value;
         }
     });
-    const nodes = new Set(), frames = new Map();
+    const nodes = new Set(), frames = new Map(), animations = new Set();
     function element() {
         const classes = new Set();
         const node = Object.assign(new EventTarget(), {
-            style: { setProperty(key, value) { this[key] = value; }, removeProperty(key) { delete this[key]; } },
+            style: { transform: '', setProperty(key, value) { this[key] = value; }, removeProperty(key) { delete this[key]; } },
             classList: { add: name => classes.add(name), contains: name => classes.has(name),
                 remove: (...names) => names.forEach(name => classes.delete(name)),
                 toggle: (name, enabled) => enabled ? classes.add(name) : classes.delete(name) },
-            append(child) { nodes.add(child); child.parentElement = this; }, remove() { nodes.delete(this); },
-            setAttribute(name, value) { this[name] = value; }, querySelectorAll: () => [],
+            append(...children) { for (const child of children) { nodes.add(child); child.parentElement = this; } },
+            remove() {
+                nodes.delete(this);
+                for (const child of nodes) if (child.parentElement === this) child.remove();
+            },
+            setAttribute(name, value) { this[name] = value; }, removeAttribute(name) { delete this[name]; },
+            querySelectorAll: () => [], querySelector: () => element(),
+            animate(keys, options) {
+                const effect = { ...options, node: this, keys, currentTime: 0,
+                    reverse() { this.reversed = true; }, cancel() { animations.delete(this); } };
+                animations.add(effect);
+                return effect;
+            },
             getBoundingClientRect: () => ({ left: 0, top: 0, width: 500, height: 700 }),
             cloneNode() { return Object.assign(element(), { className: this.className }); },
             before(child) { this.parentElement.append(child); },
@@ -322,17 +353,18 @@ test('桌面解锁才接收鼠标，连续移动合并绘制，回正和中断�
     let nextFrame = 0;
     globalThis.requestAnimationFrame = callback => { frames.set(++nextFrame, callback); return nextFrame; };
     globalThis.cancelAnimationFrame = id => frames.delete(id);
-    let animation, paints = 0;
-    const shell = element(), label = {}, button = Object.assign(element(), { querySelector: () => label, focus() {} });
-    shell.animate = (_, options) => (animation = { ...options, cancel() {} });
+    let paints = 0;
+    const stage = element(), spine = element(), shell = element(), label = {};
+    const button = Object.assign(element(), { querySelector: () => label, focus() {} });
+    const animation = node => [...animations].find(effect => effect.node === node);
     const links = ['preface', 'ledger', 'archive'].map(routeLink => ({ dataset: { routeLink } }));
     const tabs = links.map(element);
     tabs.forEach((tab, i) => { tab.getBoundingClientRect = () => ({ left: 500, top: 108 + 60 * i, width: 42, height: 48 }); });
     shell.querySelectorAll = () => links;
     const host = Object.assign(element(), { querySelectorAll: () => tabs });
-    const spread = { parentElement: { querySelector: () => host } };
+    const spread = { parentElement: Object.assign(element(), { querySelector: () => host }) };
     let reduced = false;
-    const view = createBookView({ shell, spread, closedBookCover: element() }, button, () => reduced);
+    const view = createBookView({ shell, stage, spine, spread, closedBookCover: element() }, button, () => reduced);
     const material = { ...BOOK, chapters: { preface: 1, ledger: 2, archive: 3 } };
     const book = { material, fitted: material, pages: 318 };
     const send = (target, type, values) => target.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), values));
@@ -356,7 +388,9 @@ test('桌面解锁才接收鼠标，连续移动合并绘制，回正和中断�
     near(top(guard) - depth(guard), (-section.closed + section.board) * ratio);
     assert.equal(paper.style.inset.split(' ').at(-1), lining.style.width);
     assert.equal(guard.style.inset, paper.style.inset);
-    tabs.forEach((tab, i) => near(parseFloat(tab.style['--tab-z']), -(section.board + (i + 1) * BOOK.paper) * ratio));
+    const seats = [...nodes].filter(node => node.className === 'binding-tab');
+    assert.equal(seats.length, tabs.length);
+    seats.forEach((tab, i) => near(parseFloat(tab.style.transform.split(',')[2]), -(section.board + (i + 1) * BOOK.paper) * ratio));
     const flap = byName('closed-book-clasp binding-flap');
     const cap = byName('binding-snap binding-cap');
     const walls = parent => [...nodes].filter(node => node.parentElement === parent && node.className === 'binding-rim');
@@ -405,24 +439,44 @@ test('桌面解锁才接收鼠标，连续移动合并绘制，回正和中断�
     for (const wall of walls(flap)) near(parseFloat(wall.style.height), BOOK.strapGap * ratio);
     for (const wall of walls(cap)) near(parseFloat(wall.style.height), BOOK.snapRise * ratio);
     const layer = byName('book-view-surface');
-    assert.equal(byName('book-view-hint').textContent, '共 318 页　·　Esc 回正');
-    assert.equal(button['aria-pressed'], 'false');
+    assert.equal(byName('book-view-hint').textContent, '共 318 页　·　拖动旋转　·　Esc 放回');
+    assert.equal(label.textContent, '放回桌面');
+    assert.equal(button['aria-pressed'], 'true');
     assert.equal(shell.inert, true);
     const before = shell.style.transform;
     assert.equal(before, '');
-    assert.equal(animation, undefined);
+    assert.equal(animations.size, 0);
+    assert.equal(byName('book-view-desk').hidden, true);
     assert.equal(shell.classList.contains('book-inspecting'), false);
+    tick(0);
+    const camera = viewFrame({ width: 500, height: 700, depth: 100, roomX: 669, roomY: 425 });
+    const pose = (yaw, pitch) => viewTransform(camera, rotateView(rotateView([0, 0, 0, 1], yaw, 0), 0, pitch));
+    const held = pose(16, 13);
+    assert.equal(shell.style.transform, held);
+    assert.equal(byName('book-view-shadow').style.transform, held);
+    assert.equal(byName('book-view-desk').hidden, false);
+    assert.equal(animation(shell).direction, 'normal');
+    assert.equal(animation(shell).keys[0].transform, 'none');
+    assert.equal(animation(stage).keys[0].opacity, 1);
+    assert.equal(animation(stage).keys.at(-1).opacity, 0);
+    assert.equal(animation(stage).keys.at(-1).offset, animation(shell).keys.at(-1).offset);
+    assert.deepEqual(animation(spine).keys, animation(stage).keys);
+    assert.equal(animation(shell).duration, 620);
+    animation(shell).onfinish();
+    assert.equal(animations.size, 0);
+    assert.equal(shell.inert, true);
+    assert.equal(frames.size, 0);
     const pointer = { isPrimary: true, pointerType: 'mouse', pointerId: 2, button: 0, clientX: 130, clientY: 310 };
     send(layer, 'pointerdown', { ...pointer, pointerType: 'touch' });
     assert.equal(layer.pointer, undefined);
     send(layer, 'pointerdown', pointer);
     for (let i = 1; i <= 24; i++) send(layer, 'pointermove', { ...pointer, clientX: 130 + i * 7 });
     assert.equal(frames.size, 1);
-    assert.equal(shell.style.transform, before);
+    assert.equal(shell.style.transform, held);
     for (const callback of frames.values()) { callback(); paints++; }
     frames.clear();
     assert.equal(paints, 1);
-    assert.notEqual(shell.style.transform, before);
+    assert.equal(shell.style.transform, pose(100, 13));
     const scale = () => Number(shell.style.transform.match(/scale3d\(([\d.]+)/)[1]);
     const original = scale();
     assert.equal(original, 1);
@@ -452,7 +506,7 @@ test('桌面解锁才接收鼠标，连续移动合并绘制，回正和中断�
         wheel(delta);
         flush();
         near(scale(), original * factor);
-        assert.equal(byName('book-view-hint').textContent, '共 318 页　·　Esc 回正');
+        assert.equal(byName('book-view-hint').textContent, '共 318 页　·　拖动旋转　·　Esc 放回');
     }
     for (const [key, factor] of [['0', 1], ['+', 1.2], ['-', 1]]) {
         assert.equal(send(document, 'keydown', { key }), false);
@@ -463,30 +517,57 @@ test('桌面解锁才接收鼠标，连续移动合并绘制，回正和中断�
     assert.equal(send(document, 'keydown', { key: 'Escape' }), false);
     assert.equal(layer.pointer, null);
     assert.equal(shell.classList.contains('book-returning'), true);
-    assert.equal(animation.duration, 620);
-    assert.equal(shell.style['--view-return'], `${animation.duration}ms`);
-    animation.onfinish();
-    assert.equal(button['aria-pressed'], 'true');
+    assert.equal(animation(shell).duration, 620);
+    assert.ok([...animations].every(effect => effect.duration === 620 && effect.direction === 'reverse'));
+    animation(shell).onfinish();
+    assert.equal(button['aria-pressed'], 'false');
+    assert.equal(label.textContent, '拿起书本');
     assert.equal(shell.inert, false);
     assert.equal(shell.style.transform, '');
     assert.equal(shell.style['--view-center'], undefined);
-    assert.equal(shell.style['--view-return'], undefined);
+    assert.equal(shell.style['--view-peak'], undefined);
+    assert.equal(animations.size, 0);
     assert.equal(shell.classList.contains('book-returning'), false);
     for (const tab of tabs) assert.equal(tab.style['--tab-z'], undefined);
     assert.equal(byName('binding-volume'), undefined);
+    assert.equal(byName('book-view-shadow'), undefined);
+    assert.equal(byName('book-view-desk'), undefined);
     assert.equal(byName('book-view-surface'), undefined);
     assert.equal(wheel(120), true);
     assert.equal(send(document, 'keydown', { key: 'ArrowRight' }), true);
     view.toggle(book, 0);
     assert.equal(shell.style.transform, before);
     view.toggle(book, 0);
-    assert.equal(button['aria-pressed'], 'true');
+    assert.equal(button['aria-pressed'], 'false');
     assert.equal(shell.inert, false);
+    assert.equal(frames.size, 0);
+    // 半途放下不重启动画。所有层沿原时钟倒放，结束前继续阻止翻页。
+    view.toggle(book, 0);
+    tick(0);
+    for (const effect of animations) effect.currentTime = 213;
+    const lifting = animation(shell);
+    view.toggle(book, 0);
+    assert.equal(animation(shell), lifting);
+    assert.ok([...animations].every(effect => effect.reversed && effect.currentTime === 213));
+    assert.equal(shell.inert, true);
+    assert.equal(send(document, 'keydown', { key: 'ArrowLeft' }), false);
+    assert.equal(frames.size, 0);
+    lifting.onfinish();
+    assert.equal(animations.size, 0);
+    assert.equal(shell.inert, false);
+    // 没有旋转输入也要走完放回动作。浏览器取消主动画时恢复原页。
+    view.toggle(book, 0);
+    tick(0);
+    animation(shell).onfinish();
+    view.toggle(book, 0);
+    assert.equal(animation(shell).direction, 'reverse');
+    animation(shell).oncancel();
+    assert.equal(shell.inert, false);
+    assert.equal(animations.size, 0);
     view.toggle(book, 0);
     for (let i = 0; i < 20; i++) send(document, 'keydown', { key: 'ArrowUp' });
     flush();
-    const camera = viewFrame({ width: 500, height: 700, depth: 100, roomX: 669, roomY: 425 });
-    const vertical = pitch => viewTransform(camera, rotateView([0, 0, 0, 1], 0, pitch));
+    const vertical = pitch => pose(16, pitch);
     assert.equal(shell.style.transform, vertical(88));
     send(document, 'keydown', { key: 'ArrowUp' });
     assert.equal(frames.size, 0);
@@ -498,6 +579,7 @@ test('桌面解锁才接收鼠标，连续移动合并绘制，回正和中断�
     view.reset();
     assert.equal(frames.size, 0);
     assert.equal(shell.inert, false);
+    assert.equal(animations.size, 0);
 
     function tick(now) {
         assert.equal(frames.size, 1);
@@ -516,10 +598,14 @@ test('桌面解锁才接收鼠标，连续移动合并绘制，回正和中断�
         at('pointerdown', 10, 100);
         at('pointermove', 30, 200);
         tick(30);
-        assert.equal(shell.style.transform, viewTransform(camera, rotateView([0, 0, 0, 1], 50, 0)));
+        assert.equal(shell.style.transform, pose(66, 13));
         at(end, 30 + wait, 200);
     }
-    const degrees = () => parseFloat(shell.style.transform.split(',').at(-1)) * 180 / Math.PI;
+    // 初始俯仰保持不变，按四元数的 y / w 取回本次横拖角度。
+    const degrees = () => {
+        const [, y, , angle] = shell.style.transform.split('rotate3d(')[1].split(',').map(parseFloat);
+        return 360 * Math.atan(y * Math.tan(angle / 2)) / Math.PI - 16;
+    };
     for (const step of [10, 50]) {
         swipe();
         for (let time = 30 + step; time <= 330; time += step) {
@@ -545,5 +631,8 @@ test('桌面解锁才接收鼠标，连续移动合并绘制，回正和中断�
     reduced = true;
     swipe();
     assert.equal(frames.size, 0);
-    view.reset();
+    assert.equal(animations.size, 0);
+    view.toggle(book, 0);
+    assert.equal(shell.inert, false);
+    assert.equal(animations.size, 0);
 });
