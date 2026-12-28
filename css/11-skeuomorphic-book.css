@@ -37,7 +37,14 @@ div.binding-page:has(> .paper-page-left)::after {
 /* 左页滚动槽靠纸侧，装订布不能压住滚动条。保留两面完整的取样宽度与对称装订轴。 */
 @media (min-width: 761px) {
     .paper-page.paper-page-left { border-right: var(--joint-half, 0px) solid transparent; }
-    .paper-page.paper-page-right { border-left: var(--joint-half, 0px) solid transparent; }
+    /* 从外侧留白借出破边的宽度，滚动槽落在毛边内侧，正文宽度和翻页取样不变。 */
+    .paper-page.paper-page-right {
+        --edge-space: 13px;
+        border-left: var(--joint-half, 0px) solid transparent;
+        border-right: var(--edge-space) solid transparent;
+        padding-right: calc(var(--page-gutter) - var(--edge-space));
+    }
+    .paper-page.paper-page-right::-webkit-scrollbar-track { margin: 20px 0; }
     /* 正文保留完整滚动高度，缺口和纤维从固定的纸面上方盖住印迹。 */
     .paper-page:is(.paper-page-left, .paper-page-right) {
         padding-block: var(--page-top, 66px) var(--page-bottom, 36px);

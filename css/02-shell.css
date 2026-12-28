@@ -477,7 +477,8 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
-    padding: 66px clamp(26px, 3vw, 46px) 36px;
+    --page-gutter: clamp(26px, 3vw, 46px);
+    padding: 66px var(--page-gutter) 36px;
     border: 0;
     color: var(--ink);
     background: var(--paper-100);

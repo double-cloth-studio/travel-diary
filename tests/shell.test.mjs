@@ -778,6 +778,8 @@ test('日记目录年份方框支持多选并在年份过多时横向滚动', ()
 });
 
 test('右侧档案页滚动条没有底部原生箭头占位', () => {
+    assert.match(journalCss, /\.paper-page\.paper-page-right\s*\{[^}]*--edge-space: 13px;[^}]*border-right: var\(--edge-space\) solid transparent;[^}]*padding-right: calc\(var\(--page-gutter\) - var\(--edge-space\)\);/);
+    assert.match(journalCss, /\.paper-page\.paper-page-right::-webkit-scrollbar-track\s*\{ margin: 20px 0; \}/);
     assert.match(journalCss, /\.paper-page-right\.map-pocket::-webkit-scrollbar-track,\s*\.paper-page-right\.dossier-page::-webkit-scrollbar-track\s*{[^{}]*margin: 0;/);
     assert.match(journalCss, /\.paper-page-right\.map-pocket::-webkit-scrollbar-track-piece,\s*\.paper-page-right\.dossier-page::-webkit-scrollbar-track-piece\s*{[^{}]*margin: 0;/);
     assert.match(journalCss, /\.paper-page-right\.map-pocket::-webkit-scrollbar-button,\s*\.paper-page-right\.dossier-page::-webkit-scrollbar-button\s*{[^{}]*width: 0;[^{}]*height: 0;[^{}]*min-width: 0;[^{}]*min-height: 0;[^{}]*-webkit-appearance: none;/);
