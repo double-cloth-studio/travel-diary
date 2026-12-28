@@ -267,7 +267,8 @@ export async function prefetchMediaPreview(source, kind, isNeeded) {
 }
 
 // 列表缓存缺失、本地待上传文件和批量生成共用压缩逻辑。
-export async function createMediaPreview(source, kind, { width: limitWidth = 640, height: limitHeight = 640, fit = 'contain', quality = 0.78, signal } = {}) {
+export async function createMediaPreview(source, kind, { width: limitWidth = 640, height: limitHeight = 640,
+    fit = 'contain', quality = 0.78, signal, preferSoftware = false } = {}) {
     signal?.throwIfAborted();
     const video = kind === 'video';
     const media = document.createElement(video ? 'video' : 'img');
@@ -306,8 +307,9 @@ export async function createMediaPreview(source, kind, { width: limitWidth = 640
         canvas = document.createElement('canvas');
         canvas.width = fit === 'cover' ? limitWidth : Math.max(1, Math.round(width * scale));
         canvas.height = fit === 'cover' ? limitHeight : Math.max(1, Math.round(height * scale));
-        // 大图在 CPU 画布直接缩小，减少上传完整像素到 GPU 后再读回编码的开销。
-        const context = canvas.getContext('2d', { alpha: false, willReadFrequently: !video && width * height > 16 * 1024 * 1024 });
+        // 相册端编码会与纸面栅格化同时发生。使用软件画布，避免 toBlob 等显卡绘完整张书页才读回像素。
+        const context = canvas.getContext('2d', { alpha: false,
+            willReadFrequently: !video && (preferSoftware || width * height > 16 * 1024 * 1024) });
         if (!context) throw new Error('无法创建媒体预览。');
         context.fillStyle = '#f3e4bd';
         context.fillRect(0, 0, canvas.width, canvas.height);
@@ -354,7 +356,7 @@ async function browserPreview(source, kind, isNeeded, signal) {
     } catch { signal?.throwIfAborted(); /* 缓存被清理或读取失败时，从原件恢复预览。 */ }
     // 回收站尚未缓存时，才读取原文件生成缩略图。
     requirePreview(isNeeded);
-    const blob = await createMediaPreview(source, kind, { signal });
+    const blob = await createMediaPreview(source, kind, { signal, preferSoftware: true });
     try {
         if (cache) await waitForPreview(cache.put(cacheKey.href, new Response(blob, { headers: { 'Content-Type': 'image/jpeg' } })), signal);
     } catch { signal?.throwIfAborted(); /* 浏览器配额不足时不阻断阅读。 */ }
@@ -391,7 +393,7 @@ async function getPreview(source, kind, isNeeded, signal, repair) {
     // 静态示例仅使用当前页面的预览池，不读取或回传磁盘缓存。
     if (localBlob) return generatePreview(() => {
         requirePreview(isNeeded);
-        return createMediaPreview(localBlob(source) || source, kind, { signal });
+        return createMediaPreview(localBlob(source) || source, kind, { signal, preferSoftware: true });
     });
     const url = getMediaPreviewUrl(source);
     if (!url) {
@@ -408,7 +410,7 @@ async function getPreview(source, kind, isNeeded, signal, repair) {
         const result = await requestGeneratedPreview(url, { kind, etag: cached?.etag, repair, signal });
         if (result.blob) return result.blob;
         requirePreview(isNeeded);
-        const blob = await createMediaPreview(source, kind, { signal });
+        const blob = await createMediaPreview(source, kind, { signal, preferSoftware: true });
         try { await putPreview(url, blob, result.etag); }
         catch (error) {
             if (error.status === 409) throw error;

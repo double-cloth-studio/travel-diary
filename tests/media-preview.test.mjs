@@ -29,7 +29,7 @@ async function fixture(t) {
 const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 1, 0, 1, 1, 1, 0x11, 0, 0xff, 0xd9]);
 const previewPath = '/.cache/media-previews/photos/trip/image.png.jpg';
 
-test('大图使用软件画布缩小，普通图片和视频沿用原路径，保持预览尺寸与 JPEG 质量', async t => {
+test('相册和大图使用软件画布缩小，普通上传和视频沿用原路径，保持预览尺寸与 JPEG 质量', async t => {
     const previous = globalThis.document;
     t.after(() => { globalThis.document = previous; });
     let width, height, currentCanvas, contextOptions, encoding;
@@ -56,13 +56,14 @@ test('大图使用软件画布缩小，普通图片和视频沿用原路径，�
             };
         }
     };
-    for (const [kind, originalWidth, originalHeight, software] of [
+    for (const [kind, originalWidth, originalHeight, software, options] of [
         ['image', 8000, 6000, true], ['image', 1600, 900, false],
-        ['image', 320, 200, false], ['image', 6000, 8000, true], ['video', 8000, 6000, false]
+        ['image', 320, 200, false], ['image', 6000, 8000, true], ['video', 8000, 6000, false],
+        ['image', 1600, 900, true, { preferSoftware: true }], ['video', 1600, 900, false, { preferSoftware: true }]
     ]) {
         width = originalWidth;
         height = originalHeight;
-        await createMediaPreview('data/media', kind);
+        await createMediaPreview('data/media', kind, options);
         const scale = Math.min(1, 640 / width, 640 / height);
         assert.equal(encoding.width, Math.round(width * scale));
         assert.equal(encoding.height, Math.round(height * scale));
