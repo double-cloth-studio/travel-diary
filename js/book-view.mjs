@@ -564,10 +564,10 @@ export function createBookView(refs, button, reduced) {
         button.title = title;
     }
 
-    function toggle({ material, fitted, pages }, position) {
+    function toggle({ fitted, pages }, position) {
         if (active) return active.lock();
         if (shell.inert) return;
-        let yaw = 0, pitch = 0, zoom = 1, percent;
+        let yaw = 0, pitch = 0, zoom = 1;
         let pointer, frame, returning, rear = false;
         let prepared = position === 0, tilted = false;
         const volume = mountVolume(refs, fitted, position, () => {
@@ -578,8 +578,7 @@ export function createBookView(refs, button, reduced) {
         const camera = viewFrame(volume);
         const surface = part(document.body, 'book-view-surface');
         const hint = part(surface, 'book-view-hint');
-        const thickness = bookSection(0, 0, 0, material).closed * 1000;
-        const info = `共 ${pages} 页　·　书厚约 ${thickness.toFixed(2)} mm　·　拖动旋转　·　滚轮缩放`;
+        hint.textContent = `共 ${pages} 页　·　Esc 回正`;
         button.setAttribute('aria-pressed', 'false');
         label.textContent = '锁定回正';
         button.title = `锁定回正（Esc），左右环绕、上下各 ${pitchLimit}°，滚轮或加减键缩放，按 0 恢复大小`;
@@ -590,10 +589,6 @@ export function createBookView(refs, button, reduced) {
 
         function paint() {
             frame = 0;
-            if (percent !== Math.round(zoom * 100)) {
-                percent = Math.round(zoom * 100);
-                hint.textContent = `${info} ${percent}%　·　Esc 回正`;
-            }
             // 正视时直接保留可阅读的原页。图文就绪后，才在倾转的同一帧交给立体书。
             if (!tilted && prepared && (yaw || pitch)) {
                 tilted = true;

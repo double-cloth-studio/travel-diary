@@ -393,7 +393,7 @@ test('桌面解锁才接收鼠标，连续移动合并绘制，回正和中断�
     for (const wall of walls(flap)) near(parseFloat(wall.style.height), BOOK.strapGap * ratio);
     for (const wall of walls(cap)) near(parseFloat(wall.style.height), BOOK.snapRise * ratio);
     const layer = byName('book-view-surface');
-    assert.match(byName('book-view-hint').textContent, /^共 318 页/);
+    assert.equal(byName('book-view-hint').textContent, '共 318 页　·　Esc 回正');
     assert.equal(button['aria-pressed'], 'false');
     assert.equal(shell.inert, true);
     const before = shell.style.transform;
@@ -440,7 +440,7 @@ test('桌面解锁才接收鼠标，连续移动合并绘制，回正和中断�
         wheel(delta);
         flush();
         near(scale(), original * factor);
-        assert.ok(byName('book-view-hint').textContent.includes(`${factor * 100}%`));
+        assert.equal(byName('book-view-hint').textContent, '共 318 页　·　Esc 回正');
     }
     for (const [key, factor] of [['0', 1], ['+', 1.2], ['-', 1]]) {
         assert.equal(send(document, 'keydown', { key }), false);
