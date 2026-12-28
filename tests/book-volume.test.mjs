@@ -491,6 +491,27 @@ test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断�
     assert.ok(walls(flap).length >= 10 && walls(cap).length >= 8);
     for (const wall of walls(flap)) near(parseFloat(wall.style.height), BOOK.strapGap * ratio);
     for (const wall of walls(cap)) near(parseFloat(wall.style.height), BOOK.snapRise * ratio);
+    // 扣座从后封边沿两段椭圆接到侧面，正反钉帽都钉在短带转轴上。
+    const seat = byName('binding-seat');
+    const band = BOOK.strapWidth * ratio, reach = BOOK.claspSeat * ratio;
+    const tip = parseFloat(seat.parentElement.style['--seat-radius']);
+    const roots = walls(seat);
+    assert.equal(roots.length, 11);
+    roots.forEach((wall, i) => {
+        const [x, y] = wall.style.transform.split('translate(')[1].split(')')[0].split(',').map(parseFloat);
+        near(parseFloat(wall.style.height), section.board / 2 * ratio);
+        if (i === roots.length - 1) return near(x, 0);
+        const cy = band * (i < 5 ? .27 : .73);
+        near(Math.hypot((x - reach + tip) / tip, (y - cy) / (.27 * band)), 1, 1e-6);
+    });
+    const stem = byName('book-transition-stem');
+    assert.equal(walls(stem).length, 10);
+    for (const face of [stem, byName('binding-stem-back')]) {
+        const pin = parts('binding-snap binding-rivet').find(node => node.parentElement === face);
+        const radius = parseFloat(pin.style.width) / 2;
+        near(parseFloat(pin.style.left) + radius, 0);
+        near(parseFloat(pin.style.top) + radius, band / 2);
+    }
     const layer = byName('book-view-surface');
     assert.equal(byName('book-view-hint').textContent, '共 318 页　·　拖动旋转　·　Esc 放回');
     assert.equal(label.textContent, '放回桌面');

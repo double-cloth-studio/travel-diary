@@ -95,10 +95,11 @@
 
 .notebook {
     --cast-height: calc(var(--book-height) * var(--board-gauge));
+    --paper-head: 14px;
     position: relative;
     width: min(1220px, 100%);
     height: var(--book-height);
-    padding: 14px 18px 26px;
+    padding: var(--paper-head) 18px 26px;
     border: 1px solid #69442e;
     border-radius: 12px 12px 16px 16px;
     background: var(--leather-grain), #5d3926;
@@ -175,23 +176,25 @@
 /* 纸芯只用两个平面。底部成叠的纸层间距不一，侧面细线朝装订处收拢。 */
 .book-page-stack {
     position: absolute;
-    top: 17px;
-    /* 纸芯的外伸量来自地脚、书口两个方向的斜投影。只有纸层底边移动，保留正文栏宽。 */
+    /* 天头贴住纸面外角，厚度只向书口和地脚展开。上沿多压进纸面 1px，避免斜投影露出封皮。 */
+    --stack-top: calc(var(--paper-head) + var(--arch) - 1px);
+    --stack-bottom: 24px;
+    top: var(--stack-top);
+    bottom: var(--stack-bottom);
     --fill: .5;
     --depth: calc(var(--book-height) * var(--block-gauge));
-    --stack-x: calc(var(--depth) * .11 * var(--outward));
-    --stack-y: calc(var(--depth) * .24);
-    --stack-roll: calc(3.6deg * var(--block-gauge) * var(--outward));
+    --stack-x: calc(var(--depth) * .08 * var(--outward));
+    --stack-stretch: calc(var(--block-gauge) * .24);
+    --stack-y: calc((var(--book-height) - 2px - var(--stack-top) - var(--stack-bottom)) * var(--stack-stretch));
     /* 纸口已向外和向下偏移。扣掉这段斜投影，避免把同一叠纸的位移算两次。 */
     --cast-x: calc((var(--depth) * var(--light-x) - var(--stack-x)) * var(--fill));
     --cast-y: calc((var(--depth) * var(--light-y) - var(--stack-y)) * var(--fill));
-    bottom: 24px;
     width: calc(50% - 17px);
-    transform: translate(calc(var(--stack-x) * var(--fill)), calc(var(--stack-y) * var(--fill))) rotate(calc(var(--stack-roll) * var(--fill)));
+    transform-origin: var(--stack-hinge) top;
+    transform: translateX(calc(var(--stack-x) * var(--fill))) scaleY(calc(1 + var(--stack-stretch) * var(--fill)));
     background: linear-gradient(var(--edge-inward), #82573055, transparent 10px, transparent 86%, #66412330 97%, #47281185), #e5cfa6;
     border: 1px solid #b39a73;
     box-shadow: 0 2px 3px #170c076b, var(--cast-x) var(--cast-y) calc(1px + var(--depth) * var(--fill) * .25) #170a048c;
-    transform-origin: var(--stack-hinge) center;
     pointer-events: none;
 }
 
@@ -228,6 +231,7 @@
     --outward: -1;
     left: 17px;
     border-radius: var(--book-left-radius);
+    border-top-left-radius: 10px 26px;
 }
 
 .book-page-stack-right {
@@ -236,6 +240,7 @@
     --outward: 1;
     right: 17px;
     border-radius: var(--book-right-radius);
+    border-top-right-radius: 10px 26px;
 }
 
 .book-spine-lining,

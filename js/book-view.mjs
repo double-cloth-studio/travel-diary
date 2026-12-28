@@ -1,9 +1,9 @@
-import { BOOK, bookSection, claspPose, coverState, createCoverBody, deskShadow, halfJoint } from './book-model.mjs?v=2.2.1';
-import { arc, emboss, mountLettering, part, rim, snap, strapTransform } from './book-cover.mjs?v=2.2.1';
-import { createRibbon, ribbonAnchor, ribbonShape, ribbonState } from './ribbon-model.mjs?v=2.2.1';
-import { chapterSeat } from './bookmark-model.mjs?v=2.2.1';
-import { mountTab, tabShape } from './bookmarks.mjs?v=2.2.1';
-import { cloneTurningPage, createPaperSampler, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.1';
+import { BOOK, bookSection, claspPose, coverState, createCoverBody, deskShadow, halfJoint } from './book-model.mjs?v=2.2.2';
+import { arc, emboss, mountLettering, part, rim, snap, strapTransform } from './book-cover.mjs?v=2.2.2';
+import { createRibbon, ribbonAnchor, ribbonShape, ribbonState } from './ribbon-model.mjs?v=2.2.2';
+import { chapterSeat } from './bookmark-model.mjs?v=2.2.2';
+import { mountTab, tabShape } from './bookmarks.mjs?v=2.2.2';
+import { cloneTurningPage, createPaperSampler, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.2';
 
 const px = n => `${n}px`;
 const upright = [0, 0, 0, 1];
@@ -397,26 +397,34 @@ function mountFastener(volume, body, scale, closed, base, shadow) {
     part(stem, 'book-transition-strap-surface');
     const reverse = part(stem, 'binding-stem-back');
     part(reverse, 'book-transition-strap-surface');
-    rim(stem, [[span, width], [0, width * .75], [0, width * .25], [span, 0]], depth);
-    for (const side of [stem, reverse]) snap(side, 'binding-rivet', pivot, width / 2, 2 * pivot, rise * .7);
+    // 圆皮和两面的钉帽共用短带转轴。短带竖起时，圆皮向后只伸到缝片厚度的中间。
+    const radius = width / 4;
+    const reach = Math.min(radius, (pivot + depth / 2) / Math.cos(latch.tilt));
+    stem.style.setProperty('--pivot-radius', px(reach));
+    const heel = arc(1, 8, Math.PI).map(([x, y]) => [(x - 1) * reach, (y + 1) * radius]);
+    rim(stem, [[span, width], ...heel, [span, 0]], depth);
+    for (const side of [stem, reverse]) snap(side, 'binding-rivet', 0, width / 2, 2 * pivot, rise * .7);
     part(mount, 'book-transition-crease').style.transform = pose.crease.transform;
 
-    // 后封缝片与长带都由半圆头、直边和内外两层皮组成。座块从后封底面接到转轴。
-    function strap(name, size, transform) {
+    // 缝片伸出后封的部分和扣座共用侧壁，长带的直边则一直铺到折缝。
+    function strap(name, size, transform, inset = 0) {
         const band = part(mount, 'closed-book-clasp ' + name);
         Object.assign(band.style, { width: px(size), transform });
         const inside = part(band, 'book-transition-strap-back');
         const r = width / 2;
-        rim(band, [[size, width], ...arc(r, 8, Math.PI), [size, 0]], depth);
+        rim(band, [[size - inset, width], ...arc(r, 8, Math.PI), [size - inset, 0]], depth);
         return { band, inside };
     }
     const root = part(mount, 'binding-seat');
     root.style.width = px(seat);
-    root.style.setProperty('--depth', px(pivot));
-    for (const edge of ['head', 'tail', 'right']) part(root, 'binding-' + edge);
+    // 座面和缝片背面都退后一层带厚，两面相距一个转轴高度，沿用平放时的椭圆角。
+    const rx = seat * .65, ry = width * .27;
+    mount.style.setProperty('--seat-radius', px(rx));
+    const corner = arc(1, 4, Math.PI / 2).map(([x, y]) => [seat - x * rx, (2 - y) * ry]);
+    const opposite = corner.map(([x, y]) => [x, width - y]).reverse();
+    rim(root, [[0, 0], ...corner, ...opposite, [0, width]], pivot);
     const anchor = length * .72;
-    const patch = strap('binding-patch', anchor, `translateZ(${px(-pivot)})`);
-    rim(patch.band, [[anchor, 0], [anchor, width]], depth);
+    const patch = strap('binding-patch', anchor, `translateZ(${px(-pivot)})`, seat);
     snap(patch.inside, 'binding-rivet', anchor * .45, width / 2, width * .29, rise * .7);
     const { band, inside } = strap('binding-flap', length, pose.clasp.transform);
     // 投影只需两段带面，沿用同一个转轴和折角，不复制针脚、铆钉和侧壁。

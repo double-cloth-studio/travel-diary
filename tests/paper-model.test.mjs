@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { BOOK, BOOK_STEP } from '../js/book-model.mjs';
 import { fallsOpen } from '../js/book-drag.mjs';
 import { setBookSection } from '../js/book-cover.mjs';
@@ -28,6 +29,24 @@ test('共用同一页位时只借出一张，章节之间一次转移，两个�
                 near(left[i] + right[i], 1);
                 if (i) assert.ok((left[i] - left[i - 1]) * (to - from) >= 0);
             }
+        }
+    }
+});
+
+test('桌面书口沿天头固定，翻动和落页时纸层从同一个外角向地脚展开', async () => {
+    const css = await readFile(new URL('../css/02-shell.css', import.meta.url), 'utf8');
+    const stack = css.match(/\.book-page-stack\s*\{([^}]+)\}/)[1];
+    assert.match(stack, /--stack-top: calc\(var\(--paper-head\) \+ var\(--arch\) - 1px\);/);
+    assert.match(stack, /top: var\(--stack-top\);/);
+    assert.match(stack, /transform-origin: var\(--stack-hinge\) top;/);
+    const resting = stack.match(/transform: ([^;]+);/)[1];
+    assert.match(resting, /^translateX\(.+\) scaleY\(.+\)$/);
+    const paper = createPaper({ from: 8, to: 152 });
+    const track = solvePaper(paper);
+    for (const side of ['left', 'right']) {
+        for (const { transform } of createStackFrames(track, paper, side, { depth: 4 })) {
+            const fill = transform.match(/--stack-x\) \* ([^)]*)/)[1];
+            assert.equal(transform, resting.replaceAll('var(--fill)', fill));
         }
     }
 });

@@ -914,7 +914,11 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
     height: var(--strap-band);
     transform-origin: left center;
 }
-.book-transition-stem { width: var(--strap-stem); }
+.book-transition-stem {
+    --pivot-radius: calc(2.5 * var(--strap-depth));
+    --pivot-brass: #fff4cb, #dfb870 22%, #8b5a2d 55%, #4e2814 83%;
+    width: var(--strap-stem);
+}
 
 /* 影子留在桌面上，折缝的离桌高度最大，末端落地后保留短而深的接触影。 */
 .book-transition-stem-shadow,
@@ -931,9 +935,16 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
     filter: blur(4px);
 }
 .book-transition-mount::before {
-    content: "";
     left: calc(100% - 1px);
     width: calc(var(--strap-seat) + 1px);
+}
+/* 扣座从转轴退后一层带厚，短带斜起时钉帽仍露在座面上方。 */
+.book-transition-mount::before,
+.binding-seat { transform: translateZ(calc(-1 * var(--strap-depth))); }
+.book-transition-mount::before,
+.binding-seat::before {
+    content: "";
+    position: absolute;
     border: 1px solid #2e150a;
     border-left: 0;
     border-radius: 0 65% 65% 0 / 0 27% 27% 0;
@@ -942,17 +953,18 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
     box-shadow: inset 0 2px #ffbf7c45, inset 0 -2px #180a06a6, 0 4px 4px #1e0a03b3;
 }
 /* 钉帽固定在窄端圆皮上。短带竖起时只能看见它的侧边，压平时才看到正面。 */
-.book-transition-stem::before {
+.book-transition-stem::before,
+.binding-stem-back::before {
     content: "";
     position: absolute;
     z-index: 1;
-    width: calc(5 * var(--strap-depth));
-    left: calc(-2.5 * var(--strap-depth));
+    width: calc(2 * var(--pivot-radius));
+    left: calc(-1 * var(--pivot-radius));
     inset-block: 25%;
     border-radius: 50%;
     background:
         radial-gradient(circle closest-side, transparent 42%, #edc579 46%, #34180a 52%, #210d04 59%, #512710 68%, #4c240f9c),
-        radial-gradient(circle closest-side at 36% 63%, #fff4cb, #dfb870 22%, #8b5a2d 55%, #4e2814 83%, transparent),
+        radial-gradient(circle closest-side at 36% 63%, var(--pivot-brass), transparent),
         var(--paper-grain), #67391e;
     box-shadow: inset 1px 0 2px #ffcb8554, -1px 0 1px #240e08;
 }
@@ -1054,15 +1066,29 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
     --cover-leather: var(--paper-grain);
 }
 .binding-fastener::before,
-.binding-fastener .book-transition-stem::before,
 .binding-fastener .book-transition-strap-back::before,
+.binding-fastener .binding-patch::before,
 .binding-fastener .binding-patch::after { content: none; }
 .binding-fastener :is(.book-transition-stem, .book-transition-strap-back),
 .binding-seat, .binding-stud, .binding-snap { transform-style: preserve-3d; }
+.binding-fastener .book-transition-stem::before,
+.binding-stem-back::before {
+    backface-visibility: hidden;
+    box-shadow: inset 1px 0 2px #ffcb8554, inset 0 0 1px #240e08;
+}
 .binding-fastener .closed-book-clasp {
     border: 0;
     border-radius: var(--strap-band-radius) 0 0 var(--strap-band-radius);
     box-shadow: inset 0 1px #d89a57, inset 0 -2px 2px #2e1106;
+}
+.binding-fastener .binding-patch {
+    border-radius: var(--strap-band-radius) var(--seat-radius) var(--seat-radius) var(--strap-band-radius) / 50% 27% 27% 50%;
+    box-shadow: none;
+}
+.binding-patch .book-transition-strap-back::after {
+    inset: 8% 6%;
+    border-right: 1px dashed var(--stitch);
+    border-radius: var(--strap-band-radius) var(--seat-radius) var(--seat-radius) var(--strap-band-radius) / 50% 23% 23% 50%;
 }
 .binding-fastener .book-transition-strap-back {
     inset: 0;
@@ -1102,16 +1128,18 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
     outline-offset: -5px;
 }
 .binding-seat {
-    height: calc(var(--strap-band) / 2);
+    height: var(--strap-band);
     translate: 0 -50%;
-    background: var(--leather-grain), #602e12;
 }
-.binding-seat > div, .binding-rim {
+.binding-seat::before { inset: 0; }
+.binding-rim {
     position: absolute;
+    left: 0;
+    top: 0;
+    backface-visibility: hidden;
     transform-origin: left top;
     background: linear-gradient(#a96938, #683217 25%, #431d0c 73%, #804823);
 }
-.binding-rim { left: 0; top: 0; backface-visibility: hidden; }
 .binding-snap {
     position: absolute;
     aspect-ratio: 1;
@@ -1123,6 +1151,10 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
 .binding-rivet, .binding-cap {
     background: var(--brass-rivet);
     box-shadow: inset 0 0 0 1px #744416, inset 0 -1px 2px #331603, 1px 2px 3px #240d04ab;
+}
+.binding-fastener .book-transition-stem .binding-rivet {
+    background: radial-gradient(circle at 36% 63%, var(--pivot-brass));
+    box-shadow: 0 0 0 .5px #edc579, 0 0 1px 1px #34180a;
 }
 .binding-cap::before {
     content: "";

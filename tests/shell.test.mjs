@@ -558,6 +558,13 @@ test('拿起书本限定在桌面按需启用，合书时脊面仍贯穿书高�
     assert.match(journalCss, /\.binding-title\s*\{[^}]*writing-mode: vertical-rl;/);
 });
 
+test('平放和拿起共用圆角扣座，座面给转轴上的双面圆皮和钉帽留出带厚', () => {
+    assert.match(journalCss, /\.book-transition-mount::before,\s*\.binding-seat\s*\{\s*transform: translateZ\(calc\(-1 \* var\(--strap-depth\)\)\)/);
+    assert.match(journalCss, /\.book-transition-mount::before,\s*\.binding-seat::before\s*\{[^}]*border-radius: 0 65% 65% 0 \/ 0 27% 27% 0;[^}]*var\(--leather-grain\)/);
+    assert.match(journalCss, /\.book-transition-stem::before,\s*\.binding-stem-back::before\s*\{[^}]*var\(--pivot-radius\)[^}]*border-radius: 50%;/);
+    assert.match(journalCss, /\.binding-fastener \.book-transition-stem \.binding-rivet\s*\{[^}]*var\(--pivot-brass\)/);
+});
+
 test('旋转图集和分条在破边上方共用平放时的中缝，投影在桌面合并后才模糊', async () => {
     const view = await readFile(new URL('../js/book-view.mjs', import.meta.url), 'utf8');
     assert.match(view, /part\(source, 'binding-gutter', 'span'\)/);
