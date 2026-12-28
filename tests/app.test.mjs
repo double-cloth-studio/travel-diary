@@ -1980,6 +1980,7 @@ test('桌面连续翻页加速落稳后衔接最新目标，取消会清理副�
     assert.equal(animations.slice(0, 12).every(animation => animation.cancelled), true);
     assert.equal(spread.classList.values.has('turn-back'), true);
     const secondLeaf = [...copies].find(node => node.className === 'book-turn-leaf');
+    assert.equal(secondLeaf.children.length, 12, '连续翻动时减少双面纸带副本');
     t.mock.timers.tick(620);
     assert.equal(copies.has(secondLeaf), true);
     app.renderWithPageTurn(() => { rendered = '最后一页'; }, { animate: false });
@@ -2001,11 +2002,25 @@ test('桌面连续翻页加速落稳后衔接最新目标，取消会清理副�
     assert.ok(startingPage, '首次建层时使用平面旧页覆盖真实新页');
     assert.equal(startingPage.style.padding, '42px 40px 36px', '旧页内边距不受新路由样式影响');
     assert.equal(startingPage.scrollTop, 45, '准备帧保留旧页阅读位置');
+    const waitingAnimations = animations.length;
+    app.renderWithPageTurn(() => assert.fail('首帧等待时不应绘制中间目标'));
     pendingFrames.shift()();
     assert.equal(copies.has(startingPage), true, '首次绘制完成前保留平面旧页');
+    app.renderWithPageTurn(() => { rendered = '首帧期间的最终目标'; });
+    assert.equal(animations.length, waitingAnimations, '准备期间只建一组曲面');
     pendingFrames.shift()();
     assert.equal(copies.has(startingPage), false, '播放动画时交接给曲面纸带');
+    t.mock.timers.tick(159);
+    assert.equal(rendered, '等待首帧');
+    t.mock.timers.tick(1);
+    assert.equal(rendered, '首帧期间的最终目标');
     app.clearPageTurn();
+    pendingFrames.splice(0).forEach(callback => callback());
+    app.renderWithPageTurn(() => { rendered = '跨越多张纸'; }, { position: 80 });
+    const bundle = [...copies].find(node => node.className === 'book-turn-leaf');
+    assert.equal(bundle.children.filter(item => item.className === 'book-curl-strip').length, 12);
+    app.clearPageTurn();
+    pendingFrames.splice(0).forEach(callback => callback());
     app.renderWithPageTurn(() => { rendered = '取消前的准备帧'; });
     const cancelledStartingPage = [...copies].find(node => node.classList.values.has('book-turn-starting'));
     app.renderWithPageTurn(() => { rendered = '取消待开始的翻页'; }, { animate: false });
@@ -2066,6 +2081,22 @@ test('桌面连续翻页加速落稳后衔接最新目标，取消会清理副�
     await Promise.resolve();
     assert.ok(animations.length > count, '资源就绪后生成纸背副本并翻页');
     app.clearPageTurn();
+
+    globalThis.document.fonts = { ready: new Promise(resolve => { finishFonts = resolve; }) };
+    const beforeSlow = animations.length;
+    app.renderWithPageTurn(() => { rendered = '资源尚未就绪'; });
+    app.renderWithPageTurn(() => assert.fail('慢资源不应导致中间页闪现'));
+    t.mock.timers.tick(100);
+    app.renderWithPageTurn(() => { rendered = '跳过等待的最新目标'; });
+    t.mock.timers.tick(59);
+    assert.equal(rendered, '资源尚未就绪');
+    t.mock.timers.tick(1);
+    assert.equal(rendered, '跳过等待的最新目标');
+    assert.equal(spread.classList.values.size, 0);
+    finishFonts();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(animations.length, beforeSlow, '迟到的资源不能启动已跳过的动画');
 
     globalThis.document.fonts = { ready: new Promise(resolve => { finishFonts = resolve; }) };
     app.renderWithPageTurn(() => { rendered = '取消资源准备'; });
@@ -2356,7 +2387,9 @@ test('翻页相册快照按实际显示大小同步读回，沿用 JPEG 且最�
     const image = { naturalWidth: 640, naturalHeight: 480,
         matches: selector => selector === '.photo-sleeve-button img',
         getBoundingClientRect: () => ({ width: 400, height: 300 }) };
-    assert.equal(bookSnapshot.createTransitionMediaImage(image).src, 'data:image/jpeg');
+    const frame = bookSnapshot.createTransitionMediaImage(image);
+    assert.equal(frame.src, 'data:image/jpeg');
+    assert.equal(frame.decoding, 'sync');
     assert.deepEqual(calls, [['2d', true, 512, 384]]);
 });
 

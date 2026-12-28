@@ -187,7 +187,8 @@ export function createTransitionMediaImage(media) {
     const image = document.createElement('img');
     image.alt = '';
     image.hidden = Boolean(media.hidden);
-    image.decoding = 'async';
+    // 只给已裁小的本地静帧使用同步解码，避免平面旧页和纸带交接时先露出空白相框。
+    image.decoding = 'sync';
     image.style.visibility = 'hidden';
     const sourceWidth = media.videoWidth || media.naturalWidth;
     const sourceHeight = media.videoHeight || media.naturalHeight;

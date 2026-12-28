@@ -4158,8 +4158,9 @@ function startPageTurn(playback, duration) {
         if (pageTurnInterrupt !== interrupt) return;
         const pending = pendingPageTurn;
         clearPageTurn({ renderPending: false, landed: true });
-        if (pending) renderWithPageTurn(pending.renderFn, pending.options);
+        if (pending) renderWithPageTurn(pending.renderFn, { ...pending.options, consecutive: true });
     });
+    if (pendingPageTurn) interrupt();
 }
 
 function measureBookCover(mobile, closing) {
@@ -4412,9 +4413,10 @@ function waitForPageTurnAssets(pages, onReady) {
 
 function renderWithPageTurn(renderFn, options = {}) {
     const shouldAnimate = refs.spread?.animate && options.animate !== false && !prefersReducedMotion();
-    if (shouldAnimate && pageTurnInterrupt) {
+    // 准备首帧时真实页面已换成目标内容。保留遮住它的旧页，避免连点时闪现中间页。
+    if (shouldAnimate && pageTurnCleanup && !coverTurn && !pageFlight?.held) {
         pendingPageTurn = { renderFn, options };
-        pageTurnInterrupt();
+        pageTurnInterrupt?.();
         return;
     }
     clearPageTurn({ renderPending: false });
@@ -4442,14 +4444,14 @@ function renderWithPageTurn(renderFn, options = {}) {
     if (!mobile) ribbonBinding?.begin();
     const budget = mobile ? mobilePageBudget : desktopPageBudget;
     const mount = mobile ? mountMobileTurn : mountDesktopTurn;
-    const surface = mount(refs, renderFn, { paper, backwards, pixelRatio, overlap, chapters,
+    const surface = mount(refs, renderFn, { paper, backwards, pixelRatio, overlap, chapters, consecutive: options.consecutive,
         previousYearScroll: getYearBookmarksScrollLeft(), getYearBookmarksScrollLeft,
         stripCount: width => Math.min(budget.limit, getPageCurlStripCount(width)) });
     setBookSection(refs.spread.parentElement, paper.from, binding?.fitted);
 
     let playback = createTurnPlayback(clearPageTurn);
     let track, duration, reversed;
-    let preparationMs = 0, preparationStart;
+    let preparationMs = 0, preparationStart, assetDeadline;
     let returning = false;
     if (restoreSource) pageFlight = {
         sourceHash, targetHash: options.targetHash, redirect,
@@ -4458,6 +4460,7 @@ function renderWithPageTurn(renderFn, options = {}) {
     };
     pageTurnCleanup = landed => {
         pageFlight = null;
+        clearTimeout(assetDeadline);
         if (landed && !returning && preparationMs) budget.record(surface.geometry.count, preparationMs);
         if (preview) {
             decide(false);
@@ -4518,7 +4521,7 @@ function renderWithPageTurn(renderFn, options = {}) {
     function redirect(back) {
         if (returning === back) return;
         returning = back;
-        if (!track) return clearPageTurn();
+        if (!track || !pageTurnInterrupt) return clearPageTurn();
         const main = playback.animations[0];
         const phase = clamp((main.currentTime || 0) / duration, 0, 1);
         const initial = samplePaper(track, reversed ? 1 - phase : phase);
@@ -4543,7 +4546,16 @@ function renderWithPageTurn(renderFn, options = {}) {
         });
     }
 
+    // 连续导航不必等中间页的慢图片。若在快进时间内仍未就绪，直接从旧页交接到最新目标。
+    pageTurnInterrupt = () => {
+        assetDeadline ??= setTimeout(() => {
+            assetDeadline = null;
+            if (pendingPageTurn) clearPageTurn();
+        }, PAGE_TURN_INTERRUPT_MS);
+    };
     playback.wait(ready => waitForPageTurnAssets([refs.leftPage, refs.rightPage], ready), () => {
+        clearTimeout(assetDeadline);
+        pageTurnInterrupt = null;
         // 只测自动翻页的首次投影，排除等待图片、手持停留和复用曲面的折返。
         preparationStart = performance.now();
         playback.wait(ready => surface.prepare(ready, clearPageTurn), start);

@@ -209,6 +209,13 @@ function handoff(start, end) {
     };
 }
 
+// 只有 CSS 纸带会逐条复制正文。厚纸叠弯曲较小，连续翻动的双面纸和复杂页面也限制副本数量。
+function cssStripCount(count, paper, faces, consecutive = false) {
+    if (count <= 12 || paper.layers >= 12 || consecutive) return 12;
+    const nodes = faces.reduce((sum, page) => sum + page.querySelectorAll('*').length, 0);
+    return count * nodes > 1700 ? 12 : count;
+}
+
 export function mountMobileTurn(refs, renderFn, { paper, backwards, pixelRatio, overlap, previousYearScroll, getYearBookmarksScrollLeft, stripCount }) {
     const bounds = refs.spread.getBoundingClientRect();
     const top = Math.max(0, bounds.top, refs.spine?.getBoundingClientRect().bottom || 0);
@@ -260,7 +267,11 @@ export function mountMobileTurn(refs, renderFn, { paper, backwards, pixelRatio, 
         const yearScroll = backwards ? getYearBookmarksScrollLeft() : previousYearScroll;
         const face = mountTurningClips(page, clips, { leaf, mounts, width: bounds.width, mobile: true });
         mesh = mountMesh(leaf, geometry, [{ page: face, years: yearScroll }], mounts, abort);
-        if (!mesh) buildStrips(face, yearScroll);
+        if (!mesh) {
+            geometry.count = cssStripCount(count, paper, [face]);
+            if (geometry.count !== count) geometry.cuts = mobileStripCuts(bounds.width, geometry.count, pixelRatio);
+            buildStrips(face, yearScroll);
+        }
         const newControls = captureControls();
         if (oldControls) controls.push(pageControls(oldControls, true));
         if (newControls) {
@@ -272,6 +283,7 @@ export function mountMobileTurn(refs, renderFn, { paper, backwards, pixelRatio, 
     }
 
     function buildStrips(face, yearScroll) {
+        const { count, cuts } = geometry;
         const sample = createPaperSampler(face);
         if (geometry.depth) leaf.style.setProperty('--turn-depth', `${geometry.depth}px`);
         for (let i = 0; i < count; i++) {
@@ -297,7 +309,7 @@ export function mountMobileTurn(refs, renderFn, { paper, backwards, pixelRatio, 
     }
 
     function project(track, apply, returning, phase) {
-        const frames = createMobilePageCurlFrames(bounds.width, count, pixelRatio, track, cuts, Boolean(mesh), geometry.depth);
+        const frames = createMobilePageCurlFrames(bounds.width, geometry.count, pixelRatio, track, geometry.cuts, Boolean(mesh), geometry.depth);
         if (!frames.length) return false;
         if (mesh) mesh.project(frames, backwards && phase == null ? 1 : 0);
         else {
@@ -338,7 +350,7 @@ function turningEdge(width) {
     return edge;
 }
 
-export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, chapters, previousYearScroll, getYearBookmarksScrollLeft, stripCount }) {
+export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, chapters, consecutive, previousYearScroll, getYearBookmarksScrollLeft, stripCount }) {
     const turningPage = backwards ? refs.leftPage : refs.rightPage;
     const restingPage = backwards ? refs.rightPage : refs.leftPage;
     const bounds = turningPage.getBoundingClientRect();
@@ -404,10 +416,11 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
     }
 
     function buildStrips(pages) {
+        geometry.count = cssStripCount(count, paper, pages.map(face => face.page), consecutive);
         for (const tab of tabs) tab.node = mountTab(leaf, tab);
         const yearScroll = backwards ? previousYearScroll : pages[1].years;
         const { extent, stripHeight, lightWidth, lightHeight, sampleBounds } = dimensions;
-        const stripWidth = extent / count;
+        const stripWidth = extent / geometry.count;
         const surfaces = [];
         const faces = pages.map(({ page }) => createPaperSampler(page));
         leaf.style.setProperty('--curl-page-width', `${width}px`);
@@ -415,7 +428,7 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
             leaf.style.setProperty('--turn-depth', `${depth}px`);
             leaf.classList.add('turning-bundle');
         }
-        for (let index = 0; index < count; index++) {
+        for (let index = 0; index < geometry.count; index++) {
             const strip = document.createElement('div');
             strip.className = 'book-curl-strip';
             strip.style.width = `${stripWidth + overlap}px`;
@@ -447,7 +460,7 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
                 if (scroll) surfaces.push({ copy, scroll });
                 sides.push({ surface, shade });
             });
-            if (depth && index === count - 1) strip.append(turningEdge(stripWidth));
+            if (depth && index === geometry.count - 1) strip.append(turningEdge(stripWidth));
             leaf.append(strip);
             strips.push({ strip, sides });
         }
@@ -486,7 +499,7 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
     }
 
     function project(track, apply, returning, phase) {
-        const frames = createPageCurlFrames(width, height, backwards, count, track, Boolean(mesh), depth);
+        const frames = createPageCurlFrames(width, height, backwards, geometry.count, track, Boolean(mesh), depth);
         if (!frames.length) return false;
         fadeRest(resting, apply, returning, phase);
         if (mesh) mesh.project(frames, 0);
