@@ -5,6 +5,8 @@
 }
 
 /* 破边压在可见图文上。平页、翻页、旋转图集和降级纸带共用同一整页坐标，不裁切三维父层。 */
+.book-turn-trim-left,
+.book-turn-trim-right,
 .page-spread::before,
 .page-spread::after,
 .book-curl-surface::after,
@@ -19,6 +21,7 @@ div.binding-page::after {
     border-width: 0;
     border-image-width: 19px 12px 19px 0;
 }
+.book-turn-trim-left,
 .page-spread::before,
 .turn-back .book-curl-front .book-curl-surface::after,
 .turn-forward .book-curl-back .book-curl-surface::after,
@@ -27,11 +30,13 @@ div.binding-page:has(> .paper-page-left)::after {
     border-image-width: 19px 0 19px 12px;
 }
 /* 破边也按整页裁出页肩。图集与纸带只裁装饰，保留纸张在装订处的弧线。 */
+.book-turn-trim-left,
 .page-spread::before,
 .turn-back .book-curl-front .book-curl-surface::after,
 .turn-forward .book-curl-back .book-curl-surface::after {
     clip-path: inset(0 round var(--book-left-radius));
 }
+.book-turn-trim-right,
 .page-spread::after,
 .book-curl-surface::after {
     clip-path: inset(0 round var(--book-right-radius));
@@ -3378,6 +3383,7 @@ body.media-viewer-open { overflow: hidden; }
     .entry-sheet, .custom-select-menu, .record-editor-footer, .photo-viewer-stage,
     .preface-identity-sheet, .detail-page-turns button { background-color: Canvas; }
     .detail-page-turn { border: 1px solid ButtonText; }
+    .book-turn-trim-left, .book-turn-trim-right,
     .page-spread::before, .page-spread::after, .book-curl-surface::after,
     .binding-atlas .book-page-atlas::before, .binding-atlas .book-page-atlas::after,
     div.binding-page::after { border-image-source: none; }

@@ -50,7 +50,8 @@ function cloneTransitionStack(stack, top, bottom, attachments) {
             const { clips, left, top, height } = attachments;
             clips.push({ x: bounds.left - left, y: bounds.top - top, height, wire: card.firstElementChild.offsetWidth });
         }
-        copy.appendChild(item.matches('.ledger-year-group, .ledger-year-entries, ul')
+        // 有序列表的每一项都保留 Markdown 给出的 value，裁去前文不影响编号。
+        copy.appendChild(item.matches('.ledger-year-group, .ledger-year-entries, ul, ol')
             ? cloneTransitionStack(item, top, bottom, attachments) : item.cloneNode(true));
     }
     reserve(after, items.length);

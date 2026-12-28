@@ -1,11 +1,11 @@
 import { captureMobilePage, cloneTurningPage, createPaperSampler, isolateTransitionIds,
-    prepareTransitionClone, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.8';
+    prepareTransitionClone, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.9';
 import { createClipFrames, createMobilePageCurlFrames, createPageCurlFrames, createStackFrames, createTabFrames,
-    getCurlDimensions, mobileStripCuts, paperGrip, turnDepth, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.2.8';
-import { advancePaper, paperState, releasedPaper } from './paper-model.mjs?v=2.2.8';
-import { completesSwipe, fallsOpen, followHand } from './book-drag.mjs?v=2.2.8';
-import { createPaperMesh, meshLayout, supportsPaperMesh } from './book-mesh.mjs?v=2.2.8';
-import { mountTab, tabFace } from './bookmarks.mjs?v=2.2.8';
+    getCurlDimensions, mobileStripCuts, paperGrip, turnDepth, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.2.9';
+import { advancePaper, paperState, releasedPaper } from './paper-model.mjs?v=2.2.9';
+import { completesSwipe, fallsOpen, followHand } from './book-drag.mjs?v=2.2.9';
+import { createPaperMesh, meshLayout, reservePaperBuffer, supportsPaperMesh } from './book-mesh.mjs?v=2.2.9';
+import { mountTab, tabFace } from './bookmarks.mjs?v=2.2.9';
 
 // 手持时沿同一分界线只投影当前姿态。松手交给同一组纸带继续播放，正文不随指针重排。
 export function holdPaper(surface, paper, hand, playback, { chapters, ribbon, release, abort }) {
@@ -37,8 +37,6 @@ export function holdPaper(surface, paper, hand, playback, { chapters, ribbon, re
     function draw(node, [key]) {
         if (key.transform != null) node.style.transform = key.transform;
         if (key.opacity != null) node.style.opacity = key.opacity;
-        if (key['--turn-shift'] != null) node.style.setProperty('--turn-shift', key['--turn-shift']);
-        if (key['--fill'] != null) node.style.setProperty('--fill', key['--fill']);
     }
 
     function paint() {
@@ -358,12 +356,60 @@ function turningEdge(width) {
     return edge;
 }
 
+// 纸层的十余道细线和毛边只栅格化一次。以外书口为定点伸缩，内缘仍随纸折移动。
+// 厚叠的落影变化明显，单独混合起止两幅阴影，避免逐帧重画模糊和整张纸。
+function mountStack({ stack, side, width }, paper, span) {
+    const left = side === 'left';
+    const fill = position => (left ? position : paper.fitted.sheets - position) / paper.fitted.sheets;
+    const start = fill(paper.from), end = fill(paper.to);
+    const shadows = [];
+    if (Math.abs(end - start) * span >= 1) {
+        for (const value of [start, end]) {
+            const shadow = stack.cloneNode(false);
+            shadow.classList.add('book-stack-cast');
+            shadow.style.setProperty('--fill', value);
+            shadow.style.width = `${width}px`;
+            stack.before(shadow);
+            shadows.push(shadow);
+        }
+        stack.classList.add('book-stack-moving');
+    }
+    return {
+        side,
+        project(keys, apply) {
+            const poses = keys.map(({ offset, '--fill': value }) => {
+                // 变换原点在装订侧，补回宽度差，保持外侧投影与静止样式一致。
+                const delta = (value - start) * span;
+                const x = `calc(var(--stack-x) * ${value} + ${left ? delta : -delta}px)`;
+                const y = `calc(1 + var(--stack-stretch) * ${value})`;
+                return { offset, transform: `translateX(${x}) scale(${1 + delta / width}, ${y})` };
+            });
+            apply(stack, poses);
+            shadows.forEach((shadow, i) => apply(shadow, poses.map((pose, index) => {
+                const t = (keys[index]['--fill'] - start) / (end - start);
+                return { ...pose, opacity: i ? t : 1 - t };
+            })));
+        },
+        clear() {
+            for (const shadow of shadows) shadow.remove();
+            stack.classList.remove('book-stack-moving');
+            stack.style.transform = '';
+        }
+    };
+}
+
 export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, chapters, gripY, consecutive, previousYearScroll, getYearBookmarksScrollLeft, stripCount }) {
     const turningPage = backwards ? refs.leftPage : refs.rightPage;
     const restingPage = backwards ? refs.rightPage : refs.leftPage;
     const bounds = turningPage.getBoundingClientRect();
     const { width, height } = bounds;
     const rest = restingPage.getBoundingClientRect();
+    const book = refs.spread.parentElement;
+    const span = book ? book.getBoundingClientRect().height * paper.fitted.paper * paper.fitted.sheets / paper.fitted.height : 0;
+    const stackSizes = paper.from === paper.to ? [] : Array.from(book?.querySelectorAll?.('.book-page-stack') ?? [], stack => ({
+        stack, side: stack.classList.contains('book-page-stack-left') ? 'left' : 'right',
+        width: stack.getBoundingClientRect().width
+    }));
     const tabs = chapters?.attachments(backwards ? rest : bounds) ?? [];
     const shellBounds = tabs.length ? refs.shell.getBoundingClientRect() : null;
     const direction = backwards ? 'turn-back' : 'turn-forward';
@@ -376,7 +422,6 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
     const resting = cloneTurningPage(restingPage);
     const frontScroll = turningPage.scrollTop;
     const restingScroll = restingPage.scrollTop;
-    const book = refs.spread.parentElement;
     renderFn();
     const reversePage = backwards ? refs.rightPage : refs.leftPage;
     // 原页按出发时的纸幅保留，底下的正文一次排到目标纸折。翻动期间只移动投影，不反复排版。
@@ -423,13 +468,29 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
     restoreYearBookmarks(resting, previousYearScroll);
     refs.spread.classList.add(direction);
     const count = stripCount(width);
-    const geometry = { width, height, count, backwards, dimensions, depth, tabs, reverseWidth, travel };
-    let mesh;
+    const maxSheet = Math.ceil(Math.max(width, (width + rest.width + span) / 2));
+    const geometry = { width, height, count, backwards, dimensions, depth, tabs, reverseWidth, travel, maxSheet };
+    let mesh, edgesAttached = false;
     const mounts = [], strips = [], edges = [];
+    const stacks = [];
+    const seam = refs.spread.querySelector?.('.book-binding');
+    const trims = [];
     const fadeRest = handoff(.9, .96);
     const fadePaper = handoff(.92, 1);
     const ambient = document.createElement('div');
     const contact = document.createElement('div');
+
+    function reserve() {
+        const style = getComputedStyle(refs.spread);
+        geometry.perspective = parseFloat(style.perspective) || Infinity;
+        if (shellBounds) {
+            projection.style.perspective = style.perspective;
+            for (const name of ['--joint-half', '--book-left-radius', '--book-right-radius']) {
+                projection.style.setProperty(name, style.getPropertyValue(name));
+            }
+        }
+        if (Number.isFinite(geometry.perspective)) reservePaperBuffer(geometry);
+    }
 
     function prepare(ready, abort) {
         const back = cloneTurningPage(reversePage, backClips);
@@ -440,14 +501,6 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
             back.style.scale = `${ratio} 1`;
             for (const clip of backClips) clip.x *= ratio;
         }
-        const style = getComputedStyle(refs.spread);
-        geometry.perspective = parseFloat(style.perspective) || Infinity;
-        if (shellBounds) {
-            projection.style.perspective = style.perspective;
-            for (const name of ['--joint-half', '--book-left-radius', '--book-right-radius']) {
-                projection.style.setProperty(name, style.getPropertyValue(name));
-            }
-        }
         const binding = { leaf, mounts, width, backwards };
         const faces = [
             { page: mountTurningClips(front, frontClips, binding), width, scroll: frontScroll, years: previousYearScroll },
@@ -455,10 +508,9 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
                 scroll: reversePage.scrollTop, years: getYearBookmarksScrollLeft() }
         ];
         mesh = mountMesh(projection, geometry, faces, mounts, abort);
-        if (!mesh) buildStrips(faces);
-        attachEdges();
-        if (mesh) mesh.prepare(ready);
-        else ready(true);
+        if (mesh) return mesh.prepare(ready);
+        buildStrips(faces);
+        ready(true);
     }
 
     function buildStrips(pages) {
@@ -530,14 +582,24 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
         ambient.className = 'book-curl-ambient';
         ambient.style.height = contact.style.height;
         shadow.append(ambient, contact);
-        if (travel) edges.push([[refs.spread], 'fold']);
+        if (travel && seam) {
+            const widths = backwards ? [width, rest.width] : [rest.width, width];
+            for (const [index, side] of ['left', 'right'].entries()) {
+                const trim = document.createElement('span');
+                trim.className = 'book-turn-trim-' + side;
+                trim.setAttribute('aria-hidden', 'true');
+                refs.spread.append(trim);
+                trims.push({ trim, width: widths[index], direction: index ? -1 : 1 });
+            }
+            refs.spread.classList.add('book-turn-trimmed');
+        }
         if (travel || reverseWidth !== width) edges.push([[projection, shadow], 'projection']);
         if (paper.from !== paper.to) {
             const bands = book?.querySelectorAll?.('.book-endbands, .book-fold');
             if (bands?.length) edges.push([bands, 'endbands']);
-            book?.querySelectorAll?.('.book-page-stack').forEach(stack => {
-                edges.push([[stack], stack.classList.contains('book-page-stack-left') ? 'left' : 'right']);
-            });
+            for (const size of stackSizes) {
+                if (size.width > 0) stacks.push(mountStack(size, paper, span));
+            }
         }
     }
 
@@ -563,6 +625,11 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
     function project(track, apply, returning, phase) {
         const frames = createPageCurlFrames(width, height, backwards, geometry.count, track, Boolean(mesh), depth, dimensions);
         if (!frames.length) return false;
+        // 上传图集时保留静止的页肩和完整落影。开始投影才交接，提前取消也不用建这些层。
+        if (!edgesAttached) {
+            attachEdges();
+            edgesAttached = true;
+        }
         // 手持时的 phase 是纸张角度，不能当作落页时间。即使拖到底，两层也要保持不透明以便折返。
         const held = track.poses.length === 1;
         if (!held) fadeRest(resting, apply, returning, phase);
@@ -580,11 +647,21 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
             const keys = createStackFrames(track, paper, side, geometry);
             for (const node of nodes) apply(node, keys);
         }
+        if (trims.length) {
+            const fold = createStackFrames(track, paper, 'fold', geometry);
+            apply(seam, fold.map(key => ({ offset: key.offset, transform: `translateX(${key['--turn-shift']})` })));
+            for (const { trim, width, direction } of trims) {
+                apply(trim, fold.map(key => ({
+                    offset: key.offset, transform: `scaleX(${1 + direction * parseFloat(key['--turn-shift']) / width})`
+                })));
+            }
+        }
+        for (const stack of stacks) stack.project(createStackFrames(track, paper, stack.side, geometry), apply);
         return true;
     }
 
     return {
-        prepare, project, geometry,
+        reserve, prepare, project, geometry,
         get draw() { return mesh?.draw; },
         reveal() {
             refs.spread.classList.remove('book-turn-preparing');
@@ -594,7 +671,12 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
         clear() {
             mesh?.clear();
             refs.spread.style.gridTemplateColumns = '';
-            refs.spread.style.removeProperty?.('--turn-shift');
+            for (const stack of stacks) stack.clear();
+            for (const { trim } of trims) trim.remove();
+            if (trims.length) {
+                refs.spread.classList.remove('book-turn-trimmed');
+                seam.style.transform = '';
+            }
             leaf.remove();
             projection.remove();
             front.remove();

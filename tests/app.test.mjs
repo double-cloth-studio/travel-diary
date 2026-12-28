@@ -4,6 +4,7 @@ import { loadBrowserModule } from './helpers/browser-modules.mjs';
 import { normalizeTravelLocation } from '../js/location.mjs';
 import { createMobilePageCurlFrames, createPageCurlFrames } from '../js/page-curl.mjs';
 import * as bookSnapshot from '../js/book-snapshot.mjs';
+import { mountDesktopTurn } from '../js/book-pages.mjs';
 import { bindRibbon } from '../js/book-ribbon.mjs';
 import { createPaper, solvePaper } from '../js/paper-model.mjs';
 import { BOOK, bookSection, coverCamera, coverHinge, projectBookPoint, sampleCover } from '../js/book-model.mjs';
@@ -12,7 +13,7 @@ globalThis.document = { addEventListener() {} };
 const app = await loadBrowserModule(new URL('../js/app.js', import.meta.url), `
 export { getRecordMedia, buildMediaGallery, renderPhotoSleeveItem, parseRoute, deriveTravelModel, normalizePhotoIndex, hasRecordNoteContent, renderMediaOverview,
     renderLedgerGroups, restoreYearBookmarks, bindGlobalEvents, scheduleSheetViewport, beginTouchPress, loadJournalFonts, renderWithPageTurn, renderWithBookCover, clearPageTurn, waitForPageTurnAssets, observePhotoSleeveMedia, getTurnDirection, scheduleSearchRouteUpdate, syncRouteFromHash,
-    applySearchRouteUpdate, syncPhotoSleevePreviewRows, syncProfilePictureImages, isMobileContextPanelDismissTarget, createCoverMotion, getEntryTitleSize,
+    applySearchRouteUpdate, syncPhotoSleevePreviewRows, queuePhotoSleevePreviewSync, syncProfilePictureImages, isMobileContextPanelDismissTarget, createCoverMotion, getEntryTitleSize,
     deleteTravelRecord, renderEmptyArchiveState, matchesMediaFilter, formatMediaReferenceError, trapPanelFocus, handleDocumentClick,
     restoreFocus, handleDocumentKeydown, updateLedgerRoute, serializeRoute, getRememberedLedgerView, rememberLedgerView, getTripRoutePlaces,
     fitPhotoToStage, updatePhotoViewerTransform, stopPhotoRotation, getInitialPhotoScale, getPhotoViewerBounds, constrainPhotoViewerTransform, getPhotoViewerBackgroundColor, updatePhotoViewerBackground, toggleViewerFullscreen, syncViewerFullscreenButton };
@@ -29,6 +30,26 @@ export function testReadingDirection(records, previous, next, context = '#ledger
     lastReadingHash = context;
     try { return getTurnDirection(previous === null ? null : parseRoute(previous), parseRoute(next)); }
     finally { ({ travelModel, lastReadingHash } = saved); }
+}
+export function stubReadingOrder(records, pages) {
+    const saved = { travelModel, lastReadingHash, activeRoute };
+    const previous = { leftPage: refs.leftPage, rightPage: refs.rightPage, status: refs.status };
+    Object.assign(refs, pages);
+    travelModel = deriveTravelModel(records);
+    return {
+        records: travelModel.records,
+        ledger: getLedgerRecords,
+        read(record, hash) {
+            activeRoute = { name: 'entry', params: { id: record.id } };
+            lastReadingHash = hash;
+            return getEntryNavigation(record);
+        },
+        retry: retryEntryMarkdown,
+        restore() {
+            ({ travelModel, lastReadingHash, activeRoute } = saved);
+            Object.assign(refs, previous);
+        }
+    };
 }
 export function stopTestPageMedia(...images) {
     images.forEach(image => pageMediaObservers.get(image)?.());
@@ -1995,6 +2016,70 @@ async function checkPageReversal({ animations, spread, mobile, tick }) {
     }
 }
 
+test('桌面正反翻页只合成书口、纸边和中缝，厚叠混合两端落影，手持和撤销均清理', t => {
+    const saved = { document: globalThis.document, getComputedStyle: globalThis.getComputedStyle };
+    t.after(() => Object.assign(globalThis, saved));
+    const shadows = [];
+    const createNode = () => {
+        const classes = new Set();
+        return {
+            classList: { add: name => classes.add(name), remove: name => classes.delete(name), contains: name => classes.has(name) },
+            style: { setProperty(name, value) { this[name] = value; } },
+            cloneNode: createNode, querySelectorAll: () => [], setAttribute() {}, removeAttribute() {},
+            append() {}, before(node) { shadows.push(node); }, remove() { this.removed = true; },
+            width: 600, getBoundingClientRect() { return { width: this.width, height: 800 }; }
+        };
+    };
+    globalThis.document = { createElement: createNode };
+    globalThis.getComputedStyle = () => ({ perspective: '2600px' });
+    for (const [from, to] of [[8, 152], [152, 8], [8, 9]]) {
+        const backwards = from > to;
+        const paper = createPaper({ from, to, backwards });
+        const spread = createNode(), seam = createNode(), leftPage = createNode(), rightPage = createNode();
+        const stacks = [createNode(), createNode()];
+        stacks[0].classList.add('book-page-stack-left');
+        spread.parentElement = createNode();
+        spread.parentElement.querySelectorAll = selector => selector === '.book-page-stack' ? stacks : [];
+        spread.querySelector = selector => selector === '.book-binding' ? seam : null;
+        const shift = 800 * (to - from) * paper.fitted.paper / paper.fitted.height;
+        const surface = mountDesktopTurn({ spread, leftPage, rightPage }, () => {
+            leftPage.width += shift;
+            rightPage.width -= shift;
+        }, { backwards, paper, overlap: 1, stripCount: () => 12, getYearBookmarksScrollLeft: () => 0 });
+        surface.reserve();
+        surface.prepare(ok => assert.ok(ok));
+        const poses = new Map();
+        const track = solvePaper(paper);
+        assert.ok(surface.project(track, (node, keys) => poses.set(node, keys)));
+        const trims = [...poses.keys()].filter(node => node.className?.startsWith('book-turn-trim'));
+        assert.equal(trims.length, 2);
+        assert.equal(shadows.length, Math.abs(shift) >= 1 ? 4 : 0);
+        for (const node of [seam, ...trims, ...stacks, ...shadows]) {
+            assert.ok(poses.get(node).every(key => key.transform && Object.keys(key).every(
+                name => ['offset', 'transform', 'opacity'].includes(name))));
+        }
+        const end = node => poses.get(node).at(-1).transform;
+        const close = (a, b) => assert.ok(Math.abs(a - b) < .00001);
+        close(parseFloat(end(seam).slice('translateX('.length)), shift);
+        for (const [i, side] of [1, -1].entries()) {
+            close(parseFloat(end(trims[i]).slice('scaleX('.length)), 1 + side * shift / 600);
+            close(parseFloat(end(stacks[i]).split('scale(')[1]), 1 + side * shift / 600);
+        }
+        for (const [i, shadow] of shadows.entries()) {
+            close(poses.get(shadow)[0].opacity, 1 - i % 2);
+            close(poses.get(shadow).at(-1).opacity, i % 2);
+        }
+        surface.project({ poses: [track.poses[1]] }, (node, [key]) => { node.style.transform = key.transform; });
+        assert.ok(seam.style.transform && stacks.every(stack => stack.style.transform));
+        surface.clear();
+        assert.ok([...trims, ...shadows].every(node => node.removed));
+        assert.ok(stacks.every(stack => !stack.style.transform && !stack.classList.contains('book-stack-moving')));
+        assert.equal(seam.style.transform, '');
+        assert.equal(spread.classList.contains('book-turn-trimmed'), false);
+        shadows.length = 0;
+    }
+});
+
 test('桌面连续翻页加速落稳后衔接最新目标，取消会清理副本', async t => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const previous = { window: globalThis.window, document: globalThis.document, getComputedStyle: globalThis.getComputedStyle, requestAnimationFrame: globalThis.requestAnimationFrame, cancelAnimationFrame: globalThis.cancelAnimationFrame };
@@ -2398,6 +2483,12 @@ test('深滚动的多年目录及正文只测量边界，合并区间保留间�
     }
     assert.ok(reads < 90, '二分定位不逐条读取整个列表的矩形');
     assert.equal(rows.length, 3000);
+    const list = row(entries.top, 302989.5, 'ol', rows);
+    list.matches = selector => selector.split(', ').includes('ol');
+    const article = row(entries.top, 302989.5, 'markdown-content', [list]);
+    const visible = snapshot(article, '.markdown-content').children[0].children;
+    assert.deepEqual(visible.filter(item => item.deep).map(item => item.top), [0, 101, 202]);
+    assert.equal(visible.length, 5, '长编号列表只保留可见行和上下两段占位');
 });
 
 test('扉页与纸带各自保留环形印字的本地路径，清掉业务 id 且副本之间无重名', () => {
@@ -2734,6 +2825,42 @@ test('同名路由按行程顺序、日记时间和地点层级翻动，历史�
         assert.equal(app.testReadingDirection(records, later, earlier, context), 'back', earlier);
         assert.equal(app.testReadingDirection(records, earlier, later, context), 'forward', later);
     }
+});
+
+test('相邻篇目复用阅读顺序，同日跟随目录排序，筛选变更和正文重试会更新索引', async t => {
+    const saved = { fetch: globalThis.fetch, document: globalThis.document, window: globalThis.window };
+    t.after(() => Object.assign(globalThis, saved));
+    globalThis.window = { location: { href: 'https://example.test/' } };
+    globalThis.document = {};
+    globalThis.fetch = async () => new Response('# A\n\n湖边');
+    const node = {
+        isConnected: true, dataset: {}, setAttribute() {}, removeAttribute() {}, remove() {},
+        querySelector() { return this; }, closest() { return this; }
+    };
+    const records = ['Z', 'B', 'C'].map((descTitle, index) => normalizeTravelLocation({
+        country_code: 'CN', admin_area: '江苏省', locality: '苏州',
+        record_id: 'note-' + index, date: index === 2 ? '2026-03-01' : '2026-02-01',
+        desc_md: 'data/travel-diary/2026/test-' + index + '.md', descTitle, descLoadFailed: !index,
+        searchText: index ? '湖边' : ''
+    }));
+    const status = {};
+    const reading = app.stubReadingOrder(records, { leftPage: node, rightPage: node, status });
+    t.after(reading.restore);
+    const [a, b, c] = reading.records;
+    const hash = '#ledger?sort=title', filtered = hash + '&q=湖边';
+    const full = reading.ledger({ sort: 'title' });
+    assert.deepEqual(full, [b, c, a]);
+    assert.deepEqual(reading.ledger({ sort: 'title', month: '02' }), [b, a]);
+    assert.equal(reading.ledger({ sort: 'title' }), full);
+    const first = reading.read(a, hash);
+    assert.deepEqual(first, { index: 2, total: 3, previous: b, next: c });
+    assert.equal(reading.read(b, hash).next, a);
+    assert.equal(reading.read(a, hash), first);
+    assert.deepEqual(reading.read(a, filtered), { index: -1, total: 2, previous: null, next: null });
+    await reading.retry(node);
+    assert.equal(status.textContent, '正文已重新加载。');
+    assert.deepEqual(reading.read(a, filtered), { index: 0, total: 3, previous: null, next: b });
+    assert.deepEqual(reading.ledger({ sort: 'title' }), [a, b, c]);
 });
 
 test('不同宽高比的封板和纸芯共用转轴，正面保持山景比例，落稳抵消板厚', () => {
@@ -3257,6 +3384,22 @@ test('移动端足迹摘要不会把数据操作弹窗中的点击当作外部�
     assert.equal(app.isMobileContextPanelDismissTarget(contextPanelTarget), false);
     assert.equal(app.isMobileContextPanelDismissTarget(dialogTarget), false);
     assert.equal(app.isMobileContextPanelDismissTarget(outsideTarget), true);
+});
+
+test('窗口和相纸容器在同一帧多次改变尺寸只测量一次，后续帧可继续同步', t => {
+    const saved = { document: globalThis.document, requestAnimationFrame: globalThis.requestAnimationFrame };
+    t.after(() => Object.assign(globalThis, saved));
+    let reads = 0;
+    const frames = [];
+    globalThis.document = { querySelectorAll() { reads++; return []; } };
+    globalThis.requestAnimationFrame = callback => frames.push(callback) - 1;
+    for (let i = 0; i < 10; i++) app.queuePhotoSleevePreviewSync();
+    assert.equal(reads, 0);
+    assert.equal(frames.length, 1);
+    frames.shift()();
+    app.queuePhotoSleevePreviewSync();
+    frames.shift()();
+    assert.equal(reads, 2);
 });
 
 test('照片预览同步时释放已移除节点并保留仍连接的节点', () => {

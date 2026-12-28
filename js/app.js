@@ -1,42 +1,42 @@
-import { example } from './example.mjs?v=2.2.8';
-import { buildMediaGallery, getRecordMedia } from './media-gallery.js?v=2.2.8';
-import { createRecycleManager } from './recycle-manager.js?v=2.2.8';
-import { loadTravelData, loadTravelRecords } from './data.js?v=2.2.8';
-import { createPasswordChangeDialog, createPasswordGate } from './record-password.js?v=2.2.8';
-import { createDataTransfer } from './data-transfer.js?v=2.2.8';
-import { createMediaManager } from './media-manager.js?v=2.2.8';
-import { detectWriterCapability } from './writer-capability.js?v=2.2.8';
-import { createRecordDeleteDialog } from './record-delete-dialog.js?v=2.2.8';
-import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=2.2.8';
-import { prepareProfilePicture, uploadProfilePicture } from './profile-picture.js?v=2.2.8';
-import { DEFAULT_OWNER_NAME, loadOwnerName, saveOwnerName } from './profile-owner.js?v=2.2.8';
-import { createOwnerNameDialog } from './profile-owner-dialog.js?v=2.2.8';
-import { createOperationProgress, downloadWithProgress, saveBlobDownload } from './operation-progress.js?v=2.2.8';
-import { buildLedgerIndex, compareLedgerRecords, legacyRecordIds, resolveLedgerLocations, resolvePlace } from './ledger-index.mjs?v=2.2.8';
-import { buildRecordSetSnapshot, deriveOverviewAnalytics } from './analytics.mjs?v=2.2.8';
-import { buildFallbackTitle, escapeHtml } from './utils.js?v=2.2.8';
-import { createMediaPreview, getMediaPreviewUrl, loadMediaPreview, releaseMediaPreview, saveMediaPreview, clearMediaPreviewCache, observeMediaVisibility, isMediaPreviewVisible, prefetchMediaPreview, useLocalPreviews } from './media-preview.mjs?v=2.2.8';
-import { loadOriginalImage, releaseOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=2.2.8';
-import { BOOK, bookPosition, createBookIndex, sampleCover } from './book-model.mjs?v=2.2.8';
-import { createCoverMotion, createCoverScene, createCoverView, holdCover, installBookDimensions, liftClasp, mountCoverPages, setBookSection } from './book-cover.mjs?v=2.2.8';
-import { createBookmarkPress, prepareChapterTabs, updateChapterTabs } from './bookmarks.mjs?v=2.2.8';
-import { createBookDrag, completesSwipe } from './book-drag.mjs?v=2.2.8';
+import { example } from './example.mjs?v=2.2.9';
+import { buildMediaGallery, getRecordMedia } from './media-gallery.js?v=2.2.9';
+import { createRecycleManager } from './recycle-manager.js?v=2.2.9';
+import { loadTravelData, loadTravelRecords } from './data.js?v=2.2.9';
+import { createPasswordChangeDialog, createPasswordGate } from './record-password.js?v=2.2.9';
+import { createDataTransfer } from './data-transfer.js?v=2.2.9';
+import { createMediaManager } from './media-manager.js?v=2.2.9';
+import { detectWriterCapability } from './writer-capability.js?v=2.2.9';
+import { createRecordDeleteDialog } from './record-delete-dialog.js?v=2.2.9';
+import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=2.2.9';
+import { prepareProfilePicture, uploadProfilePicture } from './profile-picture.js?v=2.2.9';
+import { DEFAULT_OWNER_NAME, loadOwnerName, saveOwnerName } from './profile-owner.js?v=2.2.9';
+import { createOwnerNameDialog } from './profile-owner-dialog.js?v=2.2.9';
+import { createOperationProgress, downloadWithProgress, saveBlobDownload } from './operation-progress.js?v=2.2.9';
+import { buildLedgerIndex, compareLedgerRecords, legacyRecordIds, resolveLedgerLocations, resolvePlace } from './ledger-index.mjs?v=2.2.9';
+import { buildRecordSetSnapshot, deriveOverviewAnalytics } from './analytics.mjs?v=2.2.9';
+import { buildFallbackTitle, escapeHtml } from './utils.js?v=2.2.9';
+import { createMediaPreview, getMediaPreviewUrl, loadMediaPreview, releaseMediaPreview, saveMediaPreview, clearMediaPreviewCache, observeMediaVisibility, isMediaPreviewVisible, prefetchMediaPreview, useLocalPreviews } from './media-preview.mjs?v=2.2.9';
+import { loadOriginalImage, releaseOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=2.2.9';
+import { BOOK, bookPosition, createBookIndex, sampleCover } from './book-model.mjs?v=2.2.9';
+import { createCoverMotion, createCoverScene, createCoverView, holdCover, installBookDimensions, liftClasp, mountCoverPages, setBookSection } from './book-cover.mjs?v=2.2.9';
+import { createBookmarkPress, prepareChapterTabs, updateChapterTabs } from './bookmarks.mjs?v=2.2.9';
+import { createBookDrag, completesSwipe } from './book-drag.mjs?v=2.2.9';
 import {
     createTransitionBook, findStackBoundary, prepareTransitionClone, restoreYearBookmarks, waitForVisibleAssets
-} from './book-snapshot.mjs?v=2.2.8';
-import { createPageBudget, createTurnPlayback } from './book-motion.mjs?v=2.2.8';
-import { bindRibbon } from './book-ribbon.mjs?v=2.2.8';
-import { supportsPaperMesh } from './book-mesh.mjs?v=2.2.8';
-import { holdPaper, mountDesktopTurn, mountMobileTurn, readPaperProjection } from './book-pages.mjs?v=2.2.8';
-import { createPaper, samplePaper, solvePaper } from './paper-model.mjs?v=2.2.8';
-import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=2.2.8';
-import { enhanceCustomSelects } from './custom-select.js?v=2.2.8';
-import { buildItineraryGroups, countDistinctVisits, getVisitKey } from './visits.mjs?v=2.2.8';
+} from './book-snapshot.mjs?v=2.2.9';
+import { createPageBudget, createTurnPlayback } from './book-motion.mjs?v=2.2.9';
+import { bindRibbon } from './book-ribbon.mjs?v=2.2.9';
+import { supportsPaperMesh } from './book-mesh.mjs?v=2.2.9';
+import { holdPaper, mountDesktopTurn, mountMobileTurn, readPaperProjection } from './book-pages.mjs?v=2.2.9';
+import { createPaper, samplePaper, solvePaper } from './paper-model.mjs?v=2.2.9';
+import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=2.2.9';
+import { enhanceCustomSelects } from './custom-select.js?v=2.2.9';
+import { buildItineraryGroups, countDistinctVisits, getVisitKey } from './visits.mjs?v=2.2.9';
 import {
     formatLocationText,
     getAdminAreaFilterLabel,
     isDomesticLocation
-} from './location.mjs?v=2.2.8';
+} from './location.mjs?v=2.2.9';
 import {
     constrainPhotoViewerTranslate,
     getInitialPhotoScale as calculateInitialPhotoScale,
@@ -45,7 +45,7 @@ import {
     getPhotoViewerBounds as calculatePhotoViewerBounds,
     getPhotoViewerRenderMetrics,
     getPhotoViewerZoomTranslate
-} from './photo-viewer-transform.mjs?v=2.2.8';
+} from './photo-viewer-transform.mjs?v=2.2.9';
 
 const DEFAULT_LEDGER_SORT = 'desc';
 const LEDGER_VIEW_STORAGE_KEY = 'travel-diary-ledger-view';
@@ -72,6 +72,8 @@ const MOBILE_BOOK_COVER_CLOSE_MS = 920;
 const SEARCH_UPDATE_DELAY_MS = 180;
 const LEDGER_BLOCK_SIZE = 64;
 const ledgerRowsByList = new WeakMap();
+const ledgerOrders = new WeakMap();
+const readingOrders = new WeakMap();
 const ENTRY_PHOTO_PREVIEW_ROWS = 3;
 const MOBILE_CONTEXT_PANEL_QUERY = '(max-width: 760px)';
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
@@ -128,8 +130,7 @@ let isSearchComposing = false;
 let isMobileContextPanelOpen = false;
 let isMobileContextPageScrollLocked = false;
 let mobileContextScrollY = 0;
-let photoPreviewResizeTimer = null;
-let photoPreviewLateResizeTimer = null;
+let photoPreviewFrame = null;
 let photoSleeveResizeObserver = null;
 const pageMediaLoads = new WeakMap();
 const pageMediaObservers = new WeakMap();
@@ -216,7 +217,7 @@ function loadJournalFonts(href) {
 }
 
 async function initApp() {
-    loadJournalFonts(new URL('../.cache/fonts/diary-kai-core.css?v=2.2.8', import.meta.url));
+    loadJournalFonts(new URL('../.cache/fonts/diary-kai-core.css?v=2.2.9', import.meta.url));
     cacheRefs();
     resizeBinding = installBookDimensions(document.documentElement, refs.spread?.parentElement, refs.spine,
         deriveTravelModel([]).book.fitted);
@@ -238,7 +239,7 @@ async function initApp() {
         trigger?.setAttribute('aria-busy', 'true');
         refs.status.textContent = '正在打开日记编辑器…';
         try {
-            const editor = await import('./record-editor.js?v=2.2.8');
+            const editor = await import('./record-editor.js?v=2.2.9');
             initializeEditors(editor);
         } catch (error) {
             throw new Error('日记编辑器加载失败，请检查网络后重试。', { cause: error });
@@ -469,7 +470,7 @@ function enableDesktopBookView() {
             button.setAttribute('aria-busy', 'true');
             try {
                 // 浏览器会记住加载失败的模块地址，手动重试时才换一个请求地址。
-                const source = './book-view.mjs?v=2.2.8';
+                const source = './book-view.mjs?v=2.2.9';
                 const { createBookView } = await import(retries ? `${source}&retry=${retries}` : source);
                 bookView = createBookView(refs, button, prefersReducedMotion);
                 if (retries) {
@@ -2078,8 +2079,6 @@ function renderPlace(params = {}) {
     `, 'dossier-page place-detail-page', {
         pageTurns: renderDetailPageTurns(getPlaceShortcutNavigation(params), 'place')
     });
-
-    requestAnimationFrame(() => queuePhotoSleevePreviewSync());
 }
 
 function getPlaceAdminAreaNavigation(params = {}) {
@@ -2267,7 +2266,6 @@ function renderTrip(params = {}) {
             <p class="journal-label">沿途日记</p>
             ${records.map(renderLedgerEntry).join('')}
         </div>`, 'dossier-page place-detail-page', { pageTurns: renderDetailPageTurns(navigation, 'trip') });
-    requestAnimationFrame(() => queuePhotoSleevePreviewSync());
 }
 
 function getEntryTitleSize(title) {
@@ -2327,6 +2325,7 @@ function renderEntryRoute(params = {}) {
                 </div>
             </div>
             ${media.length ? `<div class="entry-book-media">${renderPhotoSleeve(record, {
+                media,
                 previewRows: ENTRY_PHOTO_PREVIEW_ROWS,
                 showViewAll: true
             })}</div>` : ''}
@@ -2343,8 +2342,6 @@ function renderEntryRoute(params = {}) {
             ${record.descLoadFailed ? '<button class="paper-button retry-markdown" type="button" data-action="retry-markdown">重新加载正文</button>' : ''}
         </article>
     `, 'entry-book-page', { pageTurns: renderDetailPageTurns(navigation, 'entry') });
-
-    requestAnimationFrame(() => queuePhotoSleevePreviewSync());
 }
 
 async function retryEntryMarkdown(button) {
@@ -2367,6 +2364,9 @@ async function retryEntryMarkdown(button) {
         }
         // 目录、地点、行程和查找表共享这条记录。只替换正文，不重建相册或改变当前阅读位置。
         Object.assign(record, updated, { title: updated.descTitle || buildFallbackTitle(record) });
+        // 标题排序、搜索命中和有无正文都可能改变，下一次导航重新建立顺序。
+        ledgerOrders.delete(travelModel);
+        readingOrders.delete(travelModel);
         const heading = refs.leftPage.querySelector('#entryBookTitle');
         heading.textContent = record.title;
         heading.dataset.titleSize = getEntryTitleSize(record.title);
@@ -2658,18 +2658,27 @@ function getReadingRecords() {
     return travelModel.recordsDesc;
 }
 
-function getEntryNavigation(record) {
+// 同一次阅读只保留一个来源。页眉序号沿用筛选顺序，相邻篇目按日期排列，同日保持原顺序。
+function getReadingOrder() {
+    const cached = readingOrders.get(travelModel);
+    if (cached && cached.hash === lastReadingHash) return cached;
     const records = getReadingRecords();
-    const index = records.findIndex(item => item.id === record.id);
+    const entries = new Map();
+    records.forEach((record, index) => entries.set(record.id, { index, total: records.length }));
     const chronological = [...records].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
-    const chronologicalIndex = chronological.findIndex(item => item.id === record.id);
+    chronological.forEach((record, index) => {
+        const entry = entries.get(record.id);
+        entry.previous = chronological[index - 1] ?? null;
+        entry.next = chronological[index + 1] ?? null;
+    });
+    const order = { hash: lastReadingHash, entries };
+    readingOrders.set(travelModel, order);
+    return order;
+}
 
-    return {
-        index,
-        total: records.length,
-        previous: chronologicalIndex > 0 ? chronological[chronologicalIndex - 1] : null,
-        next: chronologicalIndex >= 0 && chronologicalIndex < chronological.length - 1 ? chronological[chronologicalIndex + 1] : null
-    };
+function getEntryNavigation(record) {
+    const { entries } = getReadingOrder();
+    return entries.get(record.id) ?? { index: -1, total: entries.size, previous: null, next: null };
 }
 
 async function requestRecordDeletion(record, authenticatedCapability) {
@@ -4437,9 +4446,8 @@ function getTurnDirection(previous, next) {
             if (source && target && source.date !== target.date) return target.date < source.date ? 'back' : 'forward';
             if (source && target && travelModel.records) {
                 // 同日记录遵循进入日记时的筛选和排序，日期相同也能原路返回。
-                const records = getReadingRecords();
-                const before = records.findIndex(record => record.id === source.id);
-                const after = records.findIndex(record => record.id === target.id);
+                const before = getEntryNavigation(source).index;
+                const after = getEntryNavigation(target).index;
                 return after >= 0 && after < before ? 'back' : 'forward';
             }
         }
@@ -4605,6 +4613,7 @@ function renderWithPageTurn(renderFn, options = {}) {
     }
     pageTurnInterrupt = interruptPreparation;
     const previewWait = preview || options.consecutive ? PAGE_TURN_PREVIEW_MS / 2 : PAGE_TURN_PREVIEW_MS;
+    playback.run(() => surface.reserve?.());
     playback.wait(ready => waitForPageTurnAssets([refs.leftPage, refs.rightPage], ready, previewWait), () => {
         // 只测自动翻页的首次投影，排除等待图片、手持停留和复用曲面的折返。
         preparationStart = performance.now();
@@ -5665,7 +5674,11 @@ function mountPhotoSleeves() {
 function getLedgerRecords(params) {
     const normalized = normalizeLedgerParams(params);
     const query = normalized.q.toLowerCase();
-    const records = travelModel.records.filter((record) => {
+    // 对排好序的全集做筛选与先筛选再稳定排序等价。只复用最近一次完整排序，不缓存搜索词。
+    const cached = ledgerOrders.get(travelModel);
+    const ordered = cached?.sort === normalized.sort ? cached.records : null;
+    if (ordered && !hasActiveLedgerFilter(normalized)) return ordered;
+    const records = (ordered || travelModel.records).filter((record) => {
         const yearMatch = matchesLedgerFilterValue(normalized.year, record.year);
         return yearMatch
             && matchesLedgerFilterValue(normalized.month, record.month)
@@ -5678,7 +5691,10 @@ function getLedgerRecords(params) {
             && (!query || record.searchText.includes(query));
     });
 
-    return records.sort((a, b) => compareLedgerRecords(a, b, normalized.sort, travelModel.locationText));
+    if (ordered) return records;
+    records.sort((a, b) => compareLedgerRecords(a, b, normalized.sort, travelModel.locationText));
+    if (records.length === travelModel.records.length) ledgerOrders.set(travelModel, { sort: normalized.sort, records });
+    return records;
 }
 
 function matchesMediaFilter(record, filter) {
@@ -6009,8 +6025,8 @@ function loadPhotoSleeveMedia(image, retry = true, beforeDisplay) {
 }
 
 function observePhotoSleeveMedia() {
-    // 虚拟窗口自行调度，避免覆盖其加载器并绕过滚动和解码限流。
-    const images = document.querySelectorAll('#leftPage .photo-sleeve:not([data-virtual-photos]) img[data-src], #rightPage .photo-sleeve:not([data-virtual-photos]) img[data-src]');
+    // 虚拟窗口和按行展示的预览在插入图片时自行调度，不重复绑定或覆盖其加载器。
+    const images = document.querySelectorAll(':is(#leftPage, #rightPage) .photo-sleeve:not([data-virtual-photos], [data-preview-photos]) img[data-src]');
     images.forEach(image => observePageMedia(image, image, () => loadPhotoSleeveMedia(image)));
 }
 
@@ -6084,23 +6100,12 @@ function syncPhotoSleevePreviewRows() {
 }
 
 function queuePhotoSleevePreviewSync() {
-    syncPhotoSleevePreviewRows();
-
-    if (photoPreviewResizeTimer) {
-        window.clearTimeout(photoPreviewResizeTimer);
-    }
-    if (photoPreviewLateResizeTimer) {
-        window.clearTimeout(photoPreviewLateResizeTimer);
-    }
-
-    photoPreviewResizeTimer = window.setTimeout(() => {
-        photoPreviewResizeTimer = null;
+    // 挂载时已经同步排好首屏。后续合并窗口和容器的尺寸通知，避免翻动途中定时扫描纸带副本。
+    if (photoPreviewFrame != null) return;
+    photoPreviewFrame = requestAnimationFrame(() => {
+        photoPreviewFrame = null;
         syncPhotoSleevePreviewRows();
-    }, 160);
-    photoPreviewLateResizeTimer = window.setTimeout(() => {
-        photoPreviewLateResizeTimer = null;
-        syncPhotoSleevePreviewRows();
-    }, 900);
+    });
 }
 
 function observePhotoSleevePreview(sleeve) {
@@ -6178,9 +6183,7 @@ function getLocalityFilterOptions(country, area) {
     ));
 }
 
-function hasActiveLedgerFilter(params) {
-    const normalized = normalizeLedgerParams(params);
-
+function hasActiveLedgerFilter(normalized) {
     return normalized.year.length > 0
         || normalized.month.length > 0
         || normalized.country.length > 0

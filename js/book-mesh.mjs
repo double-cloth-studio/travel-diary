@@ -1,4 +1,4 @@
-import { createClipFrames, createTabFrames } from './page-curl.mjs?v=2.2.8';
+import { createClipFrames, createTabFrames } from './page-curl.mjs?v=2.2.9';
 
 // 一次只取正反两个可见面，回形针和跨页布签排在图集末尾，按安装点的切面投影。
 // 每顶点六个浮点数，依次为书页坐标 xyz、纹理坐标 uv 和局部亮度或材质标记。
@@ -43,6 +43,19 @@ function fabricVertices(tab, front, back) {
     return points;
 }
 
+// 燕尾抬起时会投到平放位置之外。按视线与签尖旋转轨迹相切时的投影留出画布。
+function tabPadding({ tabs, perspective = Infinity }, width) {
+    if (tabs?.length > 3) return Infinity;
+    let padding = 0;
+    for (const tab of tabs ?? []) {
+        const radius = width + tab.width - tab.inset;
+        const ratio = radius / perspective;
+        if (ratio >= 1) return Infinity;
+        padding = Math.max(padding, Math.ceil(radius / Math.sqrt(1 - ratio * ratio) - width) + 8);
+    }
+    return padding;
+}
+
 export function meshLayout(geometry, clips) {
     const { width, height, count, cuts } = geometry;
     if (!Number.isFinite(width + height) || Math.min(width, height) <= 0 || Math.max(width * 2, height) > 4096
@@ -56,15 +69,12 @@ export function meshLayout(geometry, clips) {
     // 厚叠共用同一张正反面图集。背面另取一组顶点，三条截面沿外缘连成一圈。
     const surfaces = geometry.depth ? 4 * vertices : vertices;
     const fabrics = [], tabs = [];
-    let rows = height + Math.ceil(clips / columns) * TILE_HEIGHT, padding = 0, x = 0, row = 0;
+    const padding = tabPadding(geometry, width);
+    if (!Number.isFinite(padding)) return null;
+    let rows = height + Math.ceil(clips / columns) * TILE_HEIGHT, x = 0, row = 0;
     let extras = clips * CLIP_CORNERS.length;
     for (const tab of geometry.tabs ?? []) {
-        if (tab.width + 4 > width || cuts || tabs.length >= 3) return null;
-        // 燕尾抬起时会投到平放位置之外。按视线与签尖旋转轨迹相切时的投影留出画布。
-        const radius = width + tab.width - tab.inset;
-        const ratio = radius / (geometry.perspective ?? Infinity);
-        if (ratio >= 1) return null;
-        padding = Math.max(padding, Math.ceil(radius / Math.sqrt(1 - ratio * ratio) - width) + 8);
+        if (tab.width + 4 > width || cuts) return null;
         if (x + 2 * (tab.width + 4) > 2 * width) {
             x = 0;
             rows += row;
@@ -277,7 +287,7 @@ function paperDevice() {
         clearTimeout(state.timer);
         if (state.abort) return;
         state.viewport = null;
-        if (canvas.width !== 1) canvas.width = canvas.height = 1;
+        if (canvas.width !== 1 || canvas.height !== 1) canvas.width = canvas.height = 1;
     };
     window.addEventListener('pagehide', state.release);
     canvas.addEventListener('webglcontextlost', event => {
@@ -292,6 +302,32 @@ function paperDevice() {
 
 export function supportsPaperMesh() {
     return Boolean(paperDevice()?.program);
+}
+
+// 两面的宽度会随纸折改变。按这一开本最宽的单页分配，实际纸面居中，纹理仍按原尺寸取样。
+// 在浏览器提交新页面的绘制前调整空缓冲，避免更改 canvas.width 时同步等待这轮栅格化。
+export function reservePaperBuffer(geometry) {
+    if (!device?.program || device.abort) return;
+    const { canvas } = device;
+    const { width, height, cuts, count, maxSheet = width } = geometry;
+    const outputWidth = cuts ? width : 2 * (maxSheet + tabPadding(geometry, maxSheet));
+    const outputHeight = cuts ? height : window.innerHeight;
+    if (!Number.isFinite(outputWidth + outputHeight) || Math.min(outputWidth, outputHeight) <= 0) return;
+    const density = window.devicePixelRatio || 1;
+    const viewport = `${outputWidth}x${outputHeight}@${density}`;
+    if (device.viewport !== viewport) {
+        const pixels = outputWidth * outputHeight;
+        const budget = Math.min(2400000, Math.max(pixels, count * 100000));
+        const ratio = Math.min(density, 2, 4096 / Math.max(outputWidth, outputHeight), Math.sqrt(budget / pixels));
+        const w = Math.round(outputWidth * ratio), h = Math.round(outputHeight * ratio);
+        if (canvas.width !== w) canvas.width = w;
+        if (canvas.height !== h) canvas.height = h;
+        device.viewport = viewport;
+    }
+    // 复用时重新计时，避免等图片时被上一页的定时器回收。提前取消或改走纸带仍会释放。
+    clearTimeout(device.timer);
+    device.timer = setTimeout(device.release, 5000);
+    return { outputWidth, outputHeight, padding: cuts ? 0 : outputWidth / 2 - width };
 }
 
 function upload(gl, source) {
@@ -311,9 +347,7 @@ function upload(gl, source) {
 export function createPaperMesh(host, layout, source, anchors, onAbort) {
     const { gl, canvas, program } = paperDevice();
     const { width, height, cuts, backwards, perspective } = layout.geometry;
-    const outputWidth = cuts ? width : (width + layout.padding) * 2;
     const top = cuts ? 0 : Math.round(host.getBoundingClientRect().top);
-    const outputHeight = cuts ? height : window.innerHeight;
     const vertices = new Float32Array(layout.length);
     const texture = gl.createTexture(), buffer = gl.createBuffer();
     let track, timer, pending, fence, stopped = false;
@@ -358,24 +392,15 @@ export function createPaperMesh(host, layout, source, anchors, onAbort) {
 
     function prepare(ready) {
         if (!texture || !buffer || gl.isContextLost()) return ready(false);
+        const output = reservePaperBuffer(layout.geometry);
+        if (!output) return ready(false);
+        const { outputWidth, outputHeight, padding } = output;
         clearTimeout(device.timer);
         device.abort = onAbort;
-        // 同一视口连续翻动时复用空缓冲，避免降档那一页同步重分配。闲置回收或视口改变后再按新档位取样。
-        const density = window.devicePixelRatio || 1;
-        const viewport = `${outputWidth}x${outputHeight}@${density}`;
-        if (device.viewport !== viewport) {
-            const pixels = outputWidth * outputHeight;
-            const budget = Math.min(2400000, Math.max(pixels, layout.geometry.count * 100000));
-            const ratio = Math.min(density, 2, 4096 / Math.max(outputWidth, outputHeight), Math.sqrt(budget / pixels));
-            const w = Math.round(outputWidth * ratio), h = Math.round(outputHeight * ratio);
-            if (canvas.width !== w) canvas.width = w;
-            if (canvas.height !== h) canvas.height = h;
-            device.viewport = viewport;
-        }
-        Object.assign(canvas.style, { top: `${-top}px`, left: `${-layout.padding}px`, width: `${outputWidth}px`, height: `${outputHeight}px` });
+        Object.assign(canvas.style, { top: `${-top}px`, left: `${-padding}px`, width: `${outputWidth}px`, height: `${outputHeight}px` });
         gl.viewport(0, 0, canvas.width, canvas.height);
         gl.uniform4f(program.view, outputWidth, outputHeight, perspective, top);
-        gl.uniform4f(program.origin, outputWidth / 2, height * (cuts ? .45 : .42) + top, layout.padding, 0);
+        gl.uniform4f(program.origin, outputWidth / 2, height * (cuts ? .45 : .42) + top, padding, 0);
         gl.uniform4f(program.page, backwards && !cuts ? -width : width, height, layout.width, layout.height);
         gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
         gl.bufferData(gl.ARRAY_BUFFER, vertices.byteLength, gl.DYNAMIC_DRAW);

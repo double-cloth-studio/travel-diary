@@ -1,5 +1,5 @@
-import { BOOK, bookSection, gripAngle } from './book-model.mjs?v=2.2.8';
-import { createPaper, equilibriumBend, solvePaper, samplePaper } from './paper-model.mjs?v=2.2.8';
+import { BOOK, bookSection, gripAngle } from './book-model.mjs?v=2.2.9';
+import { createPaper, equilibriumBend, solvePaper, samplePaper } from './paper-model.mjs?v=2.2.9';
 
 const validSurface = (width, height, count) => Number.isFinite(width + height) && Math.min(width, height) > 0
     && Number.isInteger(count) && count > 0 && count <= 48;
@@ -36,7 +36,7 @@ export function createStackFrames(track, paper, side, { cuts, backwards, depth, 
         const lifted = depth ? Math.min(portion, 1 - portion) * Math.abs(to - from) / material.sheets : 0;
         const fill = Math.max(0, (side === 'left' ? left : 1 - left) - lifted);
         if (cuts) return { offset, transform: `scaleX(${fill})` };
-        // 桌面沿用平放时的纸叠样式，宽度和落影也随纸量连续收放。
+        // 桌面将纸量换算为书口变换和落影透明度，不把采样值逐帧写回样式变量。
         return { offset, '--fill': fill };
     });
 }

@@ -210,6 +210,16 @@
     pointer-events: none;
 }
 
+/* 纸层和接触影仍在原位。厚叠只把投向皮面的宽影分为两幅，外轮廓随同一变换收放。 */
+.book-stack-moving { box-shadow: 0 2px 3px #170c076b; }
+.book-stack-cast {
+    background: none;
+    border-color: transparent;
+    box-shadow: var(--cast-x) var(--cast-y) calc(1px + var(--depth) * var(--fill) * .25) #170a048c;
+    opacity: 0;
+}
+.book-page-stack.book-stack-cast::before { content: none; }
+
 .book-page-stack::before {
     content: "";
     position: absolute;
@@ -447,6 +457,11 @@
 .page-spread:is(.turn-back, .turn-forward)::before,
 .page-spread:is(.turn-back, .turn-forward)::after { z-index: 3; }
 
+.book-turn-trimmed::before, .book-turn-trimmed::after { display: none; }
+.page-spread > .book-turn-trim-left { z-index: 3; transform-origin: left; }
+.page-spread > .book-turn-trim-right { z-index: 3; transform-origin: right; }
+.book-turn-trim-left,
+.book-turn-trim-right,
 .page-spread::before,
 .page-spread::after {
     content: "";
@@ -458,11 +473,13 @@
     pointer-events: none;
 }
 
+.book-turn-trim-left,
 .page-spread::before {
     left: 0;
     width: calc(var(--left-sheet) + var(--turn-shift, 0px));
     border-radius: var(--book-left-radius);
 }
+.book-turn-trim-right,
 .page-spread::after {
     right: 0;
     width: calc(100% - var(--left-sheet) - var(--turn-shift, 0px));
@@ -472,6 +489,7 @@
 /* 正翻的背面与反翻的正面落在左页，页肩的受光方向随纸面交换。 */
 .binding-atlas .book-page-atlas::before,
 div.binding-page:has(> .paper-page-left)::after,
+.book-turn-trim-left,
 .page-spread::before,
 .turn-back .book-curl-front .book-curl-surface::after,
 .turn-forward .book-curl-back .book-curl-surface::after {
@@ -483,6 +501,7 @@ div.binding-page:has(> .paper-page-left)::after,
 
 .binding-atlas .book-page-atlas::after,
 div.binding-page:has(> .paper-page-right)::after,
+.book-turn-trim-right,
 .page-spread::after,
 .book-curl-surface::after {
     --binding-side: left;
@@ -528,6 +547,8 @@ div.binding-page:has(> .paper-page-right)::after,
     .binding-atlas .book-page-atlas::before,
     .binding-atlas .book-page-atlas::after,
     div.binding-page::after,
+    .book-turn-trim-left,
+    .book-turn-trim-right,
     .page-spread::before,
     .page-spread::after,
     .book-curl-surface::after {

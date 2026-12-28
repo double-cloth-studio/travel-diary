@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPageCurlFrames, createMobilePageCurlFrames, createClipFrames,
     getCurlDimensions, mobileStripCuts } from '../js/page-curl.mjs';
-import { createPaperMesh, meshLayout, meshTrack, sampleMesh, supportsPaperMesh } from '../js/book-mesh.mjs';
+import { createPaperMesh, meshLayout, meshTrack, reservePaperBuffer, sampleMesh, supportsPaperMesh } from '../js/book-mesh.mjs';
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < .0002, `${a} 不接近 ${b}`);
 const elements = s => s.slice(s.indexOf('(') + 1, -1).split(',').map(Number);
@@ -270,4 +270,17 @@ test('图集只上传一次，等待、丢失与超时均释放资源，迟到�
     browser.innerHeight = 768;
     turnBundle(12);
     assert.equal(canvas.height, 768);
+    // 同一开本正反翻动，纸折位置会变。画布的中心仍在转轴上，等待图片时沿用上次分配。
+    const book = { ...geometry, maxSheet: 610 };
+    const forward = reservePaperBuffer({ ...book, width: 580 });
+    assert.equal(canvas.width, 1220);
+    assert.equal(forward.padding, 30);
+    t.mock.timers.tick(4990);
+    const back = reservePaperBuffer({ ...book, backwards: true, width: 560 });
+    assert.equal(back.padding, 50);
+    assert.equal(back.outputWidth, forward.outputWidth);
+    t.mock.timers.tick(20);
+    assert.equal(canvas.width, 1220);
+    t.mock.timers.tick(5000);
+    assert.deepEqual([canvas.width, canvas.height], [1, 1], '预留后取消也要回收');
 });
