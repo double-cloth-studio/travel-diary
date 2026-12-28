@@ -1,6 +1,13 @@
+// 批量生成脚本也会单独加载此模块，静态站点从页面入口注入本页的文件查询函数。
+let localBlob;
+export function useLocalPreviews(resolveBlob) {
+    localBlob = resolveBlob;
+}
+
 // 保留原扩展名，避免同名图片或视频的预览互相覆盖；输入为已编码的项目相对 URL。
 export function getMediaPreviewUrl(src) {
     if (typeof src !== 'string') return '';
+    if (localBlob) return src;
     const path = src.split('?')[0];
     if (!/^data\/(photos|videos)\/.+/.test(path) && path !== 'data/profile/profile-picture.png') return '';
     try {
@@ -247,7 +254,7 @@ function readCachedPreview(source, kind, isNeeded) {
 
 // 仅预读虚拟窗口内已有的缩略图，不为屏外附件读取原文件或启动生成。
 export async function prefetchMediaPreview(source, kind, isNeeded) {
-    if (!getMediaPreviewUrl(source)) return;
+    if (localBlob || !getMediaPreviewUrl(source)) return;
     // 屏外预读最多占用两个读取名额，当前视口不必排在整批预读之后。
     const generation = cacheGeneration;
     try { await prefetchPreview(() => generation === cacheGeneration && readCachedPreview(source, kind, isNeeded)); }
@@ -350,6 +357,11 @@ async function browserPreview(source, kind, isNeeded, signal) {
 }
 
 async function getPreview(source, kind, isNeeded, signal) {
+    // 静态示例仅使用当前页面的预览池，不读取或回传磁盘缓存。
+    if (localBlob) return generatePreview(() => {
+        requirePreview(isNeeded);
+        return createMediaPreview(localBlob(source) || source, kind, { signal });
+    });
     const url = getMediaPreviewUrl(source);
     if (!url) {
         const target = new URL(source, document.baseURI);
@@ -422,6 +434,7 @@ export async function getMediaPreviewBlob(source, kind, isNeeded = () => true, s
 
 // 已在本机压缩的待上传文件可直接补齐服务器缓存，不重新读取远端原文件。
 export async function saveMediaPreview(source, blob) {
+    if (localBlob) throw new Error('当前页面只在内存中生成预览。');
     const url = getMediaPreviewUrl(source);
     if (!url) throw new Error('无效的媒体路径。');
     const generation = cacheGeneration;

@@ -1,0 +1,68 @@
+name: 发布示例手账
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: 仅检出示例所需的源码与公共资源
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /index.html
+            /package.json
+            /css/
+            /js/
+            /assets/
+            /example/
+            /scripts/
+            /tests/example.test.mjs
+            /tests/helpers/browser-modules.mjs
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          check-latest: true
+      - name: 核对示例页数、编辑还原与静态文件范围
+        run: |
+          node scripts/sync-asset-versions.js --check
+          node --test tests/example.test.mjs
+      - name: 生成独立静态目录
+        id: example
+        run: |
+          site="$(node scripts/example.mjs --build)"
+          test -f "$site/index.html"
+          echo "site=$site" >> "$GITHUB_OUTPUT"
+      - name: 仅上传示例目录
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ${{ steps.example.outputs.site }}
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: 部署示例手账
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

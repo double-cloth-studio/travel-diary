@@ -1,3 +1,5 @@
+import { example } from './example.mjs?v=2.1.166';
+
 export function escapeHtml(text) {
     const value = String(text);
     if (!/[&<>"']/.test(value)) return value;
@@ -20,7 +22,8 @@ function encodeDataPath(path) {
 }
 
 export function getMediaFileUrl(path) {
-    return typeof path === 'string' && /^data\/(photos|videos)\//.test(path) ? encodeDataPath(path) : '';
+    if (typeof path !== 'string' || !/^data\/(photos|videos)\//.test(path)) return '';
+    return example ? example.mediaUrl(path) : encodeDataPath(path);
 }
 
 export function getMarkdownFileUrl(path) {

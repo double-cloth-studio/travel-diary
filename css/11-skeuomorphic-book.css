@@ -480,6 +480,7 @@ div.binding-page::after {
     clip-path: var(--joint-cut);
     background: linear-gradient(90deg, #783f1d, #985934 25%, #3c190a 72%, #814827);
 }
+.binding-fold { background: var(--leather-grain), var(--fold-tone); }
 .binding-round { background: var(--leather-grain), #723a1c; }
 .binding-round:nth-child(3), .binding-round:last-child { background-color: #8c4b27; }
 .binding-round:nth-child(4), .binding-round:nth-last-child(2) { background-color: #a96839; }

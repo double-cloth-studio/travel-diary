@@ -1,6 +1,6 @@
 {
   "name": "travel-diary",
-  "version": "2.1.165",
+  "version": "2.1.166",
   "private": true,
   "description": "Personal travel diary with a local Node.js service.",
   "type": "commonjs",
@@ -19,6 +19,8 @@
     "fonts:subset": "node scripts/build-fonts.mjs --subset",
     "start": "node js/server.js",
     "serve": "node js/server.js",
+    "example": "node scripts/example.mjs",
+    "example:build": "node scripts/example.mjs --build",
     "benchmark": "node tests/benchmarks/diary.mjs && node tests/benchmarks/http.mjs && node tests/benchmarks/archive.mjs && node tests/benchmarks/previews.mjs",
     "test": "node --test tests/*.test.mjs",
     "test:deployment": "node scripts/test-deployment.mjs",

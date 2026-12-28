@@ -113,10 +113,10 @@ async function atomicWrite(path, content) {
     }
 }
 
-function fontStyles(cores = []) {
+export function fontStyles(cores = [], { sourceOnly = false } = {}) {
     const styles = fontJobs.map(job => `@font-face {
     font-family: "${job.family}";
-    src: url("./${job.name}.woff2") format("woff2"), url("../../assets/fonts/${job.name}.ttf") format("truetype");
+    src: ${sourceOnly ? '' : `url("./${job.name}.woff2") format("woff2"), `}url("../../assets/fonts/${job.name}.ttf") format("truetype");
     font-weight: ${job.weight};
     font-style: normal;
     font-display: swap;

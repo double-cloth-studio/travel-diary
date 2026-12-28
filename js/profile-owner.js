@@ -1,3 +1,5 @@
+import { example } from './example.mjs?v=2.1.166';
+
 const OWNER_NAME_PATH = 'data/profile/owner-name.txt';
 
 export const DEFAULT_OWNER_NAME = '山川过客';
@@ -9,6 +11,7 @@ export function normalizeOwnerName(value) {
 }
 
 export async function loadOwnerName(cacheKey = '') {
+    if (example) return example.owner;
     const ownerNameUrl = new URL(OWNER_NAME_PATH, window.location.href);
     if (cacheKey) ownerNameUrl.searchParams.set('v', cacheKey);
     try {
@@ -21,11 +24,15 @@ export async function loadOwnerName(cacheKey = '') {
 }
 
 export async function saveOwnerName(name, capability) {
-    if (!capability?.token || !capability.methods?.has('PUT')) {
+    if (!example && (!capability?.token || !capability.methods?.has('PUT'))) {
         throw new Error('当前服务不支持修改署名。');
     }
     const normalized = normalizeOwnerName(name);
     if (!normalized) throw new Error('请输入扉页署名。');
+    if (example) {
+        example.owner = normalized;
+        return normalized;
+    }
     const endpoint = new URL('api/travel-profile', window.location.href);
     let response;
     try {

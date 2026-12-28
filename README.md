@@ -17,6 +17,10 @@ Travel Diary 是一本数字旅行日志。它把每一次出发整理成行程�
 
 在仓库根目录用已安装安全补丁的 Node.js 24 运行以下命令，无需 `npm install`。首次接触项目可先用 `npm test` 校验环境。
 
+**先试用 500 页示例手账**，运行 `npm run example`，打开 [本机示例](http://127.0.0.1:9001/)。从扉页的「试写 Markdown」开始，或沿 12 趟行程翻阅 72 篇功能示范。可以改写、增删日记，试传图片和视频，或者更换署名和头像。示例只在当前页面内存中保存修改，刷新即还原，不读取个人日记。要留存练习，请在关闭页面前导出草稿。
+
+**打开个人手账**，运行以下命令。
+
 ```bash
 npm run config:check
 npm start
@@ -270,6 +274,8 @@ npm start
 | npm 命令 | 对应 Node.js 命令 | 用途 |
 | --- | --- | --- |
 | `npm start` / `npm run serve` | `node js/server.js` | 启动服务，两者使用相同默认配置。 |
+| `npm run example` | `node scripts/example.mjs` | 从独立临时目录提供静态示例。可加 `-- --port 9002` 换端口，修改项目源码后重启生效。 |
+| `npm run example:build` | `node scripts/example.mjs --build` | 在 `dist/` 下生成独立的静态站点并输出本次目录路径。 |
 | `npm run config:check` | `node scripts/check-runtime-config.js` | 校验并显示最终配置，查找可用浏览器。 |
 | `npm run auth:set` | `node scripts/set-auth-password.js` | 交互设置或强制重置访问密码。 |
 | `npm run data:archive` | `node scripts/build-data-backup.js` | 导出数据与认证配置 ZIP。 |
@@ -464,6 +470,12 @@ npm run china-locations
 
 ## 发布与部署工具
 
+### GitHub Pages 示例
+
+仓库的 Pages 来源选择 GitHub Actions。[示例发布工作流](.github/workflows/pages.yml) 在推送到 `main` 或从该分支手动运行时，检查示例并按 [GitHub Pages 自定义工作流](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages) 发布本次构建的目录。站点使用相对路径，可放在仓库子路径下。
+
+自行部署示例时，只发布 `npm run example:build` 输出的 `travel-diary-example-*` 目录内容。请勿发布仓库根目录或整个 `dist/`，其中可能含有个人资料或备份。
+
 ### Release 与镜像发布
 
 维护者先提交并推送全部修改，确认 `package.json` 版本，再通过 GitHub 页面或 `gh release create` 发布同名 Release，Tag 可带 `v` 前缀。以下命令在 Bash 中执行，发布说明保存到 `release-notes.md`。
@@ -544,12 +556,13 @@ travel-diary/
 ├── js/                        # 前端、Node.js 服务与共用模块
 ├── css/                       # 页面样式
 ├── assets/                    # 公共图片、字体源文件、地点目录与 WASM
+├── example/                   # 示例手账的插画、短片和头像
 ├── data/                      # 个人资料、Markdown 日记、图片与视频
 ├── scripts/                   # npm 脚本、部署管理、发布打包与验证工具
 ├── deploy/                    # 容器入口、Caddy 模板与证书目录
 ├── doc/                       # 架构、维护、部署与资源管理文档
 ├── tests/                     # 测试、辅助工具与虚拟数据
-├── .github/workflows/         # 持续集成与 Release 工作流
+├── .github/workflows/         # 持续集成、Pages 示例和 Release 工作流
 ├── .cache/                    # 自动生成的字体、媒体缓存与回收站
 ├── .secrets/                  # 本机访问密码配置
 ├── dist/                      # 部署包输出

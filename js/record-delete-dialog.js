@@ -1,3 +1,5 @@
+import { example } from './example.mjs?v=2.1.166';
+
 export function createRecordDeleteDialog() {
     const dialog = document.createElement('dialog');
     dialog.className = 'record-delete-dialog entry-sheet';
@@ -77,7 +79,8 @@ export function createRecordDeleteDialog() {
         trigger = document.activeElement;
         setMode('confirm');
         title.textContent = '确定删除这条旅行记录？';
-        description.textContent = '日记、正文和不再被其他日记使用的附件将移入回收站，可以恢复。共用附件会保留在原位置。';
+        description.textContent = example ? '本次删除只影响当前标签页，刷新后会还原整本示例。'
+            : '日记、正文和不再被其他日记使用的附件将移入回收站，可以恢复。共用附件会保留在原位置。';
         recordTitle.textContent = `“${record.title}”`;
         return new Promise(resolve => {
             confirmationResolver = resolve;
@@ -115,7 +118,8 @@ export function createRecordDeleteDialog() {
     return {
         confirm,
         showSuccess(record, { refreshFailed = false } = {}) {
-            showResult('success', '记录已删除', `旅行记录“${record.title}”已移入回收站，可以恢复。${refreshFailed ? '页面刷新失败，请手动刷新后查看。' : ''}`);
+            showResult('success', '记录已删除', example ? '刷新页面可恢复全部示例。'
+                : `旅行记录“${record.title}”已移入回收站，可以恢复。${refreshFailed ? '页面刷新失败，请手动刷新后查看。' : ''}`);
         },
         showError(error) {
             showResult('error', '删除未完成', error?.message || '删除记录失败，请重试。');

@@ -568,6 +568,7 @@ test('桌面旋转准备期间保留原页，破边遮盖断墨且不占用滚�
     assert.match(journalCss, /border-image-slice: 12;[^}]*border-image-repeat: stretch round;/);
     assert.match(journalCss, /\.closed-book-depth \.binding-paper :is\(\.binding-head, \.binding-tail\)::after\s*\{[^}]*width: var\(--band-lip\);[^}]*repeating-linear-gradient/);
     assert.match(journalCss, /\.binding-lining > \.binding-right\s*\{[^}]*var\(--leather-grain\)/);
+    assert.match(journalCss, /\.binding-fold\s*\{\s*background: var\(--leather-grain\), var\(--fold-tone\);/);
 });
 
 test('栗棕皮脊沿用封皮素纹，藏线织带留在纸芯后，封板三面共用坐标', () => {

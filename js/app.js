@@ -1,41 +1,42 @@
-import { buildMediaGallery, getRecordMedia } from './media-gallery.js?v=2.1.165';
-import { createRecycleManager } from './recycle-manager.js?v=2.1.165';
-import { loadTravelData, loadTravelRecords } from './data.js?v=2.1.165';
-import { createPasswordChangeDialog, createPasswordGate } from './record-password.js?v=2.1.165';
-import { createDataTransfer } from './data-transfer.js?v=2.1.165';
-import { createMediaManager } from './media-manager.js?v=2.1.165';
-import { detectWriterCapability } from './writer-capability.js?v=2.1.165';
-import { createRecordDeleteDialog } from './record-delete-dialog.js?v=2.1.165';
-import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=2.1.165';
-import { prepareProfilePicture, uploadProfilePicture } from './profile-picture.js?v=2.1.165';
-import { DEFAULT_OWNER_NAME, loadOwnerName, saveOwnerName } from './profile-owner.js?v=2.1.165';
-import { createOwnerNameDialog } from './profile-owner-dialog.js?v=2.1.165';
-import { createOperationProgress, downloadWithProgress, saveBlobDownload } from './operation-progress.js?v=2.1.165';
-import { buildLedgerIndex, compareLedgerRecords, legacyRecordIds, resolveLedgerLocations, resolvePlace } from './ledger-index.mjs?v=2.1.165';
-import { buildRecordSetSnapshot, deriveOverviewAnalytics } from './analytics.mjs?v=2.1.165';
-import { buildFallbackTitle, escapeHtml } from './utils.js?v=2.1.165';
-import { createMediaPreview, getMediaPreviewUrl, loadMediaPreview, releaseMediaPreview, saveMediaPreview, clearMediaPreviewCache, observeMediaVisibility, isMediaPreviewVisible, prefetchMediaPreview } from './media-preview.mjs?v=2.1.165';
-import { loadOriginalImage, releaseOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=2.1.165';
-import { BOOK, bookPosition, createBookIndex, sampleCover } from './book-model.mjs?v=2.1.165';
-import { createCoverMotion, createCoverScene, createCoverView, holdCover, installBookDimensions, liftClasp, mountCoverPages, setBookSection } from './book-cover.mjs?v=2.1.165';
-import { createBookmarkPress, prepareChapterTabs, updateChapterTabs } from './bookmarks.mjs?v=2.1.165';
-import { createBookDrag, completesSwipe } from './book-drag.mjs?v=2.1.165';
+import { example } from './example.mjs?v=2.1.166';
+import { buildMediaGallery, getRecordMedia } from './media-gallery.js?v=2.1.166';
+import { createRecycleManager } from './recycle-manager.js?v=2.1.166';
+import { loadTravelData, loadTravelRecords } from './data.js?v=2.1.166';
+import { createPasswordChangeDialog, createPasswordGate } from './record-password.js?v=2.1.166';
+import { createDataTransfer } from './data-transfer.js?v=2.1.166';
+import { createMediaManager } from './media-manager.js?v=2.1.166';
+import { detectWriterCapability } from './writer-capability.js?v=2.1.166';
+import { createRecordDeleteDialog } from './record-delete-dialog.js?v=2.1.166';
+import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=2.1.166';
+import { prepareProfilePicture, uploadProfilePicture } from './profile-picture.js?v=2.1.166';
+import { DEFAULT_OWNER_NAME, loadOwnerName, saveOwnerName } from './profile-owner.js?v=2.1.166';
+import { createOwnerNameDialog } from './profile-owner-dialog.js?v=2.1.166';
+import { createOperationProgress, downloadWithProgress, saveBlobDownload } from './operation-progress.js?v=2.1.166';
+import { buildLedgerIndex, compareLedgerRecords, legacyRecordIds, resolveLedgerLocations, resolvePlace } from './ledger-index.mjs?v=2.1.166';
+import { buildRecordSetSnapshot, deriveOverviewAnalytics } from './analytics.mjs?v=2.1.166';
+import { buildFallbackTitle, escapeHtml } from './utils.js?v=2.1.166';
+import { createMediaPreview, getMediaPreviewUrl, loadMediaPreview, releaseMediaPreview, saveMediaPreview, clearMediaPreviewCache, observeMediaVisibility, isMediaPreviewVisible, prefetchMediaPreview, useLocalPreviews } from './media-preview.mjs?v=2.1.166';
+import { loadOriginalImage, releaseOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=2.1.166';
+import { BOOK, bookPosition, createBookIndex, sampleCover } from './book-model.mjs?v=2.1.166';
+import { createCoverMotion, createCoverScene, createCoverView, holdCover, installBookDimensions, liftClasp, mountCoverPages, setBookSection } from './book-cover.mjs?v=2.1.166';
+import { createBookmarkPress, prepareChapterTabs, updateChapterTabs } from './bookmarks.mjs?v=2.1.166';
+import { createBookDrag, completesSwipe } from './book-drag.mjs?v=2.1.166';
 import {
     createTransitionBook, findStackBoundary, prepareTransitionClone, restoreYearBookmarks, waitForVisibleAssets
-} from './book-snapshot.mjs?v=2.1.165';
-import { createPageBudget, createTurnPlayback } from './book-motion.mjs?v=2.1.165';
-import { bindRibbon } from './book-ribbon.mjs?v=2.1.165';
-import { supportsPaperMesh } from './book-mesh.mjs?v=2.1.165';
-import { holdPaper, mountDesktopTurn, mountMobileTurn, readPaperProjection } from './book-pages.mjs?v=2.1.165';
-import { createPaper, samplePaper, solvePaper } from './paper-model.mjs?v=2.1.165';
-import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=2.1.165';
-import { enhanceCustomSelects } from './custom-select.js?v=2.1.165';
-import { buildItineraryGroups, countDistinctVisits, getVisitKey } from './visits.mjs?v=2.1.165';
+} from './book-snapshot.mjs?v=2.1.166';
+import { createPageBudget, createTurnPlayback } from './book-motion.mjs?v=2.1.166';
+import { bindRibbon } from './book-ribbon.mjs?v=2.1.166';
+import { supportsPaperMesh } from './book-mesh.mjs?v=2.1.166';
+import { holdPaper, mountDesktopTurn, mountMobileTurn, readPaperProjection } from './book-pages.mjs?v=2.1.166';
+import { createPaper, samplePaper, solvePaper } from './paper-model.mjs?v=2.1.166';
+import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=2.1.166';
+import { enhanceCustomSelects } from './custom-select.js?v=2.1.166';
+import { buildItineraryGroups, countDistinctVisits, getVisitKey } from './visits.mjs?v=2.1.166';
 import {
     formatLocationText,
     getAdminAreaFilterLabel,
     isDomesticLocation
-} from './location.mjs?v=2.1.165';
+} from './location.mjs?v=2.1.166';
 import {
     constrainPhotoViewerTranslate,
     getInitialPhotoScale as calculateInitialPhotoScale,
@@ -44,7 +45,7 @@ import {
     getPhotoViewerBounds as calculatePhotoViewerBounds,
     getPhotoViewerRenderMetrics,
     getPhotoViewerZoomTranslate
-} from './photo-viewer-transform.mjs?v=2.1.165';
+} from './photo-viewer-transform.mjs?v=2.1.166';
 
 const DEFAULT_LEDGER_SORT = 'desc';
 const LEDGER_VIEW_STORAGE_KEY = 'travel-diary-ledger-view';
@@ -202,7 +203,7 @@ async function refreshTransferredData() {
 function loadJournalFonts(href) {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = href;
+    link.href = example ? 'assets/fonts/diary-kai-core.css' + href.search : href;
     pendingFontStyles = new Promise(resolve => {
         link.onload = link.onerror = () => {
             link.onload = link.onerror = null;
@@ -214,7 +215,7 @@ function loadJournalFonts(href) {
 }
 
 async function initApp() {
-    loadJournalFonts(new URL('../.cache/fonts/diary-kai-core.css?v=2.1.165', import.meta.url));
+    loadJournalFonts(new URL('../.cache/fonts/diary-kai-core.css?v=2.1.166', import.meta.url));
     cacheRefs();
     resizeBinding = installBookDimensions(document.documentElement, refs.spread?.parentElement, refs.spine,
         deriveTravelModel([]).book.fitted);
@@ -222,6 +223,7 @@ async function initApp() {
         mobile: isMobileLayout, reduced: prefersReducedMotion, compact: isConstrainedDevice
     });
     bindGlobalEvents();
+    if (example) useLocalPreviews(example.blob);
     syncProfilePictureImages(refs.spine);
     const recordDeleteDialog = createRecordDeleteDialog();
     const getRecords = () => travelModel?.records || [];
@@ -235,7 +237,7 @@ async function initApp() {
         trigger?.setAttribute('aria-busy', 'true');
         refs.status.textContent = '正在打开日记编辑器…';
         try {
-            const editor = await import('./record-editor.js?v=2.1.165');
+            const editor = await import('./record-editor.js?v=2.1.166');
             initializeEditors(editor);
         } catch (error) {
             throw new Error('日记编辑器加载失败，请检查网络后重试。', { cause: error });
@@ -267,7 +269,7 @@ async function initApp() {
         const requestCreateAuthorization = createPasswordGate(
             capability => openCreateEditor(null, capability, true),
             {
-                title: '新增记录验证',
+                example, title: '新增记录验证',
                 description: '输入 6 位数字密码后继续。',
                 verifying: '正在验证并打开编辑器…',
                 actionError: '无法打开编辑器，请重试。',
@@ -276,7 +278,7 @@ async function initApp() {
         );
         openRecordEditor = requestCreateAuthorization;
         const requestEditAuthorization = createPasswordGate((capability, record) => openUpdateEditor(record, capability, true), {
-            title: '修改记录验证',
+            example, title: '修改记录验证',
             description: '输入 6 位数字密码后修改这条旅行记录。',
             verifying: '正在验证并打开编辑器…',
             actionError: '无法打开修改窗口，请重试。',
@@ -294,7 +296,7 @@ async function initApp() {
             recordDeleteDialog.showError(error);
         }
     }, {
-        title: '删除记录验证',
+        example, title: '删除记录验证',
         description: '输入 6 位数字密码后，将这条记录移入回收站。',
         verifying: '正在验证并删除记录…',
         actionError: '删除记录失败，请重试。',
@@ -303,6 +305,63 @@ async function initApp() {
     refs.openEditRecord = record => openEditRecord(record);
     openDeleteRecord = requestDeleteAuthorization;
     refs.openDeleteRecord = openDeleteRecord;
+    if (!example) initializeStorageTools(getRecords);
+    openProfilePictureUpload = createPasswordGate(capability => {
+        profilePictureCapability = capability;
+        refs.profilePictureInput?.click();
+    }, {
+        example, title: '更换头像验证',
+        description: '输入 6 位数字密码后选择新头像。',
+        verifying: '正在验证并打开文件选择器…',
+        actionError: '无法打开头像选择器，请重试。',
+    });
+    ownerNameDialog = createOwnerNameDialog();
+    openOwnerNameChange = createPasswordGate(async capability => {
+        try {
+            const nextName = await ownerNameDialog.open(profileOwnerName);
+            if (!nextName) return;
+            profileOwnerName = await saveOwnerName(nextName, capability);
+            refreshProfileOwnerName();
+            document.querySelector('.preface-tools-panel [data-action="edit-owner-name"]')?.focus();
+            void showFeedback('扉页署名已更新。', { label: '扉页署名', title: '署名更新成功' });
+        } catch (error) {
+            void showFeedback(error?.message || '署名保存失败，请重试。', {
+                label: '扉页署名',
+                title: '无法保存署名'
+            });
+        }
+    }, {
+        example, title: '修改署名验证',
+        description: '输入 6 位数字密码后修改扉页署名。',
+        verifying: '正在验证并准备修改署名…',
+        actionError: '无法修改署名，请重试。',
+    });
+    const onCover = parseRoute().name === 'cover';
+    renderLoading(onCover);
+
+    try {
+        const [ownerName, hydratedRecords] = await Promise.all([
+            loadOwnerName(),
+            loadJournal()
+        ]);
+        profileOwnerName = ownerName;
+        travelModel = deriveTravelModel(hydratedRecords);
+        resizeBinding(travelModel.book.fitted);
+        refs.status.textContent = '';
+        refs.closedBookCover.removeAttribute('aria-busy');
+        // 资料加载期间已按封面时，沿用正常开书路径，并以最新的地址为准。
+        syncRouteFromHash({ initial: !onCover || !activeRoute });
+        enableDesktopBookView();
+        // 首次获取图形上下文可能阻塞一次绘制。只在首屏就绪且没有交互时预编译程序。
+        window.requestIdleCallback?.(() => {
+            if (!document.hidden && !refs.shell.inert && !prefersReducedMotion() && !pageTurnCleanup) supportsPaperMesh();
+        });
+    } catch (error) {
+        renderFatalError(error);
+    }
+}
+
+function initializeStorageTools(getRecords) {
     dataTransfer = createDataTransfer(refreshTransferredData, getRecords, {
         isDeleteActive: () => activeRoute?.name === 'preface' && activeRoute.params.panel === 'delete',
         onDeleteClose: () => {
@@ -371,36 +430,6 @@ async function initApp() {
             }
         )
     });
-    openProfilePictureUpload = createPasswordGate(capability => {
-        profilePictureCapability = capability;
-        refs.profilePictureInput?.click();
-    }, {
-        title: '更换头像验证',
-        description: '输入 6 位数字密码后选择新头像。',
-        verifying: '正在验证并打开文件选择器…',
-        actionError: '无法打开头像选择器，请重试。',
-    });
-    ownerNameDialog = createOwnerNameDialog();
-    openOwnerNameChange = createPasswordGate(async capability => {
-        try {
-            const nextName = await ownerNameDialog.open(profileOwnerName);
-            if (!nextName) return;
-            profileOwnerName = await saveOwnerName(nextName, capability);
-            refreshProfileOwnerName();
-            document.querySelector('.preface-tools-panel [data-action="edit-owner-name"]')?.focus();
-            void showFeedback('扉页署名已更新。', { label: '扉页署名', title: '署名更新成功' });
-        } catch (error) {
-            void showFeedback(error?.message || '署名保存失败，请重试。', {
-                label: '扉页署名',
-                title: '无法保存署名'
-            });
-        }
-    }, {
-        title: '修改署名验证',
-        description: '输入 6 位数字密码后修改扉页署名。',
-        verifying: '正在验证并准备修改署名…',
-        actionError: '无法修改署名，请重试。',
-    });
     const showPasswordChange = createPasswordChangeDialog(async () => {
         await showFeedback(
             '访问密码已安全更新，其他设备上的旧登录会话已失效。',
@@ -413,29 +442,6 @@ async function initApp() {
         verifying: '正在验证当前密码…',
         actionError: '无法开始修改密码，请重试。',
     });
-    const onCover = parseRoute().name === 'cover';
-    renderLoading(onCover);
-
-    try {
-        const [ownerName, hydratedRecords] = await Promise.all([
-            loadOwnerName(),
-            loadJournal()
-        ]);
-        profileOwnerName = ownerName;
-        travelModel = deriveTravelModel(hydratedRecords);
-        resizeBinding(travelModel.book.fitted);
-        refs.status.textContent = '';
-        refs.closedBookCover.removeAttribute('aria-busy');
-        // 资料加载期间已按封面时，沿用正常开书路径，并以最新的地址为准。
-        syncRouteFromHash({ initial: !onCover || !activeRoute });
-        enableDesktopBookView();
-        // 首次获取图形上下文可能阻塞一次绘制。只在首屏就绪且没有交互时预编译程序。
-        window.requestIdleCallback?.(() => {
-            if (!document.hidden && !refs.shell.inert && !prefersReducedMotion() && !pageTurnCleanup) supportsPaperMesh();
-        });
-    } catch (error) {
-        renderFatalError(error);
-    }
 }
 
 // 手机不请求视角模块。跨越断点或更换指针时复核条件，异步加载结束也不抢回视角。
@@ -462,7 +468,7 @@ function enableDesktopBookView() {
             button.setAttribute('aria-busy', 'true');
             try {
                 // 浏览器会记住加载失败的模块地址，手动重试时才换一个请求地址。
-                const source = './book-view.mjs?v=2.1.165';
+                const source = './book-view.mjs?v=2.1.166';
                 const { createBookView } = await import(retries ? `${source}&retry=${retries}` : source);
                 bookView = createBookView(refs, button, prefersReducedMotion);
                 if (retries) {
@@ -528,7 +534,7 @@ function syncProfilePictureImages(root = document, cacheKey = '') {
         if (cacheKey) profilePictureUrl.searchParams.set('v', cacheKey);
         pageMediaObservers.get(profilePicture)?.();
         pageMediaLoads.delete(profilePicture);
-        profilePicture.dataset.previewSource = source + profilePictureUrl.search;
+        profilePicture.dataset.previewSource = example ? example.picture : source + profilePictureUrl.search;
         profilePicture.hidden = true;
         profilePicture.onload = () => {
             if (profilePicture.naturalWidth > 1 || profilePicture.naturalHeight > 1) {
@@ -591,15 +597,19 @@ async function handleProfilePictureSelection(input) {
             progress.phase(message);
         });
         progress.throwIfCancelled();
-        progress.phase('正在上传头像…');
-        await uploadProfilePicture(picture, capability,
-            (loaded, total) => progress.update(loaded, total, '正在上传头像…'),
-            () => {
-                progress.setCancelable(false);
-                progress.phase('头像上传完成，正在保存…');
-            }, progress.signal);
-        try { await saveMediaPreview('data/profile/profile-picture.png', await createMediaPreview(file, 'image')); }
-        catch { /* 头像已保存，缓存失败可用批量命令补齐。 */ }
+        if (example) {
+            example.picture = 'data:image/png;base64,' + picture.data;
+        } else {
+            progress.phase('正在上传头像…');
+            await uploadProfilePicture(picture, capability,
+                (loaded, total) => progress.update(loaded, total, '正在上传头像…'),
+                () => {
+                    progress.setCancelable(false);
+                    progress.phase('头像上传完成，正在保存…');
+                }, progress.signal);
+            try { await saveMediaPreview('data/profile/profile-picture.png', await createMediaPreview(file, 'image')); }
+            catch { /* 头像已保存，缓存失败可用批量命令补齐。 */ }
+        }
         refreshProfilePicture();
     } catch (error) {
         failure = error;
@@ -624,7 +634,7 @@ async function handleProfilePictureSelection(input) {
             title: '无法使用这张图片'
         });
     } else {
-        void showFeedback('新头像已保存。', { label: '个人头像', title: '头像更新成功' });
+        void showFeedback(example ? '刷新页面将恢复示例头像。' : '新头像已保存。', { label: '个人头像', title: '头像更新成功' });
     }
 }
 
@@ -822,7 +832,7 @@ function parseRoute(hash = window.location.hash) {
         case 'cover':
             return { name: 'cover', params: {}, valid: true };
         case 'preface':
-            return { name: 'preface', params: ['recycle', 'media', 'delete', 'export'].includes(params.get('panel')) ? { panel: params.get('panel') } : {}, valid: true };
+            return { name: 'preface', params: !example && ['recycle', 'media', 'delete', 'export'].includes(params.get('panel')) ? { panel: params.get('panel') } : {}, valid: true };
         case 'ledger':
             return {
                 name: 'ledger',
@@ -866,7 +876,7 @@ function parseRoute(hash = window.location.hash) {
                 name: 'entry',
                 params: {
                     id: params.get('id') || '',
-                    ...(['recycle', 'media', 'delete', 'export'].includes(params.get('from')) ? { from: params.get('from') } : {})
+                    ...(!example && ['recycle', 'media', 'delete', 'export'].includes(params.get('from')) ? { from: params.get('from') } : {})
                 },
                 valid: true
             };
@@ -1289,13 +1299,13 @@ function renderPreface() {
             <header class="preface-heading">
                 <h1 id="prefaceTitle">扉页</h1>
                 ${renderMobileContextToggle('打开日记工具箱')}
-                <p>Travel far enough, you meet yourself.</p>
+                <p>${example ? '示例手账 · 刷新后恢复原样' : 'Travel far enough, you meet yourself.'}</p>
             </header>
 
             <section class="preface-identity-sheet" aria-label="日记主人与旅程概况">
                 <div class="preface-sheet-kicker" aria-hidden="true">
                     <span>TRAVEL DIARY</span>
-                    <span>PERSONAL EDITION</span>
+                    <span>${example ? 'EXAMPLE EDITION' : 'PERSONAL EDITION'}</span>
                 </div>
 
                 <div class="preface-profile-composition">
@@ -1356,7 +1366,7 @@ function renderPreface() {
             <summary class="preface-module-heading"><h3 id="prefaceOrganizeTitle">日记资料管理</h3></summary>
             <div class="preface-module-content">
                 <div class="preface-writing-actions">
-                    <p class="preface-writing-note">把新的旅途，写进下一篇日记。</p>
+                    <p class="preface-writing-note">${example ? '尽管试写，修改只保留在当前标签页。' : '把新的旅途，写进下一篇日记。'}</p>
                     <button class="paper-button preface-write-entry" type="button" data-action="add-record">
                         新增旅行日记
                     </button>
@@ -1365,15 +1375,43 @@ function renderPreface() {
                     <span class="preface-profile-label" id="prefaceProfileLabel">扉页资料</span>
                     <button class="preface-tool-command" type="button" data-action="upload-profile-picture">更改头像</button>
                     <button class="preface-tool-command" type="button" data-action="edit-owner-name">修改署名</button>
-                    <span class="preface-utility-end">
+                    ${example ? '' : `<span class="preface-utility-end">
                         <span id="prefaceDeleteHint">所选日记将移入回收站</span>
                         <button class="preface-button preface-button-danger" type="button" aria-describedby="prefaceDeleteHint" data-action="delete-records">批量删除日记</button>
-                    </span>
+                    </span>`}
                 </div>
             </div>
         </details>
 
-        <details class="preface-tool-section" open aria-labelledby="prefaceDataTitle">
+        ${example ? renderExampleGuide() : renderStorageTools()}
+    `, 'dossier-page context-panel preface-tools-panel');
+}
+
+function renderExampleGuide() {
+    const writing = travelModel.recordsById.get(example.writingId);
+    const links = [
+        writing ? [serializeRoute({ name: 'entry', params: { id: writing.id } }), '试写 Markdown', '改一句话，对照源码与预览。']
+            : ['#ledger?view=notes', '浏览笔记', '搜索标题和正文。'],
+        ['#ledger?view=trips', '沿行程阅读', '选一趟旅行，按站翻阅。'],
+        ['#archive', '查找足迹', '从国家和地区翻到目的地。'],
+        ['#photos?all=1', '翻看相册', '按文件名搜索，或只看视频。']
+    ];
+    return `<details class="preface-tool-section" open aria-labelledby="exampleGuide">
+        <summary class="preface-module-heading"><h3 id="exampleGuide">翻阅示例</h3></summary>
+        <div class="preface-module-content">
+            <div class="preface-tool-choices">
+                ${links.map(([href, title, description]) => `<a class="preface-tool-command" href="${escapeHtml(href)}">
+                    <span class="preface-command-title">${title}</span>
+                    <span class="preface-command-description">${description}</span>
+                </a>`).join('')}
+            </div>
+            <p class="preface-writing-note">示例中的日记和附件仅供体验，刷新后还原。使用个人版可设置密码、备份日记、整理媒体和从回收站恢复记录。</p>
+        </div>
+    </details>`;
+}
+
+function renderStorageTools() {
+    return `<details class="preface-tool-section" open aria-labelledby="prefaceDataTitle">
             <summary class="preface-module-heading"><h3 id="prefaceDataTitle">备份与恢复</h3></summary>
             <div class="preface-module-content">
                 <div class="preface-backup-group" role="group" aria-labelledby="prefaceExportTitle">
@@ -1435,8 +1473,7 @@ function renderPreface() {
                     </span>
                 </div>
             </div>
-        </details>
-    `, 'dossier-page context-panel preface-tools-panel');
+        </details>`;
 }
 
 function renderRecordPaperclip(dateChip) {
@@ -1818,10 +1855,10 @@ function renderEmptyArchiveState() {
     return `
         <div class="empty-note archive-empty-state">
             <strong>档案盒已经准备好了</strong>
-            <p>这里还没有旅行记录。可以新增第一条记录，或导入以前保存的完整数据备份。</p>
+            <p>${example ? '可以新增日记，或刷新页面恢复全部示例。' : '这里还没有旅行记录。可以新增第一条记录，或导入以前保存的完整数据备份。'}</p>
             <div class="archive-empty-actions">
                 <button class="paper-button" type="button" data-action="add-record"><span aria-hidden="true">＋</span> 新增第一条记录</button>
-                <button class="paper-button" type="button" data-action="import-all-data">导入数据备份</button>
+                ${example ? '' : '<button class="paper-button" type="button" data-action="import-all-data">导入数据备份</button>'}
             </div>
         </div>
     `;
@@ -2158,7 +2195,7 @@ function renderTrip(params = {}) {
             <div class="place-summary">
                 <header class="entry-book-toolbar">
                     <a class="ribbon-back" href="${returnHash}">返回日记目录</a>
-                    <button class="paper-button trip-export-button" type="button" data-action="export-trip" data-trip-key="${escapeHtml(params.id)}">导出本次行程</button>
+                    ${example ? '' : `<button class="paper-button trip-export-button" type="button" data-action="export-trip" data-trip-key="${escapeHtml(params.id)}">导出本次行程</button>`}
                 </header>
                 <h1 id="tripTitle">行程 ${escapeHtml(first.tripGroupLabel)}</h1>
                 <div class="trip-identity">
@@ -2227,7 +2264,7 @@ function renderEntryRoute(params = {}) {
                         <button class="paper-button entry-toolbar-toggle" type="button" data-action="toggle-record-actions" aria-controls="entryRecordActions" aria-expanded="false">记录管理<span aria-hidden="true"><svg viewBox="0 0 12 12" focusable="false"><path d="M4 2 10 6 4 10Z"/></svg></span></button>
                         <div id="entryRecordActions" class="sheet-record-actions" role="group" aria-label="记录管理">
                             <button class="paper-button" type="button" data-action="edit-record" data-record-id="${escapeHtml(record.id)}">修改记录</button>
-                            <button class="paper-button" type="button" data-action="export-record" data-record-id="${escapeHtml(record.id)}">导出日记</button>
+                            ${example ? '' : `<button class="paper-button" type="button" data-action="export-record" data-record-id="${escapeHtml(record.id)}">导出日记</button>`}
                             <button class="paper-button sheet-delete-button" type="button" data-action="delete-record" data-record-id="${escapeHtml(record.id)}">删除记录</button>
                         </div>
                     </div>
@@ -2587,7 +2624,7 @@ function getEntryNavigation(record) {
     };
 }
 
-async function deleteTravelRecord(record, authenticatedCapability = null) {
+async function requestRecordDeletion(record, authenticatedCapability) {
     const capability = authenticatedCapability || await detectWriterCapability();
     if (!capability.methods.has('DELETE')) {
         throw new Error('服务器写入服务版本过旧，请更新或重新启动服务后再删除记录。');
@@ -2601,6 +2638,11 @@ async function deleteTravelRecord(record, authenticatedCapability = null) {
     });
     const result = await response.json();
     if (!response.ok || !result.deleted) throw new Error(result.error || '未收到服务器的删除确认。');
+}
+
+async function deleteTravelRecord(record, authenticatedCapability = null) {
+    if (example) example.remove(record.desc_md);
+    else await requestRecordDeletion(record, authenticatedCapability);
     try {
         if (!await refreshTravelModel(getRefreshKey())) return { refreshFailed: false };
     }
@@ -3042,7 +3084,7 @@ function getPhotoViewerItems(button) {
     return buttons.map(item => ({
         kind: item.dataset.mediaKind === 'video' ? 'video' : 'image',
         name: item.dataset.mediaName || '',
-        blob: item.mediaBlob,
+        blob: item.mediaBlob || example?.blob(item.dataset.mediaSrc),
         src: item.dataset.mediaSrc || '',
         alt: item.dataset.mediaAlt || '旅行媒体'
     })).filter(item => item.src);
@@ -6049,6 +6091,7 @@ function yearToggleButton(label, value, activeYears) {
 }
 
 function getRememberedLedgerView() {
+    if (example) return lastLedgerView;
     try {
         const saved = window.localStorage?.getItem(LEDGER_VIEW_STORAGE_KEY);
         if (saved === 'notes' || saved === 'trips') return saved;
@@ -6060,6 +6103,7 @@ function getRememberedLedgerView() {
 
 function rememberLedgerView(view) {
     lastLedgerView = view === 'trips' ? 'trips' : 'notes';
+    if (example) return;
     try {
         window.localStorage?.setItem(LEDGER_VIEW_STORAGE_KEY, lastLedgerView);
     } catch {

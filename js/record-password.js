@@ -1,5 +1,5 @@
-import { showFeedback } from './feedback-dialog.js?v=2.1.165';
-import { authenticateWriter, changeWriterPassword, initializeWriterPassword, probeWriterService } from './writer-capability.js?v=2.1.165';
+import { showFeedback } from './feedback-dialog.js?v=2.1.166';
+import { authenticateWriter, changeWriterPassword, initializeWriterPassword, probeWriterService } from './writer-capability.js?v=2.1.166';
 
 const PASSWORD_LENGTH = 6;
 let passwordGateSequence = 0;
@@ -255,6 +255,11 @@ export function createPasswordGate(onVerified, options = {}) {
         try {
             if (typeof options.beforePrompt === 'function' && !await options.beforePrompt(context)) return;
             if (signal.aborted) return;
+            // 仅显式接入示例内存数据的操作可直接继续，不创建凭据或服务器会话。
+            if (options.example) {
+                await proceed(signal, options.example, context);
+                return;
+            }
             if (!options.verifyPassword) {
                 const capability = await probeWriterService(undefined, signal);
                 if (signal.aborted) return;

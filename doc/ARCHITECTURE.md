@@ -7,6 +7,7 @@
 | 使用方式 | 管理入口 | 配置与运行边界 |
 | --- | --- | --- |
 | 本机默认 | `npm start` / `npm run serve` / `node js/server.js` | 同一服务入口，默认回环监听、local 写入，端口可重试。 |
+| 示例手账 | `npm run example` / `npm run example:build` | 仅提供静态文件，浏览器内存承载修改。本机预览默认监听 `127.0.0.1:9001`。 |
 | 局域网浏览 | `npm start -- --network` | 只改变监听范围，写入权限仍由独立策略控制。 |
 | 原生 HTTPS 代理 | 服务参数或 JSON 设置 remote 与来源 | 代理负责 TLS，服务在监听前检查认证配置。 |
 | Docker Standalone | `deploy.sh init` → `deploy.sh up` | `compose.yaml`，自带 Caddy；容器固定内部端口、不重试。 |
@@ -31,6 +32,12 @@ HTTP 服务           → 认证、记录、归档、回收站、字体与媒体
 ```
 
 配置检查不导入 HTTP 服务或媒体批处理脚本。HTTP 入口在启动时解析一次配置，将同一结果传给初始化后的监听与请求处理，端口重试不会重新读取配置。程序内部直接使用 `createHandler`、`listenWithRetries` 时仍可省略配置，由该入口读取；显式传入 `runtimeConfig` 时复用调用方的解析结果。`SITE_DOMAIN`、`SITE_SCHEME` 与公开 Origin 的来源推导同样由共用模块处理，容器入口和后续 exec 检查不依赖彼此的临时环境变量。`record-store.js` 保留来源校验的既有导出。`deployment-config.js` 负责来源规范化，`writer-auth.js` 按请求核对 Host、Origin 和监听地址。
+
+## 示例手账
+
+`scripts/example.mjs` 从空目录打包。`scripts/browser-assets.js` 与资源版本检查共用，沿入口查找样式和浏览器模块。公共资源按清单复制，示例附件来自 `js/example-diary.mjs` 声明的文件。本机使用原字体，Pages 在隔离目录生成字体子集。两者都不访问个人运行目录。
+
+只有静态入口写入 `data-edition="example"`。此时 `js/example.mjs` 在内存中维护记录、正文、资料和附件映射，复用原有解析、装订、编辑校验和预览逻辑。日记里的 `data/` 路径只作标识，媒体只解析到登记过的示例文件或本页的 Blob URL。删除最后一处引用时释放临时附件。重新加载页面会重建初始数据，目录偏好也不写入浏览器存储。需要服务端的管理入口及其路由在示例中关闭。
 
 ## 运行目录与管理约定
 

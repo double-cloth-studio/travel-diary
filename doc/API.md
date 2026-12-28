@@ -4,6 +4,7 @@
 
 ## 访问边界
 
+- `npm run example` 和 GitHub Pages 只提供静态示例。预览服务仅接受 GET 和 HEAD，示例在浏览器内完成编辑，不调用以下接口。
 - `GET` 或 `HEAD /healthz` 检查服务响应，`/readyz` 另查索引可读、站点根目录可写和运行子目录权限。正常为 200，停止中或未就绪为 503。就绪探针不校验每一份日记内容。
 - 入口、`data/` 和预览可直接读取。限制阅读需保护整个站点。管理 API 先校验 Host 和来源，local 仅限本机，remote 仅限已配置的 HTTPS 来源。首次设密和登录需要 Origin。
 - 登录建立与 Host 关联的 `travel_session` 会话，Cookie 为 HttpOnly、SameSite=Strict，remote 加 Secure。路径为公开前缀下的 `/api`，服务端有效期最长 8 小时。退出、重启或换密后重新探测。不要持久化或记录密码、令牌和 Cookie。

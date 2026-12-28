@@ -16,6 +16,7 @@ git diff --check
 | 变化范围 | 可单独执行的测试 |
 | --- | --- |
 | 路由、目录、筛选和媒体展示 | `node --test tests/app.test.mjs tests/ledger-index.test.mjs tests/media-lazy-loading.test.mjs` |
+| 示例页数、内存编辑、发布范围 | `node --test tests/example.test.mjs tests/workflow.test.mjs` |
 | 装订、开合书、曲面与响应式样式 | `node --test tests/book-model.test.mjs tests/book-volume.test.mjs tests/book-drag.test.mjs tests/book-motion.test.mjs tests/bookmarks.test.mjs tests/paper-model.test.mjs tests/ribbon-model.test.mjs tests/app.test.mjs tests/shell.test.mjs tests/performance.test.mjs` |
 | 菜单、进度、编辑器与附件排序 | `node --test tests/custom-select.test.mjs tests/operation-progress.test.mjs tests/markdown-editor.test.mjs tests/media-reorder.test.mjs` |
 | 相册换列、解码与查看器 | `node --test tests/photo-sleeve-virtual.test.mjs tests/photo-sleeve-loading.test.mjs tests/media-original.test.mjs tests/photo-viewer-transform.test.mjs tests/photo-viewer-caption.test.mjs tests/video-viewer-seek.test.mjs` |
@@ -27,6 +28,8 @@ git diff --check
 静态资源测试通过目录别名启动站点，验证主页仍可读取。Windows 上也可将 `TEMP` 指向带 `\\?\` 前缀的临时目录，单独运行 `assets-http`、`deployment` 和 `runtime-config` 测试，复核不同路径写法下的行为。
 
 ## 浏览器与部署
+
+运行 `npm run example`，解锁旋转确认初始 500 页。试写 Markdown，新增、删除日记并更换头像，刷新后应恢复原样。确认没有请求 `data/`、`api/` 或 `.cache/`。再将 `npm run example:build` 输出的单个目录挂在静态站点的子路径下，检查手机布局、字体、图集和视频播放。
 
 在独立站点准备一趟包含两个不同地点的行程和一篇无关日记。桌面搜索其中一个地点应只显示匹配项，进入行程仍应看到两篇日记。缩窄到 390 像素，打开详情检查正文、横向溢出、工具箱键盘退出和焦点恢复。另需覆盖空站点、正文缺失、断线重试和有草稿时取消操作。自动化中的 DOM 模拟不能替代设备和浏览器验证。
 

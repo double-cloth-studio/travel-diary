@@ -1,11 +1,12 @@
-import { buildFallbackTitle, escapeHtml, getMarkdownFileUrl } from './utils.js?v=2.1.165';
-import { isValidDateString } from './analytics.mjs?v=2.1.165';
-import { recordIdentity, validRecordIdentity } from './record-identity.mjs?v=2.1.165';
+import { buildFallbackTitle, escapeHtml, getMarkdownFileUrl } from './utils.js?v=2.1.166';
+import { isValidDateString } from './analytics.mjs?v=2.1.166';
+import { recordIdentity, validRecordIdentity } from './record-identity.mjs?v=2.1.166';
+import { example } from './example.mjs?v=2.1.166';
 import {
     configureCountryCatalog,
     getLocationSearchValues,
     normalizeTravelLocation
-} from './location.mjs?v=2.1.165';
+} from './location.mjs?v=2.1.166';
 
 const LOAD_TIMEOUT_MS = 20000;
 const MARKDOWN_CONCURRENCY = 8;
@@ -16,14 +17,22 @@ function fetchContent(url, signal) {
     return fetch(url, { mode: 'same-origin', signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
 }
 
-export async function loadTravelData(cacheKey = '', signal) {
-    signal?.throwIfAborted();
+async function loadIndex(cacheKey, signal) {
+    if (example) return example.records();
     const dataUrl = new URL('data/travel_data.json', window.location.href);
     if (cacheKey) dataUrl.searchParams.set('refresh', cacheKey);
-    const dataPath = dataUrl.href;
+    const response = await fetchContent(dataUrl.href, signal);
+    // 首次使用或仅部署应用外壳时，缺少索引应当表现为空档案，而不是让整站失效。
+    if (response.status === 404) return [];
+    if (!response.ok) throw new Error(`无法读取旅行索引（HTTP ${response.status}）。`);
+    return response.json();
+}
+
+export async function loadTravelData(cacheKey = '', signal) {
+    signal?.throwIfAborted();
     const countryCatalogPath = new URL('assets/catalogs/countries.json', window.location.href).href;
-    const [response, countryCatalogResponse] = await Promise.all([
-        fetchContent(dataPath, signal),
+    const [data, countryCatalogResponse] = await Promise.all([
+        loadIndex(cacheKey, signal),
         fetchContent(countryCatalogPath, signal)
     ]);
 
@@ -33,15 +42,6 @@ export async function loadTravelData(cacheKey = '', signal) {
     const countryCatalog = await countryCatalogResponse.json();
     signal?.throwIfAborted();
     configureCountryCatalog(countryCatalog);
-
-    // 首次使用或仅部署应用外壳时，缺少索引应当表现为空档案，而不是让整站失效。
-    if (response.status === 404) return [];
-    if (!response.ok) {
-        throw new Error(`无法读取旅行索引（HTTP ${response.status}）。`);
-    }
-
-    const data = await response.json();
-    signal?.throwIfAborted();
 
     if (!Array.isArray(data)) {
         throw new Error('旅行索引必须是数组。');
@@ -128,6 +128,7 @@ export async function loadTravelRecords(records, cacheKey = '', signal) {
 }
 
 async function fetchMarkdown(markdownPath, cacheKey, signal) {
+    if (example) return example.markdown(markdownPath);
     const path = getMarkdownFileUrl(markdownPath);
     if (!path) throw new Error('正文路径必须指向 data/ 下的 Markdown 文件。');
     const resolvedUrl = new URL(path, window.location.href);

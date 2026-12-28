@@ -366,7 +366,7 @@ test('桌面解锁才接收鼠标，连续移动合并绘制，回正和中断�
     assert.equal(parts('binding-wrap').length, 2);
     assert.equal(parts('binding-fold').length, 12);
     assert.ok(parts('binding-fold').every(node => node.style.transform.includes('rotateY(')));
-    assert.ok(parts('binding-fold').every(node => node.style.background.startsWith('var(--leather-grain), linear-gradient(')));
+    assert.ok(parts('binding-fold').every(node => node.style['--fold-tone'].startsWith('linear-gradient(90deg,')));
     assert.equal(parts('binding-round').length, 6);
     const letters = parts('binding-title');
     assert.equal(letters.length, 4);

@@ -1,5 +1,5 @@
-import { getMediaFileUrl } from './utils.js?v=2.1.165';
-import { getMediaPreviewUrl, observeMediaPreview, observeMediaVisibility } from './media-preview.mjs?v=2.1.165';
+import { getMediaFileUrl } from './utils.js?v=2.1.166';
+import { getMediaPreviewUrl, observeMediaPreview, observeMediaVisibility } from './media-preview.mjs?v=2.1.166';
 
 export function createMediaFileLink({ path, src = getMediaFileUrl(path), thumbnailSrc = getMediaPreviewUrl(src), loadThumbnail, blob, name, kind, index = 0, detail = '' }) {
     const link = document.createElement(src ? 'a' : 'span');
@@ -31,7 +31,7 @@ export function createMediaFileLink({ path, src = getMediaFileUrl(path), thumbna
             showMediaFilePreviewError(link);
         }, { once: true });
         thumbnail.append(media);
-        if (loadThumbnail || thumbnailSrc.startsWith('blob:')) {
+        if (loadThumbnail || (thumbnailSrc.startsWith('blob:') && thumbnailSrc !== src)) {
             observeMediaVisibility(media, async () => {
                 try {
                     const url = loadThumbnail ? await loadThumbnail() : thumbnailSrc;

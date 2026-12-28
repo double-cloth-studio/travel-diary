@@ -1,9 +1,9 @@
-import { BOOK, bookSection, claspPose, coverState, createCoverBody } from './book-model.mjs?v=2.1.165';
-import { arc, emboss, mountLettering, part, rim, snap, strapTransform } from './book-cover.mjs?v=2.1.165';
-import { createRibbon, ribbonAnchor, ribbonShape, ribbonState } from './ribbon-model.mjs?v=2.1.165';
-import { chapterSeat } from './bookmark-model.mjs?v=2.1.165';
-import { mountTab, tabShape } from './bookmarks.mjs?v=2.1.165';
-import { cloneTurningPage, createPaperSampler, restoreYearBookmarks } from './book-snapshot.mjs?v=2.1.165';
+import { BOOK, bookSection, claspPose, coverState, createCoverBody } from './book-model.mjs?v=2.1.166';
+import { arc, emboss, mountLettering, part, rim, snap, strapTransform } from './book-cover.mjs?v=2.1.166';
+import { createRibbon, ribbonAnchor, ribbonShape, ribbonState } from './ribbon-model.mjs?v=2.1.166';
+import { chapterSeat } from './bookmark-model.mjs?v=2.1.166';
+import { mountTab, tabShape } from './bookmarks.mjs?v=2.1.166';
+import { cloneTurningPage, createPaperSampler, restoreYearBookmarks } from './book-snapshot.mjs?v=2.1.166';
 
 const px = n => `${n}px`;
 const upright = [0, 0, 0, 1];
@@ -281,7 +281,8 @@ function mountShoulder(volume, scale, total, back) {
         // 端点按实长配色。多铺的部分只延续末色，防止窄面取整后露出底板。
         const length = Math.hypot(dx, dz);
         band.style.width = px(Math.ceil(length + .3));
-        band.style.background = `var(--leather-grain), linear-gradient(90deg,${tones[i - 1]},${tones[i]} ${px(length)})`;
+        // 纹理留在样式表内解析，避免内联背景在子路径下按 HTML 地址寻找纸纹。
+        band.style.setProperty('--fold-tone', `linear-gradient(90deg,${tones[i - 1]},${tones[i]} ${px(length)})`);
         band.style.transform = `translate3d(${px(x * w)},0,${px(z * h)}) rotateY(${-Math.atan2(dz, dx)}rad)`;
     }
 }

@@ -25,7 +25,18 @@ test('拉取请求运行多平台前置检查但跳过需要特权的容器任�
     assert.equal(workflow.match(/persist-credentials: false/g)?.length, 2);
 });
 
-test('仓库移除页面发布工作流和只读 API 文件', async () => {
-    await assert.rejects(access(new URL('../.github/workflows/pages.yml', import.meta.url)), { code: 'ENOENT' });
+test('Pages 只从 main 构建并发布独立示例，工作流不检出个人数据或提供伪 API', async () => {
+    const pages = await readFile(new URL('../.github/workflows/pages.yml', import.meta.url), 'utf8');
+    assert.match(pages, /branches: \[main\]/);
+    assert.match(pages, /if: github.ref == 'refs\/heads\/main'/);
+    assert.doesNotMatch(pages, /pull_request|\/data\/|\.secrets|\.cache\/|include-hidden-files/);
+    assert.match(pages, /persist-credentials: false\s+sparse-checkout-cone-mode: false\s+sparse-checkout: \|/);
+    const [build, deploy] = pages.split(/^  deploy:/m);
+    assert.doesNotMatch(build, /pages: write|id-token: write/);
+    assert.match(build, /node --test tests\/example\.test\.mjs/);
+    assert.match(build, /site="\$\(node scripts\/example\.mjs --build\)"/);
+    assert.match(build, /actions\/upload-pages-artifact@[a-f0-9]{40}[^\n]*\s+with:\s+path: \$\{\{ steps\.example\.outputs\.site \}\}/);
+    assert.match(deploy, /needs: build[\s\S]*pages: write\s+id-token: write[\s\S]*name: github-pages/);
+    assert.match(deploy, /actions\/deploy-pages@[a-f0-9]{40}/);
     await assert.rejects(access(new URL('../api/travel-records', import.meta.url)), { code: 'ENOENT' });
 });

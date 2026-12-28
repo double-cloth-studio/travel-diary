@@ -1,7 +1,8 @@
-import { createMediaPreview, saveMediaPreview } from './media-preview.mjs?v=2.1.165';
-import { escapeHtml, getMediaFileUrl } from './utils.js?v=2.1.165';
-import { createMediaFileLink, mediaOrderIcon } from './media-file-link.js?v=2.1.165';
-import { markdownHighlightChange, splitMarkdown, previewHtml, previewToMarkdown } from './markdown-editor.js?v=2.1.165';
+import { example } from './example.mjs?v=2.1.166';
+import { createMediaPreview, saveMediaPreview } from './media-preview.mjs?v=2.1.166';
+import { escapeHtml, getMediaFileUrl } from './utils.js?v=2.1.166';
+import { createMediaFileLink, mediaOrderIcon } from './media-file-link.js?v=2.1.166';
+import { markdownHighlightChange, splitMarkdown, previewHtml, previewToMarkdown } from './markdown-editor.js?v=2.1.166';
 import {
     MAXIMUM_IMAGE_FILE_BYTES,
     MAXIMUM_MEDIA_BATCH_BYTES,
@@ -10,19 +11,19 @@ import {
     mediaBytes,
     readUploads,
     sameMediaContent
-} from './photo-uploads.mjs?v=2.1.165';
-import { DRAFT_FORMAT, RECORD_FIELDS, buildMarkdown, defaultMarkdownPath, prepareRecord, readDraft, recordSlug } from './record-input.mjs?v=2.1.165';
-import { getRecordAutofill, getRecordOptions, suggestedMarkdownPath, suggestedTripId } from './record-suggestions.mjs?v=2.1.165';
-import { createDraftBlob, readRecordSource } from './draft-archive.mjs?v=2.1.165';
-import { fetchMediaTime, readMediaTime, sortMediaByTime } from './media-time.mjs?v=2.1.165';
-import { orderMedia } from './media-order.mjs?v=2.1.165';
-import { detectWriterCapability } from './writer-capability.js?v=2.1.165';
-import { createPasswordGate } from './record-password.js?v=2.1.165';
-import { enhanceCustomSelects, updateCustomSelectPlacement } from './custom-select.js?v=2.1.165';
-import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=2.1.165';
+} from './photo-uploads.mjs?v=2.1.166';
+import { DRAFT_FORMAT, RECORD_FIELDS, buildMarkdown, defaultMarkdownPath, prepareRecord, readDraft, recordSlug } from './record-input.mjs?v=2.1.166';
+import { getRecordAutofill, getRecordOptions, suggestedMarkdownPath, suggestedTripId } from './record-suggestions.mjs?v=2.1.166';
+import { createDraftBlob, readRecordSource } from './draft-archive.mjs?v=2.1.166';
+import { fetchMediaTime, readMediaTime, sortMediaByTime } from './media-time.mjs?v=2.1.166';
+import { orderMedia } from './media-order.mjs?v=2.1.166';
+import { detectWriterCapability } from './writer-capability.js?v=2.1.166';
+import { createPasswordGate } from './record-password.js?v=2.1.166';
+import { enhanceCustomSelects, updateCustomSelectPlacement } from './custom-select.js?v=2.1.166';
+import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=2.1.166';
 import { ByteSource, sourceOf } from './zip-stream.mjs';
-import { MAXIMUM_JSON_DRAFT_BYTES, MAXIMUM_RECORD_ARCHIVE_BYTES, MAXIMUM_RECORD_MEDIA_ITEMS } from './file-limits.mjs?v=2.1.165';
-import { createOperationProgress, saveBlobDownload, uploadWithProgress } from './operation-progress.js?v=2.1.165';
+import { MAXIMUM_JSON_DRAFT_BYTES, MAXIMUM_RECORD_ARCHIVE_BYTES, MAXIMUM_RECORD_MEDIA_ITEMS } from './file-limits.mjs?v=2.1.166';
+import { createOperationProgress, saveBlobDownload, uploadWithProgress } from './operation-progress.js?v=2.1.166';
 
 const POINTER_MOVE_TOLERANCE = 8;
 const PHOTO_PREVIEW_WIDTH = 320;
@@ -270,6 +271,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
     let countries = [];
     let chinaLocations = {};
     let token = '';
+    const canSave = () => Boolean(example || token);
     let requestReauthorization;
     let writerMethods = new Set();
     let requestId = '';
@@ -365,6 +367,11 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         writerMethods = new Set();
         dialog.querySelector('[data-editor-save]').disabled = true;
         const hint = dialog.querySelector('[data-editor-mode]');
+        if (example) {
+            hint.textContent = '示例手账 · 修改仅本页可见，刷新后还原。';
+            dialog.querySelector('[data-editor-save]').disabled = saved;
+            return;
+        }
         if (writerAccess?.readonly === true) {
             hint.textContent = '服务器未提供写入权限 · 请重新验证访问密码。';
             return;
@@ -406,7 +413,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             </header>
             <form>
                 <div class="record-editor-scroll">
-                    <p class="record-editor-mode"><span data-editor-mode role="status"></span><span class="record-editor-draft-hint">关闭后草稿留在本页，刷新前请保存或导出。</span></p>
+                    <p class="record-editor-mode"><span data-editor-mode role="status"></span><span class="record-editor-draft-hint">${example ? '如需留存，请导出草稿。' : '关闭后草稿留在本页，刷新前请保存或导出。'}</span></p>
                     <div class="record-editor-layout">
                         <section class="record-editor-section" aria-labelledby="${editorId('LocationTitle')}">
                             <h3 id="${editorId('LocationTitle')}"><span>01</span> 行程与地点</h3>
@@ -513,7 +520,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
                             <ul class="media-file-list" data-editor-removed-list data-media-viewer-group aria-label="待移除文件"></ul>
                         </div>
                         <p class="record-editor-media-announcement" data-editor-media-announcement role="status" aria-live="polite"></p>
-                        ${editing ? `<div class="record-editor-sync-setting">
+                        ${editing && !example ? `<div class="record-editor-sync-setting">
                             <label class="record-editor-media-sync"><input type="checkbox" name="syncMediaFiles" checked aria-describedby="${editorId('MediaSyncHelp')}">保存时同步删除、移动真实文件</label>
                             <p class="record-editor-note" id="${editorId('MediaSyncHelp')}">关闭后仅更新文件引用，原文件不删除或移动；其他日记使用的文件始终保留。</p>
                         </div>` : ''}
@@ -548,7 +555,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
                         <button class="brass-button" type="submit" data-editor-save disabled aria-label="${editing ? '保存修改' : '保存旅行记录'}">保存<span>${editing ? '修改' : '旅行记录'}</span></button>
                         <input type="file" accept=".zip,.json,application/zip,application/json" data-editor-file hidden aria-label="选择草稿 ZIP 或旧版 JSON 文件">
                     </div>
-                    <p class="record-editor-note">草稿仅保留在本页，刷新或离开前请保存或导出。</p>
+                    <p class="record-editor-note">${example ? '示例修改仅本页可见，刷新前可导出草稿。' : '草稿仅保留在本页，刷新或离开前请保存或导出。'}</p>
                 </footer>
             </form>`;
         saved = false;
@@ -594,7 +601,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
 
     function existingMediaPath(type, name) {
         const original = editingRecord?.sourceRecord || editingRecord;
-        const folder = !saved && field('syncMediaFiles')?.checked && original?.[`${type}s`]?.includes(name)
+        const folder = !saved && (example || field('syncMediaFiles')?.checked) && original?.[`${type}s`]?.includes(name)
             ? original[`${type}_folder`] : field(`${type}_folder`).value.trim();
         return `${folder}/${name}`;
     }
@@ -708,7 +715,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
                 mediaIndex++;
                 const destination = `${targetFolder}/${item.name}`;
                 const note = item.upload ? saved ? '已保存' : `保存到 ${targetFolder}/`
-                    : !getMediaFileUrl(destination) ? '路径无效，请检查高级设置'
+                    : !getMediaFileUrl(example ? path : destination) ? '路径无效，请检查高级设置'
                     : destination !== path ? `保存到 ${destination} · 预览原文件` : `引用 ${destination}`;
                 const detail = link.querySelector('.media-file-detail');
                 detail.textContent = `${type === 'photo' ? '图片' : '视频'} · ${index + 1} / ${items.length} · ${note}`;
@@ -934,9 +941,10 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
                 operationProgress.update(index, items.length, `正在读取：${item.name}`, 'files');
                 let time = null;
                 try {
-                    time = item.upload ? await readMediaTime(previewBlob(item.upload))
-                        : await fetchMediaTime(getMediaFileUrl(existingMediaPath(item.type, item.name)),
-                            AbortSignal.any([operationProgress.signal, AbortSignal.timeout(20000)]));
+                    const url = item.upload ? '' : getMediaFileUrl(existingMediaPath(item.type, item.name));
+                    const blob = item.upload ? previewBlob(item.upload) : example?.blob(url);
+                    time = blob ? await readMediaTime(blob)
+                        : await fetchMediaTime(url, AbortSignal.any([operationProgress.signal, AbortSignal.timeout(20000)]));
                 } catch {
                     operationProgress.throwIfCancelled();
                     unreadable++;
@@ -1429,7 +1437,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         } finally {
             operationProgress.remove();
             readingPhotos = false;
-            saveButton.disabled = saved || !token;
+            saveButton.disabled = saved || !canSave();
             restoreEditorAction(dialog, '[data-editor-upload]');
         }
     }
@@ -1938,10 +1946,68 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             finishFormOperation('[data-editor-import]', message);
         }
     });
+    async function saveToServer(draft) {
+        const customMediaOrder = ['photos', 'videos'].some(type => draft.mediaOrder[type].some((index, position) => index !== position));
+        const mixedMediaOrder = draft.mediaOrder.sequence.includes('photo') && draft.mediaOrder.sequence.includes('video');
+        if ((editingRecord && field('syncMediaFiles').checked) || customMediaOrder || mixedMediaOrder) {
+            const capability = await detectWriterCapability();
+            if (editingRecord && field('syncMediaFiles').checked && !capability.syncMediaFiles) throw new Error('当前服务尚未支持真实媒体文件同步，请重新启动服务后再保存。');
+            if (mixedMediaOrder && !capability.mixedMediaOrder) throw new Error('当前服务尚未支持图片与视频统一排序，请重新启动服务后再保存。草稿和顺序仍保留。');
+            if (customMediaOrder && !capability.mediaOrder) throw new Error('当前服务尚未支持新旧文件混合排序，请重新启动服务后再保存。草稿和顺序仍保留。');
+        }
+        const archive = await createDraftBlob(draft, editingRecord ? {
+            originalDescMd: editingRecord.desc_md,
+            syncMediaFiles: field('syncMediaFiles').checked,
+            expected: { record: editingRecord.sourceRecord || editingRecord, markdown: editingRecord.descMarkdown }
+        } : {}, archiveProgress);
+        operationProgress.throwIfCancelled();
+        operationProgress.phase('正在上传旅行记录和媒体…');
+        const sendRecord = confirmation => uploadWithProgress(new URL('api/travel-records', window.location.href), {
+            method: editingRecord ? 'PUT' : 'POST', headers: {
+                'Content-Type': 'application/zip', 'X-Travel-Token': token,
+                ...(confirmation ? { 'X-Travel-Media-Confirmation': confirmation } : {})
+            },
+            credentials: 'same-origin', body: archive,
+            timeout: 8 * 60 * 60 * 1000, signal: operationProgress.signal
+        }, (loaded, total) => operationProgress.update(loaded, total, '正在上传旅行记录和媒体…'), () => {
+            operationProgress.setCancelable(false);
+            operationProgress.phase('上传完成，服务器正在校验并保存记录…');
+        });
+        let response = await sendRecord();
+        let result = await response.json();
+        while (response.status === 409 && result.code === 'MEDIA_DUPLICATE_WARNING') {
+            const details = (result.duplicates || []).map(item => {
+                const owners = item.records.map(record => `${record.date} ${record.locality}`).join('、') || '未被日记引用';
+                return `“${item.name}”与 ${item.path} 相同（${owners}）`;
+            }).join('\n');
+            if (!await confirmFeedback(`检测到其他日记或媒体目录中的相同文件。\n${details}\n继续后会将这些媒体保存到当前日记。`, {
+                label: '媒体上传', title: '发现重复媒体', cancelLabel: '返回编辑', confirmLabel: '仍然保存'
+            })) {
+                status('已取消保存，草稿仍保留，可移除重复媒体后继续。');
+                return;
+            }
+            operationProgress.setCancelable(true);
+            operationProgress.phase('正在提交已确认的媒体…');
+            response = await sendRecord(result.confirmation);
+            result = await response.json();
+        }
+        if (!response.ok || !result.saved) throw Object.assign(new Error(result.error || '未收到服务器的成功响应。'), { code: result.code, status: response.status });
+        for (const type of ['photo', 'video']) {
+            for (const [index, item] of orderedMedia(type).entries()) {
+                const preview = item.upload && getUploadSource(item.upload).preview;
+                if (!preview) continue;
+                try {
+                    await saveMediaPreview(getMediaFileUrl(`${result.record[`${type}_folder`]}/${result.record[`${type}s`][index]}`), preview);
+                } catch { /* 记录已保存，缓存失败时保留占位，可用批量命令补齐。 */ }
+            }
+        }
+        return result;
+    }
+
     dialog.addEventListener('submit', async event => {
         event.preventDefault();
-        if (busy || saved || readingPhotos || !token) return;
-        if (editingRecord && !writerMethods.has('PUT')) {
+        if (busy || saved || readingPhotos || !canSave()) return;
+        if (!example && editingRecord && !writerMethods.has('PUT')) {
             status('服务器写入服务版本过旧，请更新或重新启动服务后再修改记录。');
             return;
         }
@@ -1954,7 +2020,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         let prepared;
         try { prepared = prepareRecord(draft, countries); }
         catch (error) { status(error.message); return; }
-        if (editingRecord && field('syncMediaFiles').checked) {
+        if (editingRecord && field('syncMediaFiles')?.checked) {
             const previous = editingRecord.sourceRecord || editingRecord;
             const files = ['photo', 'video'].flatMap(type => {
                 const folder = `${type}_folder`;
@@ -1980,73 +2046,23 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             }
         }
         busy = true;
-        archivePhase = '正在校验并打包待上传媒体…';
+        archivePhase = example ? '正在整理示例日记…' : '正在校验并打包待上传媒体…';
         startProgress('保存旅行记录', archivePhase);
         dialog.querySelector('[data-editor-rich]').contentEditable = 'false';
         dialog.querySelector('[data-editor-source]').readOnly = true;
         dialog.querySelectorAll('[name], [data-media-select], [data-media-removed-select], button:not([data-progress-cancel])').forEach(control => { control.disabled = true; });
         status('正在保存旅行记录…');
         try {
-            const customMediaOrder = ['photos', 'videos'].some(type => draft.mediaOrder[type].some((index, position) => index !== position));
-            const mixedMediaOrder = draft.mediaOrder.sequence.includes('photo') && draft.mediaOrder.sequence.includes('video');
-            if ((editingRecord && field('syncMediaFiles').checked) || customMediaOrder || mixedMediaOrder) {
-                const capability = await detectWriterCapability();
-                if (editingRecord && field('syncMediaFiles').checked && !capability.syncMediaFiles) throw new Error('当前服务尚未支持真实媒体文件同步，请重新启动服务后再保存。');
-                if (mixedMediaOrder && !capability.mixedMediaOrder) throw new Error('当前服务尚未支持图片与视频统一排序，请重新启动服务后再保存。草稿和顺序仍保留。');
-                if (customMediaOrder && !capability.mediaOrder) throw new Error('当前服务尚未支持新旧文件混合排序，请重新启动服务后再保存。草稿和顺序仍保留。');
-            }
-            const archive = await createDraftBlob(draft, editingRecord ? {
-                originalDescMd: editingRecord.desc_md,
-                syncMediaFiles: field('syncMediaFiles').checked,
-                expected: { record: editingRecord.sourceRecord || editingRecord, markdown: editingRecord.descMarkdown }
-            } : {}, archiveProgress);
-            operationProgress.throwIfCancelled();
-            operationProgress.phase('正在上传旅行记录和媒体…');
-            const sendRecord = confirmation => uploadWithProgress(new URL('api/travel-records', window.location.href), {
-                method: editingRecord ? 'PUT' : 'POST', headers: {
-                    'Content-Type': 'application/zip', 'X-Travel-Token': token,
-                    ...(confirmation ? { 'X-Travel-Media-Confirmation': confirmation } : {})
-                },
-                credentials: 'same-origin', body: archive,
-                timeout: 8 * 60 * 60 * 1000, signal: operationProgress.signal
-            }, (loaded, total) => operationProgress.update(loaded, total, '正在上传旅行记录和媒体…'), () => {
-                operationProgress.setCancelable(false);
-                operationProgress.phase('上传完成，服务器正在校验并保存记录…');
-            });
-            let response = await sendRecord();
-            let result = await response.json();
-            while (response.status === 409 && result.code === 'MEDIA_DUPLICATE_WARNING') {
-                const details = (result.duplicates || []).map(item => {
-                    const owners = item.records.map(record => `${record.date} ${record.locality}`).join('、') || '未被日记引用';
-                    return `“${item.name}”与 ${item.path} 相同（${owners}）`;
-                }).join('\n');
-                if (!await confirmFeedback(`检测到其他日记或媒体目录中的相同文件。\n${details}\n继续后会将这些媒体保存到当前日记。`, {
-                    label: '媒体上传', title: '发现重复媒体', cancelLabel: '返回编辑', confirmLabel: '仍然保存'
-                })) {
-                    status('已取消保存，草稿仍保留，可移除重复媒体后继续。');
-                    return;
-                }
-                operationProgress.setCancelable(true);
-                operationProgress.phase('正在提交已确认的媒体…');
-                response = await sendRecord(result.confirmation);
-                result = await response.json();
-            }
-            if (!response.ok || !result.saved) throw Object.assign(new Error(result.error || '未收到服务器的成功响应。'), { code: result.code, status: response.status });
+            const result = example
+                ? { record: example.save(prepared, editingRecord, draft.requestId, previewBlob) }
+                : await saveToServer(draft);
+            if (!result) return;
             saved = true;
-            for (const type of ['photo', 'video']) {
-                for (const [index, item] of orderedMedia(type).entries()) {
-                    const preview = item.upload && getUploadSource(item.upload).preview;
-                    if (!preview) continue;
-                    try {
-                        await saveMediaPreview(getMediaFileUrl(`${result.record[`${type}_folder`]}/${result.record[`${type}s`][index]}`), preview);
-                    } catch { /* 记录已保存，缓存失败时保留占位，可用批量命令补齐。 */ }
-                }
-            }
             removedMedia = [];
             selectedMedia.clear();
             selectedRemovedMedia.clear();
             dirty = false;
-            status(`${editingRecord ? '修改' : '记录'}已保存并更新旅行索引：${result.record.desc_md}`);
+            status(example ? '示例已更新，刷新后恢复原样。' : `${editingRecord ? '修改' : '记录'}已保存并更新旅行索引：${result.record.desc_md}`);
             operationProgress.phase('记录已保存，正在刷新旅行档案…');
             try { await onSaved(result.record, { mode: editingRecord ? 'edit' : 'create', originalRecord: editingRecord }); }
             catch { status(`记录已保存：${result.record.desc_md}。页面数据刷新失败，请手动刷新后查看。`); }
@@ -2070,7 +2086,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             busy = false;
             dialog.querySelectorAll('[name]').forEach(control => { control.disabled = saved; });
             dialog.querySelectorAll('button').forEach(button => { button.disabled = false; });
-            dialog.querySelector('[data-editor-save]').disabled = saved || !token;
+            dialog.querySelector('[data-editor-save]').disabled = saved || !canSave();
             dialog.querySelector('[data-editor-import]').disabled = saved;
             dialog.querySelector('[data-editor-clear]').disabled = saved;
             dialog.querySelector('[data-editor-upload]').disabled = saved;
@@ -2078,11 +2094,11 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             dialog.querySelector('[data-editor-rich]').contentEditable = String(!saved);
             dialog.querySelector('[data-editor-source]').readOnly = saved;
             renderPhotos();
-            restoreEditorAction(dialog, saved ? '[data-editor-close]' : token ? '[data-editor-save]' : '[data-editor-reauthorize]');
+            restoreEditorAction(dialog, saved ? '[data-editor-close]' : canSave() ? '[data-editor-save]' : '[data-editor-reauthorize]');
         }
     });
     window.addEventListener('beforeunload', event => {
-        if (!dirty && !busy && !readingPhotos) return;
+        if (example || (!dirty && !busy && !readingPhotos)) return;
         event.preventDefault();
         event.returnValue = '';
     });
