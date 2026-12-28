@@ -568,7 +568,7 @@ export function createBookView(refs, button, reduced) {
         if (active) return active.lock();
         if (shell.inert) return;
         let yaw = 0, pitch = 0, zoom = 1;
-        let pointer, frame, returning, rear = false;
+        let pointer, coast, frame, returning, rear = false;
         let prepared = position === 0, tilted = false;
         const volume = mountVolume(refs, fitted, position, () => {
             prepared = true;
@@ -587,8 +587,19 @@ export function createBookView(refs, button, reduced) {
         const controller = new AbortController();
         const options = { signal: controller.signal };
 
-        function paint() {
+        function paint(now) {
             frame = 0;
+            if (coast) {
+                // 按经过时间求剩余角度，低帧率下也在同一时刻停稳。
+                const remaining = Math.max(0, 1 - Math.max(0, now - coast.start) / 300) ** 3;
+                const delta = coast.remaining - remaining;
+                const next = moveView(yaw, pitch, coast.x * delta, coast.y * delta);
+                ({ yaw, pitch } = next);
+                coast.remaining = remaining;
+                if (remaining && !reduced() && (coast.x || Math.abs(pitch) < pitchLimit)) {
+                    frame = requestAnimationFrame(paint);
+                } else coast = null;
+            }
             // 正视时直接保留可阅读的原页。图文就绪后，才在倾转的同一帧交给立体书。
             if (!tilted && prepared && (yaw || pitch)) {
                 tilted = true;
@@ -609,6 +620,7 @@ export function createBookView(refs, button, reduced) {
         }
 
         function rotate(horizontal, vertical) {
+            coast = null;
             const next = moveView(yaw, pitch, horizontal, vertical);
             if (next.yaw === yaw && next.pitch === pitch) return;
             ({ yaw, pitch } = next);
@@ -624,15 +636,28 @@ export function createBookView(refs, button, reduced) {
 
         function release(event) {
             if (!pointer || event?.pointerId != null && event.pointerId !== pointer.id) return;
-            const { id } = pointer;
+            const { id, time, vx, vy } = pointer;
             pointer = null;
             if (surface.hasPointerCapture(id)) surface.releasePointerCapture(id);
             surface.classList.remove('dragging');
+            if (event?.type !== 'pointerup' || reduced()) return;
+            const speed = Math.hypot(vx, vy);
+            const freshness = Math.max(0, 1 - (event.timeStamp - time) / 80);
+            if (speed * freshness < .012) return;
+            // 松手只沿最后的拖动方向滑行一小段，快速甩动最多再转 18°。
+            const travel = freshness * Math.min(100, 18 / speed);
+            coast = { start: event.timeStamp, remaining: 1, x: vx * travel, y: vy * travel };
+            if (!frame) frame = requestAnimationFrame(paint);
+        }
+
+        function stop() {
+            coast = null;
+            release();
         }
 
         function lock() {
             if (returning) return;
-            release();
+            stop();
             if (frame) cancelAnimationFrame(frame);
             if (reduced() || !shell.animate || !shell.style.transform) return reset();
             try {
@@ -652,7 +677,7 @@ export function createBookView(refs, button, reduced) {
         }
 
         function clear() {
-            release();
+            stop();
             controller.abort();
             if (frame) cancelAnimationFrame(frame);
             if (returning) {
@@ -670,12 +695,19 @@ export function createBookView(refs, button, reduced) {
             if (returning || pointer || event.button !== 0 || event.pointerType !== 'mouse' || !event.isPrimary) return;
             event.preventDefault();
             surface.setPointerCapture(event.pointerId);
-            pointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
+            coast = null;
+            pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp, vx: 0, vy: 0 };
             surface.classList.add('dragging');
         }, options);
         surface.addEventListener('pointermove', event => {
             if (event.pointerId !== pointer?.id) return;
-            rotate((event.clientX - pointer.x) * .38, (pointer.y - event.clientY) * .32);
+            const dx = (event.clientX - pointer.x) * .5, dy = (pointer.y - event.clientY) * .42;
+            rotate(dx, dy);
+            const elapsed = Math.max(1, event.timeStamp - pointer.time);
+            const weight = 1 - Math.exp(-elapsed / 28);
+            pointer.vx += (dx / elapsed - pointer.vx) * weight;
+            pointer.vy += (dy / elapsed - pointer.vy) * weight;
+            pointer.time = event.timeStamp;
             pointer.x = event.clientX;
             pointer.y = event.clientY;
         }, options);
@@ -687,8 +719,8 @@ export function createBookView(refs, button, reduced) {
             magnify(zoom * Math.exp(-event.deltaY * unit * .0015));
         }, { ...options, passive: false });
         for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) surface.addEventListener(type, release, options);
-        window.addEventListener('blur', release, options);
-        document.addEventListener('visibilitychange', () => { if (document.hidden) release(); }, options);
+        window.addEventListener('blur', stop, options);
+        document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); }, options);
         document.addEventListener('keydown', event => {
             if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
             if (returning) {

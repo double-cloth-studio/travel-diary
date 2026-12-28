@@ -331,7 +331,8 @@ test('桌面解锁才接收鼠标，连续移动合并绘制，回正和中断�
     shell.querySelectorAll = () => links;
     const host = Object.assign(element(), { querySelectorAll: () => tabs });
     const spread = { parentElement: { querySelector: () => host } };
-    const view = createBookView({ shell, spread, closedBookCover: element() }, button, () => false);
+    let reduced = false;
+    const view = createBookView({ shell, spread, closedBookCover: element() }, button, () => reduced);
     const material = { ...BOOK, chapters: { preface: 1, ledger: 2, archive: 3 } };
     const book = { material, fitted: material, pages: 318 };
     const send = (target, type, values) => target.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), values));
@@ -486,4 +487,52 @@ test('桌面解锁才接收鼠标，连续移动合并绘制，回正和中断�
     view.reset();
     assert.equal(frames.size, 0);
     assert.equal(shell.inert, false);
+
+    function tick(now) {
+        assert.equal(frames.size, 1);
+        const [draw] = frames.values();
+        frames.clear();
+        draw(now);
+    }
+    function swipe(end = 'pointerup', wait = 0) {
+        view.toggle(book, 0);
+        const layer = byName('book-view-surface');
+        function at(type, time, x) {
+            const event = Object.assign(new Event(type), pointer, { clientX: x });
+            Object.defineProperty(event, 'timeStamp', { value: time });
+            layer.dispatchEvent(event);
+        }
+        at('pointerdown', 10, 100);
+        at('pointermove', 30, 200);
+        tick(30);
+        assert.equal(shell.style.transform, viewTransform(camera, rotateView([0, 0, 0, 1], 50, 0)));
+        at(end, 30 + wait, 200);
+    }
+    const degrees = () => parseFloat(shell.style.transform.split(',').at(-1)) * 180 / Math.PI;
+    for (const step of [10, 50]) {
+        swipe();
+        for (let time = 30 + step; time <= 330; time += step) {
+            const last = degrees();
+            tick(time);
+            assert.ok(degrees() > last);
+        }
+        near(degrees(), 68);
+        assert.equal(frames.size, 0);
+        view.reset();
+    }
+    for (const [end, wait] of [['pointercancel', 0], ['lostpointercapture', 0], ['pointerup', 90]]) {
+        swipe(end, wait);
+        assert.equal(frames.size, 0);
+        view.reset();
+    }
+    swipe();
+    send(window, 'blur');
+    tick(80);
+    near(degrees(), 50);
+    assert.equal(frames.size, 0);
+    view.reset();
+    reduced = true;
+    swipe();
+    assert.equal(frames.size, 0);
+    view.reset();
 });
