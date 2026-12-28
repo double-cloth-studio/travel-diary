@@ -361,6 +361,15 @@ test('桌面解锁才接收鼠标，连续移动合并绘制，回正和中断�
     const cap = byName('binding-snap binding-cap');
     const walls = parent => [...nodes].filter(node => node.parentElement === parent && node.className === 'binding-rim');
     const parts = name => [...nodes].filter(node => node.className === name);
+    const compass = byName('binding-stamp');
+    const bezel = .0016 * ratio;
+    near(parseFloat(compass.style['--bezel']), bezel);
+    assert.equal(walls(compass).length, 32);
+    for (const wall of walls(compass)) near(parseFloat(wall.style.height), bezel);
+    for (const face of ['binding-dial', 'binding-rose']) assert.equal(byName(face).parentElement, compass);
+    const hub = parts('binding-snap binding-rivet').find(node => node.parentElement === compass);
+    near(top(hub), .0007 * ratio);
+    near(parseFloat(hub.style.left) + parseFloat(hub.style.width) / 2, parseFloat(compass.style.width) / 2);
     const volume = byName('binding-volume');
     near(parseFloat(volume.style['--band-lip']), .0018 * ratio);
     assert.ok(BOOK.bandLip < BOOK.endband / 3);

@@ -550,11 +550,12 @@ div.binding-page::after {
 }
 .binding-leather {
     position: absolute;
+    transform-style: preserve-3d;
     inset: 0 calc(50% + var(--board-gap, 0px)) 0 0;
     border-radius: 12px 3px 3px 12px;
     background:
         linear-gradient(to left, #2c1008 1%, #c0804252 2%, #34140894 4%, transparent 6%),
-        radial-gradient(ellipse at 30% 75%, #97522860, #38170675),
+        radial-gradient(ellipse at 40% 40%, #a5643029, #4c21126b 65%, #260c04a6),
         var(--leather-grain), url("../assets/images/pages/leather-mountain-cover.webp") 64% 7% / 274% auto #572f1c;
     box-shadow: inset 2px 2px 2px #ffbe717a, inset -3px -4px 4px #1c0b06ae, inset 0 0 22px #220d068c;
 }
@@ -568,27 +569,70 @@ div.binding-page::after {
     border-radius: 8px 1px 1px 8px;
     box-shadow: inset 0 1px 1px #291406, 0 1px #ffe6ac50;
 }
+/* 皮面双道盲压线在四角内收，缝线仍沿封板外沿走。 */
+.binding-leather::after {
+    content: "";
+    position: absolute;
+    inset: 4.2% 9% 4.2% 5%;
+    border: 1px solid #371509ba;
+    border-radius: 7% / 5%;
+    box-shadow: 0 1px 1px #efb66d73, inset 0 1px 2px #2e10089e,
+        inset 0 0 0 4px #31120422, inset 0 0 0 5px #51230fb5, inset 0 0 0 6px #dd99574a;
+}
 .binding-leather .closed-book-corner { left: 0; right: auto; transform: scaleX(-1); }
 .binding-stamp {
     position: absolute;
     left: 48%;
     top: 50%;
-    translate: -50% -50%;
-    width: 18%;
+    translate: -50% -50% var(--bezel);
+    transform-style: preserve-3d;
     aspect-ratio: 1;
     border-radius: 50%;
-    border: 3px double #b8874c;
-    background: radial-gradient(circle, #3e2113 61%, transparent 62%),
-        repeating-conic-gradient(#bb8b4a 0 1deg, transparent 1deg 10deg);
-    box-shadow: 0 1px #e3b47885, inset 0 2px 3px #1e0b08;
+    box-shadow: 0 2px 5px #1d0906cd, 0 0 0 3px #3312077a, 0 1px 1px 4px #efb97969;
 }
-.binding-stamp::after {
+.binding-stamp > .binding-rim { background: linear-gradient(#e8b563, #946027 38%, #47200e 85%, #26120b); }
+.binding-stamp::before,
+.binding-dial,
+.binding-dial::before,
+.binding-dial::after,
+.binding-rose {
     content: "";
     position: absolute;
-    inset: 9%;
-    clip-path: polygon(50% 0, 56% 37%, 85% 15%, 63% 44%, 100% 50%, 63% 56%, 85% 85%,
-        56% 63%, 50% 100%, 44% 63%, 15% 85%, 37% 56%, 0 50%, 37% 44%, 15% 15%, 44% 37%);
-    background: repeating-conic-gradient(#ce9858 0 22.5deg, #81512a 22.5deg 45deg);
+    inset: 0;
+    border-radius: 50%;
+    backface-visibility: hidden;
+}
+.binding-stamp::before {
+    background:
+        radial-gradient(closest-side, transparent 88%, #4b260f 89%, #f4c97e 90%, transparent 92%, #3f1e0a96 96%, #ffe6a1 98%, #622b0e),
+        conic-gradient(from 14deg, #79451d, #edc77b, #8f5729, #fff0b1, #8b4f20, #e6b767, #79451d);
+    mask: radial-gradient(closest-side, transparent 87%, black 88%);
+}
+.binding-dial {
+    inset: 3%;
+    translate: 0 0 calc(-.55 * var(--bezel));
+    background: var(--leather-grain), radial-gradient(closest-side, #603522, #321c13 78%, #180a06);
+    box-shadow: inset 0 2px 6px #150803;
+}
+.binding-dial::before {
+    inset: 6%;
+    background: repeating-conic-gradient(#edc27d 0 1.3deg, transparent 1.3deg 15deg),
+        repeating-conic-gradient(#c5975e 0 .65deg, transparent .65deg 5deg);
+    mask: radial-gradient(closest-side, transparent 89%, black 90%);
+}
+.binding-dial::after {
+    inset: 14%;
+    border: 1px solid #a47a48;
+    background: radial-gradient(closest-side, transparent 45%, #eeb76f 46%, transparent 48%,
+        transparent 82%, #a47a4880 83%, transparent 85%);
+}
+.binding-rose {
+    inset: 12%;
+    translate: 0 0 calc(-.1 * var(--bezel));
+    clip-path: polygon(50% 0, 56% 36%, 78% 22%, 64% 44%, 100% 50%, 64% 56%, 78% 78%,
+        56% 64%, 50% 100%, 44% 64%, 22% 78%, 36% 56%, 0 50%, 36% 44%, 22% 22%, 44% 36%);
+    background: conic-gradient(from -22.5deg, #ef9b62 0 22.5deg, #ac4225 22.5deg 45deg, transparent 45deg),
+        repeating-conic-gradient(#9c632f 0 22.5deg, #e0ae64 22.5deg 45deg, #81512a 45deg 67.5deg, #ffdfa0 67.5deg 90deg);
 }
 .binding-rear > .closed-book-cover {
     display: block;

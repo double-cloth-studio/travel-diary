@@ -430,6 +430,19 @@ function mountRibbon(volume, material, position, box, scale, base) {
     }
 }
 
+// 铜圈的侧壁落到后封，刻度盘低于圈口。罗盘随封板缩放，窄双页仍按短边取径。
+function mountCompass(back, width, scale) {
+    const size = Math.min(width * .31, BOOK.height * scale * .24);
+    const height = .0016 * scale;
+    const stamp = part(back, 'binding-stamp');
+    stamp.style.width = px(size);
+    stamp.style.setProperty('--bezel', px(height));
+    rim(stamp, arc(size / 2, 32), height);
+    part(stamp, 'binding-dial');
+    part(stamp, 'binding-rose');
+    snap(stamp, 'binding-rivet', size / 2, size / 2, size * .086, .0007 * scale);
+}
+
 function mountVolume(refs, material, position, ready) {
     const { spread, shell, closedBookCover } = refs;
     const closed = position === 0;
@@ -469,9 +482,9 @@ function mountVolume(refs, material, position, ready) {
     const rear = part(volume, 'binding-rear');
     rear.style.transform = `translateZ(${px(base)}) rotateY(180deg)`;
     const back = part(rear, 'binding-leather');
-    part(back, 'binding-stamp');
-    for (const corner of closedBookCover.querySelectorAll('.closed-book-corner')) back.append(corner.cloneNode(true));
     const coverWidth = closed ? box.width : (box.width - section.openSpine * scale) / 2;
+    mountCompass(back, coverWidth, scale);
+    for (const corner of closedBookCover.querySelectorAll('.closed-book-corner')) back.append(corner.cloneNode(true));
     const corner = (coverWidth - 2) * .088;
     for (const y of [corner * .235, box.height - corner * .235]) {
         const head = part(volume, 'binding-pin');
