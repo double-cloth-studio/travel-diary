@@ -1,26 +1,41 @@
-import { BOOK, bookSection } from './book-model.mjs?v=2.1.161';
-import { cloneTurningPage, createPaperSampler, restoreYearBookmarks } from './book-snapshot.mjs?v=2.1.161';
+import { BOOK, bookSection, claspPose, coverState, createCoverBody } from './book-model.mjs?v=2.1.162';
+import { strapTransform } from './book-cover.mjs?v=2.1.162';
+import { chapterSeat } from './bookmark-model.mjs?v=2.1.162';
+import { cloneTurningPage, createPaperSampler, restoreYearBookmarks } from './book-snapshot.mjs?v=2.1.162';
 
 const px = n => `${n}px`;
-const radians = degrees => degrees * Math.PI / 180;
-const wrap = angle => angle - 360 * Math.round(angle / 360);
-const pitchLimit = angle => Math.min(82, Math.max(-82, angle));
+const upright = [0, 0, 0, 1];
 
-// 把封板、伸出的布签和扣带一起纳入取景。八个角只用按下前的尺寸，旋转时不读布局。
-export function viewTransform({ width, height, depth, roomX, roomY }, yaw, pitch) {
-    const a = radians(yaw), b = radians(pitch);
-    const cy = Math.cos(a), sy = Math.sin(a), cx = Math.cos(b), sx = Math.sin(b);
-    const distance = Math.max(width, height) * 3.8;
-    let extent = 1 / .92;
-    for (const x of [-width / 2, width / 2]) for (const y of [-height / 2, height / 2]) {
-        for (const z of [-depth / 2, depth / 2]) {
-            const u = x * cy + z * sy, v = z * cy - x * sy;
-            const rise = (v * cx + y * sx) / distance;
-            extent = Math.max(extent, Math.abs(u) / roomX + rise, Math.abs(y * cx - v * sx) / roomY + rise);
-        }
-    }
-    const scale = 1 / extent;
-    return `perspective(${px(distance)}) scale3d(${scale},${scale},${scale}) rotateX(${pitch}deg) rotateY(${yaw}deg)`;
+// 用单位四元数累积绕屏幕轴的增量。越过天头、地脚或倒置时，拖动方向始终跟手。
+export function rotateView([x, y, z, w], horizontal, vertical) {
+    const degrees = Math.hypot(horizontal, vertical);
+    if (!degrees) return [x, y, z, w];
+    const half = degrees * Math.PI / 360;
+    const s = Math.sin(half) / degrees, c = Math.cos(half);
+    const a = vertical * s, b = horizontal * s;
+    const next = [c * x + a * w + b * z, c * y + b * w - a * z,
+        c * z + a * y - b * x, c * w - a * x - b * y];
+    const length = Math.hypot(...next);
+    return next.map(n => n / length);
+}
+
+// 取包住书角、布签和扣带的球。视锥与球相切时的距离只由书本和窗口决定，整周旋转共用一个比例。
+export function viewFrame({ width, height, depth, roomX, roomY }) {
+    const distance = Math.max(width, height) * 6;
+    const radius = Math.hypot(width, height, depth) / 2;
+    const room = Math.min(roomX, roomY);
+    const scale = Math.min(.92, room / (radius * Math.hypot(1, room / distance)));
+    return { distance, scale };
+}
+
+export function viewTransform(camera, [x, y, z, w], zoom = 1) {
+    const scale = camera.scale * zoom;
+    // 取等价的短弧，让连续转过多圈后仍可直接回正。
+    const sine = Math.hypot(x, y, z);
+    const angle = 2 * Math.atan2(sine, Math.abs(w)) * (w < 0 ? -1 : 1);
+    const rotation = sine < 1e-10 ? 'rotateY(0deg)' : `rotate3d(${x / sine},${y / sine},${z / sine},${angle}rad)`;
+    // 同时放大投影距离，保证放大后仍具有原来的透视关系。
+    return `perspective(${px(camera.distance * zoom)}) scale3d(${scale},${scale},${scale}) ${rotation}`;
 }
 
 function part(parent, name) {
@@ -80,6 +95,27 @@ function grain(width, height, path) {
     return svg;
 }
 
+// 正面按排版宽度取样。背面沿实测截面铺设，由地脚反向伸向天头，法线向下。
+export function pageTransform(a, b, peak, back = false) {
+    const span = back ? b.x - a.x : b.u - a.u;
+    const sign = back ? -1 : 1;
+    return `matrix3d(${(b.x - a.x) / span},0,${(b.z - a.z) / span},0,0,${sign},0,0,0,0,${sign},0,${a.x},0,${a.z - peak},1)`;
+}
+
+// 最底层与切边共用顶点。书沟左右的两列纸根各自终止于脊布，不能跨过页缝连成一块平面。
+function lineUnderside(block, bottom, peak) {
+    const shade = z => `rgb(72 38 11 / ${.48 - .29 * Math.min(1, z / 18)})`;
+    for (let i = 1; i < bottom.length; i++) {
+        const a = bottom[i - 1], b = bottom[i];
+        const span = b.x - a.x;
+        const strip = part(block, 'binding-underside');
+        strip.style.width = px(span + .45);
+        strip.style.transform = pageTransform(a, b, peak, true);
+        strip.style.setProperty('--shade-start', shade(a.z));
+        strip.style.setProperty('--shade-end', shade(b.z));
+    }
+}
+
 function curvedEdges(block, points, { width, height }, peak) {
     const outline = [...points];
     let path = '';
@@ -88,7 +124,9 @@ function curvedEdges(block, points, { width, height }, peak) {
         const half = left ? points.slice(0, center + 1) : points.slice(center);
         const edge = (left ? half[0] : half.at(-1)).z;
         const project = (point, fraction) => layerPoint(point, left ? -edge : edge, fraction);
-        for (let i = half.length - 1; i >= 0; i--) outline.push(project(half[i], 1));
+        const bottom = half.map(point => project(point, 1));
+        lineUnderside(block, bottom, peak);
+        outline.push(...bottom.reverse());
         let side = '';
         for (let n = 0, depth = 1; depth < edge; depth += 2.6 + .65 * Math.sin(++n * 2.3)) {
             const t = depth / edge;
@@ -135,14 +173,14 @@ function mountSpread(refs, block, points, peak, { width, height }) {
         const pending = [];
         const samples = image ? null : pages.map(page => createPaperSampler(page.copy));
         for (let i = 0; i < points.length - 1; i++) {
-            const { u, x, z } = points[i], next = points[i + 1];
+            const { u } = points[i], next = points[i + 1];
             const span = next.u - u;
             const side = u < half ? 0 : 1;
             const start = u - half * side;
             const length = Math.min(half - start, span + 1);
             const strip = part(fragment, 'binding-page');
             strip.style.width = px(length);
-            strip.style.transform = `matrix3d(${(next.x - x) / span},0,${(next.z - z) / span},0,0,1,0,0,0,0,1,0,${x},0,${z - peak},1)`;
+            strip.style.transform = pageTransform(points[i], next, peak);
             strip.style.setProperty('--shade-offset', px(-start));
             strip.style.setProperty('--shade-side', side ? 'right' : 'left');
             if (image) {
@@ -234,6 +272,98 @@ function mountSpine(volume, width, board, closed) {
     }
 }
 
+// 轮廓坐标以皮面左上角为原点。每对相邻顶点向背面拉出一片侧壁，圆头和铜帽侧立时仍封闭。
+function rim(parent, points, depth) {
+    for (let i = 1; i < points.length; i++) {
+        const [x, y] = points[i - 1];
+        const dx = points[i][0] - x, dy = points[i][1] - y;
+        const wall = part(parent, 'binding-rim');
+        wall.style.width = px(Math.hypot(dx, dy) + .25);
+        wall.style.height = px(depth);
+        wall.style.transform = `translate(${px(x)}, ${px(y)}) rotateZ(${Math.atan2(dy, dx)}rad) rotateX(-90deg)`;
+    }
+}
+
+function arc(radius, count, sweep = 2 * Math.PI) {
+    return Array.from({ length: count + 1 }, (_, i) => {
+        const angle = Math.PI / 2 + sweep * i / count;
+        return [radius * (1 + Math.cos(angle)), radius * (1 + Math.sin(angle))];
+    });
+}
+
+function snap(parent, name, x, y, diameter, height) {
+    const cap = part(parent, 'binding-snap ' + name);
+    const r = diameter / 2;
+    Object.assign(cap.style, { width: px(diameter), left: px(x - r), top: px(y - r),
+        transform: `translateZ(${px(height)})` });
+    // 小铆钉用八面已足够，只有大铜帽才需要十六面。
+    rim(cap, arc(r, diameter <= 14 ? 8 : 16), height);
+}
+
+// 直接使用开合书的折轴和扣点，去掉正面阅读时的桌面投影。所有尺寸按书高换算，展开不拉长扣带。
+function mountFastener(volume, body, scale, closed, base) {
+    const { material, section } = body;
+    const { angle, flap } = coverState(body, !closed);
+    const latch = claspPose(body, angle, flap);
+    const pose = strapTransform(latch, scale);
+    const depth = material.strapGap * scale;
+    const length = material.strap * scale, width = material.strapWidth * scale;
+    const pivot = latch.height * scale, seat = material.claspSeat * scale;
+    const rise = material.snapRise * scale;
+    const mount = part(volume, 'book-transition-mount binding-fastener');
+    mount.style.width = px(material.width * scale);
+    mount.style.transform = `translateZ(${px(base + pivot)})`;
+    mount.style.setProperty('--strap-depth', px(depth));
+    mount.style.setProperty('--strap-band-radius', px(width / 2));
+    const stem = part(mount, 'book-transition-stem');
+    stem.style.transform = pose.stem.transform;
+    const span = latch.stem * scale;
+    part(stem, 'book-transition-strap-surface');
+    const reverse = part(stem, 'binding-stem-back');
+    part(reverse, 'book-transition-strap-surface');
+    rim(stem, [[span, width], [0, width * .75], [0, width * .25], [span, 0]], depth);
+    for (const side of [stem, reverse]) snap(side, 'binding-rivet', pivot, width / 2, 2 * pivot, rise * .7);
+    part(mount, 'book-transition-crease').style.transform = pose.crease.transform;
+
+    // 后封缝片与长带都由半圆头、直边和内外两层皮组成。座块从后封底面接到转轴。
+    function strap(name, size, transform) {
+        const band = part(mount, 'closed-book-clasp ' + name);
+        Object.assign(band.style, { width: px(size), transform });
+        const inside = part(band, 'book-transition-strap-back');
+        const r = width / 2;
+        rim(band, [[size, width], ...arc(r, 8, Math.PI), [size, 0]], depth);
+        return { band, inside };
+    }
+    const root = part(mount, 'binding-seat');
+    root.style.width = px(seat);
+    root.style.setProperty('--depth', px(pivot));
+    for (const edge of ['head', 'tail', 'right']) part(root, 'binding-' + edge);
+    const anchor = length * .72;
+    const patch = strap('binding-patch', anchor, `translateZ(${px(-pivot)})`);
+    rim(patch.band, [[anchor, 0], [anchor, width]], depth);
+    snap(patch.inside, 'binding-rivet', anchor * .45, width / 2, width * .29, rise * .7);
+    const { band, inside } = strap('binding-flap', length, pose.clasp.transform);
+    const center = length - material.catchRadius * scale;
+    snap(band, 'binding-cap', center, width / 2, length * .4, rise);
+    if (!closed) {
+        snap(inside, 'binding-socket', center, width / 2, length * .37, rise * .55);
+        // 展开后公扣位于左板外面，与打开的皮带分别朝向书壳外侧和纸面。
+        const holder = part(volume, 'binding-stud');
+        holder.style.transform = `translateZ(${px(-section.board * scale)}) rotateY(180deg)`;
+        snap(holder, 'binding-rivet', seat - material.catchRadius * scale, 0, length * .2, rise);
+    }
+}
+
+function mountHandle(volume, { left, top, width, height }, box, scale) {
+    const depth = BOOK.strapGap * scale;
+    const pull = part(volume, 'binding-handle');
+    Object.assign(pull.style, { left: px(left - box.left), top: px(top - box.top), width: px(width), height: px(height),
+        transform: `translateZ(${px(depth)})` });
+    pull.style.setProperty('--strap-depth', px(depth));
+    rim(pull, [[0, 0], [width, 0], [width, height], [0, height], [0, 0]], depth);
+    for (const y of [8, height - 8]) snap(pull, 'binding-rivet', width - 9, y, 6, BOOK.snapRise * scale * .6);
+}
+
 function mountVolume(refs, material, position) {
     const { spread, shell, closedBookCover } = refs;
     const closed = position === 0;
@@ -241,15 +371,25 @@ function mountVolume(refs, material, position) {
     const host = closed ? book.querySelector('.closed-book-depth') : book;
     const box = host.getBoundingClientRect();
     const paper = closed ? null : spread.getBoundingClientRect();
+    const handle = closed ? null : refs.spine.querySelector('.brand-lockup').getBoundingClientRect();
     const scale = box.height / BOOK.height;
-    const section = bookSection(position, position, 0, material);
+    const body = createCoverBody(position, material);
+    const { section } = body;
     const board = section.board * scale;
     const total = section.closed * scale;
     const left = section.left * scale, right = section.right * scale;
     const volume = part(host, 'binding-volume');
     volume.setAttribute('aria-hidden', 'true');
     const base = closed ? -total : -board;
-    let dispose, depth = total;
+    let dispose, top = 0;
+    const links = shell.querySelectorAll('.chapter-tab');
+    const tabs = closed ? host.querySelectorAll('.closed-book-tabs > i') : links;
+    tabs.forEach((tab, i) => {
+        const seat = chapterSeat(links[i].dataset.routeLink, position, 1, material);
+        const z = closed ? -section.board - seat.page * material.paper : seat.z;
+        tab.style.setProperty('--tab-z', px(z * scale));
+    });
+    mountFastener(volume, body, scale, closed, base);
     const rear = part(volume, 'binding-rear');
     rear.style.transform = `translateZ(${px(base)}) rotateY(180deg)`;
     const back = part(rear, 'binding-leather');
@@ -262,12 +402,10 @@ function mountVolume(refs, material, position) {
         volume.style.setProperty('--overhang', px(BOOK.overhang * scale));
         block.style.inset = 'var(--overhang)';
         mountSpine(volume, total, board, true);
-        const strap = part(volume, 'binding-strap');
-        strap.style.width = px(total);
-        shell.style.setProperty('--tab-z', px(-board - material.paper * scale * 2));
         shell.style.setProperty('--ribbon-z', px(-total + board));
         shell.style.setProperty('--ribbon-rise', px(-(total - board) * BOOK.edgeY));
     } else {
+        mountHandle(volume, handle, box, scale);
         // 前后封板分别止于压槽。书芯缝在中间的包背布上，两侧各留一段能弯折的包皮。
         const spine = section.openSpine * scale;
         volume.style.setProperty('--board-gap', px(spine / 2));
@@ -284,26 +422,40 @@ function mountVolume(refs, material, position) {
         rear.append(front);
         const compact = !globalThis.CanvasRenderingContext2D?.prototype.drawElementImage || navigator.hardwareConcurrency <= 4;
         const profile = spreadProfile(paper.width, left, right, compact);
+        // 当前章节露出的印章沿最外一片纸面贴合。外端下垂到封板外缘时仍要留在内衬上方。
+        const penultimate = profile.at(-2);
+        const slope = (penultimate.z - right) / (paper.width - penultimate.x);
+        const trim = box.right - paper.right;
+        const nav = refs.spine.querySelector('.chapter-tabs');
+        nav.style.setProperty('--tab-trim', px(trim));
+        nav.style.setProperty('--tab-slope', `${Math.atan(Math.min(slope, right / trim))}rad`);
         const peak = Math.max(...profile.map(point => point.z));
-        depth = Math.max(depth, peak + board * 1.5);
+        top = peak;
         const block = slice(volume, 'binding-paper binding-curved', peak, left, right, peak);
         block.style.inset = `${px(paper.top - box.top)} ${px(box.right - paper.right)} ${px(box.bottom - paper.bottom)} ${px(paper.left - box.left)}`;
         block.style.setProperty('--half-page', px(paper.width / 2));
         curvedEdges(block, profile, paper, peak);
-        dispose = mountSpread(refs, block, profile, peak, paper);
-        shell.style.setProperty('--tab-z', px(right + .6));
+        const release = mountSpread(refs, block, profile, peak, paper);
+        dispose = () => {
+            release();
+            nav.style.removeProperty('--tab-trim');
+            nav.style.removeProperty('--tab-slope');
+        };
     }
+    // 旋转轴穿过厚度中点，侧立时整本书不会绕着封面偏移。
+    shell.style.setProperty('--view-center', px((top + base) / 2));
     shell.classList.add('book-inspecting');
     return {
         width: box.width + (closed ? 2 * BOOK.tabReach * scale : 174),
         height: box.height + 2 * BOOK.ribbonTail * scale,
-        depth: depth * 2, roomX: Math.max(1, window.innerWidth / 2 - 20),
+        depth: top - base + 2 * board, roomX: Math.max(1, window.innerWidth / 2 - 20),
         roomY: Math.max(1, window.innerHeight / 2 - 42),
         remove() {
             dispose?.();
             volume.remove();
             shell.classList.remove('book-inspecting', 'book-facing-away', 'book-arched');
-            for (const name of ['--tab-z', '--ribbon-z', '--ribbon-rise']) shell.style.removeProperty(name);
+            tabs.forEach(tab => tab.style.removeProperty('--tab-z'));
+            for (const name of ['--view-center', '--ribbon-z', '--ribbon-rise']) shell.style.removeProperty(name);
         }
     };
 }
@@ -328,19 +480,21 @@ export function createBookView(refs, button, reduced) {
         if (active) return active.lock();
         if (shell.inert) return;
         const volume = mountVolume(refs, fitted, position);
+        const camera = viewFrame(volume);
         const surface = part(document.body, 'book-view-surface');
         const hint = part(surface, 'book-view-hint');
         const thickness = bookSection(0, 0, 0, material).closed * 1000;
-        hint.textContent = `共 ${pages} 页　·　书厚约 ${thickness.toFixed(2)} mm　·　拖动旋转　·　Esc 回正`;
+        const info = `共 ${pages} 页　·　书厚约 ${thickness.toFixed(2)} mm　·　拖动旋转　·　滚轮缩放`;
         button.setAttribute('aria-pressed', 'false');
         label.textContent = '锁定回正';
-        button.title = '锁定视角，回到正面阅读（Esc）';
+        button.title = '锁定回正（Esc），滚轮或加减键缩放，按 0 恢复大小';
         button.focus({ preventScroll: true });
         shell.inert = true;
         const controller = new AbortController();
         const options = { signal: controller.signal };
-        let yaw = reduced() ? 0 : position === 0 ? -42 : -24;
-        let pitch = reduced() ? 0 : position === 0 ? 10 : 16;
+        let rotation = reduced() ? upright
+            : rotateView(rotateView(upright, position === 0 ? -42 : -24, 0), 0, position === 0 ? 10 : 16);
+        let zoom = 1, percent;
         let pointer, frame, returning, entering, rear = false;
 
         function paint() {
@@ -349,16 +503,27 @@ export function createBookView(refs, button, reduced) {
                 entering.cancel();
                 entering = null;
             }
-            if (rear !== (Math.abs(yaw) > 90)) {
+            const [x, y] = rotation;
+            if (rear !== (x * x + y * y > .5)) {
                 rear = !rear;
                 shell.classList.toggle('book-facing-away', rear);
             }
-            shell.style.transform = viewTransform(volume, yaw, pitch);
+            if (percent !== Math.round(zoom * 100)) {
+                percent = Math.round(zoom * 100);
+                hint.textContent = `${info} ${percent}%　·　Esc 回正`;
+            }
+            shell.style.transform = viewTransform(camera, rotation, zoom);
         }
 
         function rotate(horizontal, vertical) {
-            yaw = wrap(horizontal);
-            pitch = pitchLimit(vertical);
+            rotation = rotateView(rotation, horizontal, vertical);
+            if (!frame) frame = requestAnimationFrame(paint);
+        }
+
+        function magnify(value) {
+            const next = Math.max(.5, Math.min(3, value));
+            if (zoom === next) return;
+            zoom = next;
             if (!frame) frame = requestAnimationFrame(paint);
         }
 
@@ -405,13 +570,22 @@ export function createBookView(refs, button, reduced) {
             if (returning || pointer || event.button !== 0 || event.pointerType !== 'mouse' || !event.isPrimary) return;
             event.preventDefault();
             surface.setPointerCapture(event.pointerId);
-            pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, yaw, pitch };
+            pointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
             surface.classList.add('dragging');
         }, options);
         surface.addEventListener('pointermove', event => {
             if (event.pointerId !== pointer?.id) return;
-            rotate(pointer.yaw + (event.clientX - pointer.x) * .38, pointer.pitch - (event.clientY - pointer.y) * .32);
+            rotate((event.clientX - pointer.x) * .38, (pointer.y - event.clientY) * .32);
+            pointer.x = event.clientX;
+            pointer.y = event.clientY;
         }, options);
+        surface.addEventListener('wheel', event => {
+            if (returning || event.ctrlKey || event.metaKey || event.altKey || !event.deltaY) return;
+            event.preventDefault();
+            // 兼容触控板的小步像素、按行滚动的鼠标和按页滚动的驱动。
+            const unit = event.deltaMode === 1 ? 32 : event.deltaMode === 2 ? 120 : 1;
+            magnify(zoom * Math.exp(-event.deltaY * unit * .0015));
+        }, { ...options, passive: false });
         for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) surface.addEventListener(type, release, options);
         window.addEventListener('blur', release, options);
         document.addEventListener('visibilitychange', () => { if (document.hidden) release(); }, options);
@@ -422,10 +596,14 @@ export function createBookView(refs, button, reduced) {
                 return;
             }
             switch (event.key) {
-                case 'ArrowLeft': rotate(yaw - 10, pitch); break;
-                case 'ArrowRight': rotate(yaw + 10, pitch); break;
-                case 'ArrowUp': rotate(yaw, pitch + 10); break;
-                case 'ArrowDown': rotate(yaw, pitch - 10); break;
+                case 'ArrowLeft': rotate(-10, 0); break;
+                case 'ArrowRight': rotate(10, 0); break;
+                case 'ArrowUp': rotate(0, 10); break;
+                case 'ArrowDown': rotate(0, -10); break;
+                case '=':
+                case '+': magnify(zoom * 1.2); break;
+                case '-': magnify(zoom / 1.2); break;
+                case '0': magnify(1); break;
                 case 'Escape': lock(); break;
                 default: return;
             }

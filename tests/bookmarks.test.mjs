@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BOOK, BOOK_STEP, createCoverBody, sampleCover, solveCover } from '../js/book-model.mjs';
+import { BOOK, BOOK_STEP, createCoverBody, fittedBook, sampleCover, solveCover } from '../js/book-model.mjs';
 import { createPaper, solvePaper } from '../js/paper-model.mjs';
 import {
     CHAPTER, MOBILE_TAB, YEAR_TAB, advanceBookmark, bookmarkState, chapterAt, chapterSeat, followChapter, pressAt, solvePress
@@ -34,6 +34,63 @@ test('三种签的固定边不受力，末端同等按压时挠度更大，短�
 });
 
 const names = ['preface', 'ledger', 'archive'];
+test('每枚章节签始终留在原纸缝，翻过后从前板量高度，夹层不跟随详情页高亮', () => {
+    for (const sheets of [5, 151, 10000]) {
+        const material = fittedBook({ ...BOOK, sheets, chapters: { preface: 1, ledger: 2, archive: 3 } });
+        const spine = makeSpine();
+        for (const position of [0, 1, 2, 3, sheets - 1, 2, 1]) {
+            const route = { name: ['cover', ...names][position] ?? 'entry' };
+            updateChapterTabs(spine, route, position, material);
+            for (const [index, name] of names.entries()) {
+                const page = index + 1;
+                const seat = chapterSeat(name, position, 1, material);
+                assert.equal(seat.left, page < position);
+                assert.equal(seat.z, material.paper * (seat.left ? page : sheets - page));
+                assert.equal(spine.links[index].flags.has('chapter-tab-left'), seat.left);
+                if (route.name === 'entry') assert.equal(spine.links[index]['aria-current'], name === 'ledger' ? 'page' : 'false');
+            }
+        }
+    }
+});
+
+test('带签纸叠正反跨过装订线时布面随角度换边，手持和落页都清理临时变换', () => {
+    const material = { ...BOOK, sheets: 120, chapters: { preface: 1, ledger: 2, archive: 3 } };
+    for (const [from, to] of [[1, 92], [92, 1]]) {
+        const spine = makeSpine();
+        const motion = prepareChapterTabs(spine, from, to, false, material);
+        const track = solvePaper(createPaper({ material, from, to, backwards: from > to }));
+        for (const sample of [{ angle: 0, velocity: 0 }, { angle: Math.PI / 2, velocity: 1 }]) {
+            motion.step(sample);
+            motion.paint();
+        }
+        for (const link of spine.links) assert.match(link.style.transform, /scaleX\(0\)/);
+        const animations = [];
+        motion.join(track, {}, animations);
+        for (const [i, link] of spine.links.entries()) {
+            const keys = animations.find(a => a.owner === link).frames;
+            const values = keys.map(k => Number(k.transform.match(/scaleX\(([^)]+)\)/)[1]));
+            assert.equal(values[0], from === 1 ? 1 : -1);
+            assert.equal(values.at(-1), -values[0]);
+            const poses = followChapter(names[i], { from, to, track, material });
+            assert.equal(poses[0].height, chapterSeat(names[i], from, 1, material).z);
+            assert.ok(Math.abs(poses.at(-1).height - chapterSeat(names[i], to, 1, material).z) < 1e-12);
+            let right = 1;
+            for (const { turn, offset } of poses) {
+                while (keys[right].offset < offset) right++;
+                const a = keys[right - 1], b = keys[right];
+                const t = (offset - a.offset) / (b.offset - a.offset);
+                const projected = values[right - 1] * (1 - t) + values[right] * t;
+                assert.ok(1244 * Math.abs((1 - projected) / 2 - turn) < 1);
+            }
+        }
+        motion.clear();
+        for (const link of spine.links) {
+            assert.equal(link.style.transform, '');
+            assert.equal(link.style.transformOrigin, '');
+        }
+    }
+});
+
 test('翻过某一纸折时露出压印，返回时重新收回。未接触的下一章保持静止', () => {
     const move = (from, to, name) => followChapter(name,
         { from, to, track: solvePaper(createPaper({ from, to, backwards: to < from })) });

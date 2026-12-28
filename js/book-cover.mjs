@@ -1,8 +1,8 @@
-import { BOOK, bookSection, createCoverBody, solveCover, advanceCover, advanceClasp, coverState, claspPose, claspShadow,
+import { BOOK, bookPosition, bookSection, createCoverBody, solveCover, advanceCover, advanceClasp, coverState, claspPose, claspShadow,
     spinePoint, coverHinge, coverCamera, coverPlane, coverGrip, coverLighting, bindingLayout, coverTabs, tabRelease,
-    spineOpening, halfJoint, foldShade, coverDepthFactor, coverProjection } from './book-model.mjs?v=2.1.161';
-import { completesSwipe, createHandClock, fallsOpen, followHand } from './book-drag.mjs?v=2.1.161';
-import { endbandTransform } from './page-curl.mjs?v=2.1.161';
+    spineOpening, halfJoint, foldShade, coverDepthFactor, coverProjection } from './book-model.mjs?v=2.1.162';
+import { completesSwipe, createHandClock, fallsOpen, followHand } from './book-drag.mjs?v=2.1.162';
+import { endbandTransform } from './page-curl.mjs?v=2.1.162';
 
 const { PI, sin, cos } = Math;
 const spineTones = ['#26150d', '#32190e', '#422414', '#2d1710', '#59311a', '#754124', '#99643f'];
@@ -24,7 +24,7 @@ function cameraTransform(camera) {
 }
 
 // 固定座钉在后板书口，皮带的折缝是短边终点和长边原点。两段在同一坐标系内相接。
-function strapTransform(latch, scale) {
+export function strapTransform(latch, scale) {
     const root = shift((latch.jointX - latch.x) * scale, latch.jointY * scale, (latch.jointZ - latch.height) * scale);
     const swivel = `rotateZ(${radians(latch.swivel)})`;
     const radius = BOOK.strapGap * scale / 2;
@@ -70,6 +70,8 @@ function alignBinding(book, tabs, { width, height }, material) {
     book.style.setProperty('--joint-half', px(halfJoint(width)));
     book.style.setProperty('--strap-line', `${round(center * 100)}%`);
     if (!tabs) return;
+    // 右边露出 82px，左边给窄屏留出 10px 安全区。两侧 126px 布签中心相距书宽再加 24px。
+    tabs.style.setProperty('--tab-travel', px(2 * width + 24));
     tabs.style.setProperty('--tab-ceiling', px(ceiling));
     tabs.style.setProperty('--tab-height', px(tab));
     tabs.style.setProperty('--tab-gap', px(gap));
@@ -140,6 +142,7 @@ export function installBookDimensions(root, book, spine, initial = BOOK) {
     root.style.setProperty('--strap-length', percent(BOOK.strap / width));
     root.style.setProperty('--snap-offset', percent(1 - BOOK.catchRadius / BOOK.strap));
     root.style.setProperty('--strap-band', percent(BOOK.strapWidth / height));
+    root.style.setProperty('--strap-gauge', BOOK.strapGap / height);
     root.style.setProperty('--stud-x', percent((BOOK.catchRadius - BOOK.claspSeat) / width));
     const fasten = installOpenFastener(book, spine);
     let sheets;
@@ -209,7 +212,7 @@ export function createCoverView(cover, target, position, mobile, material = BOOK
 }
 
 // 同一角度的手持画面和自动播放帧使用同一个投影，交还浏览器时无需换面或重测布局。
-function projectCover({ cover, target, mobile, scale, frames, body, tabs }, { angle, flap }, offset) {
+function projectCover({ cover, target, mobile, scale, frames, body, tabs, position }, { angle, flap }, offset) {
     const latch = claspPose(body, angle, flap);
     const camera = coverCamera(cover, target, angle, latch, mobile);
     if (!(camera.zoom > 0) || !Object.values(camera).every(Number.isFinite)) return;
@@ -247,6 +250,12 @@ function projectCover({ cover, target, mobile, scale, frames, body, tabs }, { an
         : `${shift(tabs.x * held, tabs.y * held, .2 - 8 * held)} `
             + `scale(${round(1 + (tabs.scaleX - 1) * held)}, ${round(1 + (tabs.scaleY - 1) * held)})`;
     frames.navigation.push({ offset, transform: navigation });
+    // 已经过的章节随前板抬起。合书时两组燕尾一样长，打开时左侧比右侧少露出 14px。
+    if (!mobile && position > (body.material.chapters?.preface ?? bookPosition('preface'))) {
+        const transform = `${shift(tabs.x * held - 14 * eased, tabs.y * held, -body.section.board * scale)} `
+            + `scale(${round(1 + (tabs.scaleX - 1) * held)}, ${round(1 + (tabs.scaleY - 1) * held)})`;
+        (frames.frontTabs ??= []).push({ offset, transform });
+    }
     return true;
 }
 
@@ -450,6 +459,25 @@ export function mountCoverPages(parts, motion, cover, target, book, lining, navi
             holder.className = 'book-transition-tabs';
             Object.assign(holder.style, { left: px(-joint * scale), width: px(target.width), height: px(target.height), transform: sheet });
             alignBinding(scene, tabs, target, motion.body.material);
+            // 动画副本里的布签也只挂在一块板上。占位格保留右侧布签原有的纵向位置。
+            const passed = tabs.querySelectorAll('.chapter-tab-left');
+            if (passed.length) {
+                const left = holder.cloneNode(false);
+                const group = tabs.cloneNode(false);
+                group.classList.add('book-front-tabs');
+                for (const link of passed) {
+                    const gap = document.createElement('span');
+                    gap.style.height = 'var(--tab-height)';
+                    link.replaceWith(gap);
+                    const { chapters, paper } = motion.body.material;
+                    const page = chapters?.[link.dataset.routeLink] ?? bookPosition(link.dataset.routeLink);
+                    link.style.setProperty('--tab-z', px(-page * paper * motion.scale));
+                    group.append(link);
+                }
+                left.append(group);
+                board.append(left);
+                parts.frontTabs = group;
+            }
             holder.append(tabs);
             scene.append(holder);
             parts.navigation = tabs;

@@ -1,7 +1,7 @@
-import { BOOK, BOOK_STEP, interpolationError, keySamples } from './book-model.mjs?v=2.1.161';
+import { BOOK, BOOK_STEP, interpolationError, keySamples } from './book-model.mjs?v=2.1.162';
 import {
     CHAPTER, MOBILE_TAB, YEAR_TAB, bookmarkState, chapterAt, chapterSeat, driveChapter, followChapter, pressAt, solvePress
-} from './bookmark-model.mjs?v=2.1.161';
+} from './bookmark-model.mjs?v=2.1.162';
 
 const round = n => Math.round(n * 1e4) / 1e4;
 const rad = n => `${round(n)}rad`;
@@ -71,6 +71,7 @@ export function createBookmarkPress({ mobile, reduced }) {
             const { left, top, width, height } = element.getBoundingClientRect();
             if (!width || !height) return;
             at = body === CHAPTER ? (clientX - left) / width : (clientY - top) / height;
+            if (body === CHAPTER && element.matches('.chapter-tab-left')) at = 1 - at;
         }
         const pressure = event.pointerType === 'pen' ? Math.max(.15, event.pressure) : 1;
         active = playPress(element, body, solvePress(body, initial, { pressure, at }), true);
@@ -119,6 +120,7 @@ export function updateChapterTabs(spine, route, position, material = BOOK) {
         const isActive = name === active;
         const isTurned = seat.page <= position;
         link.classList.toggle('chapter-tab-active', isActive);
+        link.classList.toggle('chapter-tab-left', seat.left);
         link.classList.toggle('chapter-tab-turned', isTurned);
         link.classList.toggle('chapter-tab-unturned', !isTurned);
         link.setAttribute('aria-current', isActive ? 'page' : 'false');
@@ -126,11 +128,17 @@ export function updateChapterTabs(spine, route, position, material = BOOK) {
     });
 }
 
-// 126px 宽布签的最外点、26px 遮挡线和书口高度投影，合计控制在 0.06px 内。
+// 布料弯曲、遮挡线和书口高度的局部误差合计不超过 0.06px。整签横移以 1244px 最大行程限在一像素内。
 function tabError(a, p, b, t) {
-    return interpolationError(a.height, p.height, b.height, t) * 210
+    const local = interpolationError(a.height, p.height, b.height, t) * 210
         + interpolationError(a.bend, p.bend, b.bend, t) * 126
         + interpolationError(a.reveal, p.reveal, b.reveal, t) * 26;
+    return Math.max(local, interpolationError(a.turn, p.turn, b.turn, t) * 84);
+}
+
+// 与活动页共用翻转角。布签过脊时侧立，印字在反面仍保持正读。
+function tabTurn(turn) {
+    return `translateX(calc(var(--tab-travel) * ${round(-turn)})) scaleX(${round(1 - 2 * turn)})`;
 }
 
 // 等待资源期间，章节入口仍能接收键盘及修饰键点击。只锁定旧的可见范围和压印位置，
@@ -141,17 +149,25 @@ export function prepareChapterTabs(spine, from, to, cover = false, material = BO
         const name = link.dataset.routeLink;
         const source = chapterSeat(name, from, 1, material);
         const target = chapterSeat(name, to, 1, material);
+        const moving = !cover && source.left !== target.left;
         const crossing = !cover && source.reveal !== target.reveal;
         const inset = link.matches(':hover, :focus-visible') ? 20 : 26;
-        const still = !cover && !crossing && source.z === target.z;
+        const still = !cover && !moving && !crossing && source.z === target.z;
         const contact = crossing && link.querySelector('.chapter-contact');
         const cloth = crossing && link.querySelector('.chapter-cloth');
-        return { link, name, source, crossing: Boolean(contact && cloth), inset, still, stamp: link.querySelector('.chapter-icon'), contact, cloth };
+        const label = moving && link.querySelector(':scope > span:last-child');
+        return { link, name, source, crossing: Boolean(contact && cloth), inset, still, moving, label,
+            stamp: link.querySelector('.chapter-icon'), contact, cloth };
     });
     if (!links.length) return;
-    if (!cover) for (const { link, stamp, contact, cloth, source, crossing, inset } of links) {
+    if (!cover) for (const { link, stamp, contact, cloth, source, crossing, inset, moving, label } of links) {
         link.classList.add('chapter-tab-moving');
         link.style.translate = seatTransform(source.z, material);
+        if (moving) {
+            link.style.transformOrigin = 'center';
+            link.style.transform = tabTurn(Number(source.left));
+            if (label) label.style.scale = source.left ? '-1 1' : '1 1';
+        }
         if (crossing) {
             fold(contact.style, cloth.style, source.reveal, inset);
             if (stamp) stamp.style.opacity = source.reveal;
@@ -171,10 +187,14 @@ export function prepareChapterTabs(spine, from, to, cover = false, material = BO
     }
 
     function paint() {
-        for (const { link, stamp, contact, cloth, sample, crossing, inset } of links) {
+        for (const { link, stamp, contact, cloth, sample, crossing, inset, moving, label } of links) {
             if (!sample) continue;
             link.style.translate = seatTransform(sample.height, material);
             link.style.rotate = rad(sample.bend);
+            if (moving) {
+                link.style.transform = tabTurn(sample.turn);
+                if (label) label.style.scale = sample.turn > .5 ? '-1 1' : '1 1';
+            }
             if (crossing) {
                 fold(contact.style, cloth.style, sample.reveal, inset);
                 if (stamp) stamp.style.opacity = sample.reveal;
@@ -184,15 +204,19 @@ export function prepareChapterTabs(spine, from, to, cover = false, material = BO
 
     function join(track, timing, animations, phase) {
         for (const item of links) {
-            const { link, stamp, contact, cloth, name, crossing, inset, still } = item;
+            const { link, stamp, contact, cloth, name, crossing, inset, still, moving, label } = item;
             if (still) continue;
             const initial = item.poses ? chapterAt(item.poses, phase) : item.sample && chapterAt([item.sample], 0);
             const poses = followChapter(name, { ...motion, track, initial });
             item.poses = poses;
-            const frames = [], icons = [], edges = [], fabrics = [];
+            const frames = [], icons = [], edges = [], fabrics = [], labels = [];
             for (const i of keySamples(poses, .06, tabError)) {
-                const { offset, height, reveal, bend } = poses[i];
+                const { offset, height, reveal, bend, turn } = poses[i];
                 const frame = { offset, translate: seatTransform(height, material), rotate: rad(bend) };
+                if (moving) {
+                    frame.transform = tabTurn(turn);
+                    if (label) labels.push({ offset, scale: turn > .5 ? '-1 1' : '1 1' });
+                }
                 if (crossing) {
                     const edge = { offset }, fabric = { offset };
                     fold(edge, fabric, reveal, inset);
@@ -203,15 +227,21 @@ export function prepareChapterTabs(spine, from, to, cover = false, material = BO
                 frames.push(frame);
             }
             animations.push(link.animate(frames, timing));
+            if (label) animations.push(label.animate(labels, timing));
             if (crossing && stamp) animations.push(stamp.animate(icons, timing));
             if (crossing) animations.push(contact.animate(edges, timing), cloth.animate(fabrics, timing));
         }
     }
 
     function clear() {
-        for (const { link, stamp, contact, cloth, crossing } of links) {
+        for (const { link, stamp, contact, cloth, crossing, moving, label } of links) {
             link.style.translate = '';
             link.style.rotate = '';
+            if (moving) {
+                link.style.transform = '';
+                link.style.transformOrigin = '';
+                if (label) label.style.scale = '';
+            }
             if (crossing) {
                 contact.style.translate = '';
                 cloth.style.translate = '';

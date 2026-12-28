@@ -6,7 +6,7 @@ import { createPaper, equilibriumBend, solvePaper } from '../js/paper-model.mjs'
 import { createMobilePageCurlFrames, createPageCurlFrames, createStackFrames, getCurlDimensions,
     mobileStripCuts, turnDepth } from '../js/page-curl.mjs';
 import { meshLayout, meshTrack } from '../js/book-mesh.mjs';
-import { caseProfile, createBookView, layerPoint, spreadProfile, viewTransform } from '../js/book-view.mjs';
+import { caseProfile, createBookView, layerPoint, pageTransform, rotateView, spreadProfile, viewFrame, viewTransform } from '../js/book-view.mjs';
 
 const near = (a, b, tolerance = 1e-10) => assert.ok(Math.abs(a - b) < tolerance, `${a} ≠ ${b}`);
 
@@ -85,6 +85,32 @@ test('两页在书沟相接，分层切线随拱肩起伏，首尾薄页下的�
             const heights = curve.map((point, i) => layerPoint(point, i < mid ? -left : right, layer).z);
             for (const side of [heights.slice(0, mid + 1), heights.slice(mid)]) {
                 assert.ok(Math.max(...side) > Math.max(side[0], side.at(-1)));
+            }
+        }
+    }
+});
+
+test('纸背反向铺到天头，首张、中段和末张的每片纸面都与各自切边相接', () => {
+    for (const compact of [false, true]) for (const left of [.35, 28, 55.65]) {
+        const right = 56 - left;
+        const curve = spreadProfile(1144, left, right, compact);
+        const peak = Math.max(...curve.map(p => p.z));
+        const mid = (curve.length - 1) / 2;
+        for (const [half, edge] of [[curve.slice(0, mid + 1), -left], [curve.slice(mid), right]]) {
+            for (const back of [false, true]) {
+                const points = back ? half.map(p => layerPoint(p, edge, 1)) : half;
+                for (let i = 1; i < points.length; i++) {
+                    const a = points[i - 1], b = points[i];
+                    const m = pageTransform(a, b, peak, back).slice(9, -1).split(',').map(Number);
+                    const span = back ? b.x - a.x : b.u - a.u;
+                    assert.ok(span > 0);
+                    near(m[12], a.x);
+                    near(peak + m[14], a.z);
+                    near(m[12] + m[0] * span, b.x);
+                    near(peak + m[14] + m[2] * span, b.z);
+                    near(m[5], back ? -1 : 1);
+                    near(m[10], m[5]);
+                }
             }
         }
     }
@@ -196,12 +222,35 @@ test('手机倒放与手持回翻都用当前纸叠比例，左右书口一起�
     }
 });
 
-test('桌面取景在整周旋转和大俯角下为封板、书签与厚度留出空间', () => {
+test('拖动能越过两极，跨轴累积、反向和连续整周不改变角度或尺度', () => {
+    const start = [0, 0, 0, 1];
+    for (const [dx, dy] of [[10, 0], [0, 10], [-6, -8]]) {
+        let rotation = start;
+        for (let i = 1; i <= 1080; i++) {
+            rotation = rotateView(rotation, dx, dy);
+            near(Math.hypot(...rotation), 1);
+            near(rotation[3], Math.cos(i * Math.PI / 36));
+        }
+    }
+    const inverted = rotateView(start, 0, 180);
+    const across = rotateView(inverted, 90, 0);
+    near(across[0], Math.SQRT1_2);
+    near(across[2], -Math.SQRT1_2);
+    const back = rotateView(rotateView(across, -90, 0), 0, -180);
+    near(back[3], 1);
+});
+
+test('桌面取景在整周旋转和大俯角下保持倍率，为封板、书签与厚度留出空间', () => {
     for (const width of [480, 1410]) {
         const height = 752, depth = 210, roomX = 385, roomY = 246;
-        for (let yaw = -180; yaw <= 180; yaw += 15) for (const pitch of [-82, -25, 0, 54, 82]) {
-            const style = viewTransform({ width, height, depth, roomX, roomY }, yaw, pitch);
+        const camera = viewFrame({ width, height, depth, roomX, roomY });
+        for (let yaw = -180; yaw <= 180; yaw += 15) for (const pitch of [-180, -108, -90, -82, -25, 0, 54, 82, 90, 136, 180]) {
+            const rotation = rotateView(rotateView([0, 0, 0, 1], yaw, 0), 0, pitch);
+            const style = viewTransform(camera, rotation);
             const [, distance, scale] = style.match(/^perspective\(([\d.]+)px\) scale3d\(([\d.]+),/).map(Number);
+            near(scale, camera.scale);
+            near(distance, camera.distance);
+            assert.ok(viewTransform(camera, rotation, 2).includes(`scale3d(${2 * scale},${2 * scale},${2 * scale})`));
             const a = Math.PI * yaw / 180, b = Math.PI * pitch / 180;
             for (const x of [-width / 2, width / 2]) for (const y of [-height / 2, height / 2]) {
                 for (const z of [-depth / 2, depth / 2]) {
@@ -228,10 +277,10 @@ test('桌面解锁才接收鼠标，连续移动合并绘制，回正和中断�
     function element() {
         const classes = new Set();
         const node = Object.assign(new EventTarget(), {
-            style: { setProperty() {}, removeProperty() {} },
+            style: { setProperty(key, value) { this[key] = value; }, removeProperty(key) { delete this[key]; } },
             classList: { add: name => classes.add(name), remove: (...names) => names.forEach(name => classes.delete(name)),
                 toggle: (name, enabled) => enabled ? classes.add(name) : classes.delete(name) },
-            append(child) { nodes.add(child); }, remove() { nodes.delete(this); },
+            append(child) { nodes.add(child); child.parentElement = this; }, remove() { nodes.delete(this); },
             setAttribute(name, value) { this[name] = value; }, querySelectorAll: () => [],
             getBoundingClientRect: () => ({ width: 500, height: 700 }),
             setPointerCapture(id) { this.pointer = id; }, hasPointerCapture(id) { return this.pointer === id; },
@@ -247,12 +296,29 @@ test('桌面解锁才接收鼠标，连续移动合并绘制，回正和中断�
     let animation, paints = 0;
     const shell = element(), label = {}, button = Object.assign(element(), { querySelector: () => label, focus() {} });
     shell.animate = () => (animation = { cancel() {} });
-    const spread = { parentElement: { querySelector: element } };
+    const links = ['preface', 'ledger', 'archive'].map(routeLink => ({ dataset: { routeLink } }));
+    const tabs = links.map(element);
+    shell.querySelectorAll = () => links;
+    const host = Object.assign(element(), { querySelectorAll: () => tabs });
+    const spread = { parentElement: { querySelector: () => host } };
     const view = createBookView({ shell, spread, closedBookCover: element() }, button, () => false);
-    const book = { material: BOOK, fitted: BOOK, pages: 318 };
+    const material = { ...BOOK, chapters: { preface: 1, ledger: 2, archive: 3 } };
+    const book = { material, fitted: material, pages: 318 };
     const send = (target, type, values) => target.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), values));
     const byName = name => [...nodes].find(node => node.className === name);
     view.toggle(book, 0);
+    const ratio = 700 / BOOK.height;
+    const section = bookSection(0);
+    near(parseFloat(shell.style['--view-center']), -section.closed * ratio / 2);
+    tabs.forEach((tab, i) => near(parseFloat(tab.style['--tab-z']), -(section.board + (i + 1) * BOOK.paper) * ratio));
+    const flap = byName('closed-book-clasp binding-flap');
+    const cap = byName('binding-snap binding-cap');
+    const walls = parent => [...nodes].filter(node => node.parentElement === parent && node.className === 'binding-rim');
+    near(parseFloat(flap.style.width), BOOK.strap * ratio);
+    near(parseFloat(cap.style.left) + parseFloat(cap.style.width) / 2, (BOOK.strap - BOOK.catchRadius) * ratio);
+    assert.ok(walls(flap).length >= 10 && walls(cap).length >= 8);
+    for (const wall of walls(flap)) near(parseFloat(wall.style.height), BOOK.strapGap * ratio);
+    for (const wall of walls(cap)) near(parseFloat(wall.style.height), BOOK.snapRise * ratio);
     const layer = byName('book-view-surface');
     assert.match(byName('book-view-hint').textContent, /^共 318 页/);
     assert.equal(button['aria-pressed'], 'false');
@@ -269,16 +335,56 @@ test('桌面解锁才接收鼠标，连续移动合并绘制，回正和中断�
     frames.clear();
     assert.equal(paints, 1);
     assert.notEqual(shell.style.transform, before);
+    const scale = () => Number(shell.style.transform.match(/scale3d\(([\d.]+)/)[1]);
+    const original = scale();
+    assert.ok(before.includes(`scale3d(${original},`));
+    const flush = () => {
+        assert.equal(frames.size, 1);
+        for (const callback of frames.values()) callback();
+        frames.clear();
+    };
+    const wheel = (deltaY, deltaMode = 0, ctrlKey = false) => send(layer, 'wheel', { deltaY, deltaMode, ctrlKey });
+    assert.equal(wheel(-50, 0, true), true);
+    assert.equal(wheel(0), true);
+    assert.equal(frames.size, 0);
+    assert.equal(wheel(-3, 1), false);
+    assert.equal(wheel(-1, 2), false);
+    send(layer, 'pointermove', { ...pointer, clientX: 559 });
+    flush();
+    near(scale(), original * Math.exp(.0015 * (96 + 120)));
+    const enlarged = scale();
+    send(document, 'keydown', { key: 'ArrowLeft' });
+    flush();
+    near(scale(), enlarged);
+    wheel(216);
+    flush();
+    near(scale(), original);
+    for (const [delta, factor] of [[-5000, 3], [5000, .5]]) {
+        wheel(delta);
+        flush();
+        near(scale(), original * factor);
+        assert.ok(byName('book-view-hint').textContent.includes(`${factor * 100}%`));
+    }
+    for (const [key, factor] of [['0', 1], ['+', 1.2], ['-', 1]]) {
+        assert.equal(send(document, 'keydown', { key }), false);
+        flush();
+        near(scale(), original * factor);
+    }
+    wheel(100);
     assert.equal(send(document, 'keydown', { key: 'Escape' }), false);
     assert.equal(layer.pointer, null);
     animation.onfinish();
     assert.equal(button['aria-pressed'], 'true');
     assert.equal(shell.inert, false);
     assert.equal(shell.style.transform, '');
+    assert.equal(shell.style['--view-center'], undefined);
+    for (const tab of tabs) assert.equal(tab.style['--tab-z'], undefined);
     assert.equal(byName('binding-volume'), undefined);
     assert.equal(byName('book-view-surface'), undefined);
+    assert.equal(wheel(120), true);
     assert.equal(send(document, 'keydown', { key: 'ArrowRight' }), true);
     view.toggle(book, 0);
+    assert.equal(shell.style.transform, before);
     send(document, 'keydown', { key: 'ArrowRight' });
     view.reset();
     assert.equal(frames.size, 0);

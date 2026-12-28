@@ -1,4 +1,4 @@
-import { BOOK, BOOK_STEP, bookPosition, motionSample } from './book-model.mjs?v=2.1.161';
+import { BOOK, BOOK_STEP, bookPosition, motionSample } from './book-model.mjs?v=2.1.162';
 
 // 短签视为一端受夹的悬臂。加强缝边、布身和缀件折算到固定边，铆钉与压印不单独运动。
 // 单位依次为 m、kg、kg、N·m/rad、阻尼比和 N。角度以压向纸面为正。
@@ -67,31 +67,34 @@ export function chapterAt(poses, phase) {
     };
 }
 
-// 布签内端夹在对应章节的纸折，外端绕回右书口。翻到夹持点时，布签从外层纸下滑出。
-// 章节归属决定高亮，页位决定实际深度。相邻章节之间完成布边压弯。
+// 布签夹在章节右页前。翻过后随这一张转到左边，离前封的纸量固定，和当前高亮入口无关。
 export function chapterSeat(name, position, open = 1, material = BOOK) {
     const page = material.chapters?.[name] ?? bookPosition(name);
+    const left = position > page;
     const depth = Math.max(0, page - position);
     const reveal = 1 - smooth(clamp(depth / (material.chapters ? 1 : 4)));
-    const layer = Math.max(page, position);
-    const z = (material.sheets - layer) * material.paper;
+    const z = (left ? page : material.sheets - page) * material.paper;
     const contact = 1 - open * (.54 + .46 * reveal);
-    return { page, z, reveal, contact };
+    return { page, left, z, reveal, contact };
 }
 
 // 根部被纸层夹住，沿装订深度迁移。滑过包边时发生短暂弯折，力撤去后外端滞后。
 // 用同一物理步的基座速度差求惯性，铆钉与缝边不再播放独立的延时动画。
-export function driveChapter(name, state, { angle, velocity }, { from, to, cover, material }) {
+export function driveChapter(name, state, { angle, velocity }, { from, to, cover, material = BOOK }) {
     const portion = .5 - .5 * Math.cos(angle);
     const position = cover ? from || to : from + (to - from) * portion;
     const seat = chapterSeat(name, position, cover ? portion : 1, material);
-    const { z, contact, reveal } = seat;
+    const { page, contact, reveal } = seat;
+    const moving = !cover && (from > page) !== (to > page);
+    const turn = moving ? (from > page ? 1 - portion : portion) : Number(seat.left);
+    const z = ((1 - turn) * (material.sheets - page) + turn * page) * material.paper;
     const over = cover ? 1 - portion : 4 * reveal * (1 - reveal);
     // 越过书口时随实际滑动方向偏转。末几张纸只允许用剩余间隙，避免压进后板。
     const glide = Math.sin(angle) * Math.tanh(velocity / 4) * (cover ? 1 : over * Math.sign(to - from));
-    const compression = cover ? Math.min(.0009, z * .08) * over : 0;
-    const travel = glide < 0 ? Math.min(.0018, z * .8)
-        : material?.chapters ? Math.min(.0018, material.sheets * material.paper - z) : .0018;
+    const room = cover ? Math.min(z, (material.sheets - position) * material.paper) : z;
+    const compression = cover ? Math.min(.0009, room * .08) * over : 0;
+    const travel = glide < 0 ? Math.min(.0018, room * .8)
+        : material.chapters ? Math.min(.0018, material.sheets * material.paper - z) : .0018;
     const height = z + glide * travel - compression;
     if (state.height !== undefined) {
         const speed = (height - state.height) / BOOK_STEP;
@@ -99,7 +102,7 @@ export function driveChapter(name, state, { angle, velocity }, { from, to, cover
         state.speed = speed;
     }
     state.height = height;
-    return { ...seat, height, speed: state.speed, bend: state.angle, velocity: state.velocity };
+    return { ...seat, z, turn, height, speed: state.speed, bend: state.angle, velocity: state.velocity };
 }
 
 export function followChapter(name, motion) {
