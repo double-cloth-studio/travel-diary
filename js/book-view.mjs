@@ -733,8 +733,8 @@ export function createBookView(refs, button, reduced) {
             const speed = Math.hypot(vx, vy);
             const freshness = Math.max(0, 1 - (event.timeStamp - time) / 80);
             if (speed * freshness < .012) return;
-            // 松手只沿最后的拖动方向滑行一小段，快速甩动最多再转 18°。
-            const travel = freshness * Math.min(100, 18 / speed);
+            // 松手只沿最后的拖动方向滑行一小段，快速甩动最多再转 20°。
+            const travel = freshness * Math.min(100, 20 / speed);
             coast = { start: event.timeStamp, remaining: 1, x: vx * travel, y: vy * travel };
             if (!frame) frame = requestAnimationFrame(paint);
         }
@@ -780,7 +780,7 @@ export function createBookView(refs, button, reduced) {
         }, options);
         surface.addEventListener('pointermove', event => {
             if (event.pointerId !== pointer?.id) return;
-            const dx = (event.clientX - pointer.x) * .5, dy = (pointer.y - event.clientY) * .42;
+            const dx = (event.clientX - pointer.x) * .55, dy = (pointer.y - event.clientY) * .46;
             rotate(dx, dy);
             const elapsed = Math.max(1, event.timeStamp - pointer.time);
             const weight = 1 - Math.exp(-elapsed / 28);

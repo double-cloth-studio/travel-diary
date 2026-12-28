@@ -470,13 +470,13 @@ test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断�
     send(layer, 'pointerdown', { ...pointer, pointerType: 'touch' });
     assert.equal(layer.pointer, undefined);
     send(layer, 'pointerdown', pointer);
-    for (let i = 1; i <= 24; i++) send(layer, 'pointermove', { ...pointer, clientX: 130 + i * 7 });
+    for (let i = 1; i <= 24; i++) send(layer, 'pointermove', { ...pointer, clientX: 130 + i * 5 });
     assert.equal(frames.size, 1);
     assert.equal(shell.style.transform, held);
     for (const callback of frames.values()) { callback(); paints++; }
     frames.clear();
     assert.equal(paints, 1);
-    assert.equal(shell.style.transform, pose(100, 13));
+    assert.equal(shell.style.transform, pose(82, 13));
     const scale = () => Number(shell.style.transform.match(/scale3d\(([\d.]+)/)[1]);
     const original = scale();
     assert.equal(original, 1);
@@ -486,6 +486,9 @@ test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断�
         for (const callback of frames.values()) callback();
         frames.clear();
     };
+    send(layer, 'pointermove', { ...pointer, clientX: 250, clientY: 260 });
+    flush();
+    assert.equal(shell.style.transform, pose(82, 36));
     const wheel = (deltaY, deltaMode = 0, ctrlKey = false) => send(layer, 'wheel', { deltaY, deltaMode, ctrlKey });
     assert.equal(wheel(-50, 0, true), true);
     assert.equal(wheel(0), true);
@@ -598,7 +601,7 @@ test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断�
         at('pointerdown', 10, 100);
         at('pointermove', 30, 200);
         tick(30);
-        assert.equal(shell.style.transform, pose(66, 13));
+        assert.equal(shell.style.transform, pose(71, 13));
         at(end, 30 + wait, 200);
     }
     // 初始俯仰保持不变，按四元数的 y / w 取回本次横拖角度。
@@ -613,7 +616,7 @@ test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断�
             tick(time);
             assert.ok(degrees() > last);
         }
-        near(degrees(), 68);
+        near(degrees(), 75);
         assert.equal(frames.size, 0);
         view.reset();
     }
@@ -625,7 +628,7 @@ test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断�
     swipe();
     send(window, 'blur');
     tick(80);
-    near(degrees(), 50);
+    near(degrees(), 55);
     assert.equal(frames.size, 0);
     view.reset();
     reduced = true;
