@@ -36,7 +36,7 @@ test('左右书口独立更新，不向整棵日记内容传播厚度变量', ()
     const writes = [];
     const stacks = ['left', 'right'].map(side => ({
         classList: { contains: name => name === `book-page-stack-${side}` },
-        style: { setProperty: (name, value) => writes.push([side, name, value]) }
+        style: { transform: 'scaleX(.5)', setProperty: (name, value) => writes.push([side, name, value]) }
     }));
     const book = {
         style: { setProperty() { assert.fail('正文不应继承书口状态'); } },
@@ -46,6 +46,7 @@ test('左右书口独立更新，不向整棵日记内容传播厚度变量', ()
         }
     };
     setBookSection(book, 24);
+    assert.ok(stacks.every(stack => stack.style.transform === ''), '松手后不能残留手持时的书口变换');
     assert.deepEqual(writes, [['left', '--fill', .15], ['right', '--fill', .85]]);
 });
 
@@ -280,14 +281,16 @@ test('快速长划的落点不因松手时相差一个物理步而翻转，反�
 test('桌面和手机正反拖动按实际分带投影反查抓点，稳定时误差在一个像素内', () => {
     for (const [width, height, count, mobile] of [[302, 793, 12, false], [584, 740, 24, false],
             [402, 421, 18, false], [320, 480, 12, true], [390, 732, 18, true], [667, 316, 24, true]]) {
-        for (const backwards of [false, true]) {
-            const grip = 1 - (mobile ? 33 : 48) / width;
-            const hand = { grip, y: 1 - 46 / height, span: mobile ? grip * width - 8 : 2 * grip * width };
+        const heights = mobile ? [undefined] : [undefined, .05, .5, .95];
+        for (const backwards of [false, true]) for (const gripY of heights) {
+            const grip = 1 - (gripY != null ? 12 : mobile ? 33 : 48) / width;
+            const hand = { grip, y: gripY ?? 1 - 46 / height, span: mobile ? grip * width - 8 : 2 * grip * width };
             const perspective = mobile ? MOBILE_PAGE_PERSPECTIVE : 2600;
             const cuts = mobile ? mobileStripCuts(width, count, 2.625) : null;
             const paper = createPaper({ from: 24, to: 71, grip });
-            const angleAt = paperGrip(paper, { width, height, count, backwards, perspective, cuts,
-                dimensions: getCurlDimensions(width, height) }, hand);
+            const dimensions = getCurlDimensions(width, height, 0, gripY);
+            if (gripY != null) assert.equal(Math.sign(dimensions.tilt), Math.sign(gripY - .5));
+            const angleAt = paperGrip(paper, { width, height, count, backwards, perspective, cuts, dimensions }, hand);
             const x = (mobile || !backwards ? grip : 1 - grip) * width;
             const y = height * hand.y;
             for (let i = 1; i < 80; i++) {
@@ -296,7 +299,7 @@ test('桌面和手机正反拖动按实际分带投影反查抓点，稳定时�
                 const state = { ...paperState(), angle, bend: equilibriumBend(paper, angle) };
                 const held = { poses: [state] };
                 const frames = mobile ? createMobilePageCurlFrames(width, count, 2.625, held, cuts)
-                    : createPageCurlFrames(width, height, backwards, count, held);
+                    : createPageCurlFrames(width, height, backwards, count, held, false, 0, dimensions);
                 // 用极薄夹脚作为追踪点，独立检查最终写入的三维矩阵，容差 1 个 CSS 像素。
                 const [key] = createClipFrames(frames, { x, y, width, backwards, mobile, wire: 1e-6 });
                 const m = matrix(key);

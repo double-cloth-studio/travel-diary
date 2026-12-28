@@ -704,10 +704,31 @@ function adjacentPage(target) {
     }
 }
 
+// 只从书壳和纸页外侧留白起拖。正文、链接、书签等子元素仍接收自己的鼠标操作。
+function pageEdgeTurn({ pointerType, target, clientX: x, clientY: y }) {
+    const { spread, leftPage, rightPage, pageTurns } = refs;
+    if (pointerType !== 'mouse' || !pageTurns || pageTurns.hidden || isMobileLayout()) return;
+    const book = spread.parentElement;
+    if (target !== leftPage && target !== rightPage && target !== spread && target !== book
+        && target !== refs.stage && target !== refs.shell) return;
+
+    const box = book.getBoundingClientRect();
+    if (y < box.top || y > box.bottom || x < box.left - 8 || x > box.right + 8) return;
+    const previous = x < (box.left + box.right) / 2;
+    const page = previous ? leftPage : rightPage;
+    const bounds = page.getBoundingClientRect();
+    if ((previous ? x - bounds.left : bounds.right - x) > 40) return;
+    // 右页滚动槽与纸边之间还有一段透明边框，这一段仍可抓住。
+    if (!previous && target === page && page.scrollHeight > page.clientHeight
+        && x >= bounds.left + page.clientLeft + page.clientWidth
+        && x < bounds.right - parseFloat(getComputedStyle(page).borderRightWidth)) return;
+    return pageTurns.querySelector(previous ? '.detail-page-turn-prev:enabled' : '.detail-page-turn-next:enabled');
+}
+
 function beginBookDrag(event) {
     if (!event.isPrimary || !travelModel || pageTurnCleanup || isMobileContextPanelOpen || photoViewerState
         || event.target.closest('dialog, [inert]')) return;
-    const corner = event.target.closest('.detail-page-turn:enabled');
+    const corner = event.target.closest('.detail-page-turn:enabled') || pageEdgeTurn(event);
     if (corner) {
         const next = adjacentPage(corner);
         if (!next) return;
@@ -4466,7 +4487,7 @@ function renderWithPageTurn(renderFn, options = {}) {
     if (!mobile) ribbonBinding?.begin();
     const budget = mobile ? mobilePageBudget : desktopPageBudget;
     const mount = mobile ? mountMobileTurn : mountDesktopTurn;
-    const surface = mount(refs, renderFn, { paper, backwards, pixelRatio, overlap, chapters, consecutive: options.consecutive,
+    const surface = mount(refs, renderFn, { paper, backwards, pixelRatio, overlap, chapters, gripY: preview?.hand.y, consecutive: options.consecutive,
         previousYearScroll: getYearBookmarksScrollLeft(), getYearBookmarksScrollLeft,
         stripCount: width => Math.min(budget.limit, getPageCurlStripCount(width)) });
     setBookSection(refs.spread.parentElement, paper.from, binding?.fitted);

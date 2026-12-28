@@ -38,12 +38,14 @@ const SAMPLES = 48;
 export const MOBILE_PAGE_PERSPECTIVE = 1400;
 const smooth = value => value * value * (3 - 2 * value);
 
-export function getCurlDimensions(width, height, depth = 0) {
-    const tilt = depth ? 0 : Math.min(.24, Math.atan2(height, width));
-    const padding = depth ? 0 : Math.sin(tilt) * width + 1;
+export function getCurlDimensions(width, height, depth = 0, gripY = 1) {
+    // 抓点越靠近中部，折线越平行于书脊。上半页从地脚量纵坐标，纸带和图文仍按从上到下取样。
+    const tilt = depth ? 0 : Math.min(.24, Math.atan2(height, width)) * (2 * gripY - 1);
+    const originY = tilt < 0 ? height : 0;
     const c = Math.cos(tilt);
-    const s = Math.sin(tilt);
-    // 纸带坐标 u = x cosθ + y sinθ。倾角只会从 tilt 减到 0，端点包含整个翻动过程。
+    const s = Math.abs(Math.sin(tilt));
+    const extra = depth ? 0 : s * width + 1;
+    // 纸带坐标 u = x cosθ + (y - originY) sinθ。倾角绝对值逐渐减到 0。
     // 只给可能露出的横向范围分配绘制层，两端向外取整并为抗锯齿留边。
     function sampleBounds(start, end, flipped) {
         const lower = start - s * height;
@@ -54,8 +56,9 @@ export function getCurlDimensions(width, height, depth = 0) {
     }
     // 只分割纸页实际扫过的投影范围。瘦长窗口也能把有限的纸带留给可见曲面。
     // 光沿折线方向恒定，四行像素足够覆盖插值边缘，避免每一面都创建整页大小的光层。
-    return { tilt, padding, lightWidth: 96, lightHeight: 4, extent: c * width + s * height, sampleBounds,
-        stripHeight: height + padding + (depth ? 0 : 1) };
+    return { tilt, originY, padding: originY ? height + 1 : extra,
+        lightWidth: 96, lightHeight: 4, extent: c * width + s * height, sampleBounds,
+        stripHeight: height + extra + (depth ? 0 : 1) };
 }
 
 // 几张薄纸共用曲面。可辨认的纸叠沿书脊平行起翻，前后两面相差整叠纸的厚度。
@@ -83,7 +86,7 @@ function curlPoint(u, boundary, radius) {
         z: radius * (1 - Math.cos(angle)) };
 }
 
-// 在材料平面内绕下角转动折线。整条装订边始终在平直区，最后半条纸带的宽度也计入余量。
+// 在材料平面内绕抓点一侧的页角转动折线。整条装订边始终在平直区，最后半条纸带的宽度也计入余量。
 // 只有折线平行于装订边后，曲面才可跨过书脊。弯曲越小的厚叠转弯半径越大。
 function foldSection(width, height, step, initialTilt, { angle, bend }) {
     const progress = angle / Math.PI;
@@ -92,19 +95,20 @@ function foldSection(width, height, step, initialTilt, { angle, bend }) {
     const flat = (1 - progress) ** 1.22;
     const wrap = Math.PI * radius * .76 * progress ** 2;
     const free = Math.max(0, Math.cos(initialTilt) * width * flat - wrap - step / 2);
-    const tilt = Math.min(initialTilt * (1 - progress) ** 1.45,
+    const tilt = Math.min(Math.abs(initialTilt) * (1 - progress) ** 1.45,
         Math.asin(Math.min(1, free / Math.max(.001, height * (1 - flat)))));
     const boundary = (Math.cos(tilt) * width + Math.sin(tilt) * height) * flat - wrap;
-    return { lift, tilt, radius, boundary };
+    return { lift, tilt: initialTilt < 0 ? -tilt : tilt, radius, boundary };
 }
 
 function foldAngle(distance, radius) {
     return distance <= 0 ? 0 : radius ? Math.min(Math.PI, distance / radius) : Math.PI;
 }
 
-export function createPageCurlFrames(width, height, backwards, count = 18, track = solvePaper(createPaper()), mesh = false, depth = 0) {
+export function createPageCurlFrames(width, height, backwards, count = 18, track = solvePaper(createPaper()), mesh = false,
+    depth = 0, dimensions = getCurlDimensions(width, height, depth)) {
     if (!validSurface(width, height, count) || !track) return [];
-    const { tilt: initialTilt, extent, padding, stripHeight, lightWidth, lightHeight } = getCurlDimensions(width, height, depth);
+    const { tilt: initialTilt, originY, extent, padding, stripHeight, lightWidth, lightHeight } = dimensions;
     const step = extent / count;
     const frames = Array.from({ length: count }, () => []);
     const mirror = backwards ? -1 : 1;
@@ -119,7 +123,7 @@ export function createPageCurlFrames(width, height, backwards, count = 18, track
         const origin = curlPoint(0, boundary, radius);
         // 曲面法线随弧长连续旋转。将同一条预绘光带放到两面的纸面坐标中，
         // 高光、背光和半径一起移动，纸带交界处采到的是同一个颜色。
-        const band = (start, scale, sign, x, stretch = 1) => `matrix(${sign * c * scale},${s * scale},${-sign * s * stretch},${c * stretch},${x + sign * (c * start + s * padding)},${s * start - c * padding})`;
+        const band = (start, scale, sign, x, stretch = 1) => `matrix(${sign * c * scale},${s * scale},${-sign * s * stretch},${c * stretch},${x + sign * (c * start + s * padding)},${originY + s * start - c * padding})`;
         const light = flipped => band(boundary - .56 * radius, Math.max(.001, 4.26 * radius / lightWidth),
             flipped ? -1 : 1, flipped ? width : 0, stripHeight / lightHeight);
         const frontLight = !mesh && light(backwards);
@@ -144,20 +148,20 @@ export function createPageCurlFrames(width, height, backwards, count = 18, track
             const last = { u: first.u + step * du, z: first.z + step * dz };
             // 网格共享相邻端点，用数值坐标代替每条纸带的多套 CSS 变换。
             if (mesh) {
-                frames[index].push({ offset, contact, ambient, intensity, first, last, tilt, boundary, radius, block });
+                frames[index].push({ offset, contact, ambient, intensity, first, last, tilt, originY, boundary, radius, block });
                 first = last;
                 continue;
             }
             const x = c * first.u + s * padding;
-            const y = s * first.u - c * padding;
+            const y = originY + s * first.u - c * padding;
             const normalX = block?.s ?? dz, normalZ = block?.c ?? du;
             const transform = `matrix3d(${mirror * c * du},${s * du},${dz},0,${-mirror * s},${c},0,0,${-mirror * c * normalX},${-s * dz},${normalZ},0,${backwards ? width - x : x},${y},${first.z + 1},1)`;
             const sample = flipped => {
                 const sign = flipped ? -1 : 1;
-                return `matrix(${c * sign},${-s * sign},${s},${c},${(flipped ? c * width : 0) - u},${padding - (flipped ? s * width : 0)})`;
+                return `matrix(${c * sign},${-s * sign},${s},${c},${(flipped ? c * width : 0) - u - s * originY},${padding - (flipped ? s * width : 0) - c * originY})`;
             };
             frames[index].push({ offset, transform, front: sample(backwards), back: sample(!backwards),
-                frontLight, backLight, intensity, contact, ambient, first, last, tilt, block });
+                frontLight, backLight, intensity, contact, ambient, first, last, tilt, originY, block });
             first = last;
         }
     }
@@ -195,6 +199,7 @@ function projectedGrip({ width, height, dimensions, count, perspective, cuts, de
         angleAt = mobileSection(pose).angleAt;
     } else {
         const { tilt, boundary, radius } = foldSection(width, height, step, dimensions.tilt, pose);
+        y -= dimensions.originY;
         c = Math.cos(tilt);
         s = Math.sin(tilt);
         root = c * x + s * y;
@@ -307,9 +312,9 @@ export function createMobilePageCurlFrames(width, count = 18, pixelRatio = 1,
 export function createTabFrames(frames, { width, dimensions, backwards }, { y, fraction }, mesh = false) {
     const step = dimensions.extent / frames.length;
     const sign = backwards ? -1 : 1;
-    return frames[0].map(({ offset, tilt, block }, k) => {
+    return frames[0].map(({ offset, tilt, originY, block }, k) => {
         const c = Math.cos(tilt), s = Math.sin(tilt);
-        const u = c * width + s * y, v = c * y - s * width;
+        const u = c * width + s * (y - originY), v = c * (y - originY) - s * width;
         const index = Math.min(frames.length - 1, Math.floor(u / step));
         const { first, last } = frames[index][k];
         const du = (last.u - first.u) / step, dz = (last.z - first.z) / step;
@@ -317,7 +322,7 @@ export function createTabFrames(frames, { width, dimensions, backwards }, { y, f
         const depth = block ? block.depth * (backwards ? 1 - fraction : fraction) : 0;
         const x = c * along - s * v + depth * (block?.s ?? 0);
         const z = first.z + dz * (u - index * step) - depth * (block?.c ?? 0);
-        const origin = [(backwards || mesh ? width : 0) + sign * x, s * along + c * v, z + 1];
+        const origin = [(backwards || mesh ? width : 0) + sign * x, originY + s * along + c * v, z + 1];
         const outward = [sign * (c * c * du + s * s), c * s * (du - 1), c * dz];
         const down = [sign * s * c * (du - 1), s * s * du + c * c, s * dz];
         const normal = [-c * dz, -sign * s * dz, sign * du];
@@ -343,9 +348,9 @@ export function createClipFrames(frames, { width, x, y, wire, mobile = false, ba
     const abscissa = direction > 0 ? x : width - x;
     // 以夹宽 5.6mm 定标。0.32mm 卡纸和 0.56mm 金属丝在夹口处各计一次。
     const clearance = wire * (BOOK.card + BOOK.wire / 2) / BOOK.clip;
-    return frames[0].map(({ offset, tilt = 0, block }, frame) => {
+    return frames[0].map(({ offset, tilt = 0, originY = 0, block }, frame) => {
         const c = Math.cos(tilt), s = Math.sin(tilt);
-        const u = c * abscissa + s * y, v = c * y - s * abscissa;
+        const u = c * abscissa + s * (y - originY), v = c * (y - originY) - s * abscissa;
         function sample(at) {
             at = Math.max(0, Math.min(cuts.at(-1), at));
             let i = 0;
@@ -368,7 +373,7 @@ export function createClipFrames(frames, { width, x, y, wire, mobile = false, ba
         const lift = Math.max(0, contact(-.36, 1.46), contact(.69, .28), contact(.18, -.38));
         const above = clearance + lift;
         const px = (mirror > 0 ? 0 : width) + mirror * (c * l - s * v);
-        const py = s * l + c * v;
+        const py = originY + s * l + c * v;
         const pz = z + (mobile ? 0 : 1);
         const origin = [px + normal[0] * above, py + normal[1] * above, pz + normal[2] * above];
         if (back && block) {

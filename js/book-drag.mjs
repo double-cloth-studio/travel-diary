@@ -76,6 +76,7 @@ export function createBookDrag() {
                     if (error.name !== 'NotFoundError') throw error;
                     return;
                 }
+                root.classList.add('book-dragging');
                 start(hand);
             } else {
                 update(input);
@@ -89,6 +90,7 @@ export function createBookDrag() {
             controller.abort();
             active = null;
             if (!hand) return;
+            root.classList.remove('book-dragging');
             if (root.hasPointerCapture?.(pointerId)) root.releasePointerCapture(pointerId);
             if (input && !cancelled) update(input);
             hand.released = true;
@@ -97,6 +99,10 @@ export function createBookDrag() {
         }
 
         active = { end };
+        // 从留白横拖时，浏览器可能在越过接管阈值前就从附近的文字开始选取。
+        if (event.pointerType === 'mouse') {
+            document.addEventListener('selectstart', input => input.preventDefault(), { signal: controller.signal });
+        }
         document.addEventListener('pointermove', move, options);
         document.addEventListener('pointerup', input => end(input, false), options);
         for (const name of ['pointercancel', 'lostpointercapture']) {

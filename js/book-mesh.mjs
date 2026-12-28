@@ -88,10 +88,10 @@ export function meshTrack(frames, layout, anchors, reuse) {
     const clips = anchors.map(anchor => createClipFrames(frames, anchor, true));
     const tabs = layout.tabs.map(({ tab }) => createTabFrames(frames, layout.geometry, tab, true));
     const low = cuts ? 0 : -dimensions.padding;
-    const high = cuts || layout.geometry.depth ? height : height + 1;
+    const high = cuts ? height : low + dimensions.stripHeight;
     return frames[0].map((frame, k) => {
         const block = reuse?.[k] ?? new Float32Array(layout.length);
-        const { tilt = 0, radius, boundary, intensity } = frame;
+        const { tilt = 0, originY = 0, radius, boundary, intensity } = frame;
         const c = Math.cos(tilt), s = Math.sin(tilt);
         let p = 0;
         for (let i = 0; i <= count; i++) {
@@ -108,10 +108,10 @@ export function meshTrack(frames, layout, anchors, reuse) {
             for (let side = 0; side < 2; side++) {
                 const v = side ? high : low;
                 block[p++] = layout.hinge + mirror * (c * along - s * v);
-                block[p++] = s * along + c * v;
+                block[p++] = originY + s * along + c * v;
                 block[p++] = point.z + (cuts ? 0 : 1);
                 block[p++] = c * material - s * v;
-                block[p++] = s * material + c * v;
+                block[p++] = originY + s * material + c * v;
                 block[p++] = light;
             }
         }

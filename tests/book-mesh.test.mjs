@@ -7,19 +7,21 @@ import { createPaperMesh, meshLayout, meshTrack, sampleMesh, supportsPaperMesh }
 const near = (a, b) => assert.ok(Math.abs(a - b) < .0002, `${a} 不接近 ${b}`);
 const elements = s => s.slice(s.indexOf('(') + 1, -1).split(',').map(Number);
 
-function scenario(mobile, backwards, width = 571.25, height = 708.25, count = 24) {
+function scenario(mobile, backwards, width = 571.25, height = 708.25, count = 24, gripY = 1) {
     const cuts = mobile ? mobileStripCuts(width, count, 1.25) : null;
-    const dimensions = mobile ? null : getCurlDimensions(width, height);
+    const dimensions = mobile ? null : getCurlDimensions(width, height, 0, gripY);
     const frames = mesh => mobile
         ? createMobilePageCurlFrames(width, count, 1.25, undefined, cuts, mesh)
-        : createPageCurlFrames(width, height, backwards, count, undefined, mesh);
+        : createPageCurlFrames(width, height, backwards, count, undefined, mesh, 0, dimensions);
     return { geometry: { width, height, count, backwards, dimensions, cuts }, full: frames(false), compact: frames(true) };
 }
 
 test('网格复用纸带的首尾点、法线和材料坐标，正反翻与手机均连续', () => {
     for (const mobile of [false, true]) for (const backwards of [true, false]) {
-        for (const [width, height, count] of [[272, 757, 12], [390, 742, 18], [571.25, 708.25, 24]]) {
-            const { geometry, full, compact } = scenario(mobile, backwards, width, height, count);
+        const cases = [[272, 757, 12], [390, 742, 18], [571.25, 708.25, 24]];
+        if (!mobile) cases.push([572, 708, 24, .1], [390, 742, 18, .5]);
+        for (const [width, height, count, gripY] of cases) {
+            const { geometry, full, compact } = scenario(mobile, backwards, width, height, count, gripY);
             const layout = meshLayout(geometry, 0);
             const track = meshTrack(compact, layout, []);
             const out = new Float32Array(layout.length);

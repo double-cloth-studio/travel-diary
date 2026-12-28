@@ -115,7 +115,9 @@ test('不同刷新率的同一输入得到相同轨迹，停手不空转，异�
 test('轻点和修饰键交还浏览器，纵向、丢捕获、多指与取消不会留下监听或误点', t => {
     const globals = { document: globalThis.document, window: globalThis.window };
     let captured;
+    const classes = new Set();
     const root = {
+        classList: { add: name => classes.add(name), remove: name => classes.delete(name) },
         setPointerCapture(id) { captured = id; },
         hasPointerCapture(id) { return captured === id; },
         releasePointerCapture() { captured = null; }
@@ -124,7 +126,7 @@ test('轻点和修饰键交还浏览器，纵向、丢捕获、多指与取消�
     globalThis.window = { innerWidth: 1360 };
     t.after(() => Object.assign(globalThis, globals));
     const drag = createBookDrag();
-    const down = { pointerId: 9, button: 0, isPrimary: true, clientX: 820, clientY: 200, timeStamp: 0 };
+    const down = { pointerId: 9, pointerType: 'mouse', button: 0, isPrimary: true, clientX: 820, clientY: 200, timeStamp: 0 };
     const click = { pointerId: 9, detail: 1 };
     const input = (type, x, y = 200, id = 9) => {
         const event = Object.assign(new Event(type), { pointerId: id, clientX: x, clientY: y });
@@ -156,9 +158,11 @@ test('轻点和修饰键交还浏览器，纵向、丢捕获、多指与取消�
     assert.ok(drag.consume(click));
     for (const end of ['pointercancel', 'lostpointercapture', '多指', 'pointerup']) {
         press();
+        assert.equal(document.dispatchEvent(new Event('selectstart', { cancelable: true })), false);
         input('pointermove', 790, 200, 7);
         input('pointermove', 720);
         assert.equal(captured, 9);
+        assert.ok(classes.has('book-dragging'));
         const hand = hands.at(-1);
         assert.equal(hand.progress, .125);
         input('pointerup', 630, 200, 7);
@@ -166,6 +170,8 @@ test('轻点和修饰键交还浏览器，纵向、丢捕获、多指与取消�
         if (end === '多指') drag.reset();
         else input(end, 630);
         assert.equal(captured, null);
+        assert.equal(classes.size, 0);
+        assert.equal(document.dispatchEvent(new Event('selectstart', { cancelable: true })), true);
         assert.equal(hand.cancelled, end !== 'pointerup');
         assert.equal(hand.released, true);
         const previous = wakes;
@@ -244,7 +250,7 @@ test('按住页角只有一个时钟，重复换向不再建层，最后释放�
             const frames = [], done = [], node = { style: {} };
             const hand = { progress: .12, grip: .91, y: .94, span: .91 * width * (mobile ? 1 : 2) };
             const paper = createPaper({ from: 35, to: 41, grip: hand.grip });
-            const playback = { next: work => frames.push(work) };
+            const playback = { prepare: ready => ready(), next: work => frames.push(work) };
             let layers = 0, ticks = 0, now = 0;
             const accessory = { step: () => ++ticks > 215, paint() {} };
             holdPaper({
@@ -285,6 +291,34 @@ test('按住页角只有一个时钟，重复换向不再建层，最后释放�
             assert.equal(hand.wake, null);
             assert.deepEqual(done, [{ accept: !cancelled, angle: far }]);
         }
+    }
+});
+
+test('按住翻页先保留旧页，首帧绘制期间的快划和取消只结算一次', () => {
+    for (const mesh of [true, false]) for (const cancelled of [true, false]) {
+        const hand = { progress: .05, speed: 0, grip: 1, y: .2, span: 1200 };
+        const calls = [];
+        let ready;
+        const surface = {
+            geometry: { width: 600, height: 800, count: 18, dimensions: getCurlDimensions(600, 800, 0, hand.y), perspective: 2600 },
+            draw: mesh ? () => {} : null,
+            project() { calls.push('绘制'); return true; },
+            reveal() { calls.push('交接'); }
+        };
+        holdPaper(surface, createPaper(), hand, {
+            prepare(callback, resume, kind) {
+                assert.equal(resume, false);
+                assert.equal(kind, mesh ? 'mesh' : 'paper');
+                ready = callback;
+            },
+            next: assert.fail
+        }, { abort: assert.fail, release: accepted => calls.push(accepted) });
+        Object.assign(hand, { progress: .84, released: true, cancelled });
+        hand.wake?.();
+        assert.deepEqual(calls, ['绘制']);
+        ready();
+        assert.deepEqual(calls, ['绘制', '交接', !cancelled]);
+        assert.equal(hand.wake, null);
     }
 });
 

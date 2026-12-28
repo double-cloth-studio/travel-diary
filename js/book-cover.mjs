@@ -231,6 +231,8 @@ export function setBookSection(book, position, material = BOOK) {
     const ratio = left / total;
     book?.querySelectorAll?.('.book-page-stack').forEach(stack => {
         const value = stack.classList.contains('book-page-stack-left') ? ratio : 1 - ratio;
+        // 手持时直接写入的变换不能盖住落页后由纸量决定的书口位置。
+        stack.style.transform = '';
         stack.style.setProperty('--fill', value);
     });
 }

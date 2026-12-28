@@ -3,7 +3,7 @@ import { captureMobilePage, cloneTurningPage, createPaperSampler, isolateTransit
 import { createClipFrames, createMobilePageCurlFrames, createPageCurlFrames, createStackFrames, createTabFrames,
     getCurlDimensions, mobileStripCuts, paperGrip, turnDepth, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.2.0';
 import { advancePaper, paperState, releasedPaper } from './paper-model.mjs?v=2.2.0';
-import { fallsOpen, followHand } from './book-drag.mjs?v=2.2.0';
+import { completesSwipe, fallsOpen, followHand } from './book-drag.mjs?v=2.2.0';
 import { createPaperMesh, meshLayout, supportsPaperMesh } from './book-mesh.mjs?v=2.2.0';
 import { mountTab, tabFace } from './bookmarks.mjs?v=2.2.0';
 
@@ -53,15 +53,20 @@ export function holdPaper(surface, paper, hand, playback, { chapters, ribbon, re
 
     chapters?.step(state);
     if (!paint()) return;
-    surface.reveal();
-    followHand(hand, playback, {
-        step, paint,
-        release() {
-            const free = releasedPaper(paper, state, gripTarget());
-            const forward = fallsOpen(paper, free, advancePaper) !== reversed;
-            release(!hand.cancelled && forward, state);
-        }
-    });
+    // 旧的平页遮到首幅曲面绘制完成。期间只收集最新指针位置，快划松手也只交接一次。
+    hand.wake = null;
+    playback.prepare(() => {
+        surface.reveal();
+        if (hand.released) return release(completesSwipe(hand), state);
+        followHand(hand, playback, {
+            step, paint,
+            release() {
+                const free = releasedPaper(paper, state, gripTarget());
+                const forward = fallsOpen(paper, free, advancePaper) !== reversed;
+                release(!hand.cancelled && forward, state);
+            }
+        });
+    }, false, surface.draw ? 'mesh' : 'paper');
 }
 
 // 曲面由多条纸带组成。只在已裁剪的内容中分离金属件，卡纸继续作为纸面纹理。
@@ -325,8 +330,9 @@ export function mountMobileTurn(refs, renderFn, { paper, backwards, pixelRatio, 
             const side = stack.classList.contains('book-page-stack-left') ? 'left' : 'right';
             apply(stack, createStackFrames(track, paper, side, geometry));
         });
-        controls.forEach(update => update(apply, returning, phase, track.poses.length === 1));
-        if (backwards) fadePage(oldPage, apply, returning, phase);
+        const held = track.poses.length === 1;
+        controls.forEach(update => update(apply, returning, phase, held));
+        if (backwards && !held) fadePage(oldPage, apply, returning, phase);
         return true;
     }
 
@@ -350,14 +356,14 @@ function turningEdge(width) {
     return edge;
 }
 
-export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, chapters, consecutive, previousYearScroll, getYearBookmarksScrollLeft, stripCount }) {
+export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, chapters, gripY, consecutive, previousYearScroll, getYearBookmarksScrollLeft, stripCount }) {
     const turningPage = backwards ? refs.leftPage : refs.rightPage;
     const restingPage = backwards ? refs.rightPage : refs.leftPage;
     const bounds = turningPage.getBoundingClientRect();
     const { width, height } = bounds;
     const tabs = chapters?.attachments(backwards ? restingPage.getBoundingClientRect() : bounds) ?? [];
     const depth = turnDepth(paper, width);
-    const dimensions = getCurlDimensions(width, height, depth);
+    const dimensions = getCurlDimensions(width, height, depth, gripY);
     const pageInert = [refs.leftPage.inert, refs.rightPage.inert];
     const frontClips = [], backClips = [];
     const front = cloneTurningPage(turningPage, frontClips);
@@ -504,16 +510,18 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
     }
 
     function project(track, apply, returning, phase) {
-        const frames = createPageCurlFrames(width, height, backwards, geometry.count, track, Boolean(mesh), depth);
+        const frames = createPageCurlFrames(width, height, backwards, geometry.count, track, Boolean(mesh), depth, dimensions);
         if (!frames.length) return false;
-        fadeRest(resting, apply, returning, phase);
+        // 手持时的 phase 是纸张角度，不能当作落页时间。即使拖到底，两层也要保持不透明以便折返。
+        const held = track.poses.length === 1;
+        if (!held) fadeRest(resting, apply, returning, phase);
         if (mesh) mesh.project(frames, 0);
         else projectStrips(frames, apply);
         apply(ambient, frames[0].map(frame => frame.ambient));
         apply(contact, frames[0].map(frame => frame.contact));
-        const fade = fadePaper(projection, apply, returning, phase);
+        const fade = !held && fadePaper(projection, apply, returning, phase);
         // 只在落页交接时露出原生链接，等待期间和折返时不重建布面。
-        if (track.poses.length > 1 && tabs.length) {
+        if (fade && tabs.length) {
             const ink = fade.map(({ offset, opacity }) => ({ offset, opacity: 1 - opacity }));
             for (const { link } of chapters.carried) apply(link, ink);
         }

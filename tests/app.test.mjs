@@ -39,10 +39,11 @@ export function getTestPageMediaLoad(image) {
 export function getTestPreviewMedia(html) {
     return pendingPhotoSleeves.get(/data-preview-photos="([0-9]+)"/.exec(html)?.[1])?.media;
 }
-export function stubPageTurns(pageTurns) {
-    const previous = refs.pageTurns;
-    refs.pageTurns = pageTurns;
-    return () => { refs.pageTurns = previous; };
+export { pageEdgeTurn };
+export function stubPageTurns(pageTurns, pages = {}) {
+    const previous = { pageTurns: refs.pageTurns, leftPage: refs.leftPage, rightPage: refs.rightPage, spread: refs.spread };
+    Object.assign(refs, pages, { pageTurns });
+    return () => Object.assign(refs, previous);
 }
 export function renderTestEntry(record, navigation, { returnHash = '#ledger', missing = false, from } = {}) {
     const originals = { setPages, getEntryNavigation, travelModel, lastReadingHash };
@@ -810,6 +811,40 @@ test('行程快捷翻页打开对应行程路由', t => {
     });
     assert.equal(prevented, true);
     assert.deepEqual(navigation.calls[0].next, { name: 'trip', params: { id: 'trip:next' } });
+});
+
+test('桌面鼠标从左右书口任意高度起拖，避开正文、滚动槽、无相邻项和手机布局', t => {
+    const previous = { window: globalThis.window, getComputedStyle: globalThis.getComputedStyle };
+    const book = { getBoundingClientRect: () => ({ left: 81, right: 1319, top: 40, bottom: 840 }) };
+    const leftPage = { getBoundingClientRect: () => ({ left: 100, right: 700 }) };
+    const rightPage = {
+        getBoundingClientRect: () => ({ left: 700, right: 1300 }),
+        scrollHeight: 960, clientHeight: 758, clientLeft: 14, clientWidth: 563
+    };
+    const turns = { hidden: false, querySelector: selector => selector };
+    const restore = app.stubPageTurns(turns, { leftPage, rightPage, spread: { parentElement: book } });
+    globalThis.window = { innerWidth: 1400 };
+    globalThis.getComputedStyle = () => ({ borderRightWidth: '13px' });
+    t.after(() => { restore(); Object.assign(globalThis, previous); });
+    const hit = (target, clientX, clientY = 400, pointerType = 'mouse') =>
+        app.pageEdgeTurn({ target, clientX, clientY, pointerType });
+    for (const y of [65, 405, 810]) {
+        assert.equal(hit(leftPage, 136, y), '.detail-page-turn-prev:enabled');
+        assert.equal(hit(book, 86, y), '.detail-page-turn-prev:enabled');
+        assert.equal(hit(rightPage, 1294, y), '.detail-page-turn-next:enabled');
+        assert.equal(hit(rightPage, 1265, y), '.detail-page-turn-next:enabled');
+        assert.equal(hit(book, 1310, y), '.detail-page-turn-next:enabled');
+    }
+    assert.equal(hit(rightPage, 1281), undefined);
+    assert.equal(hit(leftPage, 186), undefined);
+    assert.equal(hit({}, 113), undefined);
+    assert.equal(hit(book, 84, 35), undefined);
+    assert.equal(hit(rightPage, 1294, 480, 'touch'), undefined);
+    turns.hidden = true;
+    assert.equal(hit(leftPage, 104), undefined);
+    turns.hidden = false;
+    window.innerWidth = 760;
+    assert.equal(hit(leftPage, 104), undefined);
 });
 
 test('行程与地点的方向键沿用页角控件，保留浏览器和输入框快捷键', t => {
@@ -2066,6 +2101,43 @@ test('桌面连续翻页加速落稳后衔接最新目标，取消会清理副�
     pendingFrames.forEach(callback => callback());
     t.mock.timers.tick(2000);
     assert.equal(rendered, '取消待开始的翻页');
+    assert.equal(spread.classList.values.size, 0);
+    assert.equal(animations.every(animation => animation.cancelled), true);
+    pendingFrames.length = 0;
+
+    const hand = { progress: 1, grip: 1, y: .1, span: 1200 };
+    const results = [];
+    app.renderWithPageTurn(() => { rendered = '手持翻页'; }, {
+        preview: { hand, settle: accepted => results.push(accepted) }
+    });
+    const oldPage = [...copies].find(node => node.classList.values.has('book-turn-starting'));
+    const resting = [...copies].find(node => node.classList.values.has('book-turn-resting'));
+    const held = [...copies].find(node => node.className === 'book-turn-projection');
+    pendingFrames.shift()(0);
+    assert.ok(copies.has(oldPage), '按住时也要等纸带完成首幅绘制');
+    pendingFrames.shift()(16);
+    assert.ok(!copies.has(oldPage));
+    let now = 16;
+    for (const progress of [1, .99, .35, 1]) {
+        hand.progress = progress;
+        hand.wake();
+        while (pendingFrames.length) {
+            assert.ok(now < 5000);
+            pendingFrames.shift()(now += 16);
+            for (const node of [resting, held]) {
+                assert.ok(copies.has(node));
+                assert.equal(Number(node.style.opacity ?? 1), 1, '拖到底再折返也不能把两张纸叠成半透明');
+            }
+        }
+    }
+    assert.deepEqual(results, []);
+    hand.released = true;
+    hand.wake();
+    pendingFrames.shift()(now + 16);
+    assert.deepEqual(results, [true]);
+    assert.equal(animations.find(a => a.owner === held).keyframes.at(-1).opacity, 0);
+    app.clearPageTurn();
+    assert.equal(rendered, '手持翻页');
     assert.equal(spread.classList.values.size, 0);
     assert.equal(animations.every(animation => animation.cancelled), true);
     globalThis.requestAnimationFrame = callback => { callback(); return 1; };

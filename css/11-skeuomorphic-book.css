@@ -1988,6 +1988,7 @@ button.entry-neighbor:is(:active, [data-touch-press]) {
 }
 .entry-neighbor-empty { cursor: default; }
 /* 快捷箭头独立于纸页滚动区，长篇阅读时仍留在书页下角。 */
+:root.book-dragging { cursor: grabbing; }
 .detail-page-turns { position: absolute; z-index: 12; inset: auto 24px 28px; height: 48px; pointer-events: none; }
 .detail-page-turns[hidden] { display: none; }
 .detail-page-turn { position: absolute; isolation: isolate; bottom: 0; display: grid; place-items: center; width: 48px; height: 48px; padding: 11px; border: 0; border-radius: 50%; color: #8b7658; background: transparent; box-shadow: none; cursor: pointer; pointer-events: auto; touch-action: pan-y pinch-zoom; transition: color 160ms ease-out; }
