@@ -1,8 +1,8 @@
 import { BOOK, bookPosition, bookSection, createCoverBody, solveCover, advanceCover, advanceClasp, coverState, claspPose, claspShadow,
     spinePoint, coverHinge, coverCamera, coverPlane, coverGrip, coverLighting, bindingLayout, coverTabs, tabRelease,
-    spineOpening, halfJoint, foldShade, coverDepthFactor, coverProjection, deskShadow } from './book-model.mjs?v=2.2.2';
-import { completesSwipe, createHandClock, fallsOpen, followHand } from './book-drag.mjs?v=2.2.2';
-import { endbandTransform } from './page-curl.mjs?v=2.2.2';
+    spineOpening, halfJoint, foldShade, coverDepthFactor, coverProjection, deskShadow } from './book-model.mjs?v=2.2.3';
+import { completesSwipe, createHandClock, fallsOpen, followHand } from './book-drag.mjs?v=2.2.3';
+import { endbandTransform } from './page-curl.mjs?v=2.2.3';
 
 const { PI, sin, cos } = Math;
 const spineTones = ['#26150d', '#32190e', '#422414', '#2d1710', '#59311a', '#754124', '#99643f'];
@@ -224,6 +224,9 @@ export function installBookDimensions(root, book, spine, initial = BOOK) {
         root.style.setProperty('--case-board', percent(lip / foot));
         root.style.setProperty('--strap-stem', percent(clasp.stem / width));
         root.style.setProperty('--strap-taper', radians(Math.atan2(BOOK.strapWidth / 4, clasp.stem)));
+        root.style.setProperty('--seat-width', percent(clasp.seatWidth / width));
+        root.style.setProperty('--axle-radius', clasp.axleRadius / material.strapGap);
+        root.style.setProperty('--rivet-offset', percent(clasp.rivetOffset / clasp.stem));
         fasten?.(body);
     }
     resize(initial);

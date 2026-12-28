@@ -491,10 +491,13 @@ test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断�
     assert.ok(walls(flap).length >= 10 && walls(cap).length >= 8);
     for (const wall of walls(flap)) near(parseFloat(wall.style.height), BOOK.strapGap * ratio);
     for (const wall of walls(cap)) near(parseFloat(wall.style.height), BOOK.snapRise * ratio);
-    // 扣座从后封边沿两段椭圆接到侧面，正反钉帽都钉在短带转轴上。
+    // 扣座从后封边沿两段椭圆接到侧面，座面和缝片包住同一根竖铆柱。
     const seat = byName('binding-seat');
-    const band = BOOK.strapWidth * ratio, reach = BOOK.claspSeat * ratio;
-    const tip = parseFloat(seat.parentElement.style['--seat-radius']);
+    const band = BOOK.strapWidth * ratio, axis = BOOK.claspSeat * ratio;
+    const reach = parseFloat(seat.style['--seat-width']);
+    const tip = parseFloat(seat.style['--seat-radius']);
+    near(reach, axis + band / 4);
+    near(tip, reach * .65);
     const roots = walls(seat);
     assert.equal(roots.length, 11);
     roots.forEach((wall, i) => {
@@ -504,14 +507,48 @@ test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断�
         const cy = band * (i < 5 ? .27 : .73);
         near(Math.hypot((x - reach + tip) / tip, (y - cy) / (.27 * band)), 1, 1e-6);
     });
-    const stem = byName('book-transition-stem');
-    assert.equal(walls(stem).length, 10);
-    for (const face of [stem, byName('binding-stem-back')]) {
-        const pin = parts('binding-snap binding-rivet').find(node => node.parentElement === face);
-        const radius = parseFloat(pin.style.width) / 2;
-        near(parseFloat(pin.style.left) + radius, 0);
-        near(parseFloat(pin.style.top) + radius, band / 2);
+    const patch = byName('binding-patch');
+    const inset = parseFloat(patch.style.width) - reach;
+    const gauge = BOOK.strapGap * ratio;
+    const rivets = face => parts('binding-snap binding-rivet').filter(node => node.parentElement === face);
+    const center = (node, x, y) => {
+        const r = parseFloat(node.style.width) / 2;
+        near(parseFloat(node.style.left) + r, x);
+        near(parseFloat(node.style.top) + r, y);
+    };
+    assert.equal(patch.parentElement, seat);
+    assert.match(patch.style.transform, /rotateX\(180deg\)$/);
+    near(top(patch), -section.board / 2 * ratio);
+    assert.equal(walls(patch).length, 10);
+    for (const wall of walls(patch)) near(parseFloat(wall.style.height), gauge);
+    assert.equal(rivets(patch).length, 1);
+    const [head] = rivets(patch);
+    center(head, inset + axis, band / 2);
+    near(parseFloat(patch.style['--snap-offset']), inset + axis);
+    assert.ok(reach - axis - parseFloat(head.style.width) / 2 > .06 * (reach + inset), '整颗钉帽留在外圈缝线内');
+    const post = byName('binding-snap binding-post'), bearing = byName('binding-snap binding-bearing');
+    for (const node of [post, bearing]) {
+        assert.equal(node.parentElement, seat);
+        center(node, axis, band / 2);
+        assert.equal(walls(node).length, 8);
     }
+    near(top(post), gauge);
+    near(parseFloat(bearing.style.width), parseFloat(head.style.width));
+    // 轴承顶面与横轴下缘相切。横轴穿过窄带中面，两边皮壁止于轴端。
+    const stem = byName('book-transition-stem'), barrel = byName('binding-snap binding-barrel');
+    assert.equal(barrel.parentElement, byName('binding-axle'));
+    assert.equal(barrel.parentElement.parentElement, stem);
+    center(barrel, 0, 0);
+    near(top(bearing) + parseFloat(barrel.style.width) / 2, top(post));
+    near(top(barrel), band / 2);
+    near(parseFloat(barrel.style['--pin-back']), -band / 2);
+    assert.equal(walls(barrel).length, 8);
+    for (const wall of walls(barrel)) near(parseFloat(wall.style.height), band / 2);
+    assert.equal(walls(stem).length, 2);
+    for (const wall of walls(stem)) near(parseFloat(wall.style.height), gauge);
+    assert.equal(rivets(stem).length, 1);
+    center(rivets(stem)[0], createCoverBody(0).clasp.rivetOffset * ratio, band / 2);
+    assert.deepEqual(rivets(byName('binding-stem-back')), [], '收口缝线下不重复挂一颗活动钉帽');
     const layer = byName('book-view-surface');
     assert.equal(byName('book-view-hint').textContent, '共 318 页　·　拖动旋转　·　Esc 放回');
     assert.equal(label.textContent, '放回桌面');
@@ -533,6 +570,8 @@ test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断�
     assert.equal(byName('book-view-shadow').parentElement, projection);
     assert.equal(parts('book-cast-tab').length, tabs.length);
     assert.equal(parts('book-cast-strap').length, 2);
+    near(parseFloat(byName('book-cast-seat').style.width), reach);
+    near(top(byName('book-cast-seat')), -section.closed * ratio);
     near(depth(byName('binding-slice book-cast-block')), section.closed * ratio);
     assert.equal(animation(projection).keys.at(-1).offset, animation(shell).keys.at(-1).offset);
     // 不依赖主线程的离散显隐去追合成线程的淡出。原页仍完全不透明时，底层必须已经可画。

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    BOOK, BOOK_STEP, bookPosition, bookSection, createCoverBody, coverHinge, coverPoint,
+    BOOK, BOOK_STEP, bookPosition, bookSection, createCoverBody, coverHinge, coverPoint, fittedBook,
     coverState, claspPose, advanceCover, coverGravity, solveCover, sampleCover, spinePoint, spineOpening, halfJoint,
     coverCamera, projectBookPoint, coverLighting, bindingLayout, coverTabs, tabRelease, foldShade, claspShadow, deskShadow
 } from '../js/book-model.mjs';
@@ -234,6 +234,33 @@ test('扣带的弯曲响应重量和刚度，铜帽与末端有桌面支承', ()
         const { tipZ, jointZ } = claspPose(weighted, PI, flap);
         near(tipZ, strapGap / 2);
         assert.ok(jointZ + catchRadius * sin(flap) >= snapRise + strapGap / 2 - 1e-12);
+    }
+});
+
+test('扣座包住竖铆柱，短带从立起到放平时横轴和回折钉均不碰后封', () => {
+    const props = new Map();
+    const resize = installBookDimensions({ style: { setProperty: (key, value) => props.set(key, value) } });
+    const { strapWidth, strapGap, claspSeat, snapRise } = BOOK;
+    for (const sheets of [4, 100, 103, 110, 120, 145, 160, 251, 334]) {
+        const material = fittedBook({ ...BOOK, sheets });
+        const body = createCoverBody(0, material);
+        const { seatWidth, stem, height, axleRadius, rivetOffset, limitAngle } = body.clasp;
+        resize(material);
+        near(parseFloat(props.get('--seat-width')) * BOOK.width / 100, seatWidth, 1e-9);
+        near(parseFloat(props.get('--rivet-offset')) * stem / 100, rivetOffset, 1e-9);
+        near(props.get('--axle-radius') * strapGap, axleRadius);
+        assert.ok(seatWidth - claspSeat > height && claspSeat > height);
+        assert.ok(axleRadius > strapGap / 2 && axleRadius < strapGap);
+        assert.ok(rivetOffset - height > axleRadius && rivetOffset + height < stem);
+        for (let i = 0; i <= 180; i++) {
+            const { x, swivel, tilt } = claspPose(body, 0, limitAngle * i / 180);
+            near(x - BOOK.width, claspSeat);
+            // 取横轴靠书的一端再扣半径。钉帽沿短带法线凸起，侧立时最靠近后封。
+            const c = cos(swivel), s = sin(swivel);
+            const edge = claspSeat - s * strapWidth / 4 - c * axleRadius;
+            const stud = claspSeat + c * (rivetOffset * sin(tilt) - (strapGap + snapRise) / 2 * cos(tilt));
+            assert.ok(edge > 0 && stud > height * hypot(s, c * sin(tilt)));
+        }
     }
 });
 

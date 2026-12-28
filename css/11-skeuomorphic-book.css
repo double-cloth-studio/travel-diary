@@ -167,7 +167,7 @@ body:has(.book-view-surface) { overflow: hidden; }
 }
 .book-view-projection { translate: 0 min(-4px, -.7dvh); }
 .book-cast-block, .book-cast-block::after, .book-cast-block > div,
-.book-cast-strap, .book-cast-tab { background: #080301; }
+.book-cast-strap, .book-cast-seat, .book-cast-tab { background: #080301; }
 .book-cast-block::after {
     content: "";
     position: absolute;
@@ -175,12 +175,13 @@ body:has(.book-view-surface) { overflow: hidden; }
     transform: translateZ(calc(-1 * var(--depth)));
 }
 .book-cast-tab { position: absolute; top: 0; left: 0; transform-origin: left top; }
-.book-cast-strap {
+.book-cast-seat, .book-cast-strap {
     position: absolute;
     top: calc(var(--strap-line, 48.9%) - var(--strap-band) / 2);
     height: var(--strap-band);
     transform-origin: left center;
 }
+.book-cast-seat { left: 100%; border-radius: 0 65% 65% 0 / 0 27% 27% 0; }
 .book-view-surface {
     position: fixed;
     z-index: 91;
@@ -253,7 +254,7 @@ body[data-route="cover"] .book-view-model { border: 0; }
     background: transparent;
     box-shadow: none;
 }
-.book-view-model .closed-book-depth::after { content: none; }
+.book-view-model .closed-book-depth::before, .book-view-model .closed-book-depth::after { content: none; }
 .binding-ribbon {
     position: absolute;
     inset: 0 auto auto 0;
@@ -903,6 +904,7 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
     transform-style: preserve-3d;
     pointer-events: none;
 }
+.closed-book-depth::before,
 .book-transition-mount::before,
 .book-transition-crease,
 .book-transition-clasp-shadow,
@@ -915,7 +917,7 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
     transform-origin: left center;
 }
 .book-transition-stem {
-    --pivot-radius: calc(2.5 * var(--strap-depth));
+    --rivet-radius: calc(1.6 * var(--strap-depth));
     --pivot-brass: #fff4cb, #dfb870 22%, #8b5a2d 55%, #4e2814 83%;
     width: var(--strap-stem);
 }
@@ -934,13 +936,15 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
     border-radius: 46% 3% 3% 46% / 29% 5% 5% 29%;
     filter: blur(4px);
 }
+.closed-book-depth::before,
 .book-transition-mount::before {
     left: calc(100% - 1px);
-    width: calc(var(--strap-seat) + 1px);
+    width: calc(var(--seat-width) + 1px);
 }
-/* 扣座从转轴退后一层带厚，短带斜起时钉帽仍露在座面上方。 */
+/* 扣座与后封固定，横轴和轴承共占一层带厚。 */
 .book-transition-mount::before,
 .binding-seat { transform: translateZ(calc(-1 * var(--strap-depth))); }
+.closed-book-depth::before,
 .book-transition-mount::before,
 .binding-seat::before {
     content: "";
@@ -948,25 +952,36 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
     border: 1px solid #2e150a;
     border-left: 0;
     border-radius: 0 65% 65% 0 / 0 27% 27% 0;
+    outline: 1px dashed #eac48b8a;
+    outline-offset: calc(-.8 * var(--strap-depth, var(--cover-width) / var(--case-ratio) * var(--strap-gauge)));
     background: linear-gradient(90deg, #210c06bf, transparent 27%, #cb85442e 56%, #220b05a8),
         var(--leather-grain), #5c321d;
     box-shadow: inset 0 2px #ffbf7c45, inset 0 -2px #180a06a6, 0 4px 4px #1e0a03b3;
 }
-/* 钉帽固定在窄端圆皮上。短带竖起时只能看见它的侧边，压平时才看到正面。 */
-.book-transition-stem::before,
-.binding-stem-back::before {
+/* 短带从横轴向前包折，铆钉落在完整的皮面内。 */
+.book-transition-stem::before {
     content: "";
     position: absolute;
     z-index: 1;
-    width: calc(2 * var(--pivot-radius));
-    left: calc(-1 * var(--pivot-radius));
-    inset-block: 25%;
+    width: calc(2 * var(--rivet-radius));
+    left: calc(var(--rivet-offset) - var(--rivet-radius));
+    top: calc(50% - var(--rivet-radius));
+    aspect-ratio: 1;
     border-radius: 50%;
     background:
-        radial-gradient(circle closest-side, transparent 42%, #edc579 46%, #34180a 52%, #210d04 59%, #512710 68%, #4c240f9c),
+        radial-gradient(circle closest-side, transparent 61%, #edc579 65%, #34180a 71%, #210d04 77%, #512710 89%, #4c240f9c),
         radial-gradient(circle closest-side at 36% 63%, var(--pivot-brass), transparent),
         var(--paper-grain), #67391e;
     box-shadow: inset 1px 0 2px #ffcb8554, -1px 0 1px #240e08;
+}
+.book-transition-stem::after {
+    content: "";
+    position: absolute;
+    inset-block: 25%;
+    left: calc(-1 * var(--axle-radius) * var(--strap-depth));
+    width: calc(2 * var(--axle-radius) * var(--strap-depth));
+    background: linear-gradient(90deg, #391c0c, #bf8848 23%, #f9d995 38%, #995b27 65%, #3d1e0f);
+    box-shadow: 0 1px 2px #260d06b3;
 }
 .book-transition-crease {
     width: var(--strap-depth);
@@ -1005,7 +1020,6 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
     .book-transition-strap-back, .book-transition-strap-edge, .book-transition-stem, .book-transition-crease,
     .book-transition-back, .book-transition-edge, .book-transition-cast-shadow
 ) { display: none; }
-.book-transition-scene:not(.book-transition-moving, .book-transition-unfastening) .book-transition-mount::before { visibility: hidden; }
 .book-transition-mount > .closed-book-clasp { transform-style: preserve-3d; }
 .book-transition-strap-edge {
     position: absolute;
@@ -1066,13 +1080,11 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
     --cover-leather: var(--paper-grain);
 }
 .binding-fastener::before,
-.binding-fastener .book-transition-strap-back::before,
-.binding-fastener .binding-patch::before,
-.binding-fastener .binding-patch::after { content: none; }
+.binding-fastener .book-transition-stem::after,
+.binding-fastener .book-transition-strap-back::before { content: none; }
 .binding-fastener :is(.book-transition-stem, .book-transition-strap-back),
-.binding-seat, .binding-stud, .binding-snap { transform-style: preserve-3d; }
-.binding-fastener .book-transition-stem::before,
-.binding-stem-back::before {
+.binding-seat, .binding-patch, .binding-stud, .binding-snap { transform-style: preserve-3d; }
+.binding-fastener .book-transition-stem::before {
     backface-visibility: hidden;
     box-shadow: inset 1px 0 2px #ffcb8554, inset 0 0 1px #240e08;
 }
@@ -1081,14 +1093,34 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
     border-radius: var(--strap-band-radius) 0 0 var(--strap-band-radius);
     box-shadow: inset 0 1px #d89a57, inset 0 -2px 2px #2e1106;
 }
-.binding-fastener .binding-patch {
+.binding-patch {
+    position: absolute;
+    inset: 0 0 0 auto;
     border-radius: var(--strap-band-radius) var(--seat-radius) var(--seat-radius) var(--strap-band-radius) / 50% 27% 27% 50%;
-    box-shadow: none;
+    background:
+        radial-gradient(ellipse 25% 36% at var(--snap-offset) 50%, #210c04d9 24%, #3f1d0877 47%, transparent 73%),
+        linear-gradient(90deg, #2b100958, #ffbd6820 24%, transparent 68%, #34140738),
+        linear-gradient(#17090675, #45200d11 11%, #f2bd811f 60%, #220e0499),
+        var(--paper-grain) 0 0 / 47px 63px, #693b20;
+    box-shadow: inset 0 0 0 1px #321808, inset 1px 2px 3px #260e09b0, inset 1px -3px 2px #eba86940, -1px 2px 3px #17060196;
 }
-.binding-patch .book-transition-strap-back::after {
+/* 外圈缝合两层皮，横向加固线留在后封边缘以内。 */
+.binding-patch::before, .binding-patch::after {
+    content: "";
+    position: absolute;
     inset: 8% 6%;
-    border-right: 1px dashed var(--stitch);
+    border: 1px dashed var(--stitch);
     border-radius: var(--strap-band-radius) var(--seat-radius) var(--seat-radius) var(--strap-band-radius) / 50% 23% 23% 50%;
+}
+.binding-patch::after {
+    left: auto;
+    right: calc(var(--seat-width) + var(--strap-depth));
+    border-width: 0 1px 0 0;
+    border-radius: 0;
+}
+.binding-patch .binding-rivet {
+    box-shadow: inset 0 0 0 1px #744416, inset 0 -1px 2px #331603, 0 0 0 .5px #43220f,
+        0 0 0 1.4px #a06436, 0 1px 2px 2px #39190894;
 }
 .binding-fastener .book-transition-strap-back {
     inset: 0;
@@ -1100,6 +1132,15 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
     inset: 0;
     transform-style: preserve-3d;
     transform: translateZ(calc(-1 * var(--strap-depth))) rotateX(180deg);
+}
+.binding-stem-back::before {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    inset-block: calc(33% - var(--rivet-offset) / 4);
+    left: var(--rivet-offset);
+    border-left: 1px dashed var(--stitch);
+    box-shadow: -1px 0 #2c130878, 1px 0 #ffcb852c;
 }
 .binding-seat, .binding-stud {
     position: absolute;
@@ -1128,10 +1169,29 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
     outline-offset: -5px;
 }
 .binding-seat {
+    width: var(--seat-width);
     height: var(--strap-band);
     translate: 0 -50%;
 }
 .binding-seat::before { inset: 0; }
+.binding-axle {
+    position: absolute;
+    top: 25%;
+    left: 0;
+    transform-style: preserve-3d;
+    transform: translateZ(calc(-.5 * var(--strap-depth))) rotateX(-90deg);
+}
+.binding-barrel::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    transform: translateZ(var(--pin-back));
+}
+.binding-bearing, .binding-barrel, .binding-barrel::after {
+    background: var(--brass-rivet);
+    box-shadow: inset 0 0 0 1px #502810;
+}
 .binding-rim {
     position: absolute;
     left: 0;
@@ -1147,6 +1207,9 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
 }
 .binding-snap .binding-rim {
     background: linear-gradient(#edc17e, #a06c2e 30%, #51290f 84%, #301307);
+}
+.binding-barrel .binding-rim {
+    background: linear-gradient(#381907, #e7ad64 8%, #633314 15%, #a56c32 20%, #edc588 72%, #562913 85%, #dda55a 92%, #451e0b);
 }
 .binding-rivet, .binding-cap {
     background: var(--brass-rivet);

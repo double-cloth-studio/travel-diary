@@ -558,10 +558,17 @@ test('拿起书本限定在桌面按需启用，合书时脊面仍贯穿书高�
     assert.match(journalCss, /\.binding-title\s*\{[^}]*writing-mode: vertical-rl;/);
 });
 
-test('平放和拿起共用圆角扣座，座面给转轴上的双面圆皮和钉帽留出带厚', () => {
+test('平放和拿起共用圆角扣座，横轴穿过中面，背面缝片固定在后封', () => {
     assert.match(journalCss, /\.book-transition-mount::before,\s*\.binding-seat\s*\{\s*transform: translateZ\(calc\(-1 \* var\(--strap-depth\)\)\)/);
     assert.match(journalCss, /\.book-transition-mount::before,\s*\.binding-seat::before\s*\{[^}]*border-radius: 0 65% 65% 0 \/ 0 27% 27% 0;[^}]*var\(--leather-grain\)/);
-    assert.match(journalCss, /\.book-transition-stem::before,\s*\.binding-stem-back::before\s*\{[^}]*var\(--pivot-radius\)[^}]*border-radius: 50%;/);
+    assert.match(journalCss, /\.closed-book-depth::before,\s*\.book-transition-mount::before\s*\{[^}]*width: calc\(var\(--seat-width\) \+ 1px\)/);
+    assert.match(journalCss, /\.binding-seat\s*\{[^}]*width: var\(--seat-width\);/);
+    assert.match(journalCss, /\.binding-axle\s*\{[^}]*top: 25%;[^}]*translateZ\(calc\(-\.5 \* var\(--strap-depth\)\)\) rotateX\(-90deg\)/);
+    assert.match(journalCss, /\.binding-barrel::after\s*\{[^}]*transform: translateZ\(var\(--pin-back\)\);/);
+    assert.match(journalCss, /\.binding-patch\s*\{[^}]*inset: 0 0 0 auto;[^}]*var\(--snap-offset\)/);
+    assert.match(journalCss, /\.binding-patch::after\s*\{[^}]*right: calc\(var\(--seat-width\) \+ var\(--strap-depth\)\);/);
+    assert.match(journalCss, /\.book-transition-stem::before\s*\{[^}]*var\(--rivet-offset\) - var\(--rivet-radius\)[^}]*border-radius: 50%;/);
+    assert.match(journalCss, /\.binding-stem-back::before\s*\{[^}]*left: var\(--rivet-offset\);[^}]*dashed var\(--stitch\)/);
     assert.match(journalCss, /\.binding-fastener \.book-transition-stem \.binding-rivet\s*\{[^}]*var\(--pivot-brass\)/);
 });
 

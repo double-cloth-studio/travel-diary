@@ -266,7 +266,12 @@ function claspGeometry({ board, closed }, material) {
     // 短带绕铆钉转向地脚，折缝的内角至少让出半个带厚。
     const swivelLimit = Math.atan2(stem * sin(bend), strapWidth / 2 - claspSeat + strapGap / 2);
     const limitAngle = PI + Math.asin(ratio((height + stem * cos(bend) - strapGap / 2) / strap));
-    return { x: width + claspSeat, height, stem, bend, swivelLimit, limitAngle };
+    // 竖铆柱穿过后封缝片，柱顶的横轴允许短带立起。扣座在轴心外再留半个窄带宽，
+    // 收住背面的钉帽和缝线。短带自身的铆钉压在横轴前方的回折皮上。
+    const seatWidth = claspSeat + strapWidth / 4;
+    const axleRadius = strapGap * .65;
+    const rivetOffset = strapGap * 2.4;
+    return { x: width + claspSeat, height, stem, bend, swivelLimit, limitAngle, seatWidth, axleRadius, rivetOffset };
 }
 
 // 揭扣越过竖直位置才允许短带外弯。两段在折缝共用一条横向轴。
