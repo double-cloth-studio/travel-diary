@@ -1,15 +1,15 @@
-import { BOOK, bookSection, gripAngle } from './book-model.mjs?v=2.2.4';
-import { createPaper, equilibriumBend, solvePaper, samplePaper } from './paper-model.mjs?v=2.2.4';
+import { BOOK, bookSection, gripAngle } from './book-model.mjs?v=2.2.5';
+import { createPaper, equilibriumBend, solvePaper, samplePaper } from './paper-model.mjs?v=2.2.5';
 
 const validSurface = (width, height, count) => Number.isFinite(width + height) && Math.min(width, height) > 0
     && Number.isInteger(count) && count > 0 && count <= 48;
 
-// 堵头布缝在两叠纸的装订端。左右高差让折线在装订余隙内侧移，布边轻微剪切。
-// 只对织物投影，不改变纸张或封板的高度。
+// 两页在同一根线上相接。左右压力差只在半道装订余隙内拉动缝线，整叠纸的侧移由曲面承担。
 export function endbandTransform({ leftSide, rightSide }, material = BOOK) {
-    const rise = (rightSide.groove - leftSide.groove) / material.endband;
-    const shift = 100 * rise * material.clearance / material.joint;
-    const tilt = Math.atan(rise * material.edgeY * .27);
+    const balance = (rightSide.groove - leftSide.groove) / (rightSide.groove + leftSide.groove);
+    const play = balance * material.clearance / 2;
+    const shift = 100 * play / material.joint;
+    const tilt = Math.atan(play * material.edgeY / material.endband);
     return `translateX(${shift}%) skewY(${tilt}rad)`;
 }
 

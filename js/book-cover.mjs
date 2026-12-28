@@ -1,9 +1,9 @@
 import { BOOK, bookPosition, bookSection, createCoverBody, solveCover, advanceCover, advanceClasp, coverState, claspPose, claspShadow,
     spinePoint, coverHinge, coverCamera, coverPlane, coverGrip, coverLighting, bindingLayout, coverTabs, tabRelease,
-    spineOpening, halfJoint, foldShade, coverDepthFactor, coverProjection, deskShadow } from './book-model.mjs?v=2.2.4';
-import { completesSwipe, createHandClock, fallsOpen, followHand } from './book-drag.mjs?v=2.2.4';
-import { endbandTransform } from './page-curl.mjs?v=2.2.4';
-import { CLOSED_TAB } from './bookmark-model.mjs?v=2.2.4';
+    spineOpening, halfJoint, foldShade, coverDepthFactor, coverProjection, deskShadow } from './book-model.mjs?v=2.2.5';
+import { completesSwipe, createHandClock, fallsOpen, followHand } from './book-drag.mjs?v=2.2.5';
+import { endbandTransform } from './page-curl.mjs?v=2.2.5';
+import { CLOSED_TAB } from './bookmark-model.mjs?v=2.2.5';
 
 const { PI, sin, cos } = Math;
 const spineTones = ['#26150d', '#32190e', '#422414', '#2d1710', '#59311a', '#754124', '#99643f'];
@@ -229,10 +229,10 @@ export function installBookDimensions(root, book, spine, initial = BOOK) {
     root.style.setProperty('--shoulder-tone', `linear-gradient(90deg, #442315, ${shoulder.join(', ')})`);
     // 在曲率最大的谷底加密采样。纸折和堵头布一起移动，翻页过程中不用重画渐变。
     const fold = [-1, -.72, -.5, -.3, -.16, -.07, -.02, 0, .02, .07, .16, .3, .5, .72, 1];
-    const stops = fold.map(x => `rgb(54 27 13 / ${round(foldShade(x))}) ${percent((x + 1) / 2)}`);
+    const stops = fold.map(x => `rgb(var(--fold-rgb) / ${round(foldShade(x))}) ${percent((x + 1) / 2)}`);
     root.style.setProperty('--paper-fold', `linear-gradient(90deg, ${stops.join(', ')})`);
-    root.style.setProperty('--band-width', BOOK.endband / height);
-    root.style.setProperty('--band-foot', percent(BOOK.bandLip / width));
+    root.style.setProperty('--band-gauge', BOOK.bandLip / height);
+    root.style.setProperty('--band-foot', percent(BOOK.bandLip / (width - overhang)));
     root.style.setProperty('--case-round', percent(BOOK.spineRadius / width));
     root.style.setProperty('--case-shoulder', percent(BOOK.shoulder / width));
     root.style.setProperty('--tab-head', percent(BOOK.tabHead / height));
@@ -258,7 +258,7 @@ export function installBookDimensions(root, book, spine, initial = BOOK) {
         if (sheets === material.sheets) return;
         sheets = material.sheets;
         const body = createCoverBody(0, material);
-        const { section: { closed, board, rightSide }, clasp } = body;
+        const { section: { closed, board, total, openSpine, paperRoot, rightSide }, clasp } = body;
         const lip = board * BOOK.edgeY;
         const foot = Math.max(lip, (closed - board) * BOOK.edgeY - overhang);
         root.style.setProperty('--case-foot', percent(closed * BOOK.edgeY / height));
@@ -267,7 +267,10 @@ export function installBookDimensions(root, book, spine, initial = BOOK) {
         root.style.setProperty('--case-depth', percent(closed / width));
         root.style.setProperty('--case-gauge', closed / height);
         root.style.setProperty('--board-gauge', board / height);
-        root.style.setProperty('--spine-span', body.section.openSpine / height);
+        // 堵头布缝在每一帖的纸根上。两块封板和包皮占用脊宽，不计入绳芯的长度。
+        root.style.setProperty('--spine-span', openSpine / height);
+        root.style.setProperty('--sewing-span', total / height);
+        root.style.setProperty('--paper-root', percent(paperRoot / (width - overhang)));
         root.style.setProperty('--block-gauge', (rightSide.edge - board) / height);
         root.style.setProperty('--case-board', percent(lip / foot));
         root.style.setProperty('--strap-stem', percent(clasp.stem / width));
@@ -285,7 +288,7 @@ export function installBookDimensions(root, book, spine, initial = BOOK) {
 export function setBookSection(book, position, material = BOOK) {
     const section = bookSection(position, position, 0, material);
     const { total, left } = section;
-    const transform = endbandTransform(section);
+    const transform = endbandTransform(section, material);
     book?.querySelectorAll?.('.book-endbands, .book-fold').forEach(node => { node.style.transform = transform; });
     const ratio = left / total;
     book?.querySelectorAll?.('.book-page-stack').forEach(stack => {
@@ -547,7 +550,8 @@ export function mountCoverPages(parts, motion, cover, target, book, lining, navi
     if (paper) {
         edge.style.setProperty('--sheet-trim', px((paper.left - target.left + target.width) * scale));
         edge.style.setProperty('--sheet-head', px((paper.top - target.top) * cover.height / target.height));
-        edge.style.setProperty('--sheet-tail', px((target.top + target.height - paper.bottom) * cover.height / target.height));
+        // 立起的纸层和贴在后板上的织带以同一条地脚为界。
+        scene.style.setProperty('--sheet-tail', px((target.top + target.height - paper.bottom) * cover.height / target.height));
     } else edge.style.setProperty('--sheet-trim', px(BOOK.overhang * motion.scale));
     edge.append(layer('block'));
     if (lining) {

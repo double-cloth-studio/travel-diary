@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BOOK, bookSection, createCoverBody, deskShadow, fittedBook, solveCover } from '../js/book-model.mjs';
 import { bindingFrame, coverCorner, createFastener, installBookDimensions, placeFastener } from '../js/book-cover.mjs';
+import { ribbonSections } from '../js/book-ribbon.mjs';
+import { createRibbon, ribbonAnchor, ribbonState } from '../js/ribbon-model.mjs';
 import { chapterSeat } from '../js/bookmark-model.mjs';
 import { createPaper, equilibriumBend, solvePaper } from '../js/paper-model.mjs';
-import { createMobilePageCurlFrames, createPageCurlFrames, createStackFrames, getCurlDimensions,
+import { createMobilePageCurlFrames, createPageCurlFrames, createStackFrames, endbandTransform, getCurlDimensions,
     mobileStripCuts, turnDepth } from '../js/page-curl.mjs';
 import { meshLayout, meshTrack } from '../js/book-mesh.mjs';
 import { caseProfile, createBookView, flatPageOffset, layerPoint, moveView, pageTransform, rotateView, spreadProfile,
@@ -113,6 +115,55 @@ test('两页在书沟相接，分层切线随拱肩起伏，首尾薄页下的�
     }
 });
 
+test('堵头布长度与整段纸根相符，书沟折影只在装订余隙内随页位偏转', () => {
+    const props = {};
+    const resize = installBookDimensions({ style: { setProperty(key, value) { props[key] = value; } } });
+    for (const sheets of [5, 160, 251, 334, 1500]) {
+        const material = fittedBook({ ...BOOK, sheets });
+        resize(material);
+        const scale = 820 / BOOK.height;
+        const foot = (material.width - material.overhang) / 100;
+        const closed = bookSection(0, 0, 0, material);
+        near(closed.paperRoot + material.spineRadius, closed.board);
+        near(parseFloat(props['--paper-root']) * foot, closed.paperRoot, 1e-9);
+        near(parseFloat(props['--band-foot']) * foot, material.bandLip, 1e-9);
+        near(props['--band-gauge'] * 820, BOOK.bandLip * scale);
+        for (const page of [1, Math.floor(sheets / 2), sheets - 1]) {
+            const section = bookSection(page, page, 0, material);
+            const curve = spreadProfile(1182, section.left * scale, section.right * scale);
+            const fold = curve[(curve.length - 1) / 2];
+            const start = layerPoint(fold, -section.left * scale, 1);
+            const end = layerPoint(fold, section.right * scale, 1);
+            near(end.x - start.x, props['--sewing-span'] * 820);
+            near(start.x + end.x, 1182);
+            const transform = endbandTransform(section, material);
+            const shift = parseFloat(transform.split('(')[1]) / 100;
+            assert.ok(Math.abs(shift * material.joint) <= material.clearance / 2);
+        }
+    }
+});
+
+test('地脚留边只改变露出的带根，贴合封板后与五片带尾原位交接', () => {
+    const body = createRibbon();
+    for (const position of [0, 1, 80, 159]) {
+        const anchor = ribbonAnchor(body, Number(position > 0), position);
+        const state = ribbonState();
+        const [closed, ...tail] = ribbonSections(anchor, state);
+        assert.deepEqual(closed.start, anchor.exit);
+        for (const height of [393, 700, 820]) {
+            const scale = height / BOOK.height;
+            const inset = position ? 27 : BOOK.overhang * scale;
+            const [root, ...parts] = ribbonSections(anchor, state, inset / scale);
+            near(root.start.y * scale, height - inset);
+            near(root.end.y * scale, height);
+            near(root.start.x, root.end.x);
+            near(root.start.z, root.end.z);
+            assert.equal(root.end, parts[0].start);
+            assert.deepEqual(parts, tail);
+        }
+    }
+});
+
 test('不同像素比和纸厚下，拿起的每道分界都落在图集整列，书口和纸折仍与截面对齐', () => {
     for (const compact of [false, true]) for (const width of [546, 604.5, 1182]) {
         for (const ratio of [1, 1.25, 1.5]) for (const left of [.3, 36, 71.7]) {
@@ -123,6 +174,12 @@ test('不同像素比和纸厚下，拿起的每道分界都落在图集整列�
             near(fold.x, width / 2 + left - 36);
             near(curve[0].x, 0);
             near(curve.at(-1).x, width);
+            // 正视与倾转之间的位移由整个书肩吸收，紧邻接缝的两条不能单侧塌缩或过度拉宽。
+            for (const step of [-1, 1]) {
+                const other = curve[(curve.length - 1) / 2 + step];
+                const stretch = (other.x - fold.x) / (other.u - fold.u);
+                assert.ok(stretch > .65 && stretch < 1.35);
+            }
             curve.forEach(({ u, x }, i) => {
                 const column = u * 2 * pixels / width;
                 near(column, Math.round(column));

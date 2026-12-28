@@ -148,6 +148,8 @@ export function bookSection(from, to = from, progress = 0, material = BOOK) {
     const closed = 2 * board + total + clearance;
     return {
         board, total, left, right, moving, closed,
+        // 方背圆角以外的板厚由脊布填满，合书纸根与红金绳芯都从这道内缘起算。
+        paperRoot: board - material.spineRadius,
         // 两侧各多留一段折皮，展开时封板止于折槽外侧。
         openSpine: closed + 1.4 * board,
         shoulder: 2 * board + total * binding + clearance,

@@ -96,11 +96,13 @@
 .notebook {
     --cast-height: calc(var(--book-height) * var(--board-gauge));
     --paper-head: 14px;
+    --paper-tail: 26px;
+    --band-lip: calc(var(--book-height) * var(--band-gauge));
     --lining-inset: inset 1px 1px #eab56b96, inset -1px -2px #29170f, inset 0 0 0 3px #372115;
     position: relative;
     width: min(1220px, 100%);
     height: var(--book-height);
-    padding: var(--paper-head) 18px 26px;
+    padding: var(--paper-head) 18px var(--paper-tail);
     border: 1px solid #69442e;
     border-radius: 12px 12px 16px 16px;
     background: var(--leather-grain), #5d3926;
@@ -178,7 +180,7 @@
     position: absolute;
     /* 天头贴住纸面外角，厚度只向书口和地脚展开。上沿多压进纸面 1px，避免斜投影露出封皮。 */
     --stack-top: calc(var(--paper-head) + var(--arch) - 1px);
-    --stack-bottom: 24px;
+    --stack-bottom: calc(var(--paper-tail) - 2px);
     top: var(--stack-top);
     bottom: var(--stack-bottom);
     --fill: .5;
@@ -186,6 +188,8 @@
     --stack-x: calc(var(--depth) * .08 * var(--outward));
     --stack-stretch: calc(var(--block-gauge) * .24);
     --stack-y: calc((var(--book-height) - 2px - var(--stack-top) - var(--stack-bottom)) * var(--stack-stretch));
+    /* 最底层从脊布两端起弧，压在纸面下的部分由纸面遮住。厚书也不会在缝底露出一堵直边。 */
+    --stack-root: calc(5px + 1.8 * var(--stack-y));
     /* 纸口已向外和向下偏移。扣掉这段斜投影，避免把同一叠纸的位移算两次。 */
     --cast-x: calc((var(--depth) * var(--light-x) - var(--stack-x)) * var(--fill));
     --cast-y: calc((var(--depth) * var(--light-y) - var(--stack-y)) * var(--fill));
@@ -232,6 +236,7 @@
     left: 17px;
     border-radius: var(--book-left-radius);
     border-top-left-radius: 10px 26px;
+    border-bottom-right-radius: var(--inner-arc) var(--stack-root);
 }
 
 .book-page-stack-right {
@@ -241,6 +246,7 @@
     right: 17px;
     border-radius: var(--book-right-radius);
     border-top-right-radius: 10px 26px;
+    border-bottom-left-radius: var(--inner-arc) var(--stack-root);
 }
 
 .book-spine-lining,
@@ -257,14 +263,10 @@
         left: 50%;
         translate: -50% 0;
         width: calc(var(--book-height) * var(--spine-span));
-        border-radius: 16% / 5px;
         background:
-            linear-gradient(#ffd68a38, transparent 5px, #240a0280 18px, #240a0299 calc(100% - 24px),
-                transparent calc(100% - 5px), #210b0473),
-            var(--leather-grain),
-            linear-gradient(90deg, #714025, #2e150b 9%, #643418 16%, #91532a 31%, #683617 72%,
-                #462110 84%, #261008 91%, #794423);
-        box-shadow: inset 0 1px 1px #edba756b, inset 0 -1px 1px #260e06, 0 1px 3px #2108048a;
+            linear-gradient(90deg, #29140b, transparent 18% 82%, #29140b),
+            var(--leather-grain), #40200e;
+        box-shadow: inset 1px 1px 1px #edba7547, inset -1px -1px 1px #260e06, 0 1px 3px #2108048a;
         pointer-events: none;
     }
 
@@ -273,46 +275,46 @@
         position: absolute;
         z-index: 4;
         inset: 0 calc(50% - var(--joint-half));
-        background:
-            radial-gradient(ellipse 50% 16px at 50% 0, #381a0a8c, transparent),
-            radial-gradient(ellipse 50% 19px at 50% 100%, #31160b96, transparent);
         pointer-events: none;
     }
 
-    /* 堵头布在纸叠下，折痕在纸面上。两者共用缝合宽度和随纸量偏移的装订线。 */
+    /* 缝线共用同一条定位轴。折影限于书沟，红金绳芯则横跨全部纸根。 */
     .book-endbands,
     .binding-gutter::after,
     .book-fold {
-        --sewn-width: min(calc(2 * var(--joint-half)), max(17px, calc(var(--book-height) * var(--band-width))));
         position: absolute;
         inset: 0;
-        width: var(--sewn-width);
+        /* 只有谷底遮住直射光，余下的缓坡交给页肩渐变。窄双页也要留出抗锯齿的宽度。 */
+        width: max(12px, 1.25 * var(--joint-half));
         margin-inline: auto;
     }
 
     .binding-gutter::after,
     .book-fold { background: var(--paper-fold); }
-    .book-endbands { inset-block: 17px 20px; }
+    .book-endbands {
+        inset-block: calc(var(--paper-head) - var(--band-lip)) calc(var(--paper-tail) - var(--band-lip));
+    }
 
     .book-endbands::before,
     .book-endbands::after {
         content: "";
         position: absolute;
-        width: 100%;
-        height: 14px;
-        border-radius: 40% 40% 0 0 / 4px 4px 0 0;
+        left: 50%;
+        translate: -50% 0;
+        /* 薄册也保留绳芯两端的回针。 */
+        width: max(2 * var(--band-lip), var(--book-height) * var(--sewing-span));
+        height: calc(var(--band-lip) + 1px);
+        border-radius: 1px;
         background:
-            linear-gradient(90deg, #2c1207a8, transparent 22%, transparent 69%, #240f06ad),
-            linear-gradient(#210a05b0, #ffc57477 15%, #330e0ab5 38%, #1a0804ed),
-            repeating-linear-gradient(72deg, #260e0f44 0 1px, #ffc47327 1px 2px),
+            linear-gradient(#3b12074d, #ffe8aa36 20%, transparent 50%, #25090387),
+            repeating-linear-gradient(72deg, #260e0f24 0 1px, #ffc4731a 1px 2px),
             var(--headband-weave);
-        box-shadow: 0 0 0 1px #2e0e0799, 0 1px 2px #150805a6;
+        box-shadow: 0 0 2px #150805a6;
     }
 
     .book-endbands::before { top: 0; }
     .book-endbands::after {
         bottom: 0;
-        height: 17px;
         transform: scaleY(-1);
     }
 }
@@ -332,7 +334,8 @@
         var(--paper-shoulder, none);
 }
 
-/* 平放和翻动时用同一条窄折影，只在纸边处渐隐，不遮罩整页的动态投影。 */
+/* 只在纸纤维外缘收掉窄折影。拿起取样、平放和翻动共用同一幅遮光。 */
+.binding-gutter,
 .notebook::after,
 .book-turn-shadow::before {
     content: "";
@@ -341,14 +344,14 @@
     left: 50%;
     width: calc(2 * var(--binding-half));
     margin-left: calc(-1 * var(--binding-half));
-    mask-image: linear-gradient(transparent, #000 9px, #000 calc(100% - 9px), transparent);
+    mask-image: linear-gradient(transparent, #000 2px, #000 calc(100% - 2px), transparent);
     pointer-events: none;
 }
 
 .notebook::after {
     z-index: 5;
-    top: 15px;
-    bottom: 26px;
+    top: var(--paper-head);
+    bottom: var(--paper-tail);
 }
 
 .book-ribbon {
@@ -377,25 +380,15 @@
     box-shadow: inset 1px 0 #ffd3a660, inset 3px 0 #3b0c0a57, inset -1px 0 #2d100d75, inset -3px 0 #ffae9b3b;
 }
 
+/* 带根从纸边贴着堵头布走到封板外沿。平放时多计封板的一像素包边，开合时跟随实测的纸芯。 */
+.book-open-fastener { --sheet-tail: calc(var(--paper-tail) + 1px); }
+.ribbon-fold { min-height: var(--sheet-tail, 0px); }
 .binding-ribbon:first-child > .ribbon-weave:first-child::after,
 .ribbon-fold::before {
     content: "";
     position: absolute;
-    top: -.024em;
-    left: -9%;
-    width: 118%;
-    height: .061em;
-    border-radius: 48%;
-    background: #39190ee6;
-    box-shadow: 0 .028em .038em #240a07bd, 0 -.017em #ffecbd80;
-}
-
-.notebook > .binding-volume .binding-ribbon:first-child > .ribbon-weave:first-child::after,
-.book-open-fastener .ribbon-fold::before {
-    top: -.052em;
-    height: .09em;
-    background: linear-gradient(#210b04, #2d1108 60%, #51250f);
-    box-shadow: 0 .03em .045em #210e08ba, 0 -.017em .025em #efbd7666;
+    inset: 0;
+    background: linear-gradient(#260c05ac, transparent 35%, #ffc79021 89%, #260c0552);
 }
 
 /* 横屏小书的 0.029em 可能不足半个像素。只补绘织纹，保持分段与裁口的物理长度。 */
@@ -496,15 +489,15 @@ div.binding-page:has(> .paper-page-right)::after,
         place-items: center;
         height: calc(100dvh - 56px);
     }
-    /* 正视时用两段椭圆表现书肩。滚动区沿用原来的尺寸，正反两道纸边一起弯入书沟。 */
+    /* 纸折从天头到地脚对齐缝线，拱肩只在外书口形成浅弧。 */
     .notebook {
         isolation: isolate;
-        --arch: clamp(7px, calc(6px + var(--book-height) * var(--block-gauge) * .09), 12px);
+        --arch: clamp(4px, calc(4px + var(--book-height) * var(--block-gauge) * .04), 7px);
         /* 旋转分条的百分比会相对窄条解析，交接时改用原单页的实测宽度。 */
         --outer-arc: calc(.68 * var(--half-page, 100%));
         --inner-arc: calc(.32 * var(--half-page, 100%));
-        --book-left-radius: var(--outer-arc) var(--inner-arc) var(--inner-arc) var(--outer-arc) / var(--arch) 16px 15px var(--arch);
-        --book-right-radius: var(--inner-arc) var(--outer-arc) var(--outer-arc) var(--inner-arc) / 16px var(--arch) var(--arch) 15px;
+        --book-left-radius: var(--outer-arc) 0 0 var(--outer-arc) / var(--arch) 0 0 var(--arch);
+        --book-right-radius: 0 var(--outer-arc) var(--outer-arc) 0 / 0 var(--arch) var(--arch) 0;
     }
     .binding-atlas .book-page-atlas::before,
     .binding-atlas .book-page-atlas::after,
@@ -569,14 +562,13 @@ div.binding-page:has(> .paper-page-right)::after,
     background: transparent;
 }
 
-/* 插画以柔光混入同一张浅色纤维纸。书肩与书沟的明暗单独绘制。 */
+/* 书肩与书沟只在整张纸上受光。滚动容器的透明边框内侧并非纸边，不能再加一圈内阴影。 */
 @media (min-width: 761px) {
     .paper-page {
         --page-art: url("../assets/images/pages/left-page-ledger-travel-diary.webp");
         --page-focus: 15% 22%;
         background: var(--page-art) var(--page-focus) / cover, var(--paper-grain), var(--paper-stock);
         background-blend-mode: soft-light, normal;
-        box-shadow: inset -12px 0 17px -16px #542d174f;
     }
     body:is([data-route="loading"], [data-route="error"]) .paper-page { --page-art: none; }
     body[data-route='archive'] .paper-page-left,
@@ -585,7 +577,6 @@ div.binding-page:has(> .paper-page-right)::after,
     }
     .paper-page-right {
         --page-focus: 90% 77%;
-        box-shadow: inset 12px 0 17px -16px #502e1950;
     }
 }
 

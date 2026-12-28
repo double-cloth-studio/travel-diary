@@ -299,6 +299,7 @@ body[data-route="cover"] .book-view-model { border: 0; }
 /* 无画布取样时，单条平面上的图文和受光要一起合成，避免交叠的一列重复提亮。 */
 div.binding-page {
     overflow: hidden;
+    background-color: var(--paper-stock);
     mask-image: linear-gradient(#000, #000);
 }
 .binding-atlas .book-page-atlas::before { --shade-offset: 0; }
@@ -314,11 +315,8 @@ div.binding-page::after {
 }
 /* 毛边和纸浆在光照之下。缝底取平放时的椭圆遮光，两端一直铺到切边。 */
 .binding-gutter {
-    position: absolute;
     z-index: 2;
     inset: 0 auto 0 50%;
-    width: calc(2 * var(--binding-half));
-    margin-left: calc(-1 * var(--binding-half));
 }
 .binding-gutter::after { content: ""; transform: var(--fold-transform, none); }
 .binding-volume, .binding-slice, .binding-rear {
@@ -362,7 +360,7 @@ div.binding-page::after {
 .binding-lining > .binding-left,
 .binding-guard > .binding-left { display: none; }
 .binding-lining > div {
-    background: var(--leather-grain), linear-gradient(var(--cut-direction), #371b0b, #88542d 14%, #603015 78%, #34180b);
+    background: var(--leather-grain), linear-gradient(var(--cut-direction), var(--lining-cut));
 }
 .binding-lining > .binding-right {
     background: linear-gradient(#32180bcc, transparent 5%, transparent 94%, #2e1408cc), var(--leather-grain), #5d321a;
@@ -451,10 +449,12 @@ div.binding-page::after {
     inset-block: 0;
     width: 50%;
     transform: translateZ(calc(-1 * var(--depth) + .02px));
-    background: #26120675;
+    /* 纸根压在内脊上，两页接缝下始终是深色的装订布。倾转途中不能透出平放纸叠的亮边。 */
+    background: linear-gradient(var(--to-fold), #26120675 calc(100% - var(--board-gap) - 16px),
+        rgb(var(--fold-rgb)) calc(100% - var(--board-gap)));
 }
-.binding-curved::before { left: 0; border-radius: var(--book-left-radius); }
-.binding-curved::after { right: 0; border-radius: var(--book-right-radius); }
+.binding-curved::before { --to-fold: to right; left: 0; border-radius: var(--book-left-radius); }
+.binding-curved::after { --to-fold: to left; right: 0; border-radius: var(--book-right-radius); }
 .binding-curved > div > svg {
     position: absolute;
     inset: 0;
@@ -478,8 +478,7 @@ div.binding-page::after {
     inset: min(8%, 2px) auto min(8%, 2px) 0;
     width: var(--band-lip);
     border-radius: 0 50% 50% 0 / 0 8% 8% 0;
-    background: linear-gradient(90deg, #31160cc9, #eebb6e40 39%, #3513078c 82%, #261109),
-        repeating-linear-gradient(13deg, #63231a 0 1px, #ab5133 1.6px 2.8px, #e5b566 3px 4px, #774124 4.5px);
+    background: var(--band-core), repeating-linear-gradient(var(--band-thread));
     box-shadow: 1px 0 2px #562d12ba;
 }
 /* 包背布走在封板之间，纸帖沿整条堵头布均匀缝合。折槽向内压，背脊独立向外隆起。 */
@@ -818,7 +817,6 @@ div.binding-page::after {
     --corner-lip: calc(var(--corner-size) - var(--board-radius));
     --brass-edge: linear-gradient(to left, #614220, #daa661 15%, #705026 75%, #402714);
     --sheet-head: var(--sheet-trim);
-    --sheet-tail: var(--sheet-trim);
     position: absolute;
     inset: var(--board-radius) 0 var(--board-radius) auto;
     width: calc(var(--board-depth) + var(--sheet-block));
@@ -834,7 +832,7 @@ div.binding-page::after {
 /* 书口绕长边转了九十度，局部 z 轴指向装订边。顶底两片从纸口折回，填满板与内页之间的厚度。 */
 .book-transition-block {
     position: absolute;
-    inset: calc(var(--sheet-head) - var(--board-radius)) var(--board-depth) calc(var(--sheet-tail) - var(--board-radius)) 0;
+    inset: calc(var(--sheet-head) - var(--board-radius)) var(--board-depth) calc(var(--sheet-tail, var(--sheet-trim)) - var(--board-radius)) 0;
     transform: translateZ(var(--sheet-trim));
     transform-style: preserve-3d;
     --leaf-edges: linear-gradient(90deg, #502c1269, transparent 15%, #fff5d51c 63%, #6a381b7d),

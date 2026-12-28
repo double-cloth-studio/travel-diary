@@ -12,6 +12,9 @@
     --cover-radius: .6% 3% 3% .6% / .45% 2.13% 2.13% .45%;
     --cover-width: min(calc(min(var(--book-height), 86dvh) * var(--case-ratio)), calc(100vw - 116px));
     --paper-cut-shade: #40230cbf, #8c591f30 68%, #54311145;
+    --lining-cut: #371b0b, #88542d 14%, #603015 78%, #34180b;
+    --band-core: linear-gradient(90deg, #31160cc9, #eebb6e40 39%, #3513078c 82%, #261109);
+    --band-thread: 13deg, #63231a 0 1px, #ab5133 1.6px 2.8px, #e5b566 3px 4px, #774124 4.5px;
 }
 
 .closed-book-cover,
@@ -92,11 +95,13 @@
 .closed-book-depth::after,
 .book-transition-foot {
     --section-edge: to bottom;
+    /* 与立体书的天头、地脚共用脊布宽度和针脚，盖住前板遮挡的那一段。 */
+    --band-position: var(--paper-root) center / var(--band-foot) 100% no-repeat;
     --foot-stitch:
-        linear-gradient(#632f17, #301207 var(--case-board), #2b1205c4 var(--case-board), transparent 78%),
-        linear-gradient(90deg, #291006be, transparent 32%, transparent 69%, #2e100b9c) left / var(--band-foot) 100% no-repeat,
-        linear-gradient(#160a06c9, #eea55633 37%, #220906b5 82%) left / var(--band-foot) 100% no-repeat,
-        var(--headband-weave) left / var(--band-foot) 100% no-repeat,
+        linear-gradient(#632f17, #301207 var(--case-board), #2b12055c var(--case-board), transparent 78%),
+        linear-gradient(var(--lining-cut)) left / var(--paper-root) 100% no-repeat,
+        var(--band-core) var(--band-position),
+        repeating-linear-gradient(var(--band-thread)) var(--band-position),
         radial-gradient(ellipse 14% 120% at left top, #41230dc9, transparent);
     top: calc(100% - 1px);
     left: 0;

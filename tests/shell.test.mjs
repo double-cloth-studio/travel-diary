@@ -583,6 +583,15 @@ test('旋转图集和分条在破边上方共用平放时的中缝，投影在�
     assert.doesNotMatch(journalCss, /\.book-view-desk\s*\{[^}]*backdrop-filter:/);
 });
 
+test('书沟内侧平直接合，堵头布沿纸根展开，红织带从纸边露到封板外沿', () => {
+    assert.match(journalCss, /--book-left-radius: var\(--outer-arc\) 0 0 var\(--outer-arc\)/);
+    assert.match(journalCss, /--book-right-radius: 0 var\(--outer-arc\) var\(--outer-arc\) 0/);
+    assert.match(journalCss, /\.binding-gutter,\s*\.notebook::after,\s*\.book-turn-shadow::before\s*\{[^}]*mask-image:/);
+    assert.match(journalCss, /\.book-endbands::after\s*\{[^}]*width:[^;]*var\(--sewing-span\)[^}]*height:[^;]*var\(--band-lip\)[^}]*var\(--headband-weave\)/);
+    assert.match(journalCss, /\.ribbon-fold\s*\{[^}]*min-height: var\(--sheet-tail,/);
+    assert.match(bookCoverJs, /scene\.style\.setProperty\('--sheet-tail',/);
+});
+
 test('桌面旋转准备期间保留原页，破边遮盖断墨且不占用滚动高度', async () => {
     assert.match(journalCss, /\.journal-shell:not\(\.book-inspecting\) \.book-view-model\s*\{ visibility: hidden; \}/);
     assert.match(journalCss, /\.book-inspecting > :is\(\.journal-stage, \.journal-spine\)\s*\{[^}]*translate: 0 0 var\(--view-peak\);\s*opacity: 0;/);

@@ -1,6 +1,6 @@
-import { orderMedia } from './media-order.mjs?v=2.2.4';
-import { getMediaFileUrl } from './utils.js?v=2.2.4';
-import { example } from './example.mjs?v=2.2.4';
+import { orderMedia } from './media-order.mjs?v=2.2.5';
+import { getMediaFileUrl } from './utils.js?v=2.2.5';
+import { example } from './example.mjs?v=2.2.5';
 
 export function getRecordMedia(record) {
     const items = [];

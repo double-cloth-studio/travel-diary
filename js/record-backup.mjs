@@ -1,5 +1,5 @@
 import { readSourceText, sourceOf } from './zip-stream.mjs';
-import { MAXIMUM_RECORDS } from './file-limits.mjs?v=2.2.4';
+import { MAXIMUM_RECORDS } from './file-limits.mjs?v=2.2.5';
 
 export const RECORD_BACKUP_PATH = 'data/record-backup.json';
 export const RECORD_BACKUP_FORMAT = 'travel-diary-records-v1';
