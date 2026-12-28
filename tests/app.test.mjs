@@ -2046,7 +2046,17 @@ test('桌面连续翻页加速落稳后衔接最新目标，取消会清理副�
     pendingFrames.splice(0).forEach(callback => callback());
     app.renderWithPageTurn(() => { rendered = '跨越多张纸'; }, { position: 80 });
     const bundle = [...copies].find(node => node.className === 'book-turn-leaf');
-    assert.equal(bundle.children.filter(item => item.className === 'book-curl-strip').length, 12);
+    const bundleStrips = bundle.children.filter(item => item.className === 'book-curl-strip');
+    assert.equal(bundleStrips.length, 12);
+    for (const strip of bundleStrips) {
+        assert.ok(animations.some(item => item.owner === strip));
+        for (const face of strip.children.slice(0, 2)) {
+            const [surface] = face.children;
+            assert.match(surface.style.transform, /^matrix\(/);
+            assert.ok(!animations.some(item => item.owner === surface), '厚叠的正反面取样固定，不单独建动画');
+            assert.ok(animations.some(item => item.owner === surface.children[1]), '仍保留随曲面运动的光影');
+        }
+    }
     app.clearPageTurn();
     pendingFrames.splice(0).forEach(callback => callback());
     app.renderWithPageTurn(() => { rendered = '取消前的准备帧'; });

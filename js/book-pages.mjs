@@ -487,12 +487,17 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
     function projectStrips(frames, apply) {
         projectClips(mounts, frames, apply);
         for (const tab of tabs) apply(tab.node, createTabFrames(frames, geometry, tab));
+        // 光带按整张纸的坐标移动，同一面的各段共享关键帧。
+        const lights = ['frontLight', 'backLight'].map(name => frames[0].map(frame => ({
+            offset: frame.offset, transform: frame[name], opacity: frame.intensity
+        })));
         frames.forEach((keys, index) => {
             const { strip, sides } = strips[index];
             sides.forEach(({ surface, shade }, side) => {
-                apply(surface, keys.map(frame => ({ offset: frame.offset, transform: side ? frame.back : frame.front })));
-                apply(shade, keys.map(frame => ({ offset: frame.offset,
-                    transform: side ? frame.backLight : frame.frontLight, opacity: frame.intensity })));
+                // 厚叠的折线始终平行书脊。每段仅外层曲面转动，两面的文字取样位置固定。
+                if (depth) surface.style.transform = side ? keys[0].back : keys[0].front;
+                else apply(surface, keys.map(frame => ({ offset: frame.offset, transform: side ? frame.back : frame.front })));
+                apply(shade, lights[side]);
             });
             apply(strip, keys.map(stripPose));
         });
