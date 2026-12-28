@@ -562,7 +562,7 @@ test('旋转图集和分条在破边上方共用平放时的中缝，投影在�
     const view = await readFile(new URL('../js/book-view.mjs', import.meta.url), 'utf8');
     assert.match(view, /part\(source, 'binding-gutter', 'span'\)/);
     assert.match(view, /part\(strip, 'binding-gutter', 'span'\)\.style\.left = px\(half - u\)/);
-    assert.match(journalCss, /\.binding-gutter::after,\s*\.book-endbands\s*\{[^}]*background: var\(--paper-fold\)/);
+    assert.match(journalCss, /\.binding-gutter::after,\s*\.book-fold\s*\{[^}]*background: var\(--paper-fold\)/);
     assert.match(journalCss, /\.binding-gutter,\s*\.notebook::after,/);
     assert.match(journalCss, /\.binding-gutter\s*\{[^}]*z-index: 2;[^}]*inset: 0 auto 0 50%;/);
     assert.match(journalCss, /\.book-view-penumbra\s*\{[^}]*overflow: clip;[^}]*filter: blur\(/);
@@ -589,7 +589,7 @@ test('栗棕皮脊沿用封皮素纹，藏线织带留在纸芯后，封板三�
     assert.match(journalCss, /\.ribbon-weave:last-child::before\s*{ bottom: 0; }/);
     assert.match(journalCss, /\.ribbon-weave:last-child\s*{[^}]*polygon\(0 var\(--weave-inset\), 100% var\(--weave-inset\), 100% 100%, 50% 46%, 0 100%\)/);
     assert.match(indexHtml, /class="book-page-stack book-page-stack-left"[\s\S]*class="book-page-stack book-page-stack-right"[\s\S]*id="pageSpread"/);
-    assert.match(indexHtml, /id="pageSpread"[\s\S]*id="rightPage"[\s\S]*class="book-binding" aria-hidden="true">\s*<span class="book-endbands" aria-hidden="true"><\/span>\s*<\/span>/);
+    assert.match(indexHtml, /id="pageSpread"[\s\S]*id="rightPage"[\s\S]*class="book-binding" aria-hidden="true">\s*<span class="book-fold"><\/span>\s*<\/span>/);
     assert.match(journalCss, /\.book-binding\s*\{[^}]*z-index: 4;/);
     assert.match(journalCss, /\.book-turn-projection\s*\{[^}]*z-index: 100;/);
     assert.match(journalCss, /\.turn-forward \.book-curl-front \.book-curl-surface,\s*\.turn-back \.book-curl-back \.book-curl-surface\s*\{[^}]*clip-path: inset\(0 0 0 max\(0px, var\(--joint-half\) \+ var\(--curl-inset\)\)\)/);
@@ -598,7 +598,12 @@ test('栗棕皮脊沿用封皮素纹，藏线织带留在纸芯后，封板三�
     assert.match(indexHtml, /class="closed-book-title">旅行笔记<\/span>/);
     assert.match(journalCss, /\.book-backboard::before\s*\{[^}]*var\(--case-round\)/);
     assert.match(journalCss, /\.book-transition-back,\s*\.book-transition-board > \.book-transition-cover,[^}]*backface-visibility: hidden/);
-    assert.match(journalCss, /\.book-endbands\s*\{[^}]*background: var\(--paper-fold\)/);
+    assert.match(indexHtml, /class="book-spine-lining" aria-hidden="true">\s*<span class="book-endbands"><\/span>\s*<\/span>\s*<div class="book-page-stack book-page-stack-left"/);
+    assert.match(journalCss, /\.book-spine-lining\s*\{[^}]*inset-block: 0;[^}]*var\(--leather-grain\)/);
+    assert.match(journalCss, /\.book-fold\s*\{[^}]*background: var\(--paper-fold\)/);
+    assert.match(journalCss, /\.book-endbands::before\s*\{\s*top: 0;/);
+    assert.match(journalCss, /\.book-endbands::after\s*\{\s*bottom: 0;[^}]*transform: scaleY\(-1\)/);
+    assert.match(bookCoverJs, /shell\.append\(\.\.\.lining\.querySelectorAll\('\.book-corner-hardware, \.book-spine-lining, \.book-page-stack'\)/);
     assert.match(bookCoverJs, /edge\.append\(layer\('corner'\), layer\('corner'\)\)/);
     assert.match(journalCss, /\.closed-book-cover\s*\{[^}]*aspect-ratio: 71 \/ 100;[^}]*var\(--cover-leather\) right center \/ auto 100% no-repeat/);
     assert.match(journalCss, /\.closed-book-spine i::before\s*\{[^}]*border-image: var\(--cover-leather\)/);
@@ -613,8 +618,25 @@ test('栗棕皮脊沿用封皮素纹，藏线织带留在纸芯后，封板三�
     assert.doesNotMatch(journalCss, /--block-shadow/);
 });
 
+test('纸带沿用整页的左右弧度和上下裁口，折返的相纸不再显影', () => {
+    assert.match(journalCss, /:is\(\.page-spread, \.book-curl-surface\) > \.paper-page-left\s*\{ border-radius: var\(--book-left-radius\)/);
+    assert.match(journalCss, /:is\(\.page-spread, \.book-curl-surface\) > \.paper-page-right\s*\{ border-radius: var\(--book-right-radius\)/);
+    assert.doesNotMatch(journalCss, /\.book-curl-surface > \.paper-page\.book-page-copy\s*\{[^}]*border-radius: 0/);
+    assert.match(journalCss, /\.turn-back \.book-curl-front \.book-curl-surface::after,\s*\.turn-forward \.book-curl-back \.book-curl-surface::after\s*\{[^}]*clip-path: inset\(0 round var\(--book-left-radius\)\)/);
+    assert.match(journalCss, /\.page-spread::after,\s*\.book-curl-surface::after\s*\{[^}]*clip-path: inset\(0 round var\(--book-right-radius\)\)/);
+    assert.match(journalCss, /\.notebook::after,\s*\.book-turn-shadow::before\s*\{[^}]*mask-image: linear-gradient\(transparent,[^}]*transparent\)/);
+    assert.match(journalCss, /\.photo-sleeve-preview \.is-media-ready:not\(\.is-media-restored\) > img\s*\{ animation: photo-develop/);
+});
+
+test('扉页的两枚铜角按相纸宽度缩放，只旋转右下铜片，铆钉保持相同光向', () => {
+    assert.match(journalCss, /\.preface-photo-corner\s*\{[^}]*width: clamp\(26px, 20%, 34px\);[^}]*pointer-events: none/);
+    assert.match(journalCss, /\.preface-photo-corner::after\s*\{[^}]*background: var\(--brass-rivet\)/);
+    assert.match(journalCss, /\.preface-photo-corner-right::before\s*\{ transform: rotate\(180deg\)/);
+    assert.doesNotMatch(journalCss, /\.preface-photo-corner-right\s*\{[^}]*transform:/);
+});
+
 test('翻页准备保留平页的破边和中缝，纸带正反面沿各自装订边取半幅阴影', () => {
-    assert.match(journalCss, /\.notebook::after,\s*\.book-turn-shadow,\s*\.book-curl-surface::after\s*\{[^}]*var\(--binding-anchor, center\)[^}]*var\(--paper-shoulder, none\)/);
+    assert.match(journalCss, /\.notebook::after,\s*\.book-turn-shadow::before,\s*\.book-curl-surface::after\s*\{[^}]*var\(--binding-anchor, center\)[^}]*var\(--paper-shoulder, none\)/);
     assert.match(journalCss, /\.page-spread::before,\s*\.turn-back \.book-curl-front \.book-curl-surface::after,\s*\.turn-forward \.book-curl-back \.book-curl-surface::after\s*\{[^}]*--binding-side: right;/);
     assert.match(journalCss, /\.page-spread::after,\s*\.book-curl-surface::after\s*\{[^}]*--binding-side: left;/);
     assert.match(journalCss, /\.book-curl-surface::after\s*\{[^}]*--binding-anchor: var\(--binding-side\) calc\(-1 \* var\(--binding-half\)\) top;/);
@@ -767,7 +789,9 @@ test('日记目录左页将查找与年份组织为连续目录并保留真实�
     assert.match(appJs, /class="ledger-year-divider"[\s\S]*<h2>[\s\S]*<p>\$\{group\.records\.length\} \$\{unit\}<\/p>/);
     assert.match(appJs, /<h3>\$\{escapeHtml\(record\.title\)\}<\/h3>\s*<span class="entry-location">/);
     assert.match(journalCss, /\.ledger-page\s*{[^}]*min-height: max-content;[^}]*padding-bottom: 52px;/);
-    assert.match(journalCss, /body\[data-route="ledger"\] \.paper-page-left::\-webkit-scrollbar-track\s*{[^}]*margin: 0;/);
+    assert.match(journalCss, /body\[data-route="ledger"\] \.paper-page-left\s*\{[^}]*scroll-padding-block-end: 52px;/);
+    assert.match(journalCss, /\.paper-page\.paper-page-left::-webkit-scrollbar-track,\s*\.paper-page\.paper-page-right::-webkit-scrollbar-track\s*\{ margin: 20px 0; \}/);
+    assert.doesNotMatch(journalCss, /body\[data-route="ledger"\] \.paper-page-left::-webkit-scrollbar-track(?:-piece)?\s*\{[^}]*margin: 0;/);
 });
 
 test('日记目录年份方框支持多选并在年份过多时横向滚动', () => {

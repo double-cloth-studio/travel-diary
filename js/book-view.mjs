@@ -1,9 +1,9 @@
-import { BOOK, bookSection, claspPose, coverState, createCoverBody, deskShadow, halfJoint } from './book-model.mjs?v=2.2.0';
-import { arc, emboss, mountLettering, part, rim, snap, strapTransform } from './book-cover.mjs?v=2.2.0';
-import { createRibbon, ribbonAnchor, ribbonShape, ribbonState } from './ribbon-model.mjs?v=2.2.0';
-import { chapterSeat } from './bookmark-model.mjs?v=2.2.0';
-import { mountTab, tabShape } from './bookmarks.mjs?v=2.2.0';
-import { cloneTurningPage, createPaperSampler, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.0';
+import { BOOK, bookSection, claspPose, coverState, createCoverBody, deskShadow, halfJoint } from './book-model.mjs?v=2.2.1';
+import { arc, emboss, mountLettering, part, rim, snap, strapTransform } from './book-cover.mjs?v=2.2.1';
+import { createRibbon, ribbonAnchor, ribbonShape, ribbonState } from './ribbon-model.mjs?v=2.2.1';
+import { chapterSeat } from './bookmark-model.mjs?v=2.2.1';
+import { mountTab, tabShape } from './bookmarks.mjs?v=2.2.1';
+import { cloneTurningPage, createPaperSampler, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.1';
 
 const px = n => `${n}px`;
 const upright = [0, 0, 0, 1];

@@ -350,7 +350,7 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 
 /* 只有真实页面上的首屏预览显影一次，翻页、开合和滚动副本不重新调低图片亮度。 */
 @media (prefers-reduced-motion: no-preference) {
-    :where(#leftPage, #rightPage) .photo-sleeve-preview .is-media-ready > img { animation: photo-develop 160ms ease-out; }
+    :where(#leftPage, #rightPage) .photo-sleeve-preview .is-media-ready:not(.is-media-restored) > img { animation: photo-develop 160ms ease-out; }
 }
 
 @keyframes photo-develop {
@@ -1460,7 +1460,6 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
 .book-curl-surface > .paper-page.book-page-copy {
     top: 0;
     left: var(--curl-inset);
-    border-radius: 0;
 }
 
 /* 光带与纸面一起采样，亮部朝向左上光源，暗部在曲面接近竖直时最深。 */

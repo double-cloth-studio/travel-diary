@@ -409,8 +409,9 @@ body[data-route="cover"] .notebook {
 }
 body[data-route="cover"] .notebook::before,
 body[data-route="cover"] .notebook::after,
+body[data-route="cover"] .book-spine-lining,
 body[data-route="cover"] .book-page-stack,
-body[data-route="cover"] .book-endbands,
+body[data-route="cover"] .book-binding,
 body[data-route="cover"] .book-corner-hardware { visibility: hidden; }
 
 /* 日记详情现在是书内页：左页负责索引信息，右页承担连续正文。 */

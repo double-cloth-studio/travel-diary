@@ -1,8 +1,8 @@
 import { BOOK, bookPosition, bookSection, createCoverBody, solveCover, advanceCover, advanceClasp, coverState, claspPose, claspShadow,
     spinePoint, coverHinge, coverCamera, coverPlane, coverGrip, coverLighting, bindingLayout, coverTabs, tabRelease,
-    spineOpening, halfJoint, foldShade, coverDepthFactor, coverProjection, deskShadow } from './book-model.mjs?v=2.2.0';
-import { completesSwipe, createHandClock, fallsOpen, followHand } from './book-drag.mjs?v=2.2.0';
-import { endbandTransform } from './page-curl.mjs?v=2.2.0';
+    spineOpening, halfJoint, foldShade, coverDepthFactor, coverProjection, deskShadow } from './book-model.mjs?v=2.2.1';
+import { completesSwipe, createHandClock, fallsOpen, followHand } from './book-drag.mjs?v=2.2.1';
+import { endbandTransform } from './page-curl.mjs?v=2.2.1';
 
 const { PI, sin, cos } = Math;
 const spineTones = ['#26150d', '#32190e', '#422414', '#2d1710', '#59311a', '#754124', '#99643f'];
@@ -234,8 +234,8 @@ export function installBookDimensions(root, book, spine, initial = BOOK) {
 export function setBookSection(book, position, material = BOOK) {
     const section = bookSection(position, position, 0, material);
     const { total, left } = section;
-    const bands = book?.querySelector?.('.book-endbands');
-    if (bands) bands.style.transform = endbandTransform(section);
+    const transform = endbandTransform(section);
+    book?.querySelectorAll?.('.book-endbands, .book-fold').forEach(node => { node.style.transform = transform; });
     const ratio = left / total;
     book?.querySelectorAll?.('.book-page-stack').forEach(stack => {
         const value = stack.classList.contains('book-page-stack-left') ? ratio : 1 - ratio;
@@ -501,11 +501,11 @@ export function mountCoverPages(parts, motion, cover, target, book, lining, navi
     edge.append(layer('block'));
     if (lining) {
         Object.assign(lining.style, { width: px(target.width * 2), height: px(target.height), transform: sheet });
-        // 内侧铜角铆在板上，扇开的底层贴板，正文留在纸叠最上层。只复制空书壳。
+        // 内侧铜角和内脊随板，纸叠盖住内脊，正文留在纸叠最上层。只复制空书壳。
         const inside = layer('inner');
         const turnIn = layer('sleeve');
         const shell = lining.cloneNode(false);
-        shell.append(...lining.querySelectorAll('.book-corner-hardware, .book-page-stack'));
+        shell.append(...lining.querySelectorAll('.book-corner-hardware, .book-spine-lining, .book-page-stack'));
         turnIn.append(shell);
         inside.append(turnIn);
         board.append(inside);

@@ -238,78 +238,84 @@
     border-radius: var(--book-right-radius);
 }
 
+.book-spine-lining,
 .book-binding { display: none; }
 
 /* 纸面一直卷入折缝。书壳只在天头和地脚露出，压痕叠在原有皮纹和车线上。
    留在平放纸层上，活动纸叠、纸夹和随页的投影从它上方越过。 */
 @media (min-width: 761px) {
+    /* 内脊从天头铺到地脚，压在两侧纸叠下。露出的皮面随纸层的弧线和厚度变化。 */
+    .book-spine-lining {
+        display: block;
+        position: absolute;
+        inset-block: 0;
+        left: 50%;
+        translate: -50% 0;
+        width: calc(var(--book-height) * var(--spine-span));
+        border-radius: 16% / 5px;
+        background:
+            linear-gradient(#ffd68a38, transparent 5px, #240a0280 18px, #240a0299 calc(100% - 24px),
+                transparent calc(100% - 5px), #210b0473),
+            var(--leather-grain),
+            linear-gradient(90deg, #714025, #2e150b 9%, #643418 16%, #91532a 31%, #683617 72%,
+                #462110 84%, #261008 91%, #794423);
+        box-shadow: inset 0 1px 1px #edba756b, inset 0 -1px 1px #260e06, 0 1px 3px #2108048a;
+        pointer-events: none;
+    }
+
     .book-binding {
         display: block;
         position: absolute;
         z-index: 4;
         inset: 0 calc(50% - var(--joint-half));
         background:
-            radial-gradient(ellipse 68% 14px at 50% 0, #381a0a8c, transparent),
-            radial-gradient(ellipse 71% 17px at 50% 100%, #31160b96, transparent);
+            radial-gradient(ellipse 50% 16px at 50% 0, #381a0a8c, transparent),
+            radial-gradient(ellipse 50% 19px at 50% 100%, #31160b96, transparent);
         pointer-events: none;
     }
 
-    /* 书脊和两道折槽与立体书壳同宽。上下两端朝书芯的一边露出堵头布。 */
-    .book-binding::before,
-    .book-binding::after {
-        content: "";
-        position: absolute;
-        left: 50%;
-        translate: -50% 0;
-        width: calc(var(--book-height) * var(--spine-span));
-        border-radius: 14% 14% 0 0 / 4px 4px 0 0;
-        background:
-            linear-gradient(#ffd68a3d, transparent 22%, #240a02aa),
-            var(--headband-weave) center bottom / calc(var(--book-height) * var(--block-gauge)) 6px no-repeat,
-            var(--leather-grain),
-            linear-gradient(90deg, #834923, #200d06 8%, #643418 16%, #91532a 28%, #683617 72%,
-                #462110 84%, #1d0b05 92%, #985c2e);
-        box-shadow: inset 0 1px 1px #edba7547, 0 -1px 2px #2108048a;
-    }
-    .book-binding::before { bottom: 100%; height: 14px; }
-    .book-binding::after { top: 100%; height: 26px; transform: scaleY(-1); }
-
-    /* 堵头布压在书芯下，只露出缝合的凸缘。装订线随两侧的纸量偏移。 */
+    /* 堵头布在纸叠下，折痕在纸面上。两者共用缝合宽度和随纸量偏移的装订线。 */
+    .book-endbands,
     .binding-gutter::after,
-    .book-endbands {
+    .book-fold {
         --sewn-width: min(calc(2 * var(--joint-half)), max(17px, calc(var(--book-height) * var(--band-width))));
         position: absolute;
-        inset: 0 calc(50% - var(--sewn-width) / 2);
-        background: var(--paper-fold);
+        inset: 0;
+        width: var(--sewn-width);
+        margin-inline: auto;
     }
+
+    .binding-gutter::after,
+    .book-fold { background: var(--paper-fold); }
+    .book-endbands { inset-block: 17px 20px; }
 
     .book-endbands::before,
     .book-endbands::after {
         content: "";
         position: absolute;
         width: 100%;
-        height: clamp(4px, calc(var(--sewn-width) * .21), 6px);
-        border-radius: 46% 44% 16% 23% / 70% 62% 33% 27%;
+        height: 14px;
+        border-radius: 40% 40% 0 0 / 4px 4px 0 0;
         background:
             linear-gradient(90deg, #2c1207a8, transparent 22%, transparent 69%, #240f06ad),
-            linear-gradient(#210a0596, #ffc57452 29%, transparent 38%, #2b100894 76%, #230e08),
+            linear-gradient(#210a05b0, #ffc57477 15%, #330e0ab5 38%, #1a0804ed),
             repeating-linear-gradient(72deg, #260e0f44 0 1px, #ffc47327 1px 2px),
             var(--headband-weave);
-        box-shadow: 0 1px 2px #190904a6, inset 1px 0 2px #30110894;
+        box-shadow: 0 0 0 1px #2e0e0799, 0 1px 2px #150805a6;
     }
 
-    .book-endbands::before { bottom: 100%; }
+    .book-endbands::before { top: 0; }
     .book-endbands::after {
-        top: 100%;
-        height: clamp(5px, calc(var(--sewn-width) * .32), 9px);
-        border-radius: 19% 21% 43% 40% / 23% 29% 56% 65%;
+        bottom: 0;
+        height: 17px;
+        transform: scaleY(-1);
     }
 }
 
 /* 藏线精装的纸折在两端最深。平摊时居中，卷起时每个面只取靠装订边的一半。 */
 .binding-gutter,
 .notebook::after,
-.book-turn-shadow,
+.book-turn-shadow::before,
 .book-curl-surface::after {
     --binding-half: clamp(30px, 4.2vw, 58px);
     --binding-strip: var(--binding-anchor, center) / calc(2 * var(--binding-half)) 100% no-repeat;
@@ -321,17 +327,23 @@
         var(--paper-shoulder, none);
 }
 
-.notebook::after {
+/* 平放和翻动时用同一条窄折影，只在纸边处渐隐，不遮罩整页的动态投影。 */
+.notebook::after,
+.book-turn-shadow::before {
     content: "";
     position: absolute;
-    z-index: 5;
-    top: 15px;
-    bottom: 26px;
+    inset-block: 0;
     left: 50%;
     width: calc(2 * var(--binding-half));
     margin-left: calc(-1 * var(--binding-half));
-    border-radius: 45% / 14px;
+    mask-image: linear-gradient(transparent, #000 9px, #000 calc(100% - 9px), transparent);
     pointer-events: none;
+}
+
+.notebook::after {
+    z-index: 5;
+    top: 15px;
+    bottom: 26px;
 }
 
 .book-ribbon {
@@ -370,6 +382,13 @@
     border-radius: 48%;
     background: #39190ee6;
     box-shadow: 0 .028em .038em #240a07bd, 0 -.017em #ffecbd80;
+}
+
+.book-open-fastener .ribbon-fold::before {
+    top: -.052em;
+    height: .09em;
+    background: linear-gradient(#210b04, #2d1108 60%, #51250f);
+    box-shadow: 0 .03em .045em #210e08ba, 0 -.017em .025em #efbd7666;
 }
 
 /* 横屏小书的 0.029em 可能不足半个像素。只补绘织纹，保持分段与裁口的物理长度。 */
@@ -436,7 +455,7 @@ div.binding-page:has(> .paper-page-left)::after,
 .turn-back .book-curl-front .book-curl-surface::after,
 .turn-forward .book-curl-back .book-curl-surface::after {
     --binding-side: right;
-    --paper-shoulder: linear-gradient(90deg, #8f5b201a, transparent 20px, transparent calc(100% - 50px),
+    --paper-shoulder: var(--paper-arch, none), linear-gradient(90deg, #8f5b201a, transparent 20px, transparent calc(100% - 50px),
         #fffdf055 calc(100% - 31px), #7447190f calc(100% - 12px), #502c1231);
     box-shadow: inset 0 1px #fff6d8ad, inset 0 -1px #9166355e;
 }
@@ -446,7 +465,7 @@ div.binding-page:has(> .paper-page-right)::after,
 .page-spread::after,
 .book-curl-surface::after {
     --binding-side: left;
-    --paper-shoulder: linear-gradient(90deg, #5b331823, #74471908 12px, #fffbe960 26px, transparent 48px,
+    --paper-shoulder: var(--paper-arch, none), linear-gradient(90deg, #5b331823, #74471908 12px, #fffbe960 26px, transparent 48px,
         transparent calc(100% - 24px), #804e241c);
     box-shadow: inset 0 1px #fff6d8a1, inset 0 -1px #9166356b;
 }
@@ -478,14 +497,19 @@ div.binding-page:has(> .paper-page-right)::after,
     }
     .binding-atlas .book-page-atlas::before,
     .binding-atlas .book-page-atlas::after,
+    div.binding-page::after { background: var(--paper-shoulder); }
+    .binding-atlas .book-page-atlas::before,
+    .binding-atlas .book-page-atlas::after,
     div.binding-page::after,
     .page-spread::before,
-    .page-spread::after {
-        background: linear-gradient(to var(--binding-side), #572d0b1a, transparent 26%, #fffdf334 69%,
-            transparent 85%, #9b672311 93%, #46250d29), var(--paper-shoulder);
+    .page-spread::after,
+    .book-curl-surface::after {
+        --paper-arch: linear-gradient(to var(--binding-side), #572d0b1a, transparent 26%, #fffdf334 69%,
+            transparent 85%, #9b672311 93%, #46250d29);
     }
-    .page-spread > .paper-page-left { border-radius: var(--book-left-radius); }
-    .page-spread > .paper-page-right { border-radius: var(--book-right-radius); }
+    /* 纸带只裁取局部，页肩弧度始终按内部完整纸幅计算。 */
+    :is(.page-spread, .book-curl-surface) > .paper-page-left { border-radius: var(--book-left-radius); }
+    :is(.page-spread, .book-curl-surface) > .paper-page-right { border-radius: var(--book-right-radius); }
 }
 
 .paper-page {

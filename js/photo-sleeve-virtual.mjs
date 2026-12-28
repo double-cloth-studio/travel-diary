@@ -303,7 +303,7 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
     // 首次测量时字体已就绪，无需紧接着再排一次全部标题。迟到字形由 loadingdone 处理。
     if (document.fonts?.status === 'loading') document.fonts.ready.then(invalidateLayout);
     update();
-    return () => {
+    function dispose() {
         disposed = true;
         cancelAnimationFrame(frame);
         observer?.disconnect();
@@ -315,5 +315,11 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
         document.fonts?.removeEventListener('loadingdone', invalidateLayout);
         sleeve.removeEventListener('keydown', handleKeydown);
         for (const [index, node] of mounted) removeRow(index, node);
-    };
+    }
+    // 折返后滚动位置已恢复，首帧不必等待浏览器派发 scroll。
+    function refresh() {
+        cancelAnimationFrame(frame);
+        update();
+    }
+    return { refresh, dispose };
 }

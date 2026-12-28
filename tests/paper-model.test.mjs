@@ -41,6 +41,7 @@ test('左右书口独立更新，不向整棵日记内容传播厚度变量', ()
     const book = {
         style: { setProperty() { assert.fail('正文不应继承书口状态'); } },
         querySelectorAll(selector) {
+            if (selector === '.book-endbands, .book-fold') return [];
             assert.equal(selector, '.book-page-stack');
             return stacks;
         }
@@ -179,9 +180,17 @@ test('回形针的安装轴始终等长正交，前后纸面的法线与卡纸�
 
 test('从扉页翻到相册，堵头布留在书槽之内并随两侧压紧高度连续转向', () => {
     const endbands = { style: {} };
-    const book = { querySelector(selector) { assert.equal(selector, '.book-endbands'); return endbands; } };
+    const fold = { style: {} };
+    const book = {
+        querySelectorAll(selector) {
+            if (selector === '.book-page-stack') return [];
+            assert.equal(selector, '.book-endbands, .book-fold');
+            return [endbands, fold];
+        }
+    };
     const rest = position => {
         setBookSection(book, position);
+        assert.equal(fold.style.transform, endbands.style.transform, '纸面折影和纸叠下的织带应在同一条装订线上');
         return endbands.style.transform;
     };
     const decode = transform => {

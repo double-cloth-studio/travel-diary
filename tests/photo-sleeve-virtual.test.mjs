@@ -120,7 +120,7 @@ test('相册仅在同宽、字体就绪且首行身份一致时复用标题高�
     document.fonts = { status: 'loaded', ready: Promise.resolve(), addEventListener() {}, removeEventListener() {} };
     const mount = items => {
         measured = 0;
-        const dispose = mountVirtualPhotoSleeve(sleeve, {
+        const { dispose } = mountVirtualPhotoSleeve(sleeve, {
             media: items, grouped: true,
             renderItem: (_item, index) => `<img data-index="${index}">`,
             renderHeading: item => `<h2>日记 ${item.recordId}</h2>`,
@@ -143,7 +143,7 @@ test('相册仅在同宽、字体就绪且首行身份一致时复用标题高�
 test('万项附件连续快速滚动仍在下一帧覆盖视口，挂载数量有界且释放旧行', t => {
     const { sleeve, page, listeners, tick } = virtualSleeveFixture(t);
     let mounted = 0, released = 0;
-    const dispose = mountVirtualPhotoSleeve(sleeve, {
+    const { dispose } = mountVirtualPhotoSleeve(sleeve, {
         media: Array.from({ length: 10000 }, () => ({})), grouped: false,
         renderItem: (_item, index) => `<img data-index="${index}">`,
         mountMedia: () => mounted++, releaseMedia: () => released++
@@ -166,10 +166,28 @@ test('万项附件连续快速滚动仍在下一帧覆盖视口，挂载数量�
     assert.equal(listeners.size, 0);
 });
 
+test('翻页折返恢复深滚动位置时，同一帧挂回可见行，不等待滚动事件', t => {
+    const { sleeve, page } = virtualSleeveFixture(t);
+    const { refresh, dispose } = mountVirtualPhotoSleeve(sleeve, {
+        media: Array.from({ length: 1000 }, () => ({})), grouped: false,
+        renderItem: (_item, index) => `<img data-index="${index}">`,
+        mountMedia() {}, releaseMedia() {}
+    });
+    const rows = sleeve.children[0].children;
+    page.scrollTop = 11000;
+    assert.ok(rows.every(row => parseFloat(row.style.top) < page.scrollTop));
+    refresh();
+    assert.ok(rows.some(row => parseFloat(row.style.top) === page.scrollTop));
+    assert.ok(rows.length <= 30);
+    dispose();
+    refresh();
+    assert.equal(rows.length, 0);
+});
+
 test('手机快速滑动时把缓冲留给前方，反向也能换边，挂载总数不扩大', t => {
     const { sleeve, page, listeners, tick, advance } = virtualSleeveFixture(t);
     page.mobile = true;
-    const dispose = mountVirtualPhotoSleeve(sleeve, {
+    const { dispose } = mountVirtualPhotoSleeve(sleeve, {
         media: Array.from({ length: 1000 }, () => ({})), grouped: false,
         renderItem: (_item, index) => `<img data-index="${index}">`,
         mountMedia() {}, releaseMedia() {}
@@ -199,7 +217,7 @@ test('长时间掠过相册，首次显示的等待随旧行释放，不累积�
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const { sleeve, page, listeners, tick, advance } = virtualSleeveFixture(t);
     const pending = new Set();
-    const dispose = mountVirtualPhotoSleeve(sleeve, {
+    const { dispose } = mountVirtualPhotoSleeve(sleeve, {
         media: Array.from({ length: 10000 }, () => ({})), grouped: false,
         renderItem: (_item, index) => `<img data-index="${index}">`,
         mountMedia: async (image, wait) => {
@@ -227,7 +245,7 @@ test('长时间掠过相册，首次显示的等待随旧行释放，不累积�
 
 test('虚拟相册跨滚动容器换列时跟随可见焦点，滚离后保留阅读行及行内偏移', t => {
     const { sleeve, page, listeners, tick } = virtualSleeveFixture(t);
-    const dispose = mountVirtualPhotoSleeve(sleeve, {
+    const { dispose } = mountVirtualPhotoSleeve(sleeve, {
         media: Array.from({ length: 290 }, () => ({})), grouped: false,
         renderItem: (_item, index) => `<img data-index="${index}">`,
         mountMedia() {}, releaseMedia() {}
@@ -288,7 +306,7 @@ test('快速滚动只推迟媒体显示，停止 100 毫秒后当前窗口自动
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const { sleeve, page, frames, listeners, tick, advance } = virtualSleeveFixture(t);
     let beforeDisplay;
-    const dispose = mountVirtualPhotoSleeve(sleeve, {
+    const { dispose } = mountVirtualPhotoSleeve(sleeve, {
         media: Array.from({ length: 100 }, () => ({})), grouped: false,
         renderItem: (_item, index) => `<img data-index="${index}">`,
         mountMedia: (_image, wait) => { beforeDisplay = wait; }, releaseMedia() {}
@@ -317,7 +335,7 @@ test('快速滚动只推迟媒体显示，停止 100 毫秒后当前窗口自动
 test('缩略图显示按帧合批，连续滚动不阻塞解码，卸载解除待显示任务', async t => {
     const { sleeve, page, frames, listeners, tick } = virtualSleeveFixture(t);
     let beforeDisplay;
-    const dispose = mountVirtualPhotoSleeve(sleeve, {
+    const { dispose } = mountVirtualPhotoSleeve(sleeve, {
         media: Array.from({ length: 100 }, () => ({})), grouped: false,
         renderItem: (_item, index) => `<img data-index="${index}">`,
         mountMedia: (_image, wait) => { beforeDisplay = wait; }, releaseMedia() {}

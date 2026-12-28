@@ -1,11 +1,11 @@
 import { captureMobilePage, cloneTurningPage, createPaperSampler, isolateTransitionIds,
-    prepareTransitionClone, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.0';
+    prepareTransitionClone, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.1';
 import { createClipFrames, createMobilePageCurlFrames, createPageCurlFrames, createStackFrames, createTabFrames,
-    getCurlDimensions, mobileStripCuts, paperGrip, turnDepth, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.2.0';
-import { advancePaper, paperState, releasedPaper } from './paper-model.mjs?v=2.2.0';
-import { completesSwipe, fallsOpen, followHand } from './book-drag.mjs?v=2.2.0';
-import { createPaperMesh, meshLayout, supportsPaperMesh } from './book-mesh.mjs?v=2.2.0';
-import { mountTab, tabFace } from './bookmarks.mjs?v=2.2.0';
+    getCurlDimensions, mobileStripCuts, paperGrip, turnDepth, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.2.1';
+import { advancePaper, paperState, releasedPaper } from './paper-model.mjs?v=2.2.1';
+import { completesSwipe, fallsOpen, followHand } from './book-drag.mjs?v=2.2.1';
+import { createPaperMesh, meshLayout, supportsPaperMesh } from './book-mesh.mjs?v=2.2.1';
+import { mountTab, tabFace } from './bookmarks.mjs?v=2.2.1';
 
 // 手持时沿同一分界线只投影当前姿态。松手交给同一组纸带继续播放，正文不随指针重排。
 export function holdPaper(surface, paper, hand, playback, { chapters, ribbon, release, abort }) {
@@ -482,10 +482,10 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
         ambient.style.height = contact.style.height;
         shadow.append(ambient, contact);
         if (paper.from !== paper.to) {
-            const bands = book?.querySelector?.('.book-endbands');
-            if (bands) edges.push([bands, 'endbands']);
+            const bands = book?.querySelectorAll?.('.book-endbands, .book-fold');
+            if (bands?.length) edges.push([bands, 'endbands']);
             book?.querySelectorAll?.('.book-page-stack').forEach(stack => {
-                edges.push([stack, stack.classList.contains('book-page-stack-left') ? 'left' : 'right']);
+                edges.push([[stack], stack.classList.contains('book-page-stack-left') ? 'left' : 'right']);
             });
         }
     }
@@ -525,7 +525,10 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
             const ink = fade.map(({ offset, opacity }) => ({ offset, opacity: 1 - opacity }));
             for (const { link } of chapters.carried) apply(link, ink);
         }
-        for (const [node, side] of edges) apply(node, createStackFrames(track, paper, side, geometry));
+        for (const [nodes, side] of edges) {
+            const keys = createStackFrames(track, paper, side, geometry);
+            for (const node of nodes) apply(node, keys);
+        }
         return true;
     }
 

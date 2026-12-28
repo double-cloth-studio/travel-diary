@@ -26,11 +26,14 @@ div.binding-page::after {
 div.binding-page:has(> .paper-page-left)::after {
     border-image-width: 19px 0 19px 12px;
 }
-.page-spread::before {
-    /* 只约束平面装饰层，避免矩形纹理越过纸页圆角与书脊弧线。 */
+/* 破边也按整页裁出页肩。图集与纸带只裁装饰，保留纸张在装订处的弧线。 */
+.page-spread::before,
+.turn-back .book-curl-front .book-curl-surface::after,
+.turn-forward .book-curl-back .book-curl-surface::after {
     clip-path: inset(0 round var(--book-left-radius));
 }
-.page-spread::after {
+.page-spread::after,
+.book-curl-surface::after {
     clip-path: inset(0 round var(--book-right-radius));
 }
 
@@ -44,6 +47,8 @@ div.binding-page:has(> .paper-page-left)::after {
         border-right: var(--edge-space) solid transparent;
         padding-right: calc(var(--page-gutter) - var(--edge-space));
     }
+    /* 滑块的两个端点都在 19px 的纸边内侧。只收短轨道，保留正文滚动范围和槽宽。 */
+    .paper-page.paper-page-left::-webkit-scrollbar-track,
     .paper-page.paper-page-right::-webkit-scrollbar-track { margin: 20px 0; }
     /* 正文保留完整滚动高度，缺口和纤维从固定的纸面上方盖住印迹。 */
     .paper-page:is(.paper-page-left, .paper-page-right) {
@@ -1325,23 +1330,49 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
 .preface-photo-corner {
     position: absolute;
     z-index: 4;
-    width: 30px;
-    height: 30px;
-    background: linear-gradient(135deg, #583719 0, #b88847 13%, #f7e0a8 31%, #c89e63 42%,
-        #fff1c3 44%, #8e5c2f 47%, #44210b80 49%, transparent 54%);
+    width: clamp(26px, 20%, 34px);
+    aspect-ratio: 1;
+    filter: drop-shadow(1px 1.5px 1px #45260f70);
     pointer-events: none;
+}
+
+/* 斜口卷边压在相纸上，右下只转动铜片，让两枚铆钉的高光都朝左上。 */
+.preface-photo-corner::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 1px solid var(--brass-300);
+    border-radius: 4px 2px 0 2px;
+    clip-path: polygon(0 0, 100% 0, 100% 10%, 10% 100%, 0 100%);
+    background:
+        linear-gradient(135deg, transparent 36%, #6c421c80 38%, #fff1bdab 40%, transparent 42%,
+            #805126 45%, var(--brass-glint) 48%, #c89955 52%, #603c1c 55%),
+        linear-gradient(110deg, #90602f, #d7ad6b 21%, #f6da9b 37%, #b68747 62%, #e2ba76);
+    box-shadow: inset 1px 1px 0 #fff1bbba, inset 2px 2px 0 #89562461;
+}
+
+.preface-photo-corner::after {
+    content: "";
+    position: absolute;
+    width: 16%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: var(--brass-rivet);
+    box-shadow: 0 0 0 1px #744a26a1, 0 1px 1px #42210b9c;
 }
 
 .preface-photo-corner-left {
     top: -2px;
     left: -2px;
 }
+.preface-photo-corner-left::after { top: 16%; left: 16%; }
 
 .preface-photo-corner-right {
     right: -2px;
     bottom: -2px;
-    transform: rotate(180deg);
 }
+.preface-photo-corner-right::before { transform: rotate(180deg); }
+.preface-photo-corner-right::after { right: 16%; bottom: 16%; }
 
 .preface-owner-copy {
     position: relative;
@@ -1910,13 +1941,6 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
 }
 body[data-route="ledger"] .paper-page-left {
     scroll-padding-block-end: 52px;
-}
-body[data-route="ledger"] .paper-page-left::-webkit-scrollbar-track {
-    margin: 0;
-}
-body[data-route="ledger"] .paper-page-left::-webkit-scrollbar-track-piece {
-    margin: 0;
-    background: transparent;
 }
 .ledger-feature-filters:focus { outline: none; }
 .ledger-feature-filters:focus-visible { outline: 2px solid #9b6e42; outline-offset: 8px; }

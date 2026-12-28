@@ -4,7 +4,7 @@ import { loadBrowserModule } from './helpers/browser-modules.mjs';
 
 globalThis.document = { addEventListener() {} };
 const app = await loadBrowserModule(new URL('../js/app.js', import.meta.url), `
-export { renderPhotoSleeveItem, loadPhotoSleeveMedia, handleMediaLoadError, releasePhotoSleeveMedia };
+export { renderPhotoSleeveItem, loadPhotoSleeveMedia, handleMediaLoadError, releasePhotoSleeveMedia, rememberPagePreviews, loadProfilePicture };
 `);
 delete globalThis.document;
 
@@ -12,7 +12,7 @@ function fixture() {
     const classes = new Set();
     const button = {
         dataset: { mediaSrc: 'data/photos/trip/loading.jpg', mediaKind: 'image', mediaName: 'loading.jpg' },
-        classList: { add: name => classes.add(name), remove: name => classes.delete(name), contains: name => classes.has(name) },
+        classList: { add: (...names) => names.forEach(name => classes.add(name)), remove: name => classes.delete(name), contains: name => classes.has(name) },
         setAttribute() {}, removeAttribute() {}, querySelector: () => ({ removeAttribute() {}, setAttribute() {} })
     };
     const image = Object.assign(new EventTarget(), {
@@ -44,6 +44,76 @@ test('相册缩略图保持占位，收到 Blob 后仍等解码完成才显示',
     finishDecode();
     await ready;
     assert.equal(classes.has('is-media-ready'), true);
+    app.releasePhotoSleeveMedia(image);
+});
+
+test('翻页折返只接回同一位置、来源和类型的已解码预览，不重发请求或重新显影', async t => {
+    t.mock.method(globalThis, 'fetch', async () => new Response(new Blob(['preview']), {
+        headers: { 'Content-Type': 'image/jpeg' }
+    }));
+    const { image, button } = fixture();
+    button.dataset.mediaIndex = '47';
+    button.dataset.mediaSrc = 'data/photos/trip/return.jpg';
+    image.decode = t.mock.fn(async () => {});
+    const ready = app.loadPhotoSleeveMedia(image, false);
+    await ready;
+    image.parentElement = button;
+    const target = fixture();
+    const placeholder = { parentElement: target.button, dataset: {}, replaceWith: t.mock.fn() };
+    const page = {
+        querySelectorAll(selector) {
+            if (selector === '.photo-sleeve-button.is-media-ready > img, img[data-profile-picture-image]:not([hidden])') return [image];
+            assert.equal(selector, '.photo-sleeve-button > img, img[data-profile-picture-image]');
+            return [placeholder];
+        }
+    };
+    const restore = app.rememberPagePreviews(page);
+    app.releasePhotoSleeveMedia(image);
+    target.button.dataset.mediaIndex = '46';
+    target.button.dataset.mediaSrc = button.dataset.mediaSrc;
+    restore();
+    target.button.dataset.mediaIndex = '47';
+    target.button.dataset.mediaSrc = 'data/photos/trip/other.jpg';
+    restore();
+    target.button.dataset.mediaSrc = button.dataset.mediaSrc;
+    target.button.dataset.mediaKind = 'video';
+    restore();
+    target.button.dataset.mediaKind = button.dataset.mediaKind;
+    image.naturalWidth = 0;
+    restore();
+    assert.equal(placeholder.replaceWith.mock.callCount(), 0);
+    assert.equal(target.classes.size, 0);
+
+    image.naturalWidth = 640;
+    restore();
+    assert.equal(placeholder.replaceWith.mock.callCount(), 1);
+    assert.equal(placeholder.replaceWith.mock.calls[0].arguments[0], image);
+    assert.deepEqual(target.classes, new Set(['is-media-ready', 'is-media-restored']));
+    assert.equal(app.loadPhotoSleeveMedia(image), ready);
+    assert.equal(image.decode.mock.callCount(), 1);
+    assert.equal(fetch.mock.callCount(), 1);
+    app.releasePhotoSleeveMedia(image);
+});
+
+test('扉页折返复用原头像，头像来源更新后保留新的加载流程', async t => {
+    t.mock.method(globalThis, 'fetch', async () => new Response(new Blob(['portrait']), {
+        headers: { 'Content-Type': 'image/jpeg' }
+    }));
+    const { image, button } = fixture();
+    button.dataset = {};
+    image.parentElement = button;
+    image.dataset.previewSource = 'data/profile/profile-picture.png';
+    image.decode = async () => {};
+    await app.loadProfilePicture(image);
+    const placeholder = { parentElement: { dataset: {} }, dataset: { previewSource: 'new.png' }, replaceWith: t.mock.fn() };
+    const restore = app.rememberPagePreviews({
+        querySelectorAll: selector => selector.includes(':not([hidden])') ? [image] : [placeholder]
+    });
+    restore();
+    assert.equal(placeholder.replaceWith.mock.callCount(), 0);
+    placeholder.dataset.previewSource = image.dataset.previewSource;
+    restore();
+    assert.equal(placeholder.replaceWith.mock.calls[0].arguments[0], image);
     app.releasePhotoSleeveMedia(image);
 });
 
