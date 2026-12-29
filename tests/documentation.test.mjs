@@ -52,7 +52,7 @@ test('文档链接检查排除代码示例和外部网址，保留重复标题�
 });
 
 test('项目文档中的相对链接及本地标题锚点有效', async () => {
-    const files = ['README.md', 'assets/wasm/README.md'];
+    const files = ['README.md', 'DESIGN.md', 'assets/wasm/README.md'];
     if (existsSync(path.join(root, 'AGENTS.md'))) files.push('AGENTS.md');
     for (const entry of await readdir(path.join(root, 'doc'), { recursive: true, withFileTypes: true })) {
         if (entry.isFile() && /\.md$/i.test(entry.name)) {
@@ -77,6 +77,20 @@ test('项目文档中的相对链接及本地标题锚点有效', async () => {
         }
     }
     assert.deepEqual(errors, []);
+});
+
+test('设计规范列出的基础色与页面实际使用的 CSS 变量一致', async () => {
+    const [design, foundation] = await Promise.all(['DESIGN.md', 'css/01-foundation.css']
+        .map(file => readFile(path.join(root, file), 'utf8')));
+    const colors = design.match(/^colors:\s*\r?\n((?:  .+\r?\n)+)/m)?.[1];
+    assert.ok(colors, '设计规范缺少基础色表');
+    const variables = new Map([...foundation.matchAll(/--([\w-]+):\s*(#[\da-f]+);/gi)]
+        .map(([, name, value]) => [name, value]));
+    for (const line of colors.trimEnd().split(/\r?\n/)) {
+        const [, name, color] = line.match(/^  ([\w-]+): "(#[\da-f]+)"$/i) || [];
+        assert.ok(name, '无法识别颜色条目 ' + line);
+        assert.equal(color, variables.get(name), '--' + name);
+    }
 });
 
 test('首页列出全部 npm 与部署命令，并包含实际可用的示例截图', async () => {

@@ -261,6 +261,6 @@ gh run watch 运行编号 --exit-status
 
 ## 文档与许可
 
-[内容与数据格式](doc/CONTENT_GUIDE.md) · [维护与故障恢复](doc/MAINTENANCE.md) · [模块说明](doc/ARCHITECTURE.md) · [HTTP 接口](doc/API.md) · [全部文档](doc/README.md)
+[内容与数据格式](doc/CONTENT_GUIDE.md) · [维护与故障恢复](doc/MAINTENANCE.md) · [界面设计](DESIGN.md) · [模块说明](doc/ARCHITECTURE.md) · [HTTP 接口](doc/API.md) · [全部文档](doc/README.md)
 
 项目代码使用 [MIT 许可证](LICENSE)。字体和 [WASM 工具](assets/wasm/README.md)遵循随文件分发的各自许可。

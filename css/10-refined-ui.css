@@ -307,11 +307,11 @@ a.overview-insight::after { grid-area: arrow; }
         top: 0;
         z-index: 80;
         display: grid;
-        grid-template-columns: minmax(0, 1fr) auto;
-        grid-template-rows: 1fr 48px;
-        gap: 0;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        grid-template-rows: 1fr;
+        gap: 0 clamp(5px, 1.6vw, 12px);
         height: var(--mobile-spine-height);
-        padding: env(safe-area-inset-top) max(18px, env(safe-area-inset-right) + 8px) 0 max(18px, env(safe-area-inset-left) + 8px);
+        padding: env(safe-area-inset-top) calc(env(safe-area-inset-right) + 6px) 0 calc(env(safe-area-inset-left) + 6px);
         color: var(--ink);
         background: rgba(248, 242, 228, 0.96);
         border-bottom: 1px solid var(--line);
@@ -319,19 +319,18 @@ a.overview-insight::after { grid-area: arrow; }
 
     .brand-lockup {
         align-self: center;
+        padding: 0;
         color: var(--ink);
     }
     .brand-lockup strong { font-size: 0; font-weight: 500; letter-spacing: 0.08em; text-shadow: none; }
-    .brand-lockup strong::after { content: "旅行笔记"; color: var(--ink); font-size: 23px; }
+    .brand-lockup strong::after { content: "旅行笔记"; color: var(--ink); font-size: 20px; }
     .brand-lockup small { display: block; margin-top: 3px; color: var(--ink-muted); font: 8px/1.2 var(--font-code); letter-spacing: 0.16em; }
 
     .chapter-tabs {
-        grid-column: 1 / -1;
-        grid-row: 2;
+        grid-area: 1 / 2;
         display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 0;
-        align-self: stretch;
+        grid-template-columns: minmax(44px, .7fr) repeat(2, minmax(0, 1fr));
+        align-self: end;
         min-width: 0;
         min-height: 0;
         padding: 0;
@@ -355,7 +354,7 @@ a.overview-insight::after { grid-area: arrow; }
         min-height: calc(100dvh - var(--mobile-spine-height));
         height: auto;
         overflow: visible;
-        padding: 30px max(22px, var(--mobile-gutter)) 56px;
+        padding: 20px max(22px, var(--mobile-gutter)) 56px;
         border-radius: 0;
         box-shadow: none;
     }
@@ -489,8 +488,6 @@ a.overview-insight::after { grid-area: arrow; }
 }
 
 @media (max-width: 380px) {
-    .journal-spine { padding-inline: max(14px, env(safe-area-inset-left) + 8px) max(14px, env(safe-area-inset-right) + 8px); }
-    .brand-lockup strong::after { font-size: 21px; }
     .paper-page { padding-inline: max(18px, var(--mobile-gutter)); }
     .year-bookmarks { margin-inline: -18px; padding-inline: 18px; }
     .chapter-tab,

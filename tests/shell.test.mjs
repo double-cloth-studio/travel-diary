@@ -855,6 +855,8 @@ test('日记目录年份方框支持多选并在年份过多时横向滚动', ()
     assert.match(appJs, /appendLedgerFilterParams\(params, 'year', ledgerParams\.year\)/);
     assert.match(appJs, /function getYearBookmarksScrollLeft\(\)\s*\{\s*return refs\.leftPage\?\.querySelector\?\.\('\.year-bookmarks'\)\?\.scrollLeft \|\| 0;/);
     assert.match(appJs, /const yearBookmarksScrollLeft = getYearBookmarksScrollLeft\(\);[\s\S]*?restoreYearBookmarks\(refs\.leftPage, yearBookmarksScrollLeft\);/);
+    assert.match(journalCss, /\.year-bookmark-buttons\s*\{[^}]*flex-wrap: wrap;[^}]*max-width: 100%;[^}]*round\(down,[^}]*var\(--year-width\)/);
+    assert.match(journalCss, /\.year-bookmark\s*\{[^}]*flex: 0 0 var\(--year-width\);/);
     assert.match(journalCss, /\.year-bookmark-buttons:has\(> \.year-bookmark:nth-child\(10\)\)\s*\{[^}]*flex-wrap: nowrap;[^}]*max-width: none;/);
     assert.match(journalCss, /#ledgerList \.ledger-deferred\s*\{[^}]*content-visibility: auto;[^}]*contain-intrinsic-block-size: auto calc\(var\(--ledger-rows\) \* 109px\)/);
     assert.match(bookSnapshotJs, /yearBookmarks\.scrollLeft = yearBookmarksScrollLeft;/);
@@ -898,12 +900,14 @@ test('章节书签保留语义导航并贴合书页上沿', () => {
     assert.match(journalCss, /\.page-spread\s*{[^}]*--left-sheet: calc\(50% \+ var\(--book-height, 0px\) \* var\(--fold-ratio, 0\)\);[^}]*grid-template-columns: var\(--left-sheet\) minmax\(0, 1fr\);[^}]*gap: 0;/);
 });
 
-test('手机导航、页高与聚焦偏移共享安全区，短横屏的章节与铭牌并排', () => {
-    assert.match(journalCss, /@media \(max-width: 760px\)\s*\{\s*:root\s*\{[^}]*--mobile-spine-height: calc\(112px \+ env\(safe-area-inset-top\)\);[^}]*--mobile-gutter:[^}]*safe-area-inset-left[^}]*safe-area-inset-right[^}]*scroll-padding-block: calc\(var\(--mobile-spine-height\) \+ 6px\)/);
+test('手机导航、页高与聚焦偏移共享安全区，所有宽度的章节与铭牌并排', () => {
+    assert.match(journalCss, /@media \(max-width: 760px\)\s*\{\s*:root\s*\{[^}]*--mobile-spine-height: calc\(56px \+ env\(safe-area-inset-top\)\);[^}]*--mobile-gutter:[^}]*safe-area-inset-left[^}]*safe-area-inset-right[^}]*scroll-padding-block: calc\(var\(--mobile-spine-height\) \+ 6px\)/);
     assert.match(journalCss, /\.journal-spine\s*\{[^}]*height: var\(--mobile-spine-height\);[^}]*padding: env\(safe-area-inset-top\)[^}]*safe-area-inset-right[^}]*safe-area-inset-left/);
     assert.match(journalCss, /\.page-spread\s*\{[^}]*min-height: calc\(100dvh - var\(--mobile-spine-height\)\);/);
-    assert.match(journalCss, /@media \(min-width: 520px\) and \(max-width: 760px\) and \(max-height: 540px\)\s*\{\s*:root \{ --mobile-spine-height: calc\(59px \+ env\(safe-area-inset-top\)\); \}\s*\.journal-spine\s*\{[^}]*grid-template-columns: auto minmax\(0, 1fr\) auto;[^}]*grid-template-rows: 1fr;/);
-    assert.match(journalCss, /\.chapter-tabs\s*\{[^}]*grid-area: 1 \/ 2;/);
+    assert.equal(journalCss.match(/--mobile-spine-height:/g).length, 1);
+    assert.match(journalCss, /\.journal-spine\s*\{[^}]*grid-template-columns: auto minmax\(0, 1fr\) auto;[^}]*grid-template-rows: 1fr;[^}]*height: var\(--mobile-spine-height\);/);
+    assert.match(journalCss, /@media \(max-width: 379px\)\s*\{\s*\.brand-lockup strong \{ min-width: 48px; \}\s*\.brand-lockup strong::after \{[^}]*content: "旅行\\A笔记";[^}]*white-space: pre;/);
+    assert.match(journalCss, /\.chapter-tabs\s*\{[^}]*grid-area: 1 \/ 2;[^}]*grid-template-columns: minmax\(44px, \.7fr\) repeat\(2, minmax\(0, 1fr\)\);/);
     assert.match(journalCss, /@container entry-toolbar \(max-width: 306px\)[\s\S]*\.entry-toolbar-toggle\[aria-expanded="false"\] \+ \.sheet-record-actions \{ display: none; \}/);
     assert.match(journalCss, /\.paper-page \.ribbon-back,\s*\.place-page \.city-tags \.location-chip,\s*\.ink-field input,[^}]*min-height: 44px;/);
     assert.match(journalCss, /a:is\(\.location-chip, \.trip-stamp\)::after\s*\{[^}]*position: absolute;[^}]*inset: min\(0px, 50% - 22px\) 0;/);
@@ -1308,9 +1312,28 @@ test('媒体查看器顶部只保留切换，图片与视频控件统一放在�
 });
 
 test('移动端照片查看器充分利用上下空间', () => {
-    assert.match(journalCss, /@media \(max-width: 760px\)[\s\S]*\.photo-viewer\s*{[\s\S]*padding: 8px;/);
-    assert.match(journalCss, /@media \(max-width: 760px\)[\s\S]*\.photo-viewer-panel\s*{[\s\S]*height: 100%;[\s\S]*max-height: calc\(100dvh - 16px\);/);
+    const compact = journalCss.match(/@media \(max-width: 760px\), \(max-width: 960px\) and \(max-height: 540px\) \{([\s\S]+?)\n\}/)?.[1];
+    assert.match(compact, /\.photo-viewer\s*\{[^}]*padding: env\(safe-area-inset-top\) env\(safe-area-inset-right\) env\(safe-area-inset-bottom\) env\(safe-area-inset-left\);/);
+    assert.match(compact, /\.photo-viewer-panel\s*\{[^}]*height: 100%;[^}]*max-height: 100dvh;[^}]*grid-template-rows: auto minmax\(0, 1fr\) auto;[^}]*gap: 0;/);
+    assert.match(compact, /\.photo-viewer-control\s*\{[^}]*min-width: 44px;[^}]*height: 44px;/);
+    assert.match(compact, /\.photo-viewer-stage \{ border: 0;/);
+    assert.match(compact, /\.photo-viewer-controls\s*\{[^}]*padding: 4px 8px;[^}]*border-top: 0;/);
+    assert.match(compact, /\.photo-viewer-caption \{ display: none; \}/);
     assert.doesNotMatch(journalCss, /@media \(max-width: 760px\)[\s\S]*\.photo-viewer-panel\s*{[\s\S]*height: min\(720px, 100%\);/);
+});
+
+test('横屏查看器把常用操作合并到画面下方，保留文件说明且不受书本控件遮挡', () => {
+    const landscape = journalCss.match(/@media \(min-width: 520px\) and \(max-width: 960px\) and \(max-height: 540px\) \{([\s\S]+?)\n\}/)?.[1];
+    assert.match(landscape, /grid-template-rows: minmax\(0, 1fr\) auto;/);
+    assert.match(landscape, /\.photo-viewer-stage,\s*\.photo-viewer-panel > \.operation-progress-floating \{ grid-area: 1 \/ 1 \/ 2 \/ -1; \}/);
+    assert.match(landscape, /\.photo-viewer-controls:not\(\[hidden\]\) \{ display: contents; \}/);
+    for (const control of ['photo-viewer-toolbar', 'photo-viewer-close', 'photo-viewer-image-primary-controls', 'video-viewer-primary-controls', 'video-viewer-seek-label', 'video-viewer-more-toggle']) {
+        const rule = landscape.split('.' + control + ' {')[1]?.split('}')[0];
+        assert.match(rule, /grid-area: 2 \//);
+    }
+    assert.match(landscape, /\.photo-viewer-description \{ top: auto; bottom:/);
+    assert.match(journalCss, /body\.media-viewer-open \.book-view-lock \{ visibility: hidden; \}/);
+    assert.match(appJs, /<summary class="photo-viewer-control" aria-label="文件说明"[\s\S]*data-viewer-dimensions/);
 });
 
 test('移动端图片查看器默认单排显示旋转并可折叠其余控件', () => {
@@ -1331,8 +1354,8 @@ test('移动端图片查看器默认单排显示旋转并可折叠其余控件',
 });
 
 test('移动端视频查看器同排显示播放和进度并可折叠其余控件', () => {
-    assert.match(journalCss, /@media \(max-width: 760px\)[\s\S]*\.photo-viewer-toolbar\s*{[\s\S]*padding: 8px 48px 8px 8px;/);
-    assert.match(journalCss, /@media \(max-width: 760px\)[\s\S]*\.photo-viewer-close\s*{[\s\S]*top: 8px;[\s\S]*right: 8px;[\s\S]*height: 36px;[\s\S]*padding: 0;/);
+    assert.match(journalCss, /@media \(max-width: 760px\)[\s\S]*\.photo-viewer-toolbar\s*{[^}]*min-height: 52px;[^}]*padding: 4px 56px 4px 8px;/);
+    assert.match(journalCss, /@media \(max-width: 760px\)[\s\S]*\.photo-viewer-close\s*{[^}]*top: 4px;[^}]*right: 8px;[^}]*width: 44px;[^}]*padding: 0;/);
     assert.match(appJs, /data-video-action="toggle-controls" data-video-more-toggle aria-expanded="false" aria-label="展开更多视频控制"/);
     assert.match(appJs, /class="video-viewer-more-icon"[^>]*><path d="M1 6\.5 6 1\.5l5 5"><\/path>/);
     assert.match(appJs, /function syncVideoMoreControlsLayout\(\)[\s\S]*if \(layout === 'mobile'\) setVideoMoreControlsOpen\(false\);/);

@@ -19,7 +19,7 @@ git diff --check
 | 数据、目录与路由 | `node --test tests/data.test.mjs tests/ledger-index.test.mjs tests/app.test.mjs` |
 | 装订、卷页与手势 | `node --test tests/book*.test.mjs tests/paper-model.test.mjs tests/page-turn.test.mjs tests/shell.test.mjs` |
 | 编辑与附件 | `node --test tests/markdown-editor.test.mjs tests/media-reorder.test.mjs tests/operation-progress.test.mjs` |
-| 相册和原图 | `node --test tests/photo-sleeve-virtual.test.mjs tests/photo-sleeve-loading.test.mjs tests/media-original.test.mjs` |
+| 相册、原图与查看器 | `node --test tests/photo-sleeve-virtual.test.mjs tests/photo-sleeve-loading.test.mjs tests/media-original.test.mjs tests/photo-viewer-transform.test.mjs tests/shell.test.mjs` |
 | 会话、写入与冲突 | `node --test tests/writer-integration.test.mjs tests/record-store.test.mjs` |
 | 备份、导入与恢复 | `node --test tests/data-archive.test.mjs tests/record-backup.test.mjs tests/record-management.test.mjs tests/recycle-bin.test.mjs` |
 | 静态资源和缓存 | `node --test tests/assets-http.test.mjs tests/build-fonts.test.mjs tests/media-preview.test.mjs` |
@@ -41,12 +41,14 @@ git diff --check
 | 快速连点、反向切换、后台再返回、旋转屏幕 | 最终 URL、书签和正文一致。无残留副本、指针捕获或不可操作的真实页面 |
 | 首末篇、单篇、同日多篇、空目录、无搜索结果 | 无越界链接。筛选范围、同日次序和页码正确。空状态有明确的下一步 |
 | 目录搜索后打开日记并返回 | 保留中文输入法组合文本、筛选和阅读位置。焦点回到可见入口 |
+| 目录宽度从 1360px 缩到 761px，再切到手机。选择最后一年，打开记录再返回 | 桌面示例的「全部」和七个年份完整显示，宽度不足时整列换行。矮屏或十枚以上的年份栏可横向浏览，末项焦点和选择不丢失 |
 | 桌面双页，建议 1360 × 850 | 左右页独立滚动。拖书边和页角可以翻页，滚动槽、正文选取和链接可用 |
 | 桌面目录滚动后拿起书本，拖动旋转再按 Esc 放回，另试拿起途中直接放回 | 在普通和高像素比下逐帧检查。原页与立体纸带交接时双页图文连续，无棕色竖条或重影。放回后保留滚动位置，焦点留在「拿起书本」 |
 | 桌面字体加载缓慢、图片解码失败或显卡回执延迟 300 至 600 毫秒 | 仍使用可用的 WebGL 网格，确认图集后再挂载曲面。主动画从零开始，翻下一页时不会因为本次延迟而改用纸带 |
 | 桌面浏览器一秒未交付图集或提交后一秒仍无回执 | 从扉页进入目录并回翻，逐帧检查正面卷起、纸背越过书脊、布签换边和落页。迟到的回执不能触发第二次播放。一次超时后下一页仍尝试网格 |
 | 桌面连续两次超时或明确拒绝绘制 | 五秒内连翻直接使用纸带，五秒后可重新使用网格。图形上下文丢失后恢复时可立即重试 |
 | 手机竖屏 320 × 568、390 × 844，横屏 667 × 375 | 连续纸面没有横向溢出，底栏不遮住最后一项，年份栏可浏览到两端。点「页首」恢复阅读区焦点 |
+| 320、379、380、520、760px 宽，搜索无结果后打开筛选，再按 Esc | 吸顶栏高 56px 加顶部安全区。合书、三个章节和头像同排，章名完整、点击区至少 44px。焦点返回筛选入口，滚动后标题和正文起点不被遮挡 |
 | 详情页从距边缘约 24px 处向内横拖 | 可前进和返回。中途取消回到原页及原滚动位置。纵向滑动、双指缩放及可交互元素不触发翻页 |
 | 禁用动态效果、键盘操作、跨越 760px 断点 | 关闭动效时直接切页。方向键、Tab、Escape 不抢占输入框和对话框。夹层关闭后焦点可见 |
 
@@ -56,6 +58,8 @@ git diff --check
 
 - 在示例中修改正文、切换预览、导出再导入草稿、调整图片与视频顺序。刷新后示例回到初始内容。
 - 打开长相册，快速滚动再改变列数。检查可见锚点、离屏资源释放、查看器跨组切换、视频播放与键盘控制。
+- 在示例的同一篇日记中依次打开图片和视频。按[查看器规则](../DESIGN.md#照片袋与媒体查看器)测量 `.photo-viewer-stage.clientHeight`。无安全区且「更多」收起时，390 × 844 应为 740px，667 × 375 和 844 × 390 应分别为 323px 和 338px。有安全区时扣除上下占用。不同宽高比的素材按比例完整显示。
+- 展开「文件说明」核对题名、尺寸和大小。切换横竖屏，再展开「更多」、旋转、缩放、播放、拖动进度、进入和退出全屏。确认关闭键、倍速选择和下载可用，浮动进度位于画面内，「拿起书本」不会覆盖控件。跨回桌面再回到横屏时，紧凑工具默认收起。关闭后焦点回到原附件。
 - 用临时个人站点检查新增、编辑、删除、部分导出、媒体整理与回收站。确认首次进入工具才加载对应模块，加载期间离开不会弹出过期窗口。模拟一次模块请求失败并重试，确认仍经过认证。
 - 模拟索引、单篇正文、字体、预览和原件加载失败。正文重试成功后同时检查目录和地区归档搜索。原件丢失应显示文件路径或可操作提示。
 - 在隔离目录中检查登录过期、上传中断、重复保存、并发编辑、导入同名冲突及恢复失败。确认未授权操作不能提交，失败时原数据可读且没有遗留写锁。

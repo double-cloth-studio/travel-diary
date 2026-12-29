@@ -16,7 +16,8 @@ export { getRecordMedia, buildMediaGallery, renderPhotoSleeveItem, parseRoute, d
     applySearchRouteUpdate, syncPhotoSleevePreviewRows, queuePhotoSleevePreviewSync, syncProfilePictureImages, isMobileContextPanelDismissTarget, createCoverMotion, getEntryTitleSize,
     deleteTravelRecord, renderEmptyArchiveState, matchesMediaFilter, formatMediaReferenceError, trapPanelFocus, handleDocumentClick,
     restoreFocus, handleDocumentKeydown, updateLedgerRoute, serializeRoute, getRememberedLedgerView, rememberLedgerView, getTripRoutePlaces,
-    fitPhotoToStage, updatePhotoViewerTransform, stopPhotoRotation, getInitialPhotoScale, getPhotoViewerBounds, constrainPhotoViewerTransform, getPhotoViewerBackgroundColor, updatePhotoViewerBackground, toggleViewerFullscreen, syncViewerFullscreenButton };
+    syncPhotoMoreControlsLayout, syncVideoMoreControlsLayout, fitPhotoToStage, updatePhotoViewerTransform, stopPhotoRotation, getInitialPhotoScale,
+    getPhotoViewerBounds, constrainPhotoViewerTransform, getPhotoViewerBackgroundColor, updatePhotoViewerBackground, toggleViewerFullscreen, syncViewerFullscreenButton };
 export function stubStorageImport(importer) {
     const saved = { activeRoute, openMediaManager, pendingStorageAction, media: storageImports.media };
     storageImports.media = importer;
@@ -1525,6 +1526,34 @@ test('视频首帧暂不可读时不使用透明像素选背景，读到画面�
     pixels.fill(255);
     assert.equal(app.updatePhotoViewerBackground(media), true);
     assert.deepEqual(writes, [['--viewer-screen', '#3a3e3b']]);
+});
+
+test('图片和视频进入紧凑布局时收起更多，同一布局内改变尺寸保留用户选择', t => {
+    const { window, document } = globalThis;
+    t.after(() => Object.assign(globalThis, { window, document }));
+    let width, height;
+    globalThis.window = { matchMedia: query => ({ matches: {
+        '(max-width: 760px)': width <= 760,
+        '(max-width: 960px) and (max-height: 540px)': width <= 960 && height <= 540
+    }[query] }) };
+    for (const [sync, label] of [[app.syncPhotoMoreControlsLayout, '图片'], [app.syncVideoMoreControlsLayout, '视频']]) {
+        const changes = [];
+        const attributes = {};
+        const controls = {
+            dataset: {},
+            classList: { toggle: (name, active) => changes.push([name, active]) },
+            querySelector: () => ({ setAttribute: (name, value) => { attributes[name] = value; } })
+        };
+        globalThis.document = { body: { querySelector: () => controls } };
+        for ([width, height] of [[1024, 768], [961, 540], [960, 541]]) sync();
+        assert.deepEqual(changes, []);
+        for ([width, height] of [[960, 540], [844, 390], [390, 844]]) sync();
+        assert.deepEqual(changes, [['is-more-open', false]]);
+        assert.equal(attributes['aria-expanded'], 'false');
+        assert.equal(attributes['aria-label'], '展开更多' + label + '控制');
+        for ([width, height] of [[761, 800], [760, 800]]) sync();
+        assert.equal(changes.length, 2);
+    }
 });
 
 test('媒体适配与拖动使用边框内的可见尺寸，旋转后仍能在边缘留白', t => {

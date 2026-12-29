@@ -1979,17 +1979,35 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
 .paper-page .journal-label::after { right: 5px; }
 
 .year-bookmarks {
-    gap: 5px;
+    --year-width: 40px;
+    display: block;
     padding: 5px 4px;
+    scroll-padding-inline: 4px;
     border-bottom: 1px solid #a6896059;
 }
 
-.year-bookmark-buttons { display: contents; }
+.year-bookmark-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+    width: max-content;
+    max-width: 100%;
+    /* 「全部」之后多留 12px 分隔，行尾少一个 6px 间隙，按整列收拢宽度。 */
+    max-width: calc(round(down, calc(100% - 6px), var(--year-width) + 6px) + 6px);
+}
+
+.year-bookmark-buttons:has(> .year-bookmark:nth-child(10)) {
+    flex-wrap: nowrap;
+    max-width: none;
+}
 
 .year-bookmark {
     transform-origin: center top;
+    flex: 0 0 var(--year-width);
+    min-width: 0;
     min-height: 36px;
-    padding: 7px 14px;
+    padding: 7px 4px;
     border: 1px solid #a78b616b;
     border-radius: 3px;
     color: #553c28;
@@ -2067,12 +2085,12 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
 .ledger-year-nav {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
-    gap: 12px;
-    align-items: end;
+    gap: 8px;
+    align-items: start;
     margin: 0;
 }
 .ledger-year-label {
-    padding-bottom: 8px;
+    padding-top: 16px;
     color: #71583f;
     font: 700 12px/1.2 var(--font-code);
     letter-spacing: .1em;
@@ -2082,7 +2100,6 @@ body[data-route="cover"] .book-open-fastener { visibility: hidden; }
 @container catalog (max-width: 320px) {
     .ledger-year-nav { display: block; }
     .ledger-year-label { display: block; padding: 0 5px 5px; }
-    .year-bookmark { padding-inline: 9px; }
     .entry-tags { column-gap: 5px; }
 }
 .paper-page-right.context-panel {
@@ -2758,30 +2775,13 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
     .ledger-view-switch { width: 100%; margin-bottom: 6px; }
     .ledger-view-option { min-height: 40px; }
     .ledger-year-nav .year-bookmarks {
-        display: block;
+        --year-width: 62px;
         margin: 0;
         padding: 6px;
         overflow-x: auto;
         scroll-padding-inline: 6px;
     }
-    .ledger-year-nav .year-bookmark-buttons {
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: flex-end;
-        width: max-content;
-        /* 按完整按钮列收拢宽度，让首行贴左、后续行对齐首行右侧列。 */
-        max-width: calc(round(down, calc(100% - 6px), 68px) + 6px);
-        gap: 6px;
-    }
-    /* 按最窄屏每行三枚预留空间。从第十枚起改用横向滚动，给首条日记留出空间。 */
-    .ledger-year-nav .year-bookmark-buttons:has(> .year-bookmark:nth-child(10)) {
-        flex-wrap: nowrap;
-        max-width: none;
-    }
     .ledger-year-nav .year-bookmark {
-        flex: 0 0 62px;
-        width: 62px;
-        min-width: 0;
         min-height: 44px;
         padding: 8px 6px;
     }
@@ -2820,9 +2820,9 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
         box-sizing: border-box;
         place-items: center;
         isolation: isolate;
-        min-width: 132px;
+        min-width: 114px;
         height: 44px;
-        padding: 0 20px;
+        padding: 0 10px;
         border: 1px solid #493313;
         border-radius: 5px;
         background:
@@ -2863,7 +2863,7 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
         letter-spacing: .08em;
         text-shadow: 0 1px 0 #fff5cfde, 0 -1px 1px #5c3f1a73;
     }
-    .chapter-tabs { gap: 7px; padding: 0 0 2px; }
+    .chapter-tabs { gap: 4px; padding: 0 0 2px; }
     .chapter-tab,
     .chapter-tab:nth-child(2),
     .chapter-tab:nth-child(3) {
@@ -2873,7 +2873,7 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
         --bookmark-cloth-dark: #563b2d;
         transition: transform 180ms var(--ease-settle);
         min-height: 46px;
-        padding: 9px 5px 13px;
+        padding: 9px 2px 13px;
         border: 0;
         border-radius: 2px 2px 0 0;
         color: #fff7e2;
@@ -3001,7 +3001,6 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
         box-shadow: inset 3px 0 7px #85643e22;
         background: transparent;
     }
-    .year-bookmark { padding-inline: 13px; }
     .paper-page .paper-button { min-height: 42px; }
     /* 仅移动端筛选选中态复用纸面按钮的黄铜材质，桌面端沿用原有深棕选中态。 */
     .paper-page-right.context-panel .index-segment-active,
@@ -3254,6 +3253,22 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
 }
 
 body.media-viewer-open { overflow: hidden; }
+body.media-viewer-open .book-view-lock { visibility: hidden; }
+
+/* 先缩短铭牌，最窄屏把书名排成两行，三枚书签始终保留完整章名。 */
+@media (max-width: 519px) {
+    .brand-lockup strong { min-width: 94px; }
+    .brand-lockup strong::after { font-size: 16px; }
+}
+@media (max-width: 379px) {
+    .brand-lockup strong { min-width: 48px; }
+    .brand-lockup strong::after {
+        content: "旅行\A笔记";
+        font-size: 14px;
+        line-height: 1.08;
+        white-space: pre;
+    }
+}
 
 @media (min-width: 761px) and (max-height: 540px) {
     .paper-page,
@@ -3266,7 +3281,7 @@ body.media-viewer-open { overflow: hidden; }
 }
 
 /* 矮屏给首条日记留出空间，年份可沿纸面横向浏览。 */
-@media (max-width: 760px) and (max-height: 700px) {
+@media (max-width: 760px) and (max-height: 700px), (max-height: 540px) {
     .ledger-year-nav .year-bookmark-buttons { flex-wrap: nowrap; max-width: none; }
 }
 
@@ -3278,18 +3293,8 @@ body.media-viewer-open { overflow: hidden; }
     .page-head h1 { font-size: 24px; }
 }
 
-/* 矮横屏让铭牌、书签和相框共用一行，书签仍贴着纸芯。 */
+/* 矮横屏合并目录的视图与年份两栏。 */
 @media (min-width: 520px) and (max-width: 760px) and (max-height: 540px) {
-    :root { --mobile-spine-height: calc(59px + env(safe-area-inset-top)); }
-    .journal-spine {
-        grid-template-columns: auto minmax(0, 1fr) auto;
-        grid-template-rows: 1fr;
-        column-gap: 12px;
-    }
-    .brand-lockup { padding: 0; }
-    .brand-lockup strong { min-width: 114px; }
-    .brand-lockup strong::after { font-size: 20px; }
-    .chapter-tabs { grid-area: 1 / 2; align-self: end; gap: 5px; }
     .paper-page { padding-top: 16px; }
     .page-head { margin-bottom: 12px; }
     .page-head h1 { font-size: 26px; }
@@ -3311,6 +3316,10 @@ body.media-viewer-open { overflow: hidden; }
     .entry-book-index h1[data-title-size="medium"] { font-size: 26px; }
     .entry-book-index h1[data-title-size="compact"] { font-size: 21px; }
     .entry-running-head { margin-bottom: 12px; }
+}
+
+@media (min-width: 761px) and (pointer: coarse) {
+    .year-bookmarks { --year-width: 44px; }
 }
 
 @media (max-width: 760px), (pointer: coarse) {
@@ -3363,7 +3372,7 @@ body.media-viewer-open { overflow: hidden; }
     transition-duration: var(--press-duration);
 }
 
-@media (max-height: 540px) {
+@media (min-width: 961px) and (max-height: 540px) {
     .photo-viewer { padding-block: 10px; }
     .photo-viewer-panel {
         max-height: calc(100dvh - 20px);
