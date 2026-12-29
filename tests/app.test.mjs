@@ -223,6 +223,7 @@ export function stubReadingRoutes(records) {
 }
 export function setTestState(values) {
     if (values.shell) refs.shell = values.shell;
+    if ('ribbonBinding' in values) ribbonBinding = values.ribbonBinding;
     if (values.closedBookCover) refs.closedBookCover = values.closedBookCover;
     if (values.spread) refs.spread = values.spread;
     if (values.leftPage) refs.leftPage = values.leftPage;
@@ -3297,18 +3298,24 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     globalThis.getComputedStyle = () => ({ background: '#eee' });
     globalThis.requestAnimationFrame = callback => { frames.push(callback); return frames.length; };
     globalThis.cancelAnimationFrame = () => {};
-    app.setTestState({ shell, spread, leftPage, rightPage, closedBookCover });
+    const ribbonScenes = [];
+    const ribbonBinding = { begin(scene) { ribbonScenes.push(scene); }, join() {}, end() {} };
+    app.setTestState({ shell, spread, leftPage, rightPage, closedBookCover, ribbonBinding });
+    t.after(() => app.setTestState({ ribbonBinding: undefined }));
     let renders = 0;
     app.renderWithBookCover(() => { renders += 1; }, 'closing');
     assert.equal(renders, 0, '合书开始时不能清空当前正文');
     assert.equal([...nodes].some(node => node.className === 'book-transition-overlay'), true);
     assert.equal(animations.length, 0, '书页仍可见时尚未开始合书');
     assert.equal(shell.classList.values.has('book-under-cover'), false, '等待资源时仍保留阅读画面');
+    assert.equal(ribbonScenes.length, 0, '合书准备期间不能把红织带移入隐藏的动画层');
     assert.equal([...nodes].findLast(node => node.className === 'book-transition-backdrop').style.background,
         undefined, '桌面端共用 body 的桌面，不再拷贝整屏背景');
     frames.shift()();
     const moving = name => animations.findLast(a => a.target.className === 'book-transition-' + name);
     assert.ok(shell.classList.values.has('book-under-cover'), '内衬准备好才交接');
+    assert.equal(ribbonScenes.length, 1);
+    assert.equal(ribbonScenes[0], moving('scene').target, '红织带随阅读画面一起交给合书首帧');
     const desktop = ['book-transition-back', 'book-page-stack-left', 'book-ribbon'];
     const parts = animations.length - desktop.length;
     const present = () => {
@@ -3373,6 +3380,7 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     frames.shift()();
     t.mock.timers.tick(1200);
     assert.equal(renders, 2, '取消首帧或调整视口不得重复提交目标画面');
+    assert.equal(ribbonScenes.length, 1, '取消合书准备不移动织带');
     assert.equal(shell.classList.values.has('book-under-cover'), false, '取消首帧仍能看到正文');
     assert.equal(animations.every(animation => animation.cancelled), true);
 
@@ -3394,6 +3402,7 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     swaps.length = 0;
     app.renderWithBookCover(() => { renders += 1; }, 'opening');
     assert.equal(renders, 4, '开书时立即在静态封面下绘制新页');
+    assert.equal(ribbonScenes.length, 2, '开书时织带立即随封面进入可见的动画层');
     const mobileOverlay = [...nodes].find(node => node.className === 'book-transition-overlay');
     assert.ok(mobileOverlay);
     assert.equal(shell.classList.values.has('book-under-cover'), false, '手机沿用独立画布');
@@ -3519,6 +3528,7 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
 
     globalThis.document.fonts = { ready: new Promise(resolve => { finishFonts = resolve; }) };
     const beforeClose = renders;
+    const beforeTimeout = ribbonScenes.length;
     app.renderWithBookCover(() => { renders += 1; }, 'closing');
     assert.equal(frames.length, frameCount, '深链接合书也要等待封皮字体');
     t.mock.timers.tick(2000);
@@ -3528,6 +3538,7 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     await Promise.resolve();
     await Promise.resolve();
     assert.equal(frames.length, frameCount, '超时后不补播动画');
+    assert.equal(ribbonScenes.length, beforeTimeout, '合书资源超时不把织带交给未显示的动画层');
 
     globalThis.document.fonts = undefined;
     const startCount = animations.length;
