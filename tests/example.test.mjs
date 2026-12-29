@@ -11,7 +11,7 @@ import { DRAFT_FORMAT, prepareRecord, RECORD_FIELDS } from '../js/record-input.m
 const catalog = JSON.parse(await readFile(new URL('../assets/catalogs/countries.json', import.meta.url)));
 const browserFile = name => new URL('../js/' + name, import.meta.url);
 
-test('示例只请求公共目录，复用页面解析器、路由与装订模型生成可阅读的 308 页', async t => {
+test('示例只请求公共目录，复用页面解析器、路由与装订模型生成可阅读的 600 页', async t => {
     const previous = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch };
     t.after(() => Object.assign(globalThis, previous));
     globalThis.document = { documentElement: { dataset: { edition: 'example' } }, addEventListener() {} };
@@ -26,18 +26,25 @@ test('示例只请求公共目录，复用页面解析器、路由与装订模�
     `);
     const records = await app.loadJournal();
     const model = app.deriveTravelModel(records);
-    assert.equal(model.book.pages, 308);
-    assert.equal(model.book.material.sheets, 155);
-    assert.equal(model.book.material.chapters.archive, 99);
-    assert.equal(model.recordsByTrip.size, 12);
-    assert.equal(model.stats.total, 72);
-    assert.equal(model.stats.countries, 6);
-    assert.equal(model.stats.adminAreas, 12);
-    assert.equal(model.stats.localities, 36);
+    assert.equal(model.book.pages, 600);
+    assert.equal(model.book.material.sheets, 301);
+    assert.equal(model.book.material.chapters.archive, 190);
+    assert.equal(model.recordsByTrip.size, 25);
+    assert.equal(model.stats.total, 150);
+    assert.equal(model.stats.countries, 9);
+    assert.equal(model.stats.adminAreas, 25);
+    assert.equal(model.stats.localities, 75);
+    const position = hash => model.book.position(app.parseRoute(hash));
+    assert.equal(position('#trip?id=trip:swallow'), 175);
+    assert.equal(position('#photos?trip=trip:swallow'), position('#trip?id=trip:swallow'), '纯文字行程不另占相册跨页');
+    assert.equal(position('#trip?id=trip:harbor'), 182);
+    assert.equal(position('#entry?id=' + encodeURIComponent(app.example.writingId)), 188);
+    assert.equal(position('#photos?trip=trip:harbor'), 189);
+    assert.equal(position('#photos?all=1'), 300);
     assert.ok(records.some(record => model.recordsById.get(record.record_id).isRepeated));
     assert.match(model.recordsById.get(app.example.writingId).title, /Markdown/);
-    assert.ok(model.stats.photos > 60);
-    assert.ok(model.stats.videos > 0);
+    assert.equal(model.stats.photos, 90);
+    assert.equal(model.stats.videos, 1);
     assert.equal(new Set(records.map(record => record.descTitle)).size, records.length);
     for (const record of records) {
         assert.equal(record.descLoadFailed, false);
@@ -59,7 +66,9 @@ test('示例只请求公共目录，复用页面解析器、路由与装订模�
     await app.saveOwnerName('  游人  ');
     assert.equal(await app.loadOwnerName(), '游人');
     app.example.remove(mixed.desc_md);
-    assert.equal((await app.loadJournal('refresh')).length, 71);
+    const remaining = await app.loadJournal('refresh');
+    assert.equal(remaining.length, 149);
+    assert.equal(app.deriveTravelModel(remaining).book.pages, 598);
     assert.deepEqual(requests, Array(2).fill('https://diary.example/travel-diary/assets/catalogs/countries.json'));
 });
 
@@ -98,7 +107,7 @@ test('修改、新增和删除留在当前页，移动附件保留原顺序和�
         input: { ...draft.input, desc_md: '', photos: [], videos: [], locality: '新城' } }, catalog.countries);
     const created = example.save(fresh, null, id);
     assert.equal(created.record_id, 'r-' + id);
-    assert.equal((await example.records()).length, 72);
+    assert.equal((await example.records()).length, 150);
     example.owner = '临时名字';
     example.picture = 'blob:temporary';
     const next = createExample();

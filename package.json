@@ -1,6 +1,6 @@
 {
   "name": "travel-diary",
-  "version": "2.2.24",
+  "version": "2.2.25",
   "private": true,
   "description": "Personal travel diary with a local Node.js service.",
   "type": "commonjs",
