@@ -234,6 +234,24 @@ test('图集只上传一次，等待、丢失与超时均释放资源，迟到�
     late();
     clean();
     assert.deepEqual(signal, [true, '丢失', false]);
+    // 首帧交接前的失败交给翻页控制器换用纸带。已播放的图层才调用中止入口。
+    start();
+    const lostPaint = canvas.onpaint;
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    lostPaint();
+    clean();
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    const refuse = () => { throw new DOMException('无法绘制图集', 'InvalidStateError'); };
+    canvas.requestPaint = refuse;
+    start();
+    clean();
+    delete canvas.requestPaint;
+    gl.texElementSubImage2D = refuse;
+    start();
+    canvas.onpaint();
+    clean();
+    delete gl.texElementSubImage2D;
+    assert.deepEqual(signal, [true, '丢失', false, false, false, false]);
     assert.equal(canvas.width, width);
     t.mock.timers.tick(5000);
     assert.deepEqual([canvas.width, canvas.height], [1, 1]);

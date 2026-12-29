@@ -8,7 +8,7 @@ function prepare(t, fallback = false, cold = false, mobile = false) {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const previous = { document: globalThis.document, requestAnimationFrame: globalThis.requestAnimationFrame,
         cancelAnimationFrame: globalThis.cancelAnimationFrame };
-    const frames = new Map(), log = [];
+    const frames = new Map(), log = [], projections = [];
     const timeline = { currentTime: 0 };
     globalThis.document = { timeline };
     globalThis.requestAnimationFrame = fn => { frames.set(fn, fn); return fn; };
@@ -21,7 +21,8 @@ function prepare(t, fallback = false, cold = false, mobile = false) {
         reserve() { if (cold) log.push('分配'); },
         lift() { log.push('卷角'); },
         prepare(ready, abort, submitted) { upload = ready; submit = submitted; },
-        project(track, apply) {
+        project(track, apply, returning, phase) {
+            projections.push({ track, phase });
             log.push('投影');
             apply({ animate: () => ({ pause() {}, play() { log.push(this.currentTime); }, cancel() {} }) }, []);
             return true;
@@ -30,7 +31,11 @@ function prepare(t, fallback = false, cold = false, mobile = false) {
         reveal() { log.push('交接'); },
         clear() { log.push('清理'); }
     };
-    if (fallback) surface.finishFlat = (animations, duration) => {
+    if (fallback && !mobile) surface.useStrips = () => {
+        log.push('纸带');
+        delete surface.draw;
+    };
+    if (fallback && mobile) surface.finishFlat = (animations, duration) => {
         log.push(['平页', duration]);
         animations.push({ pause() {}, play() {}, cancel() {} });
     };
@@ -41,9 +46,9 @@ function prepare(t, fallback = false, cold = false, mobile = false) {
     });
     turn.prepare(ready => { assets = ready; });
     return {
-        log, turn,
+        log, turn, projections,
         start() { assets(true); submit(); },
-        load() { assets(true); },
+        load(ready = true) { assets(ready); },
         submit() { submit(); },
         upload(ready = true) { upload(ready); },
         paint(count = 3) {
@@ -75,14 +80,83 @@ for (const early of [true, false]) {
     });
 }
 
-test('桌面图集冷启动过慢时平页完成翻动，迟到回执不能再启动曲面', t => {
-    const d = prepare(t, true);
+test('手机图集冷启动过慢时平页完成翻动，迟到回执不能再启动曲面', t => {
+    const d = prepare(t, true, false, true);
     d.start();
     t.mock.timers.tick(210);
     d.upload();
     d.paint();
     t.mock.timers.tick(420);
     assert.deepEqual(d.log, ['卷角', '投影', ['平页', 420], '清理']);
+});
+
+for (const timeout of [true, false]) {
+    test(`桌面首幅已提交但显卡${timeout ? '超时' : '拒绝'}时，纸带沿原轨迹完整翻页且只交接一次`, t => {
+        const d = prepare(t, true);
+        d.start();
+        d.paint();
+        if (timeout) t.mock.timers.tick(210);
+        else d.upload(false);
+        d.submit();
+        d.upload();
+        assert.deepEqual(d.log, ['卷角', '投影', '纸带', '投影']);
+        assert.equal(d.projections[0].track, d.projections[1].track);
+        assert.equal(d.projections[1].phase, 0, '布签和织带从未播放的第一帧接续');
+        d.paint(2);
+        const lead = 920 * .085;
+        assert.deepEqual(d.log, ['卷角', '投影', '纸带', '投影', lead, '交接']);
+        t.mock.timers.tick(840);
+        assert.equal(d.log.at(-1), '交接', '保留越脊和落页阶段');
+        t.mock.timers.tick(80);
+        assert.equal(d.log.at(-1), '清理');
+        assert.equal(d.log.filter(item => item === '清理').length, 1);
+    });
+}
+
+test('桌面首幅提交前超时也能翻动，迟到回执和首帧不会干扰折返', t => {
+    const d = prepare(t, true);
+    d.load();
+    t.mock.timers.tick(210);
+    d.paint(2);
+    assert.deepEqual(d.log, ['卷角', '纸带', '投影', 32, '交接']);
+    d.submit();
+    d.upload();
+    d.turn.redirect(true);
+    assert.equal(d.turn.returning, true);
+    assert.equal(d.projections.length, 2);
+    assert.equal(d.projections[1].phase, 32 / 920);
+    t.mock.timers.tick(2000);
+    assert.equal(d.log.at(-1), '清理');
+});
+
+test('图集已就绪时不把等待合成帧计入显卡超时', t => {
+    const d = prepare(t, true);
+    d.start();
+    d.upload();
+    t.mock.timers.tick(240);
+    d.paint();
+    assert.deepEqual(d.log, ['卷角', '投影', 48, '交接', 48 / 920]);
+    d.turn.stop(true);
+});
+
+test('桌面字体或纸面不可用时等冷缓冲测完再用纸带，迟到的资源不补播', t => {
+    const d = prepare(t, true, true);
+    d.load(false);
+    d.paint(2);
+    d.load();
+    d.paint(2);
+    assert.deepEqual(d.log, ['卷角', '分配', '纸带', '投影', 64, '交接']);
+    d.turn.stop(true);
+});
+
+test('准备中已有新目标时跳过失效中间页，不为它额外装配纸带', t => {
+    const d = prepare(t, true);
+    d.start();
+    d.turn.interrupt();
+    d.upload(false);
+    d.paint();
+    t.mock.timers.tick(1500);
+    assert.deepEqual(d.log, ['卷角', '投影', '清理']);
 });
 
 test('手机显卡迟迟未提交首幅时，先用可见纸面完成翻动并忽略过期回调', t => {
@@ -130,7 +204,7 @@ test('初始时间只抵扣卷角阶段，厚叠更短，手机回翻从左边�
     assert.equal(pageTurnLead(1000, NaN, true, false, 0), 0);
 });
 
-test('内页字体超时直接落页，开合书仍等待原始资源期限', async t => {
+test('内页字体超时通知调用方使用替代方案，开合书仍等待原始资源期限', async t => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const previous = { document: globalThis.document, getComputedStyle: globalThis.getComputedStyle };
     t.after(() => Object.assign(globalThis, previous));

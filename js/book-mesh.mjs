@@ -1,4 +1,4 @@
-import { createClipFrames, createTabFrames } from './page-curl.mjs?v=2.2.18';
+import { createClipFrames, createTabFrames } from './page-curl.mjs?v=2.2.19';
 
 // 一次只取正反两个可见面，回形针和跨页布签排在图集末尾，按安装点的切面投影。
 // 每顶点六个浮点数，依次为书页坐标 xyz、纹理坐标 uv 和局部亮度或材质标记。
@@ -416,7 +416,8 @@ export function createPaperMesh(host, layout, source, anchors, onAbort) {
         if (!output) return ready(false);
         const { outputWidth, outputHeight, padding } = output;
         clearTimeout(device.timer);
-        device.abort = onAbort;
+        // 首帧交接前丢失上下文仍可换用纸带。播放中丢失则交还真实页面。
+        device.abort = () => ready(false);
         Object.assign(canvas.style, { top: `${-top}px`, left: `${-padding}px`, width: `${outputWidth}px`, height: `${outputHeight}px` });
         gl.viewport(0, 0, canvas.width, canvas.height);
         gl.uniform4f(program.view, outputWidth, outputHeight, perspective, top);
@@ -441,9 +442,9 @@ export function createPaperMesh(host, layout, source, anchors, onAbort) {
             try {
                 success = upload(gl, source);
             } catch (error) {
+                if (error instanceof DOMException) return ready(false);
                 onAbort();
-                if (!(error instanceof DOMException)) throw error;
-                return;
+                throw error;
             }
             source.remove();
             if (!success) return ready(false);
@@ -463,11 +464,17 @@ export function createPaperMesh(host, layout, source, anchors, onAbort) {
                 gl.deleteSync(fence);
                 fence = null;
                 clearTimeout(timer);
+                device.abort = onAbort;
                 ready(status !== gl.WAIT_FAILED && gl.getError() === gl.NO_ERROR);
             }
             pending = requestAnimationFrame(check);
         };
-        canvas.requestPaint();
+        try {
+            canvas.requestPaint();
+        } catch (error) {
+            if (!(error instanceof DOMException)) throw error;
+            ready(false);
+        }
     }
 
     return {

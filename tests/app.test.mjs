@@ -2342,6 +2342,29 @@ test('桌面连续翻页加速落稳后衔接最新目标，取消会清理副�
     app.clearPageTurn();
 
     globalThis.document.fonts = { ready: new Promise(resolve => { finishFonts = resolve; }) };
+    const beforeTimeout = animations.length;
+    app.renderWithPageTurn(() => { rendered = '回退字体'; }, { direction: 'back' });
+    t.mock.timers.tick(240);
+    const fallbackStrips = animations.slice(beforeTimeout).filter(item => item.owner.className === 'book-curl-strip');
+    assert.ok(fallbackStrips.length >= 12, '字体超时仍按原曲面翻动');
+    const edge = fallbackStrips.at(-1);
+    assert.equal(edge.timing.duration, 920);
+    assert.equal(edge.owner.children[0].className, 'book-curl-face book-curl-front');
+    assert.equal(edge.owner.children[1].className, 'book-curl-face book-curl-back');
+    const x = pose => Number(pose.transform.slice(9, -1).split(',')[12]);
+    assert.ok(x(edge.keyframes[0]) < 300 && x(edge.keyframes.at(-1)) > 600, '纸带从左页越过书脊到达右页');
+    assert.ok(leftPage.inert && rightPage.inert);
+    finishFonts();
+    await Promise.resolve();
+    await Promise.resolve();
+    t.mock.timers.tick(919);
+    assert.equal(edge.cancelled, false);
+    t.mock.timers.tick(1);
+    assert.equal(edge.cancelled, true);
+    assert.equal(leftPage.inert || rightPage.inert, false);
+    assert.equal(spread.classList.values.size, 0);
+
+    globalThis.document.fonts = { ready: new Promise(resolve => { finishFonts = resolve; }) };
     const beforeSlow = animations.length;
     app.renderWithPageTurn(() => { rendered = '资源尚未就绪'; });
     app.renderWithPageTurn(() => assert.fail('慢资源不应导致中间页闪现'));

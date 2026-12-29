@@ -37,15 +37,14 @@ export function createTurnPlayback(onAbort) {
         catch (error) { fail(error); }
     }
 
-    function wait(register, build) {
+    function wait(register, build, unavailable = abort) {
         run(() => {
             // 命中缓存时回调可以同步进入下一轮等待。每个取消句柄都归本次播放所有。
             let settled = false;
             const cancel = register(ready => {
                 if (settled || stopped) return;
                 settled = true;
-                if (ready) run(build);
-                else abort();
+                run(ready ? build : unavailable);
             });
             if (cancel) {
                 if (stopped) cancel();

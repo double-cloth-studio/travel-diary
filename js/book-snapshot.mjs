@@ -387,7 +387,7 @@ export function waitForVisibleAssets(pages, onReady, pendingFontStyles, loadPrev
         clearTimeout(previewTimer);
         onReady(ready);
     };
-    // 资源失败或过慢时直接交还真实页面，避免在翻动途中补画资源或阻塞导航。
+    // 资源失败或过慢时通知调用方选择替代画面，迟到的资源不能再启动一次翻动。
     timer = setTimeout(() => finish(false), previewWait == null ? PAGE_TURN_ASSET_WAIT_MS : INNER_PAGE_WAIT_MS);
     Promise.all(pending).then(() => finish(true), () => finish(false));
     return () => { finished = true; clearTimeout(timer); clearTimeout(previewTimer); };

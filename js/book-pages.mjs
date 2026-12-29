@@ -1,11 +1,11 @@
 import { captureMobilePage, cloneTurningPage, createPaperSampler, isolateTransitionIds,
-    prepareTransitionClone, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.18';
+    prepareTransitionClone, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.19';
 import { createClipFrames, createMobilePageCurlFrames, createPageCurlFrames, createStackFrames, createTabFrames,
-    getCurlDimensions, mobileStripCuts, paperGrip, turnDepth, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.2.18';
-import { advancePaper, paperState, releasedPaper } from './paper-model.mjs?v=2.2.18';
-import { completesSwipe, fallsOpen, followHand } from './book-drag.mjs?v=2.2.18';
-import { createPaperMesh, meshLayout, needsPaperBuffer, reservePaperBuffer, supportsPaperMesh } from './book-mesh.mjs?v=2.2.18';
-import { mountTab, tabFace } from './bookmarks.mjs?v=2.2.18';
+    getCurlDimensions, mobileStripCuts, paperGrip, turnDepth, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.2.19';
+import { advancePaper, paperState, releasedPaper } from './paper-model.mjs?v=2.2.19';
+import { completesSwipe, fallsOpen, followHand } from './book-drag.mjs?v=2.2.19';
+import { createPaperMesh, meshLayout, needsPaperBuffer, reservePaperBuffer, supportsPaperMesh } from './book-mesh.mjs?v=2.2.19';
+import { mountTab, tabFace } from './bookmarks.mjs?v=2.2.19';
 
 // 手持时沿同一分界线只投影当前姿态。松手交给同一组纸带继续播放，正文不随指针重排。
 export function holdPaper(surface, paper, hand, playback, { chapters, ribbon, release, abort }) {
@@ -112,6 +112,7 @@ function mountMesh(host, geometry, faces, mounts, abort) {
     const { height, cuts } = geometry;
     const atlas = document.createElement('div');
     atlas.className = 'book-page-atlas';
+    const images = [];
     for (let side = 0; side < 2; side++) {
         const part = document.createElement('div');
         part.className = side ? 'book-curl-back' : 'book-curl-front';
@@ -119,12 +120,13 @@ function mountMesh(host, geometry, faces, mounts, abort) {
         const surface = document.createElement('div');
         surface.className = cuts ? (side ? 'mobile-page-back' : 'mobile-page-front') : 'book-curl-surface';
         if (faces[side]) {
-            const { page } = faces[side];
+            const { page, scroll, years } = faces[side];
             const image = page.isConnected ? isolateTransitionIds(page.cloneNode(true)) : page;
             image.classList.remove('book-turn-starting');
             if (!cuts) image.style.width = `${faces[side].width}px`;
             surface.append(image);
-            faces[side].page = image;
+            // 纸带按原副本上的相纸坐标裁剪，不可用图集克隆覆盖它。
+            images.push({ image, scroll, years });
         }
         part.append(surface);
         atlas.append(part);
@@ -144,9 +146,9 @@ function mountMesh(host, geometry, faces, mounts, abort) {
         ...mesh,
         prepare(ready, submitted) {
             mesh.prepare(ready, submitted);
-            for (const { page, scroll, years } of faces) {
-                if (scroll) page.scrollTop = scroll;
-                restoreYearBookmarks(page, years);
+            for (const { image, scroll, years } of images) {
+                if (scroll) image.scrollTop = scroll;
+                restoreYearBookmarks(image, years);
             }
         }
     };
@@ -426,6 +428,9 @@ function mountStack({ stack, side, width }, paper, span) {
     };
 }
 
+// 桌面显卡准备失败后，五秒内的连翻直接用纸带。手机的画布策略独立。
+let desktopMeshRetryAt = 0;
+
 export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, chapters, gripY, consecutive, previousYearScroll, getYearBookmarksScrollLeft, stripCount }) {
     const turningPage = backwards ? refs.leftPage : refs.rightPage;
     const restingPage = backwards ? refs.rightPage : refs.leftPage;
@@ -498,7 +503,8 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
     const count = stripCount(width);
     const maxSheet = Math.ceil(Math.max(width, (width + rest.width + span) / 2));
     const geometry = { width, height, count, backwards, dimensions, depth, tabs, reverseWidth, travel, maxSheet };
-    let mesh, lift, edgesAttached = false;
+    const tryMesh = performance.now() >= desktopMeshRetryAt;
+    let mesh, lift, snapshots, edgesAttached = false;
     const mounts = [], strips = [], edges = [];
     const stacks = [];
     const seam = refs.spread.querySelector?.('.book-binding');
@@ -517,10 +523,10 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
                 projection.style.setProperty(name, style.getPropertyValue(name));
             }
         }
-        if (Number.isFinite(geometry.perspective)) reservePaperBuffer(geometry);
+        if (tryMesh && Number.isFinite(geometry.perspective)) reservePaperBuffer(geometry);
     }
 
-    function prepare(ready, abort, submitted) {
+    function captureFaces() {
         const back = cloneTurningPage(reversePage, backClips);
         // 只把纸背的取样坐标换算到正面纸幅。落页时投影会还原比例，文字和回形针仍落在原位置。
         const ratio = width / reverseWidth;
@@ -530,18 +536,37 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
             for (const clip of backClips) clip.x *= ratio;
         }
         const binding = { leaf, mounts, width, backwards };
-        const faces = [
+        return [
             { page: mountTurningClips(front, frontClips, binding), width, scroll: frontScroll, years: previousYearScroll },
             { page: mountTurningClips(back, backClips, { ...binding, back: true }), width: reverseWidth,
                 scroll: reversePage.scrollTop, years: getYearBookmarksScrollLeft() }
         ];
-        mesh = mountMesh(projection, geometry, faces, mounts, abort);
+    }
+
+    function prepare(ready, abort, submitted) {
+        snapshots = captureFaces();
+        if (tryMesh) mesh = mountMesh(projection, geometry, snapshots, mounts, abort);
         if (mesh) return mesh.prepare(ready, submitted);
-        buildStrips(faces);
+        buildStrips(snapshots);
         ready(true);
     }
 
+    // 图集已拿走回形针并改写其定位。退回纸带时将它们装回纸面，复用同一份正反面和滚动位置。
+    function useStrips() {
+        if (mesh) {
+            desktopMeshRetryAt = performance.now() + 5000;
+            mesh.clear();
+            mesh = null;
+            for (const { slot } of mounts) {
+                slot.style.left = slot.style.top = '';
+                leaf.append(slot);
+            }
+        }
+        buildStrips(snapshots ?? captureFaces());
+    }
+
     function buildStrips(pages) {
+        snapshots = null;
         geometry.count = cssStripCount(count, paper, pages.map(face => face.page), consecutive);
         for (const tab of tabs) tab.node = mountTab(leaf, tab);
         const yearScroll = backwards ? previousYearScroll : pages[1].years;
@@ -689,19 +714,9 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
     }
 
     return {
-        reserve, prepare, project, geometry, needsPaperBuffer,
+        reserve, prepare, project, geometry, useStrips,
+        needsPaperBuffer: () => tryMesh && needsPaperBuffer(),
         lift() { lift = liftCorner(refs.spread, backwards); },
-        // 显卡冷启动过慢时沿当前纸折继续翻动两张平页。只使用已经可见的副本。
-        finishFlat(animations, duration) {
-            mesh?.clear();
-            lift?.remove();
-            const direction = backwards ? 1 : -1;
-            front.style.transformOrigin = backwards ? 'right center' : 'left center';
-            front.style.backfaceVisibility = 'hidden';
-            const timing = { duration, fill: 'both', easing: 'ease-in-out' };
-            animations.push(front.animate([{ transform: 'rotateY(0deg)' }, { transform: `rotateY(${direction * 96}deg)` }], timing));
-            animations.push(resting.animate([{ opacity: 1 }, { opacity: 1, offset: .34 }, { opacity: 0 }], timing));
-        },
         get draw() { return mesh?.draw; },
         reveal() {
             lift?.remove();

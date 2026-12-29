@@ -1,7 +1,7 @@
-import { createTurnPlayback } from './book-motion.mjs?v=2.2.18';
-import { completesSwipe } from './book-drag.mjs?v=2.2.18';
-import { holdPaper, readPaperProjection } from './book-pages.mjs?v=2.2.18';
-import { samplePaper, solvePaper } from './paper-model.mjs?v=2.2.18';
+import { createTurnPlayback } from './book-motion.mjs?v=2.2.19';
+import { completesSwipe } from './book-drag.mjs?v=2.2.19';
+import { holdPaper, readPaperProjection } from './book-pages.mjs?v=2.2.19';
+import { samplePaper, solvePaper } from './paper-model.mjs?v=2.2.19';
 
 const PAGE_TURN_MS = 920;
 const MOBILE_PAGE_TURN_MS = 760;
@@ -25,7 +25,7 @@ export function createPageTurn({ surface, paper, mobile, backwards, chapters, ri
     const started = document.timeline?.currentTime;
     const automatic = !preview;
     let track, duration, reversed;
-    let uploading = false, flat = false, showFrame, meshDeadline;
+    let uploading = false, fallback = false, showFrame, meshDeadline;
     let preparationMs = 0, preparationStart, preparationDeadline;
     let returning = false, playing = false, queued = false, stopped = false;
 
@@ -64,7 +64,8 @@ export function createPageTurn({ surface, paper, mobile, backwards, chapters, ri
         // 手机沿同一左侧装订边展开新页。首次返回反放原曲面，接手后按实际角度与速度正向积分。
         reversed = mobile && backwards && !initial;
         const returnToStart = Boolean(initial) && (mobile && backwards ? !returning : returning);
-        track = solvePaper(paper, { mobile, initial, returnToStart });
+        // 首帧前换用纸带时复用已解好的运动轨迹。只有松手和折返会给出新的初态。
+        if (!track || initial) track = solvePaper(paper, { mobile, initial, returnToStart });
         if (!track) return abort();
         const base = mobile ? MOBILE_PAGE_TURN_MS : PAGE_TURN_MS;
         duration = initial ? track.duration * 1000 : Math.round(base * (1 + .23 * paper.resistance));
@@ -83,7 +84,6 @@ export function createPageTurn({ surface, paper, mobile, backwards, chapters, ri
         function reveal() {
             if (!initial) preparationMs = performance.now() - preparationStart;
             clearTimeout(preparationDeadline);
-            clearTimeout(meshDeadline);
             playing = true;
             const lead = initial || !automatic ? 0
                 : pageTurnLead(duration, document.timeline?.currentTime - started, mobile, backwards, surface.geometry.depth);
@@ -115,15 +115,22 @@ export function createPageTurn({ surface, paper, mobile, backwards, chapters, ri
         playback.run(() => play(initial, phase, displayed));
     }
 
-    // 首次驱动编译可能远慢于普通纹理上传。超过卷角时间后，用已挂载的纸面完成翻动，
-    // 不再等待显卡或临时复制多组纸带。手持、排队及常规曲面播放不走此路径。
-    function finishFlat() {
+    // 桌面即使上传失败，也要让纸背、回形针和布签一起越过书脊。手机只翻动可见的旧页。
+    function recoverSurface() {
         if (queued) return abort();
-        flat = true;
+        fallback = true;
+        uploading = false;
         showFrame = null;
+        clearTimeout(meshDeadline);
         playback.stop();
         playback = createTurnPlayback(abort);
         playback.run(() => {
+            if (surface.useStrips) {
+                surface.useStrips();
+                // 提交图集时可能已经挂好首帧。书签和织带从同一个起点重新接入纸带。
+                if (track) return play(undefined, 0);
+                return start();
+            }
             surface.finishFlat(playback.animations, FLAT_TURN_MS);
             playback.prepare(() => playback.play(FLAT_TURN_MS, finish), true);
         });
@@ -131,12 +138,13 @@ export function createPageTurn({ surface, paper, mobile, backwards, chapters, ri
 
     // 绘制机会和显卡回执并行等待。两者都到齐后才移除平页，失败时由播放时钟统一解锁。
     function submitted() {
-        if (flat || stopped || uploading || playing) return;
+        if (fallback || stopped || uploading || playing) return;
         uploading = true;
         playback.run(() => play());
     }
 
     function start() {
+        clearTimeout(meshDeadline);
         if (uploading) {
             uploading = false;
             showFrame?.();
@@ -167,16 +175,18 @@ export function createPageTurn({ surface, paper, mobile, backwards, chapters, ri
     }
 
     function prepare(waitForAssets) {
-        let assetsReady = false, bufferReady = false;
+        const recover = surface.useStrips || (automatic && surface.finishFlat) ? recoverSurface : undefined;
+        let assetsReady, bufferReady = false;
         function draw() {
-            if (!assetsReady || !bufferReady) return;
+            if (assetsReady == null || !bufferReady) return;
             preparationStart = performance.now();
+            if (!assetsReady) return recoverSurface();
             playback.wait(ready => {
                 surface.prepare(ready, abort, automatic ? submitted : undefined);
-                if (!stopped && !playing && automatic && surface.draw && surface.finishFlat) {
-                    meshDeadline = setTimeout(finishFlat, MESH_WAIT_MS);
+                if (recover && surface.draw && !stopped && !fallback && !playing) {
+                    meshDeadline = setTimeout(() => ready(false), MESH_WAIT_MS);
                 }
-            }, start);
+            }, start, recover);
         }
         function reserve() {
             surface.reserve?.();
@@ -189,10 +199,12 @@ export function createPageTurn({ surface, paper, mobile, backwards, chapters, ri
             if (automatic && surface.needsPaperBuffer?.()) playback.next(() => playback.next(reserve));
             else reserve();
         });
-        playback.wait(waitForAssets, () => {
-            assetsReady = true;
+        // 桌面可用当前的回退字体和图片占位排版，资源迟到不再取消整次翻动。
+        function loaded(ready) {
+            assetsReady = ready;
             draw();
-        });
+        }
+        playback.wait(waitForAssets, () => loaded(true), surface.useStrips ? () => loaded(false) : undefined);
     }
 
     return {
