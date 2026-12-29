@@ -1,12 +1,12 @@
-import { BOOK, bookSection, createCoverBody, deskShadow, foldOffset } from './book-model.mjs?v=2.2.22';
+import { BOOK, bookSection, createCoverBody, deskShadow, foldOffset } from './book-model.mjs?v=2.2.23';
 import { arc, bindingFrame, coverCorner, createFastener, emboss, mountLettering, part, placeFastener, rim,
-    shoulderProfile, snap } from './book-cover.mjs?v=2.2.22';
-import { createRibbon, ribbonAnchor, ribbonState } from './ribbon-model.mjs?v=2.2.22';
-import { ribbonSections, setRibbonWeave } from './book-ribbon.mjs?v=2.2.22';
-import { chapterSeat } from './bookmark-model.mjs?v=2.2.22';
-import { mountTab, tabShape } from './bookmarks.mjs?v=2.2.22';
-import { cloneTurningPage, createPaperSampler, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.22';
-import { createTurnPlayback } from './book-motion.mjs?v=2.2.22';
+    shoulderProfile, snap } from './book-cover.mjs?v=2.2.23';
+import { createRibbon, ribbonAnchor, ribbonState } from './ribbon-model.mjs?v=2.2.23';
+import { ribbonSections, setRibbonWeave } from './book-ribbon.mjs?v=2.2.23';
+import { chapterSeat } from './bookmark-model.mjs?v=2.2.23';
+import { mountTab, tabShape } from './bookmarks.mjs?v=2.2.23';
+import { cloneTurningPage, createPaperSampler, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.23';
+import { createTurnPlayback } from './book-motion.mjs?v=2.2.23';
 
 const px = n => `${n}px`;
 const upright = [0, 0, 0, 1];
@@ -266,15 +266,10 @@ function mountSpread(book, pages, block, points, peak, { width, height }, pixels
             const size = Math.min(side ? pixels : seam.column, next.column + 2) - column;
             const length = size * span / columns[side];
             const strip = part(fragment, 'binding-page', image ? 'canvas' : 'div');
-            strip.style.setProperty('--half-page', px(span));
             strip.style.width = px(length);
             strip.style.transform = pageTransform(points[i], next, peak);
-            // 截取整张纸的椭圆边，不能给每根纸带分别倒圆角。倾转后由真实截面接住纸边。
-            const inset = `0 ${px(start + length - span)} 0 ${px(-start)}`;
-            const radius = side ? 'var(--book-right-radius)' : 'var(--book-left-radius)';
-            folds.push([strip, {
-                ...flatPageOffset(points[i], next), clipPath: `inset(${inset} round ${radius})`
-            }, `inset(${inset} round 0px)`]);
+            // 椭圆纸边只在整页上裁一次。纸带保持矩形，避免逐帧重绘各自的裁剪蒙版。
+            folds.push([strip, flatPageOffset(points[i], next)]);
             if (image) {
                 // 图集已含两侧的破边与明暗，直接把画布作为纸面，避免每段再叠一层整页装饰。
                 strip.width = size;
@@ -284,6 +279,7 @@ function mountSpread(book, pages, block, points, peak, { width, height }, pixels
                 // 不再二次缩放小数像素宽的字形，重叠处复用相邻条的同一列像素。
                 context.drawImage(atlas, column, 0, size, atlas.height, 0, 0, size, atlas.height);
             } else {
+                strip.style.setProperty('--half-page', px(span));
                 strip.style.setProperty('--shade-offset', px(-start));
                 const copy = samples[side](start, length);
                 Object.assign(copy.style, { width: px(span), left: px(-start) });
@@ -297,8 +293,7 @@ function mountSpread(book, pages, block, points, peak, { width, height }, pixels
         }
         block.append(fragment);
         for (const [page, copy] of pending) restore(page, copy);
-        // 分条可能分批到达合成器。沿用整幅图集或已裁好的原副本垫在曲面下，
-        // 正视交接时即使一条暂未就绪，也只会露出同一位置的正文。
+        // 分条可能分批到达合成器。用整幅图集或已裁好的原副本盖住曲面，正视时图文完全重合。
         const backing = image ? atlas : part(block, 'binding-atlas');
         if (image) {
             detachSource();
@@ -843,7 +838,9 @@ export function createBookView(refs, button, reduced) {
             };
             try {
                 // 先平移离桌再倾转。旋转终点沿用实时姿态，途中拖动或缩放也能接着走。
-                const level = { offset: .24, transform: 'none', easing: ease };
+                const readingEnd = .24;
+                const level = { offset: backing ? .36 : readingEnd, transform: 'none', easing: ease };
+                const foldEnd = .5;
                 play(shell, [
                     { offset: 0, transform: 'none', translate: '0 0', easing: 'ease-in-out' },
                     { ...level, translate: '0 -1.1dvh' }
@@ -855,15 +852,15 @@ export function createBookView(refs, button, reduced) {
                 ]);
                 play(desk, [{ opacity: 0 }, { opacity: 1 }], 'ease');
                 play(hint, [{ opacity: 0 }, { opacity: 1, offset: .6 }]);
-                // 在正投影下交接两层，避免书厚引起正文视差。页缝在交接前后始终对准同一处纸折。
                 // 首帧就在原页下绘制完整书壳。visibility 需要主线程更新，不能拿它和合成线程的
                 // opacity 对时。放回时同样保留底层，直到原页完全不透明才一起卸载。
-                const reading = [{ opacity: 1 }, { opacity: 1, offset: .12 }, { opacity: 0, offset: level.offset }];
+                const reading = [{ opacity: 1 }, { opacity: 1, offset: .12 }, { opacity: 0, offset: readingEnd }];
                 for (const node of [refs.stage, refs.spine]) play(node, reading);
-                if (backing) play(backing, [{ opacity: 1 }, { opacity: 1, offset: .36 }, { opacity: 0, offset: .48 }]);
-                for (const [strip, flat, clipPath] of folds) {
+                // 正投影下，原页、整幅双页和纸带共用同一道纸折。整幅退场后才倾转，倒放也不会重影。
+                if (backing) play(backing, [{ opacity: 1 }, { opacity: 1, offset: .3 }, { opacity: 0, offset: level.offset }]);
+                for (const [strip, flat] of folds) {
                     play(strip, [flat, { ...flat, offset: level.offset, easing: 'ease-in-out' },
-                        { scale: '1 1', translate: '0px', clipPath, offset: .42 }]);
+                        { scale: '1 1', translate: '0px', offset: foldEnd }]);
                 }
                 for (const [stack, transform] of volume.stacks) {
                     // 正视时切边没有投影面积。保持桌面纸纹，直到侧面和地脚随倾角显露。
@@ -875,11 +872,11 @@ export function createBookView(refs, button, reduced) {
                     const shear = `matrix3d(1,0,0,0, 0,1,0,0, 0,${-BOOK.edgeY},1,0, 0,0,0,1)`;
                     play(volume.casing, [{ transform: shear }, { ...level, transform: shear }, { transform: 'none' }]);
                 } else {
-                    // 先在平面上完成交接，内衬不能提前抬起挡住待绘分条下的完整图文。
+                    // 原页退场后，封板在整幅双页下方收拢，和纸带一起落到最终角度。
                     const flat = { transform: 'rotateY(0rad)' };
                     for (const wing of volume.wings) {
-                        play(wing, [flat, { ...flat, offset: level.offset, easing: 'ease-in-out' },
-                            { transform: wing.style.transform, offset: .42 }]);
+                        play(wing, [flat, { ...flat, offset: readingEnd, easing: 'ease-in-out' },
+                            { transform: wing.style.transform, offset: foldEnd }]);
                     }
                     // 平放镜头把右板投到半幅阅读区。扣带以书口为轴、织带以书肩为轴，随倾转还原宽度。
                     const scale = `${volume.readingScale} 1`;
@@ -889,7 +886,7 @@ export function createBookView(refs, button, reduced) {
                 }
                 motion[0].onfinish = () => returning ? reset() : clearMotion();
                 motion[0].oncancel = reset;
-                // 展开时先停在交接前的完整画面，给纸带和底图一次共同提交的机会。
+                // 展开时先停在交接前的完整画面，给纸带和整幅双页一次共同提交的机会。
                 // 倒放也先准备原页。准备期间按 Esc 直接清理，迟到的绘制回调不会重启。
                 if (folds.length) playback.prepare(() => {
                     for (const animation of motion) animation.play();

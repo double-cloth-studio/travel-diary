@@ -618,6 +618,7 @@ test('书沟内侧平直接合，堵头布沿纸根展开，红织带从纸边�
 test('桌面旋转准备期间保留原页，破边遮盖断墨且不占用滚动高度', async () => {
     assert.match(journalCss, /\.journal-shell:not\(\.book-inspecting\) \.book-view-model\s*\{ visibility: hidden; \}/);
     assert.match(journalCss, /\.book-inspecting > :is\(\.journal-stage, \.journal-spine\)\s*\{[^}]*translate: 0 0 var\(--view-peak\);\s*opacity: 0;/);
+    assert.match(journalCss, /\.binding-spread-base\s*\{[^}]*transform: translateZ\(1px\);/, '整幅双页应在纸带最高点前方');
     assert.doesNotMatch(journalCss, /--trim\b|\.paper-page:is\(\.paper-page-left, \.paper-page-right\)\s*\{[^}]*border-block:/);
     assert.match(journalCss, /padding-block: var\(--page-top, 66px\) var\(--page-bottom, 36px\);/);
     const edge = await readFile(new URL('../assets/textures/paper-worn-edge.svg', import.meta.url), 'utf8');

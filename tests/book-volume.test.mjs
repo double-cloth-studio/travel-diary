@@ -1000,6 +1000,26 @@ test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断�
             return node;
         };
         globalThis.CanvasRenderingContext2D = drawable ? class { drawElementImage() {} } : undefined;
+        function checkHandoff() {
+            const base = drawable ? atlas : byName('binding-atlas');
+            const reading = animation(stage).keys.at(-1).offset;
+            const tilt = animation(shell).keys.at(-1).offset;
+            const cover = animation(base).keys;
+            assert.equal(cover[0].opacity, 1);
+            assert.ok(cover[1].offset > reading && cover[1].offset < tilt, '原页隐去后仍要保留完整双页');
+            assert.equal(cover[1].opacity, 1);
+            assert.equal(cover.at(-1).opacity, 0);
+            assert.equal(cover.at(-1).offset, tilt, '正投影下完成交接，倾斜时不叠加平面图文');
+            const strips = parts('binding-page');
+            assert.ok(strips.length >= 12);
+            for (const strip of strips) {
+                const keys = animation(strip).keys;
+                assert.equal(keys[1].offset, tilt, '整页交接完才改变纸带投影');
+                assert.equal(keys[1].scale, keys[0].scale);
+                assert.equal(keys[1].translate, keys[0].translate);
+                assert.ok(keys.every(key => !('clipPath' in key)), '拿放时不逐帧栅格化纸带裁剪');
+            }
+        }
         function lift() {
             openView.toggle(book, 2);
             if (drawable) {
@@ -1008,7 +1028,6 @@ test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断�
                 atlas.onpaint();
             }
             tick(0);
-            const base = drawable ? atlas : byName('binding-atlas');
             const hinges = boardHinges(500, bookSection(2).openSpine * ratio);
             for (const [index, side] of ['left', 'right'].entries()) {
                 const wings = parts('binding-wing binding-wing-' + side);
@@ -1029,9 +1048,7 @@ test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断�
                     assert.equal(byName('binding-seat').parentElement.parentElement, wing);
                 }
             }
-            assert.equal(animation(base).keys[0].opacity, 1);
-            assert.ok(animation(base).keys[1].offset > animation(stage).keys.at(-1).offset);
-            assert.equal(animation(base).keys.at(-1).opacity, 0);
+            checkHandoff();
             assert.ok([...animations].every(effect => effect.paused));
         }
         lift();
@@ -1049,11 +1066,24 @@ test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断�
         animation(shell).onfinish();
         openView.toggle(book, 2);
         assert.equal(animation(stage).direction, 'reverse');
+        checkHandoff();
         tick(48);
         tick(64);
         animation(shell).onfinish();
         assert.equal(shell.inert, false);
         assert.equal(animations.size, 0);
         if (drawable) assert.equal(atlas.width, 0);
+
+        // 整幅双页接管时按 Esc，所有表面从同一时刻倒放，不能重建纸带或跳过交接。
+        lift();
+        tick(80);
+        tick(96);
+        const effects = [...animations];
+        for (const effect of effects) effect.currentTime = effect.duration * .28;
+        send(document, 'keydown', { key: 'Escape' });
+        assert.ok(effects.every(effect => animations.has(effect) && effect.reversed && effect.currentTime === effect.duration * .28));
+        animation(shell).onfinish();
+        assert.equal(shell.inert, false);
+        assert.equal(animations.size, 0);
     }
 });

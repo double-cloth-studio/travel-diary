@@ -345,8 +345,8 @@ body[data-route="cover"] .book-view-model { border: 0; }
     height: 100%;
     overflow: hidden;
     border-radius: var(--outer-arc) / var(--arch);
-    /* 与卷曲纸面下的接触影留出可排序的深度，防止右页阴影盖到垫图上。 */
-    transform: translateZ(calc(-1 * var(--depth) + .2px));
+    /* 书芯原点在纸面最高处。整幅双页略高于纸带，封板收拢时内衬也不会挡住图文。 */
+    transform: translateZ(1px);
     backface-visibility: hidden;
     opacity: 0;
 }
