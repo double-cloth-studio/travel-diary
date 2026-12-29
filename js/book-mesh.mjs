@@ -1,4 +1,4 @@
-import { createClipFrames, createTabFrames } from './page-curl.mjs?v=2.2.21';
+import { createClipFrames, createTabFrames } from './page-curl.mjs?v=2.2.22';
 
 // 一次只取正反两个可见面，回形针和跨页布签排在图集末尾，按安装点的切面投影。
 // 每顶点六个浮点数，依次为书页坐标 xyz、纹理坐标 uv 和局部亮度或材质标记。
@@ -321,12 +321,6 @@ function paperDevice() {
     });
     device = state;
     return state;
-}
-
-// 空绘制缓冲首次改尺寸可能同步等候显卡，此处只查询状态，不主动申请上下文。
-export function needsPaperBuffer() {
-    return device !== null && !device?.viewport && device?.initial !== viewportKey(window.innerWidth, window.innerHeight)
-        && typeof globalThis.WebGL2RenderingContext?.prototype.texElementSubImage2D === 'function';
 }
 
 // 不在资源准备前创建上下文。桌面连续失败时只暂停桌面的网格尝试。

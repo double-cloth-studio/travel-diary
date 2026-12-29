@@ -2256,6 +2256,7 @@ test('桌面连续翻页加速落稳后衔接最新目标，取消会清理副�
     assert.ok(startingPage, '首次建层时使用平面旧页覆盖真实新页');
     assert.equal(startingPage.style.padding, '42px 40px 36px', '旧页内边距不受新路由样式影响');
     assert.equal(startingPage.scrollTop, 45, '准备帧保留旧页阅读位置');
+    assert.equal([...copies].some(node => node.className === 'book-turn-lift'), false, '准备时只有平页，不叠加独立卷角');
     const waitingAnimations = animations.length;
     app.renderWithPageTurn(() => assert.fail('首帧等待时不应绘制中间目标'));
     const begin = performance.now();
@@ -3918,6 +3919,7 @@ async function checkMobilePageTurn(t, cores, expectedStrips) {
     const pendingFrames = [];
     globalThis.requestAnimationFrame = callback => { pendingFrames.push(callback); return 2; };
     app.renderWithPageTurn(() => { rendered = '等待首帧'; });
+    assert.equal([...nodes].some(node => node.className === 'book-turn-lift'), false, '手机直接等待真实翻页首帧');
     app.renderWithPageTurn(() => { rendered = '取消翻页'; }, { animate: false });
     pendingFrames.forEach(callback => callback());
     assert.equal(rendered, '取消翻页');

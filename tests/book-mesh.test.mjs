@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPageCurlFrames, createMobilePageCurlFrames, createClipFrames,
     getCurlDimensions, mobileStripCuts } from '../js/page-curl.mjs';
-import { canTryDesktopMesh, createPaperMesh, meshLayout, meshTrack, needsPaperBuffer, reservePaperBuffer, sampleMesh, supportsPaperMesh } from '../js/book-mesh.mjs';
+import { canTryDesktopMesh, createPaperMesh, meshLayout, meshTrack, reservePaperBuffer, sampleMesh, supportsPaperMesh } from '../js/book-mesh.mjs';
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < .0002, `${a} 不接近 ${b}`);
 const elements = s => s.slice(s.indexOf('(') + 1, -1).split(',').map(Number);
@@ -193,7 +193,7 @@ test('图集只上传一次，等待、丢失与超时均释放资源，迟到�
 
     assert.ok(canTryDesktopMesh(), '查询重试状态不要求提前创建上下文');
     assert.ok(supportsPaperMesh());
-    assert.equal(needsPaperBuffer(), false);
+    assert.deepEqual([canvas.width, canvas.height], [1330, 800], '初次翻页前已备好视口缓冲');
     const old = start();
     assert.equal(canvas.width, 1330, '首张直接使用已就绪的缓冲区');
     const stale = canvas.onpaint;
@@ -301,7 +301,11 @@ test('图集只上传一次，等待、丢失与超时均释放资源，迟到�
     t.mock.timers.tick(5000);
     assert.deepEqual([canvas.width, canvas.height], [1, 1]);
 
-    assert.equal(needsPaperBuffer(), true);
+    const resumed = reservePaperBuffer(geometry);
+    assert.deepEqual([canvas.width, canvas.height], [Math.round(resumed.outputWidth), browser.innerHeight],
+        '空闲回收后可立即按开本尺寸重新分配');
+    t.mock.timers.tick(5000);
+    assert.deepEqual([canvas.width, canvas.height], [1, 1]);
     // 连翻期间复用原缓冲，回收后才按新档位减少采样。两面各画一次，切边不能沿用背面剔除。
     browser.devicePixelRatio = 2;
     const draws = [];

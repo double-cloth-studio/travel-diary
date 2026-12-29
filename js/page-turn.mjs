@@ -1,7 +1,7 @@
-import { createTurnPlayback } from './book-motion.mjs?v=2.2.21';
-import { completesSwipe } from './book-drag.mjs?v=2.2.21';
-import { holdPaper, readPaperProjection } from './book-pages.mjs?v=2.2.21';
-import { samplePaper, solvePaper } from './paper-model.mjs?v=2.2.21';
+import { createTurnPlayback } from './book-motion.mjs?v=2.2.22';
+import { completesSwipe } from './book-drag.mjs?v=2.2.22';
+import { holdPaper, readPaperProjection } from './book-pages.mjs?v=2.2.22';
+import { samplePaper, solvePaper } from './paper-model.mjs?v=2.2.22';
 
 const PAGE_TURN_MS = 920;
 const MOBILE_PAGE_TURN_MS = 760;
@@ -9,21 +9,11 @@ const INTERRUPT_MS = 160;
 const MOBILE_MESH_WAIT_MS = 210;
 const FLAT_TURN_MS = 420;
 
-// 桌面两页都可见，等待图集的时间不能算成已经翻过的角度。
-// 手机回翻的前一段完全在左边界之外，正翻最多抵扣起手。
-export function pageTurnLead(duration, elapsed, mobile, backwards, depth) {
-    if (!mobile) return 0;
-    if (backwards) return duration * .18;
-    if (!(elapsed > 0)) return 0;
-    return Math.min(elapsed, duration * (depth ? .05 : .085));
-}
-
 // 一次翻页只拥有一组纸面。折返替换播放时钟，排队和清理仍归同一轮处理。
 // 路由、阅读位置、焦点和下一次导航由调用方管理。
 export function createPageTurn({ surface, paper, mobile, backwards, chapters, ribbon, preview, budget,
     abort, finish, cancelDrag }) {
     let playback = createTurnPlayback(abort);
-    const started = document.timeline?.currentTime;
     const automatic = !preview;
     let track, duration, reversed;
     let uploading = false, fallback = false, showFrame, meshDeadline;
@@ -85,8 +75,8 @@ export function createPageTurn({ surface, paper, mobile, backwards, chapters, ri
             if (!initial) preparationMs = performance.now() - preparationStart;
             clearTimeout(preparationDeadline);
             playing = true;
-            const lead = initial || !automatic ? 0
-                : pageTurnLead(duration, document.timeline?.currentTime - started, mobile, backwards, surface.geometry.depth);
+            // 仅手机自动回翻时略过新页完全位于左侧视口外的行程。准备耗时不计入动画。
+            const lead = reversed && automatic ? duration * .18 : 0;
             playback.play(duration, finish, lead);
             if (queued) playback.hurry(INTERRUPT_MS);
             surface.reveal();
@@ -176,9 +166,7 @@ export function createPageTurn({ surface, paper, mobile, backwards, chapters, ri
     function prepare(waitForAssets) {
         const parallel = mobile && automatic;
         const recover = surface.useStrips || (parallel && surface.finishFlat) ? recoverSurface : undefined;
-        let assetsReady = false, bufferReady = false;
         function draw() {
-            if (!assetsReady || !bufferReady) return;
             preparationStart = performance.now();
             playback.wait(ready => {
                 // 桌面先确认纹理，再挂载首幅曲面并等它完成绘制。图集本身负责超时与清理。
@@ -188,23 +176,9 @@ export function createPageTurn({ surface, paper, mobile, backwards, chapters, ri
                 }
             }, start, recover);
         }
-        function reserve() {
-            surface.reserve?.();
-            bufferReady = true;
-            draw();
-        }
-        playback.run(() => {
-            if (automatic) surface.lift();
-            // 冷缓冲先交付一帧纸角。取图与这帧并行，连续翻动或抓页时无需额外等待。
-            if (automatic && surface.needsPaperBuffer?.()) playback.next(() => playback.next(reserve));
-            else reserve();
-        });
+        playback.run(() => surface.reserve?.());
         // 桌面可用当前字体和图片占位生成图集，资源迟到不代表显卡不可用。
-        function loaded() {
-            assetsReady = true;
-            draw();
-        }
-        playback.wait(waitForAssets, loaded, mobile ? undefined : loaded);
+        playback.wait(waitForAssets, draw, mobile ? undefined : draw);
     }
 
     return {

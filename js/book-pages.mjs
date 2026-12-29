@@ -1,11 +1,11 @@
 import { captureMobilePage, cloneTurningPage, createPaperSampler, isolateTransitionIds,
-    prepareTransitionClone, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.21';
+    prepareTransitionClone, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.22';
 import { createClipFrames, createMobilePageCurlFrames, createPageCurlFrames, createStackFrames, createTabFrames,
-    getCurlDimensions, mobileStripCuts, paperGrip, turnDepth, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.2.21';
-import { advancePaper, paperState, releasedPaper } from './paper-model.mjs?v=2.2.21';
-import { completesSwipe, fallsOpen, followHand } from './book-drag.mjs?v=2.2.21';
-import { canTryDesktopMesh, createPaperMesh, meshLayout, needsPaperBuffer, reservePaperBuffer, supportsPaperMesh } from './book-mesh.mjs?v=2.2.21';
-import { mountTab, tabFace } from './bookmarks.mjs?v=2.2.21';
+    getCurlDimensions, mobileStripCuts, paperGrip, turnDepth, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=2.2.22';
+import { advancePaper, paperState, releasedPaper } from './paper-model.mjs?v=2.2.22';
+import { completesSwipe, fallsOpen, followHand } from './book-drag.mjs?v=2.2.22';
+import { canTryDesktopMesh, createPaperMesh, meshLayout, reservePaperBuffer, supportsPaperMesh } from './book-mesh.mjs?v=2.2.22';
+import { mountTab, tabFace } from './bookmarks.mjs?v=2.2.22';
 
 // 手持时沿同一分界线只投影当前姿态。松手交给同一组纸带继续播放，正文不随指针重排。
 export function holdPaper(surface, paper, hand, playback, { chapters, ribbon, release, abort }) {
@@ -223,16 +223,6 @@ function cssStripCount(count, paper, faces, consecutive = false) {
     return count * nodes > 1700 ? 12 : count;
 }
 
-// 先在可见纸面卷起外缘。它不属于正背图集，也不复制正文或跟随长页滚动。
-function liftCorner(host, backwards) {
-    const corner = document.createElement('div');
-    corner.className = 'book-turn-lift';
-    if (backwards) corner.classList.add('from-left');
-    corner.setAttribute('aria-hidden', 'true');
-    host.append(corner);
-    return corner;
-}
-
 export function mountMobileTurn(refs, renderFn, { paper, backwards, pixelRatio, overlap, previousYearScroll, getYearBookmarksScrollLeft, stripCount }) {
     const bounds = refs.spread.getBoundingClientRect();
     const top = Math.max(0, bounds.top, refs.spine?.getBoundingClientRect().bottom || 0);
@@ -278,7 +268,7 @@ export function mountMobileTurn(refs, renderFn, { paper, backwards, pixelRatio, 
     const geometry = { width: bounds.width, height: Math.max(0, window.innerHeight - top), count, cuts,
         depth: turnDepth(paper, bounds.width), backwards, perspective: MOBILE_PAGE_PERSPECTIVE };
     const edges = refs.spread.parentElement?.querySelectorAll?.('.book-page-stack');
-    let mesh, corner, newControls;
+    let mesh, newControls;
 
     function prepare(ready, abort, submitted) {
         const page = backwards ? capture(true) : oldPage;
@@ -350,12 +340,10 @@ export function mountMobileTurn(refs, renderFn, { paper, backwards, pixelRatio, 
     }
 
     return {
-        prepare, project, geometry, needsPaperBuffer,
-        lift() { corner = liftCorner(viewport, backwards); },
+        prepare, project, geometry,
         finishFlat(animations, duration) {
             // 只翻动裁剪到视口的旧页，长文不创建与正文等高的合成层。
             mesh?.clear();
-            corner?.remove();
             newControls?.remove();
             viewport.style.transformOrigin = backwards ? 'right center' : 'left center';
             const perspective = 'perspective(' + MOBILE_PAGE_PERSPECTIVE + 'px) ';
@@ -366,7 +354,6 @@ export function mountMobileTurn(refs, renderFn, { paper, backwards, pixelRatio, 
         },
         get draw() { return mesh?.draw; },
         reveal() {
-            corner?.remove();
             if (backwards) startingPage.classList.remove('mobile-page-starting');
             else startingPage.remove();
         },
@@ -501,7 +488,7 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
     const maxSheet = Math.ceil(Math.max(width, (width + rest.width + span) / 2));
     const geometry = { width, height, count, backwards, dimensions, depth, tabs, reverseWidth, travel, maxSheet };
     const tryMesh = canTryDesktopMesh();
-    let mesh, lift, snapshots, edgesAttached = false;
+    let mesh, snapshots, edgesAttached = false;
     const mounts = [], strips = [], edges = [];
     const stacks = [];
     const seam = refs.spread.querySelector?.('.book-binding');
@@ -709,18 +696,14 @@ export function mountDesktopTurn(refs, renderFn, { paper, backwards, overlap, ch
 
     return {
         reserve, prepare, project, geometry, useStrips,
-        needsPaperBuffer: () => tryMesh && needsPaperBuffer(),
-        lift() { lift = liftCorner(refs.spread, backwards); },
         get draw() { return mesh?.draw; },
         reveal() {
-            lift?.remove();
             refs.spread.classList.remove('book-turn-preparing');
             chapters?.reveal();
             front.remove();
         },
         clear() {
             mesh?.clear();
-            lift?.remove();
             refs.spread.style.gridTemplateColumns = '';
             for (const stack of stacks) stack.clear();
             for (const { trim } of trims) trim.remove();
