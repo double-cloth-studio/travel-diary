@@ -914,11 +914,25 @@ test('手机导航、页高与聚焦偏移共享安全区，所有宽度的章�
     assert.match(journalCss, /\.page-spread\s*\{[^}]*min-height: calc\(100dvh - var\(--mobile-spine-height\)\);/);
     assert.equal(journalCss.match(/--mobile-spine-height:/g).length, 1);
     assert.match(journalCss, /\.journal-spine\s*\{[^}]*grid-template-columns: auto minmax\(0, 1fr\) auto;[^}]*grid-template-rows: 1fr;[^}]*height: var\(--mobile-spine-height\);/);
-    assert.match(journalCss, /@media \(max-width: 379px\)\s*\{\s*\.brand-lockup strong \{ min-width: 48px; \}\s*\.brand-lockup strong::after \{[^}]*content: "旅行\\A笔记";[^}]*white-space: pre;/);
+    assert.match(journalCss, /@media \(max-width: 379px\)\s*\{[^{}]*\.brand-lockup strong \{[^}]*min-width: 44px;[^}]*border-radius: 3px;[^}]*background: var\(--plaque-face\);/);
     assert.match(journalCss, /\.chapter-tabs\s*\{[^}]*grid-area: 1 \/ 2;[^}]*display: flex;[^}]*align-self: end;/);
     assert.match(journalCss, /@container entry-toolbar \(max-width: 306px\)[\s\S]*\.entry-toolbar-toggle\[aria-expanded="false"\] \+ \.sheet-record-actions \{ display: none; \}/);
     assert.match(journalCss, /\.paper-page \.ribbon-back,\s*\.place-page \.city-tags \.location-chip,\s*\.ink-field input,[^}]*min-height: 44px;/);
     assert.match(journalCss, /a:is\(\.location-chip, \.trip-stamp\)::after\s*\{[^}]*position: absolute;[^}]*inset: min\(0px, 50% - 22px\) 0;/);
+});
+
+test('窄屏合书铭牌居中复用标签页图标，宽屏保留书名', () => {
+    const icon = 'assets/images/icons/travel-diary.svg?v=' + packageVersion;
+    const brand = indexHtml.match(/<a class="brand-lockup"[^>]*>[\s\S]*?<\/a>/)?.[0];
+    assert.ok(indexHtml.includes('rel="icon" type="image/svg+xml" sizes="any" href="' + icon + '"'));
+    assert.ok(brand?.includes('class="brand-icon" src="' + icon + '"'));
+    assert.match(brand, /<img [^>]*alt=""[^>]*width="30" height="30"[^>]*draggable="false"/);
+    assert.match(journalCss, /\.brand-icon \{ display: none; \}/);
+    const compact = journalCss.match(/@media \(max-width: 379px\)\s*\{([\s\S]*?)\n\}/)?.[1];
+    assert.match(compact, /\.brand-lockup strong::before\s*\{[^}]*inset: 3px;[^}]*background: var\(--paper-grain\)/);
+    assert.match(compact, /\.brand-lockup strong::after \{ content: none; \}/);
+    assert.match(compact, /\.brand-icon\s*\{[^}]*display: block;[^}]*position: absolute;[^}]*inset: 0;[^}]*margin: auto;[^}]*pointer-events: none;/);
+    assert.match(journalCss, /@media \(max-width: 519px\)\s*\{\s*\.brand-lockup strong \{ min-width: 94px; \}\s*\.brand-lockup strong::after \{ font-size: 16px; \}/);
 });
 
 test('手机书签按当前章分配宽度，未选中仍为完整章名和触控留位', () => {

@@ -2144,6 +2144,7 @@ body[data-route="ledger"] .paper-page-left {
 .trip-stamp { font-size: 12px; }
 .journal-stage:focus { outline: none; }
 .brand-lockup { transition: filter var(--release-duration); }
+.brand-icon { display: none; }
 .journal-spine :is(.brand-lockup, .spine-avatar):focus-visible { outline: 2px solid #fff2bf; outline-offset: 2px; }
 /* 书签本体带裁切，焦点框放在缝线以内，保持文字可辨。 */
 .chapter-tab:focus-visible { outline: none; }
@@ -3260,18 +3261,36 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
 body.media-viewer-open { overflow: hidden; }
 body.media-viewer-open .book-view-lock { visibility: hidden; }
 
-/* 先缩短铭牌，最窄屏把书名排成两行，三枚书签始终保留完整章名。 */
+/* 先缩短铭牌，最窄屏用手账图标代替书名，三枚书签始终保留完整章名。 */
 @media (max-width: 519px) {
     .brand-lockup strong { min-width: 94px; }
     .brand-lockup strong::after { font-size: 16px; }
 }
 @media (max-width: 379px) {
-    .brand-lockup strong { min-width: 48px; }
-    .brand-lockup strong::after {
-        content: "旅行\A笔记";
-        font-size: 14px;
-        line-height: 1.08;
-        white-space: pre;
+    /* 图标框与另一端的头像框等大，薄铜框内只留一层浅色衬纸。 */
+    .brand-lockup strong {
+        min-width: 44px;
+        padding: 0;
+        border-color: var(--metal-edge);
+        border-radius: 3px;
+        background: var(--plaque-face);
+        box-shadow: inset 0 0 0 1px #fff4cf, 0 2px 5px #180c0794;
+    }
+    .brand-lockup strong::before {
+        inset: 3px;
+        border-color: var(--metal-edge);
+        border-radius: 1px;
+        background: var(--paper-grain), linear-gradient(155deg, var(--paper-50), var(--paper-200));
+        box-shadow: inset 0 1px 2px #47220a40;
+    }
+    .brand-lockup strong::after { content: none; }
+    .brand-icon {
+        display: block;
+        position: absolute;
+        z-index: 1;
+        inset: 0;
+        margin: auto;
+        pointer-events: none;
     }
 }
 

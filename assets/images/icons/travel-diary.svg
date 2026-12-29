@@ -1,26 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
   <title id="title">旅行笔记</title>
   <defs>
-    <linearGradient id="leather" x2=".8" y2="1">
-      <stop stop-color="#a8582e"/>
-      <stop offset=".5" stop-color="#71321e"/>
-      <stop offset="1" stop-color="#411e18"/>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#ffbd40"/>
+      <stop offset="1" stop-color="#e55722"/>
     </linearGradient>
-    <linearGradient id="gold" x2="0" y2="1">
-      <stop stop-color="#fff9dd"/>
-      <stop offset="1" stop-color="#ffc362"/>
+    <linearGradient id="paper">
+      <stop stop-color="#fff9e2"/>
+      <stop offset=".36" stop-color="#fff0c5"/>
+      <stop offset=".5" stop-color="#dbab5e"/>
+      <stop offset=".62" stop-color="#ffedc1"/>
+      <stop offset="1" stop-color="#fffdf2"/>
     </linearGradient>
   </defs>
-  <path fill="#381910" d="M15 2h39q6 0 6 6v34q0 3-3 5v7q3 0 3 3t-3 3H14A10 10 0 0 1 4 50V13A11 11 0 0 1 15 2Z"/>
-  <path fill="#fff1c8" d="M15 44h40v11H15a5.5 5.5 0 1 1 0-11Z"/>
-  <path fill="#c89a61" d="M9.5 50q0-6 6-6H55v3H15q-4 0-5.5 3Zm8 0h38v1H17Z"/>
-  <path fill="#b71e22" d="M36 48h15v16l-7.5-4-7.5 4Z"/>
-  <path fill="#f35337" d="M36 48h13v13l-5.5-3-7.5 4Z"/>
-  <path fill="url(#leather)" d="M15 2h39q6 0 6 6v31q0 5-5 5H15A11 11 0 0 0 4 54V13A11 11 0 0 1 15 2Z"/>
-  <path fill="#854125" d="M14 2v42A11 11 0 0 0 4 54V13A11 11 0 0 1 14 2Z"/>
-  <path fill="#492014" d="M13 2h3v42h-3Z"/>
-  <path fill="#f9be61" d="M4 12h9v4H4Zm0 20h9v4H4Z"/>
-  <path fill="none" stroke="#ffd591" stroke-opacity=".5" d="M5 39V13A10 10 0 0 1 15 3h39q5 0 5 5v31"/>
-  <circle fill="#ffcf66" cx="46" cy="12" r="5.5"/>
-  <path fill="url(#gold)" d="M17 36 31 10l16 26h-8l-8-16 1 9-5-3-3 10Zm24-13 4-4 12 17h-6Z"/>
+  <g stroke="#ffe6b6" stroke-width="2" stroke-linejoin="round">
+    <circle cx="44" cy="19" r="15" fill="url(#sun)"/>
+    <path fill="#1d4a41" d="M4 31 23 4Q25 1 27 4L48 33 31 41Z"/>
+    <path stroke="none" fill="#fff8e4" d="M12 28 25 9 36 24 25 18 21 23 19 21Z"/>
+    <path stroke="none" fill="#477c60" d="M27 37 46 18Q48 16 50 18L61 31 32 41Z"/>
+    <path fill="#173a31" d="M1 30Q1 26 5 26Q19 26 32 36Q45 26 59 26Q63 26 63 30V53Q63 56 60 56Q45 56 34 62H30Q19 56 4 56Q1 56 1 53Z"/>
+  </g>
+  <path fill="#e8ad55" d="M5 31Q18 31 32 41Q46 31 59 31V52Q41 51 32 57Q23 51 5 52Z"/>
+  <path fill="url(#paper)" d="M8 25Q20 26 32 37Q44 26 56 25V46Q42 47 32 55Q22 47 8 46Z"/>
+  <path fill="#1d463b" d="M30 35 32 37 34 35V55L32 57 30 55Z"/>
+  <path fill="#d73e23" d="M44 43Q49 41 54 40V62L49 59 44 63Z"/>
 </svg>
