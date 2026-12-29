@@ -907,10 +907,18 @@ test('手机导航、页高与聚焦偏移共享安全区，所有宽度的章�
     assert.equal(journalCss.match(/--mobile-spine-height:/g).length, 1);
     assert.match(journalCss, /\.journal-spine\s*\{[^}]*grid-template-columns: auto minmax\(0, 1fr\) auto;[^}]*grid-template-rows: 1fr;[^}]*height: var\(--mobile-spine-height\);/);
     assert.match(journalCss, /@media \(max-width: 379px\)\s*\{\s*\.brand-lockup strong \{ min-width: 48px; \}\s*\.brand-lockup strong::after \{[^}]*content: "旅行\\A笔记";[^}]*white-space: pre;/);
-    assert.match(journalCss, /\.chapter-tabs\s*\{[^}]*grid-area: 1 \/ 2;[^}]*grid-template-columns: minmax\(44px, \.7fr\) repeat\(2, minmax\(0, 1fr\)\);/);
+    assert.match(journalCss, /\.chapter-tabs\s*\{[^}]*grid-area: 1 \/ 2;[^}]*display: flex;[^}]*align-self: end;/);
     assert.match(journalCss, /@container entry-toolbar \(max-width: 306px\)[\s\S]*\.entry-toolbar-toggle\[aria-expanded="false"\] \+ \.sheet-record-actions \{ display: none; \}/);
     assert.match(journalCss, /\.paper-page \.ribbon-back,\s*\.place-page \.city-tags \.location-chip,\s*\.ink-field input,[^}]*min-height: 44px;/);
     assert.match(journalCss, /a:is\(\.location-chip, \.trip-stamp\)::after\s*\{[^}]*position: absolute;[^}]*inset: min\(0px, 50% - 22px\) 0;/);
+});
+
+test('手机书签按当前章分配宽度，未选中仍为完整章名和触控留位', () => {
+    assert.match(journalCss, /\.chapter-tab\s*\{[^}]*flex: 1 1 62px;[^}]*min-width: 62px;/);
+    assert.match(journalCss, /\.chapter-tab:first-child\s*\{[^}]*flex-basis: 44px;[^}]*min-width: 44px;/);
+    assert.match(journalCss, /\.chapter-tab\[aria-current="page"\]\s*\{\s*flex-basis: 80px;/);
+    assert.match(journalCss, /\.chapter-tab:nth-child\(3\)\s*\{[^}]*transition-property: flex-basis, min-height, transform;[^}]*min-height: 44px;[^}]*font-size: 13px;/);
+    assert.match(journalCss, /\.chapter-tab-active:nth-child\(3\)\s*\{[^}]*min-height: 46px;[^}]*font-size: 14px;/);
 });
 
 test('悬停不搬动封面、相片或整行内容，纸张透视仅在翻页时启用', () => {
@@ -979,7 +987,7 @@ test('章节书签选中态用高亮细节表达且不产生位置缩进', () =>
 test('手机吸顶栏内移动焦点不会把正文向上推，文字与底色同时切换', () => {
     assert.match(journalCss, /:root:has\(\.journal-spine:focus-within\)\s*\{\s*scroll-padding-block-start: 0;/);
     assert.match(journalCss, /\.journal-spine :is\(a, button\)\s*\{\s*scroll-margin-block: 0;/);
-    assert.match(journalCss, /--bookmark-cloth-dark: #563b2d;\s*transition: transform 180ms var\(--ease-settle\);/);
+    assert.match(journalCss, /--bookmark-cloth-dark: #563b2d;\s*transition-property: flex-basis, min-height, transform;\s*transition-duration: 180ms;\s*transition-timing-function: var\(--ease-settle\);/);
 });
 
 test('移动端当前章节以整片金棕材质高亮且标签不再套铭牌', () => {

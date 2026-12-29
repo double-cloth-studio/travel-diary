@@ -328,13 +328,17 @@ a.overview-insight::after { grid-area: arrow; }
 
     .chapter-tabs {
         grid-area: 1 / 2;
-        display: grid;
-        grid-template-columns: minmax(44px, .7fr) repeat(2, minmax(0, 1fr));
+        display: flex;
         align-self: end;
         min-width: 0;
         min-height: 0;
         padding: 0;
     }
+    /* 各签平分余量，选中时只增加起始宽度，横屏切换也不会把邻签推得太远。 */
+    .chapter-tab { flex: 1 1 62px; min-width: 62px; }
+    .chapter-tab:first-child { flex-basis: 44px; min-width: 44px; }
+    .chapter-tab[aria-current="page"] { flex-basis: 80px; }
+
     .journal-stage,
     .notebook { min-height: calc(100dvh - var(--mobile-spine-height)); height: auto; }
     .notebook {
@@ -490,7 +494,4 @@ a.overview-insight::after { grid-area: arrow; }
 @media (max-width: 380px) {
     .paper-page { padding-inline: max(18px, var(--mobile-gutter)); }
     .year-bookmarks { margin-inline: -18px; padding-inline: 18px; }
-    .chapter-tab,
-    .chapter-tab:nth-child(2),
-    .chapter-tab:nth-child(3) { font-size: 13px; }
 }

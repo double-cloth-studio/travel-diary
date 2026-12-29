@@ -2871,8 +2871,10 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
         --bookmark-cloth: #74533e;
         --bookmark-cloth-light: #926c50;
         --bookmark-cloth-dark: #563b2d;
-        transition: transform 180ms var(--ease-settle);
-        min-height: 46px;
+        transition-property: flex-basis, min-height, transform;
+        transition-duration: 180ms;
+        transition-timing-function: var(--ease-settle);
+        min-height: 44px;
         padding: 9px 2px 13px;
         border: 0;
         border-radius: 2px 2px 0 0;
@@ -2912,6 +2914,8 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
     .chapter-tab-active,
     .chapter-tab-active:nth-child(2),
     .chapter-tab-active:nth-child(3) {
+        min-height: 46px;
+        font-size: 14px;
         color: #3f260f;
         background:
             linear-gradient(180deg, #fffbe7 0%, #f3dda2 10%, #d8ae64 42%, #b67d3f 72%, #75452a 100%);
