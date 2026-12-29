@@ -650,7 +650,10 @@ test('栗棕皮脊沿用封皮素纹，藏线织带留在纸芯后，封板三�
     assert.match(journalCss, /\.book-fold\s*\{[^}]*background: var\(--paper-fold\)/);
     assert.match(journalCss, /\.book-endbands::before\s*\{\s*top: 0;/);
     assert.match(journalCss, /\.book-endbands::after\s*\{\s*bottom: 0;[^}]*transform: scaleY\(-1\)/);
-    assert.match(bookCoverJs, /shell\.append\(\.\.\.lining\.querySelectorAll\('\.book-corner-hardware, \.book-spine-lining, \.book-page-stack'\)/);
+    assert.match(bookCoverJs, /shell\.append\(\.\.\.lining\.querySelectorAll\('\.book-corner-hardware'\), lining\.querySelector\('\.book-spine-lining'\)\.cloneNode\(false\)\)/);
+    assert.match(bookCoverJs, /parts\.pageStack = lining\.querySelector\('\.book-page-stack-left'\)/);
+    assert.match(journalCss, /\.book-transition-lining \.book-spine-lining\s*\{[^}]*background: transparent;[^}]*box-shadow: none;/);
+    assert.match(journalCss, /\.book-transition-scene > \.book-ribbon > \.ribbon-cast \{ translate: 0 0 -\.25px; \}/);
     assert.match(bookCoverJs, /edge\.append\(layer\('corner'\), layer\('corner'\)\)/);
     assert.match(journalCss, /\.closed-book-cover\s*\{[^}]*aspect-ratio: 71 \/ 100;[^}]*var\(--cover-leather\) right center \/ auto 100% no-repeat/);
     assert.match(journalCss, /\.closed-book-spine i::before\s*\{[^}]*border-image: var\(--cover-leather\)/);

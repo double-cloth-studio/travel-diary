@@ -223,15 +223,22 @@ export function foldShade(x, material = BOOK) {
     return u * (1 - ambient * (.35 + .65 * direct));
 }
 
-// 两书肩通过包皮连接。竖起前轴心保持在合书高度，过中线后弯折的包皮将轴心移向左侧桌面。
-// 活动页叠的内角始终贴住左书肩。厚的一叠需要更大的退让半径。
+// 以纸折为支点。立起前由右叠托住，过竖直后左叠的厚度逐渐转到纸折下方。
+// 书肩绕过板芯时按椭圆支承半径过渡，避免在直角处突然换轴。
+export function coverPlane({ section: { board, left, right }, material }, angle) {
+    const vertical = (board + left) * cos(angle);
+    const support = (Math.hypot(vertical, board * sin(angle)) - vertical) / 2;
+    return (board + right) * (1 - spineOpening(angle, material) / material.joint) + support;
+}
+
+// 从活动纸叠的内角沿板面法线量回封板中面。合书时两叠之间留出装订余隙。
 export function coverHinge(body, angle) {
-    const { board, left, closed } = body.section;
+    const radius = body.section.board / 2 + body.section.left;
     const gap = spineOpening(angle, body.material);
-    const fold = gap / body.material.joint;
+    const clearance = body.material.clearance * (1 - gap / body.material.joint);
     return {
-        x: -(board / 2 + left) * sin(angle) - gap,
-        z: board / 2 + (closed - board) * (1 - fold)
+        x: -radius * sin(angle) - gap,
+        z: coverPlane(body, angle) + clearance + radius * cos(angle)
     };
 }
 
@@ -250,14 +257,14 @@ export function spinePoint(body, angle, along) {
     if (t === 1) return { x: end.x, z: end.z };
     const gap = spineOpening(angle, material);
     const arc = sin(PI * t);
-    const radius = material.spineRadius * Math.sqrt(ratio(end.z / closed));
+    const radius = angle === PI ? 0 : material.spineRadius * Math.sqrt(ratio(end.z / closed));
     const corner = Math.min(1, 6 * Math.min(t, 1 - t));
     // 板面升至直角时包角已松开，之后按连续弧线展开，避免折角顶进正在落下的前板。
     const profile = mix(corner * (2 - corner), arc, smooth(ratio(2 * angle / PI)));
-    const x = (end.x + gap) * Math.min(1, 2 * t) - gap * t - radius * profile;
+    const x = end.x * t - radius * profile;
     // 收弧后才允许内衬拱起。按末端切线预留铰轴净距，避免在将要平放时穿出前板外皮。
     const rise = Math.min(material.leather, Math.max(0, gap / PI - radius) * .42);
-    return { x, z: end.z * (1 - cos(t * PI)) / 2 + rise * arc };
+    return { x, z: end.z * t + rise * arc };
 }
 
 export function coverGravity(body, angle, gx = 0, gz = -body.material.gravity) {
@@ -584,10 +591,6 @@ export function projectBookPoint(point, camera, scale) {
     const z = axes[2] * point.x + axes[6] * point.y + axes[10] * point.z;
     const factor = zoom * scale / Math.max(.1, 1 - z * zoom * scale / perspective);
     return { x: camera.x + factor * x, y: camera.y + factor * y, z };
-}
-
-export function coverPlane({ section: { board, left, right } }, angle) {
-    return board + right + (left - right) * (angle / PI);
 }
 
 // 封板和纸页都按单调投影查找实际抓点，跨过视口边缘时限制到两个接触端点。

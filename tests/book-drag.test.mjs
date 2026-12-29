@@ -55,7 +55,9 @@ test('手持投影与自动轨迹逐面一致，移交任意角度时不替换�
     for (const mobile of [true, false]) for (const closing of [true, false]) {
         const motion = createCoverMotion(cover, target, { position: 118, mobile, closing });
         const view = createCoverView(cover, target, 118, mobile);
-        const parts = Object.fromEntries(Object.keys(motion.frames).map(k => [k, { style: {} }]));
+        const parts = Object.fromEntries(Object.keys(motion.frames).map(k => [k, {
+            style: { setProperty(key, value) { this[key] = value; } }
+        }]));
         for (let i = 0; i < motion.frames.leaf.length; i += 5) {
             const pose = sampleCover(motion.track, motion.frames.leaf[i].offset * motion.track.duration);
             assert.ok(paintCover(view, parts, pose));
@@ -66,6 +68,7 @@ test('手持投影与自动轨迹逐面一致，移交任意角度时不替换�
                 assert.equal(a.length, b.length);
                 assert.ok(a.every((v, index) => Math.abs(v - b[index]) < .00001), name);
                 assert.ok(Math.abs((part.style.opacity || 0) - (expected.opacity || 0)) < .00001);
+                if (name === 'pageStack') assert.ok(Math.abs(part.style['--fill'] - expected['--fill']) < .00001);
             }
         }
     }

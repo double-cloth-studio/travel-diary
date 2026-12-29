@@ -7,7 +7,7 @@ import * as bookSnapshot from '../js/book-snapshot.mjs';
 import { mountDesktopTurn } from '../js/book-pages.mjs';
 import { bindRibbon } from '../js/book-ribbon.mjs';
 import { createPaper, solvePaper } from '../js/paper-model.mjs';
-import { BOOK, bookSection, coverCamera, coverHinge, projectBookPoint, sampleCover } from '../js/book-model.mjs';
+import { BOOK, bookSection, coverCamera, coverHinge, coverPlane, projectBookPoint, sampleCover, spineOpening } from '../js/book-model.mjs';
 
 globalThis.document = { addEventListener() {} };
 const app = await loadBrowserModule(new URL('../js/app.js', import.meta.url), `
@@ -3058,7 +3058,7 @@ test('不同宽高比的封板和纸芯共用转轴，正面保持山景比例�
     ]) {
         const cover = { width, height, top: 32, left: 25, transform: 'none' };
         const target = { width: targetWidth, height: targetHeight, left: mobile ? 0 : 501.5, top: 112 };
-        const { frames, track, body, thickness } = app.createCoverMotion(cover, target, { mobile, position: 128 });
+        const { frames, track, body, thickness, fold, joint, scale } = app.createCoverMotion(cover, target, { mobile, position: 128 });
         const { scene: movement, leaf: board, cast: shadow } = frames;
         const close = (a, b, epsilon = 1e-7) => assert.ok(Math.abs(a - b) < epsilon, `${a} 与 ${b} 不一致`);
         close(thickness, (BOOK.core + BOOK.leather + BOOK.lining) * width / BOOK.width);
@@ -3078,7 +3078,7 @@ test('不同宽高比的封板和纸芯共用转轴，正面保持山景比例�
             const [ax, ay, az] = coordinates(board[index]);
             const hinge = coverHinge(body, angle);
             const { left, right, board: depth } = body.section;
-            const reference = depth + right + (left - right) * angle / Math.PI;
+            const reference = coverPlane(body, angle);
             const [rearX, rearY, rearZ] = coordinates(frames.rear[index]);
             const projectedDepth = body.section.closed * (.5 + .5 * Math.cos(angle)) * width / BOOK.width;
             close(rearX, BOOK.edgeX * projectedDepth, 1e-6);
@@ -3086,14 +3086,22 @@ test('不同宽高比的封板和纸芯共用转轴，正面保持山景比例�
             close(rearY, BOOK.edgeY * projectedDepth, 1e-6);
             close(rearZ, 0);
             assert.match(frames.fore[index].transform, /^rotateY\(90deg\) scaleX\([^)]+\)$/);
-            const clip = frames.aperture[index].clipPath;
-            if (mobile) assert.equal(clip, 'none');
+            const aperture = frames.aperture[index].transform;
+            if (mobile) assert.equal(aperture, `scale(${width / targetWidth}, ${height / targetHeight})`);
             else {
-                const hidden = Number(clip.match(/^inset\(0 0 0 ([\d.]+)px\)$/)[1]);
-                const half = targetWidth * BOOK.joint / (2 * BOOK.width + BOOK.joint);
-                if (angle <= Math.PI / 2) close(hidden, half, 1e-6);
-                if (angle === Math.PI) close(hidden, 0);
-                assert.ok(hidden >= 0 && hidden <= half + 1e-6);
+                close(fold, (left - right) * targetHeight / (2 * BOOK.height));
+                close(joint, targetWidth * BOOK.joint / (2 * BOOK.width + BOOK.joint));
+                const [seam, top, rise] = coordinates(frames.aperture[index]);
+                const [rx, ry] = aperture.match(/scale\(([^)]+)\)/)[1].split(',').map(Number);
+                const tilt = parseFloat(aperture.split('rotateY(')[1]);
+                close(top, 0);
+                close(ry * targetHeight, height);
+                close(seam + rx * (targetWidth - fold) * Math.cos(tilt), width, 1e-6);
+                close(rise - rx * (targetWidth - fold) * Math.sin(tilt), 0, 1e-6);
+                if (angle <= Math.PI / 2) close(seam, 0, 1e-6);
+                if (angle === Math.PI) close(seam, (fold - joint) * width / (targetWidth - joint), 1e-6);
+                close(az - (depth / 2 + left) * scale * Math.cos(angle),
+                    BOOK.clearance * scale * (1 - spineOpening(angle) / BOOK.joint), 1e-6);
             }
             close(ax, hinge.x * width / BOOK.width, 1e-6);
             close(ay, 0);
@@ -3226,7 +3234,8 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
         inert: false, scrollTop: 80, style: { setProperty() {} }, attributes: new Map(),
         classList: { values: new Set(), add(...names) { names.forEach(name => this.values.add(name)); },
             remove(...names) { names.forEach(name => this.values.delete(name)); } },
-        cloneNode: createNode, querySelectorAll: () => [], querySelector: () => createNode(),
+        cloneNode: createNode, querySelectorAll: () => [],
+        querySelector: selector => Object.assign(createNode(), { className: selector.slice(1) }),
         replaceWith(next) { swaps.push([this, next]); },
         getBoundingClientRect: () => ({ top: 0, left: 0, width: 560, height: 800, bottom: 800 }),
         setAttribute(name, value) { this.attributes.set(name, value); },
@@ -3271,9 +3280,15 @@ test('封面沿书脊翻转，合书落稳后提交且中断不重复渲染', as
     frames.shift()();
     const moving = name => animations.findLast(a => a.target.className === 'book-transition-' + name);
     assert.ok(shell.classList.values.has('book-under-cover'), '内衬准备好才交接');
-    const parts = animations.length;
+    const desktop = ['book-transition-back', 'book-page-stack-left', 'book-ribbon'];
+    const parts = animations.length - desktop.length;
     const present = () => {
-        const current = animations.slice(-parts);
+        const current = animations.slice(-parts - (mobile ? 0 : desktop.length));
+        for (const name of desktop) {
+            const matched = current.filter(a => a.target.className === name);
+            assert.equal(matched.length, mobile ? 0 : 1, name);
+            if (!mobile) assert.deepEqual(matched[0].keyframes.map(k => k.offset), moving('scene').keyframes.map(k => k.offset));
+        }
         assert.ok(current.every(a => a.state === 'paused' && a.currentTime === 0));
         const start = performance.now();
         for (const step of mobile ? [0, 6] : [0, 6, 12, 18, 24]) {

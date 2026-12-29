@@ -1,7 +1,7 @@
-import { BOOK, BOOK_STEP, interpolationError, keySamples, motionSample, coverDepthFactor, deskShadow } from './book-model.mjs?v=2.2.28';
+import { BOOK, BOOK_STEP, interpolationError, keySamples, motionSample, coverDepthFactor, deskShadow } from './book-model.mjs?v=2.2.29';
 import {
     RIBBON_PANELS, createRibbon, ribbonAnchor, ribbonShape, ribbonState, ribbonProjection, driveRibbon, followRibbon, releaseRibbon
-} from './ribbon-model.mjs?v=2.2.28';
+} from './ribbon-model.mjs?v=2.2.29';
 
 // 各片沿材料宽、长方向采样。1em 对应 10mm，开合和静止分别继承同一镜头下的书高。
 const body = createRibbon();
@@ -120,6 +120,7 @@ export function bindRibbon(book, { mobile, reduced, compact }) {
     function rest() {
         const parent = open ? mount : depth;
         if (ribbon.parentElement !== parent) parent.append(ribbon);
+        ribbon.style.transform = '';
         ribbon.style.fontSize = open ? `calc(var(--book-height) * ${.01 / BOOK.height})`
             : `calc(var(--cover-width) * ${.01 / BOOK.width})`;
         const anchor = ribbonAnchor(binding, Number(open), position);

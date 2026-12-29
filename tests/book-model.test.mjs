@@ -142,6 +142,57 @@ test('任意装订位置下封板不变形，方背的两端贴合，转动时�
     }
 });
 
+test('开合每帧的脊片从后板地脚连续接到前皮，两页与堵头布共用同一纸折', () => {
+    const cover = { width: 519, height: 731, left: 420.5, top: 59.5 };
+    const target = { width: 591, height: 750, left: 680, top: 50 };
+    const start = frame => frame.transform.match(/translate3d\(([^)]+)\)/)[1].split(',').map(parseFloat);
+    const turn = frame => parseFloat(frame.transform.split('rotateY(')[1]);
+    const stretch = frame => parseFloat(frame.transform.split('scaleX(')[1]);
+    for (const sheets of [5, 301]) for (const position of [1, Math.floor(sheets / 2), sheets - 1]) {
+        const material = fittedBook({ ...BOOK, sheets });
+        for (const closing of [false, true]) {
+            const { frames, thickness, stack, joint, fold } = createCoverMotion(cover, target, { position, closing, material });
+            const leftWidth = (target.width + fold) * cover.width / (target.width - joint);
+            for (const [i, leaf] of frames.leaf.entries()) {
+                const angle = -turn(leaf);
+                const [x, y, z] = start(leaf);
+                const front = [x - thickness / 2 * sin(angle), y, z + thickness / 2 * cos(angle)];
+                assert.deepEqual(start(frames.spine0[i]), start(frames.rear[i]));
+                for (let k = 0; k < 6; k++) {
+                    const track = frames['spine' + k];
+                    const panel = track[i], tilt = turn(panel);
+                    const skew = parseFloat(panel.transform.split('skewY(')[1]);
+                    if (i) assert.ok(Math.abs(tilt - turn(track[i - 1])) < PI / 2, '弧顶转向不能多绕一圈');
+                    const a = start(panel), b = k === 5 ? front : start(frames['spine' + (k + 1)][i]);
+                    const width = hypot(b[0] - a[0], b[2] - a[2]);
+                    const overlap = 16 * stretch(panel) - width;
+                    assert.ok(overlap > 0 && overlap <= .381, '接缝只保留抗锯齿搭接量');
+                    near(a[0] + width * cos(tilt), b[0], .00001);
+                    near(a[1] + width * Math.tan(skew), b[1], .00001);
+                    near(a[2] - width * sin(tilt), b[2], .00001);
+                }
+                // 从左页外书口沿内衬量到纸折，再和右页的原点比较，包含深度与纸叠厚度。
+                const back = frames.back[i];
+                const [edge, , inside] = start(back);
+                near(edge, cover.width);
+                near(inside, -thickness - stack, .000001);
+                const u = edge + leftWidth * stretch(back) * cos(turn(back));
+                const v = thickness / 2 + inside - leftWidth * stretch(back) * sin(turn(back));
+                const [seam, , rise] = start(frames.aperture[i]);
+                near(x + u * cos(angle) - v * sin(angle), seam, .00001);
+                near(z + u * sin(angle) + v * cos(angle), rise, .00001);
+                const ribbon = parseFloat(frames.ribbon[i].transform.split('(')[1]);
+                assert.ok(ribbon >= rise, '带根不得被脊布截断');
+                if (angle <= PI / 2) near(frames.pageStack[i]['--fill'], 0);
+                if (angle === PI) {
+                    near(frames.pageStack[i]['--fill'], position / sheets);
+                    near(ribbon, 0);
+                }
+            }
+        }
+    }
+});
+
 test('从相册末页合书时，首帧两块封板和纸口对齐，保留纸叠的遮挡顺序', () => {
     const cover = { left: 170, top: 55, width: 582.2, height: 820 };
     for (const [width, height] of [[321, 820], [592, 800], [423, 476]]) {

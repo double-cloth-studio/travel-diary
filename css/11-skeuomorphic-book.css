@@ -753,6 +753,8 @@ div.binding-page::after {
     display: block;
     z-index: 2;
 }
+/* 随书肩抬升时，落影略低于织带，避免投影与织纹处在同一深度而交错。 */
+.book-transition-scene > .book-ribbon > .ribbon-cast { translate: 0 0 -.25px; }
 /* 只有外部镜头负责透视，静止副本不再建立第二个三维上下文。 */
 .notebook.book-transition-book,
 .book-transition-book .page-spread { perspective: none; }
@@ -789,7 +791,7 @@ div.binding-page::after {
     pointer-events: none;
 }
 
-/* 内衬多伸出半个折槽，和合书签一样只在朝向读者时可见。 */
+/* 内衬和合书签只在朝向读者时可见。 */
 .book-transition-back,
 .book-transition-board > .book-transition-cover,
 .book-transition-label {
@@ -811,17 +813,20 @@ div.binding-page::after {
     backface-visibility: hidden;
 }
 @media (min-width: 761px) {
-    .book-transition-back, .notebook.book-transition-lining {
+    .book-transition-back { transform-origin: left center; }
+    .book-transition-back, .notebook.book-transition-lining,
+    .book-transition-lining .book-spine-lining {
         background: transparent;
         border-color: transparent;
         box-shadow: none;
     }
+    .book-transition-lining .book-page-stack-right,
     .notebook.book-transition-lining::before { display: none; }
 }
 
 .book-transition-sleeve {
     position: absolute;
-    inset: 0 calc(-1 * var(--joint-lip, 0px)) 0 0;
+    inset: 0;
     overflow: hidden;
     border-radius: inherit;
 }
@@ -858,7 +863,7 @@ div.binding-page::after {
 
 .book-transition-spine {
     position: absolute;
-    inset: 1px auto 1px 0;
+    inset: 0 auto 0 0;
     width: 16px;
     transform-origin: left center;
     --rib: linear-gradient(#230f08b3, #c28f57 8%, #240d07 16%, #f4bf7580 32%, #34130461 64%, #210d0799 80%, #c9924d 88%, transparent);

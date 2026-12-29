@@ -1,9 +1,9 @@
 import { BOOK, bookPosition, bookSection, createCoverBody, solveCover, advanceCover, advanceClasp, coverState, claspPose, claspShadow,
     spinePoint, coverHinge, coverCamera, coverPlane, coverGrip, coverLighting, bindingLayout, coverTabs, tabRelease,
-    spineOpening, halfJoint, foldOffset, foldShade, coverDepthFactor, coverProjection, deskShadow } from './book-model.mjs?v=2.2.28';
-import { completesSwipe, createHandClock, fallsOpen, followHand } from './book-drag.mjs?v=2.2.28';
-import { endbandTransform } from './page-curl.mjs?v=2.2.28';
-import { CLOSED_TAB } from './bookmark-model.mjs?v=2.2.28';
+    spineOpening, halfJoint, foldOffset, foldShade, coverDepthFactor, coverProjection, deskShadow } from './book-model.mjs?v=2.2.29';
+import { completesSwipe, createHandClock, fallsOpen, followHand } from './book-drag.mjs?v=2.2.29';
+import { endbandTransform } from './page-curl.mjs?v=2.2.29';
+import { CLOSED_TAB } from './bookmark-model.mjs?v=2.2.29';
 
 const { PI, sin, cos } = Math;
 const spineTones = ['#26150d', '#32190e', '#422414', '#2d1710', '#59311a', '#754124', '#99643f'];
@@ -300,17 +300,25 @@ export function setBookSection(book, position, material = BOOK) {
     });
 }
 
-// 相邻脊片共享端点。米到像素的换算只在渲染层进行，栅格边缘多留不到半个像素防止露底。
-function addSpineFrame(frames, body, angle, z, scale, offset) {
-    let a = spinePoint(body, angle, 0);
+// 地脚沿书厚斜投影，后板的包角与前板的皮面分别是脊片的首尾。各片共用接缝，
+// 沿书高保持平行，只让跨脊的短边随两端的高差倾斜。
+function addSpineFrame({ frames, body, scale }, angle, z, offset, depth) {
+    const point = t => {
+        const p = spinePoint(body, angle, t);
+        // 后板已按厚度投影到零平面，前板仍以纸折为高度原点。
+        return { x: p.x * scale, y: (1 - t) * depth * BOOK.edgeY, z: (p.z - t * z) * scale };
+    };
+    let a = point(0);
     for (let i = 0; i < SPINE_PANELS; i++) {
-        const b = spinePoint(body, angle, (i + 1) / SPINE_PANELS);
+        const b = point((i + 1) / SPINE_PANELS);
         const width = Math.hypot(b.x - a.x, b.z - a.z);
-        const tilt = width > 1e-9 ? -Math.atan2(b.z - a.z, b.x - a.x) : 0;
-        const start = shift(a.x * scale, 0, (a.z - z) * scale);
-        const size = width ? width * scale + Math.min(.38, width * scale * .15) : 0;
+        // 摊平时弧顶两侧的深度差会换号，角度连续越过 -π，避免插值绕回一整圈。
+        const tilt = Math.atan2(b.z - a.z, a.x - b.x) - PI;
+        const skew = Math.atan2(b.y - a.y, width);
+        const size = width + Math.min(.38, width * .15);
         const band = frames[`spine${i}`] ??= [];
-        band.push({ offset, transform: `${start} rotateY(${radians(tilt)}) scaleX(${round(size / 16)})` });
+        band.push({ offset, transform: `${shift(a.x, a.y, a.z)} rotateY(${radians(tilt)}) `
+            + `skewY(${radians(skew)}) scaleX(${round(size / 16)})` });
         a = b;
     }
 }
@@ -320,18 +328,61 @@ export function createCoverView(cover, target, position, mobile, material = BOOK
         && box.width > 0 && box.height > 0)) return;
     const body = createCoverBody(position, material);
     const scale = cover.width / body.material.width;
+    const { left, right } = body.section;
+    const fold = mobile ? 0 : foldOffset(left, right) * target.height / material.height;
+    const joint = mobile ? 0 : halfJoint(target.width);
+    const sheetScale = cover.width / (target.width - joint);
     const frames = { scene: [], leaf: [], light: [], shade: [], cast: [], clasp: [], stem: [], crease: [],
         stemShadow: [], claspShadow: [], rear: [], fore: [], foot: [], aperture: [], navigation: [] };
+    if (!mobile) {
+        frames.back = [];
+        frames.pageStack = [];
+        frames.ribbon = [];
+    }
     return {
-        cover, target, mobile, scale, frames, body, position,
+        cover, target, mobile, scale, frames, body, position, fold, joint, sheetScale,
         tabs: mobile ? null : coverTabs(target.width, target.height, material),
         thickness: body.section.board * scale, stack: body.section.left * scale,
         strap: body.material.strapGap * scale
     };
 }
 
+// 左右副本只在真实纸折处裁一次。两侧书口仍贴在板上，书沟展开时让两张纸的内边
+// 落在同一条缝线上。把纸折变换回前板坐标，得到左页所需的角度和从书口量起的纸幅。
+function addPaperFrame(view, angle, offset) {
+    const { frames, cover, target, scale, fold, joint, body, mobile, sheetScale } = view;
+    const { width, height } = cover;
+    if (mobile) {
+        frames.aperture.push({ offset, transform: `scale(${sheetScale}, ${height / target.height})` });
+        return;
+    }
+    // 纸折偏向左板时随板抬升，偏向右板时由平放的纸叠托住，不能把薄衬压进板芯。
+    const gap = spineOpening(angle, body.material);
+    const open = gap / body.material.joint;
+    const reach = (joint + fold) * sheetScale * open;
+    const dx = reach < 0 ? -reach * cos(angle) : reach;
+    const dz = reach < 0 ? -reach * sin(angle) : 0;
+    const x = dx - gap * scale;
+    const z = dz + body.material.clearance * (1 - open) * scale;
+    const right = Math.hypot(width - x, z) / (target.width - fold);
+    const tilt = Math.atan2(z, width - x);
+    frames.aperture.push({ offset, transform: `${shift(x, 0, z)} rotateY(${radians(tilt)}) scale(${right}, ${height / target.height})` });
+    const run = width - dx * cos(angle) - dz * sin(angle);
+    const rise = dx * sin(angle) - dz * cos(angle);
+    const length = Math.hypot(run, rise) / ((target.width + fold) * sheetScale);
+    const edge = shift(width, 0, -view.thickness - view.stack);
+    frames.back.push({ offset, transform: `${edge} rotateY(${radians(PI - Math.atan2(rise, run))}) scaleX(${length})` });
+    // 侧立时由立体纸口表现全部厚度，随纸面放平才逐渐露出阅读态的纸层。
+    const fill = body.section.left / body.section.total;
+    frames.pageStack.push({ offset, '--fill': fill * Math.max(0, -cos(angle)) ** 2 });
+    // 织带从右肩露出。厚纸叠盖过右肩时，沿左页斜率量到肩线，避免内衬切断带根。
+    const riseAtShoulder = x > 0 ? x * (width * sin(angle) - dz) / (dx - width * cos(angle)) : 0;
+    frames.ribbon.push({ offset, transform: `translateZ(${px(z + riseAtShoulder)})` });
+}
+
 // 同一角度的手持画面和自动播放帧使用同一个投影，交还浏览器时无需换面或重测布局。
-function projectCover({ cover, target, mobile, scale, frames, body, tabs, position }, { angle, flap }, offset) {
+function projectCover(view, { angle, flap }, offset) {
+    const { cover, target, mobile, scale, frames, body, tabs, position } = view;
     const latch = claspPose(body, angle, flap);
     const camera = coverCamera(cover, target, angle, latch, mobile);
     if (!(camera.zoom > 0) || !Object.values(camera).every(Number.isFinite)) return;
@@ -347,11 +398,7 @@ function projectCover({ cover, target, mobile, scale, frames, body, tabs, positi
     frames.leaf.push({ offset, transform: `${axle} rotateY(${radians(-angle)})` });
     frames.light.push({ offset, opacity: light.leather });
     frames.shade.push({ offset, opacity: light.lining });
-    addSpineFrame(frames, body, angle, z, scale, offset);
-    // 左衬从活动书肩向内多包半槽，右衬仅露出余下的宽度。只裁切平放的纸面，保留封板的三维空间。
-    const reach = 2 * spineOpening(angle) / BOOK.joint + Math.min(0, cos(angle));
-    const hidden = halfJoint(target.width) * (1 - Math.min(1, Math.max(0, reach)));
-    frames.aperture.push({ offset, clipPath: mobile ? 'none' : `inset(0 0 0 ${px(hidden)})` });
+    addPaperFrame(view, angle, offset);
     frames.cast.push({ offset, opacity: .55 * lift ** .8,
         transform: `scaleX(${light.cast}) skewY(${radians(Math.atan(light.reach))})` });
     for (const [name, pose] of Object.entries(strapTransform(latch, scale))) {
@@ -360,6 +407,7 @@ function projectCover({ cover, target, mobile, scale, frames, body, tabs, positi
     // 书口沿板面法线向下。正视时完全收在板下，镜头移到侧面后才会看见截面。
     const edge = coverDepthFactor(angle);
     const depth = body.section.closed * edge * scale;
+    addSpineFrame(view, angle, z, offset, depth);
     frames.rear.push({ offset, transform: shift(depth * BOOK.edgeX, depth * BOOK.edgeY, 0) });
     frames.fore.push({ offset, transform: `rotateY(90deg) scaleX(${edge})` });
     frames.foot.push({ offset, transform: `scaleY(${edge})` });
@@ -385,7 +433,7 @@ export function paintCover(view, parts, pose) {
         if (!parts[name]) continue;
         const { style } = parts[name];
         if (frame.transform) style.transform = frame.transform;
-        if (frame.clipPath) style.clipPath = frame.clipPath;
+        if (frame['--fill'] !== undefined) style.setProperty('--fill', frame['--fill']);
         if (frame.opacity !== undefined) style.opacity = frame.opacity;
     }
     return true;
@@ -536,14 +584,12 @@ export function mountCoverPages(parts, motion, cover, target, book, lining, navi
     sizeCover(parts, motion);
 
     // 这里换算的是两张已按阅读区排版的纸面纹理。实物封板、侧面及所有五金只接受同一刚体变换。
-    const joint = motion.mobile ? 0 : halfJoint(target.width);
-    const scale = cover.width / (target.width - joint);
+    const { joint, fold, sheetScale: scale } = motion;
     const sheet = `scale(${scale}, ${cover.height / target.height})`;
-    // 两侧内衬分别包进半道折槽，外边仍与各自的包角和书口对齐。
-    scene.style.setProperty('--joint-lip', px(joint * scale));
     const aperture = layer('window');
     parts.aperture = aperture;
-    Object.assign(aperture.style, { left: px(-joint * scale), width: px(target.width), height: px(target.height), transform: sheet });
+    Object.assign(aperture.style, { width: px(target.width - fold), height: px(target.height) });
+    if (!motion.mobile) book.style.left = px(-target.width - fold);
     aperture.append(book);
     scene.append(aperture);
     // 纸口和上下两道截面止于实测的纸张边界。手机没有左页，按封板外伸量让出板边。
@@ -556,12 +602,17 @@ export function mountCoverPages(parts, motion, cover, target, book, lining, navi
     } else edge.style.setProperty('--sheet-trim', px(BOOK.overhang * motion.scale));
     edge.append(layer('block'));
     if (lining) {
+        // 折缝抬升时投影仍贴着承影的右页。
+        aperture.append(parts.cast);
+        parts.ribbon = scene.querySelector('.book-ribbon');
+        parts.pageStack = lining.querySelector('.book-page-stack-left');
+        back.style.width = px((target.width + fold) * scale);
         Object.assign(lining.style, { width: px(target.width * 2), height: px(target.height), transform: sheet });
-        // 内侧铜角和内脊随板，纸叠盖住内脊，正文留在纸叠最上层。只复制空书壳。
+        // 铜角与脊布底皮贴在封板上。只复制空的皮面，红金堵头布留在纸根，和两侧纸折一起转动。
         const inside = layer('inner');
         const turnIn = layer('sleeve');
         const shell = lining.cloneNode(false);
-        shell.append(...lining.querySelectorAll('.book-corner-hardware, .book-spine-lining, .book-page-stack'));
+        shell.append(...lining.querySelectorAll('.book-corner-hardware'), lining.querySelector('.book-spine-lining').cloneNode(false));
         turnIn.append(shell);
         inside.append(turnIn);
         board.append(inside);
