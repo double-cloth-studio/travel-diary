@@ -178,6 +178,16 @@
     font-weight: 500;
 }
 
+.country-head a {
+    text-decoration: underline dotted var(--hairline);
+    text-underline-offset: .18em;
+}
+
+.country-head a:is(:hover, :focus-visible, :active) {
+    color: var(--stamp);
+    text-decoration-color: currentColor;
+}
+
 .country-head span {
     color: var(--ink-soft);
     font: 13px/1.6 var(--font-code);

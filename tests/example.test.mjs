@@ -11,7 +11,7 @@ import { DRAFT_FORMAT, prepareRecord, RECORD_FIELDS } from '../js/record-input.m
 const catalog = JSON.parse(await readFile(new URL('../assets/catalogs/countries.json', import.meta.url)));
 const browserFile = name => new URL('../js/' + name, import.meta.url);
 
-test('示例只请求公共目录，复用页面解析器、路由与装订模型生成可阅读的 500 页', async t => {
+test('示例只请求公共目录，复用页面解析器、路由与装订模型生成可阅读的 308 页', async t => {
     const previous = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch };
     t.after(() => Object.assign(globalThis, previous));
     globalThis.document = { documentElement: { dataset: { edition: 'example' } }, addEventListener() {} };
@@ -26,8 +26,9 @@ test('示例只请求公共目录，复用页面解析器、路由与装订模�
     `);
     const records = await app.loadJournal();
     const model = app.deriveTravelModel(records);
-    assert.equal(model.book.pages, 500);
-    assert.equal(model.book.material.sheets, 251);
+    assert.equal(model.book.pages, 308);
+    assert.equal(model.book.material.sheets, 155);
+    assert.equal(model.book.material.chapters.archive, 99);
     assert.equal(model.recordsByTrip.size, 12);
     assert.equal(model.stats.total, 72);
     assert.equal(model.stats.countries, 6);

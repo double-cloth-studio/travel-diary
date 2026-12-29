@@ -487,6 +487,7 @@ test('归档搜索合并同一区域的正文，保留大小写和跨记录短�
     assert.doesNotMatch(left, /浙江省/);
     assert.match(app.renderTestSummary(records, 'archive', { q: '西湖 bridge' }).left, /没有找到匹配的地点/);
     const all = app.renderTestSummary(records, 'archive', { q: '中国' }).left;
+    assert.match(all, /<h2><a href="#place\?country=CN">中国<\/a><\/h2>/);
     assert.match(all, /江苏省/);
     assert.match(all, /浙江省/);
 });
@@ -587,6 +588,9 @@ test('行程媒体覆盖沿途日记，附件路由保持行程范围、分组�
     ].map(record => normalizeTravelLocation({ country_code: 'CN', admin_area: '江苏省', photo_folder: 'data/photos', video_folder: 'data/videos', ...record }));
     const preview = app.renderTestTrip(records, { id: 'trip:holiday' });
     assert.match(preview.left, /href="#photos\?trip=trip%3Aholiday"/);
+    const single = app.renderTestTrip(records, { id: 'trip:other' });
+    assert.match(single.left, /href="#photos\?trip=trip%3Aother"[^>]+data-trip-album>\s*查看行程相册（1 项）/);
+    assert.doesNotMatch(app.renderTestTrip([{ ...records[2], photos: [] }], { id: 'trip:other' }).left, /#photos/);
     assert.match(preview.left, /2 篇日记<\/span> · <span>2 个目的地<\/span> · <span>4 张图片<\/span> · <span>1 个视频/);
     assert.match(preview.left, /data-preview-rows="3"/);
     assert.deepEqual(app.getTestPreviewMedia(preview.left).map(item => item.name).sort(), ['garden.jpg', 'gate.jpg', 'river.jpg', 'street.jpg', 'walk.mp4']);
@@ -2067,12 +2071,12 @@ async function checkPageReversal({ animations, spread, mobile, tick }) {
 
         // 折返未落地时合书，底层 DOM 仍是刚才撤销的页面。合书和再开都应以原页为准。
         const next = animations.length;
-        scenario.render(app.parseRoute('#entry?id=a'));
+        scenario.render(app.parseRoute('#photos?all=1'));
         animations[next].currentTime = animations[next].timing.duration * .42;
         globalThis.window.scrollY = 0;
         scenario.render(source);
         scenario.render(app.parseRoute('#archive'));
-        assert.equal(scenario.turnDirection(), 'forward', '归档在原页之后，被撤销的日记之前');
+        assert.equal(scenario.turnDirection(), 'forward', '归档在折返原页之后，被撤销的全部相册之前');
         scenario.render(app.parseRoute('#cover'), { animate: false });
         assert.equal(scenario.queued(), false);
         assert.equal(scenario.closed().hash, app.serializeRoute(source), '合书保存折返目标');
@@ -2825,6 +2829,7 @@ test('翻页方向与书签顺序及返回按钮一致', () => {
         ['cover', 'ledger', 'forward'], ['ledger', 'archive', 'forward'],
         ['archive', 'ledger', 'back'], ['ledger', 'cover', 'back'],
         ['archive', 'place', 'forward'], ['place', 'archive', 'back'],
+        ['archive', 'entry', 'back'], ['entry', 'archive', 'forward'],
         ['ledger', 'trip', 'forward'], ['trip', 'ledger', 'back'],
         ['entry', 'trip', 'back'], ['trip', 'entry', 'forward'],
         ['entry', 'photos', 'forward'], ['photos', 'entry', 'back']
@@ -2835,6 +2840,8 @@ test('档案按独立跨页装订，旧链接、同日记录、筛选和共享�
     const empty = app.deriveTravelModel([]).book;
     assert.equal(empty.material.sheets, 5);
     assert.equal(empty.pages, 8);
+    assert.deepEqual(empty.material.chapters, { cover: 0, preface: 1, ledger: 2, archive: 3 });
+    assert.equal(empty.position({ name: 'photos', params: { all: true } }), 4);
     const records = Array.from({ length: 200 }, (_, i) => normalizeTravelLocation({
         date: '2026-02-03', trip_id: 'lake', country_code: 'CN', admin_area: '浙江省', locality: '杭州',
         record_id: 'note-' + i, desc_md: 'data/old-' + i + '.md',
@@ -2843,26 +2850,88 @@ test('档案按独立跨页装订，旧链接、同日记录、筛选和共享�
     const { book, records: [first] } = app.deriveTravelModel(records);
     const at = (name, params) => book.position({ name, params });
     const place = { country: first.countryKey, area: first.adminAreaKey, locality: first.locationKey };
-    assert.deepEqual(['cover', 'preface', 'ledger', 'archive'].map(name => at(name)), [0, 1, 2, 3]);
+    assert.deepEqual(['cover', 'preface', 'ledger', 'archive'].map(name => at(name)), [0, 1, 2, 205]);
     assert.equal(at('ledger', { view: 'trips', q: '湖', sort: 'desc' }), 2);
-    assert.equal(at('place', { country: place.country }), 4);
-    assert.equal(at('place', { area: place.area }), 5);
-    assert.equal(at('place', place), 6);
-    assert.equal(at('trip', { id: first.visitKey }), 7);
+    assert.equal(at('archive', { q: '不存在' }), 205);
+    assert.equal(at('preface', { panel: 'delete' }), 1);
+    assert.equal(at('place', { country: place.country }), 206);
+    assert.equal(at('place', { area: place.area }), 207);
+    assert.equal(at('place', place), 208);
+    assert.equal(at('trip', { id: first.visitKey }), 3);
     for (let i = 0; i < records.length; i++) {
-        assert.equal(at('entry', { id: 'note-' + i }), 8 + i);
-        assert.equal(at('entry', { id: 'old-' + i }), 8 + i);
+        assert.equal(at('entry', { id: 'note-' + i }), 4 + i);
+        assert.equal(at('entry', { id: 'old-' + i }), 4 + i);
     }
     const albums = [{ country: place.country }, { area: place.area }, place, { trip: first.visitKey },
         { id: 'old-0' }, { id: 'note-1' }, { all: '1' }];
-    assert.deepEqual(albums.map(params => at('photos', params)), [208, 209, 210, 211, 212, 213, 214]);
-    assert.equal(book.material.sheets, 215);
-    assert.equal(book.pages, 428);
+    assert.deepEqual(albums.map(params => at('photos', params)), [206, 207, 208, 204, 4, 5, 209]);
+    assert.equal(book.material.sheets, 210);
+    assert.equal(book.pages, 418);
     assert.equal(book.fitted.sheets, book.material.sheets);
-    assert.equal(app.deriveTravelModel(records.slice(1)).book.material.sheets, 213);
+    assert.equal(app.deriveTravelModel(records.slice(1)).book.material.sheets, 209);
     assert.equal(app.deriveTravelModel(records.slice(2)).book.material.sheets, 207);
     assert.equal(app.testReadingDirection(records, null, '#cover'), 'forward');
-    assert.equal(app.testReadingDirection(records, '#photos?id=old-1', '#photos?country=CN&area=浙江省'), 'back');
+    assert.equal(app.testReadingDirection(records, '#photos?id=old-1', '#photos?country=CN&area=浙江省'), 'forward');
+});
+
+test('出发日期相同和相互交错的行程连续装订，空相册不占页，翻页方向与筛选及阅读次序无关', t => {
+    const records = [
+        ['a', '04', '北京', '尾声'], ['z', '02', '上海', '出发'], ['a', '02', '南京', '乙'],
+        ['a', '02', '杭州', '甲'], ['b', '03', '西安', '中途'], ['', '05', '苏州', '散记']
+    ].map(([trip_id, day, locality, descTitle], i) => normalizeTravelLocation({
+        trip_id, country_code: 'CN', locality, descTitle, date: '2026-01-' + day, desc_md: 'data/' + i + '.md',
+        searchText: descTitle, photos: i === 1 ? ['lake.jpg'] : [], videos: i === 0 ? ['walk.mp4'] : []
+    }));
+    const { book } = app.deriveTravelModel(records);
+    const routes = [
+        '#trip?id=trip:z', '#entry?id=1', '#photos?trip=trip:z',
+        '#trip?id=trip:a', '#entry?id=2', '#entry?id=3', '#entry?id=0', '#photos?trip=trip:a',
+        '#trip?id=trip:b', '#entry?id=4', '#trip?id=record:5', '#entry?id=5', '#archive'
+    ];
+    assert.deepEqual(routes.map(hash => book.position(app.parseRoute(hash))), routes.map((_, i) => 3 + i));
+    assert.equal(book.position(app.parseRoute('#photos?trip=trip:b')), 11);
+    assert.equal(book.position(app.parseRoute('#entry?id=0&from=recycle')), 9);
+    assert.equal(book.position(app.parseRoute('#photos?id=0')), 9);
+    const reading = app.stubReadingOrder(records, {});
+    t.after(() => reading.restore());
+    assert.equal(reading.read(reading.records[4], '#ledger').next.id, '0', '下一篇仍是日期更晚的日记');
+    assert.equal(reading.read(reading.records[3], '#trip?id=trip:a').next.id, '0');
+    for (const context of ['#ledger', '#ledger?sort=title', '#ledger?view=trips&q=中途', '#trip?id=trip:a']) {
+        for (const [from, to] of [['#entry?id=0', '#entry?id=4'], ['#entry?id=2', '#entry?id=3'],
+            ['#entry?id=0', '#photos?id=0'], ['#photos?trip=trip:a', '#trip?id=trip:b'],
+            ['#entry?id=5', '#archive?q=苏州']]) {
+            assert.equal(app.testReadingDirection(records, from, to, context), 'forward');
+            assert.equal(app.testReadingDirection(records, to, from, context), 'back');
+        }
+    }
+});
+
+test('归档逐国逐区收纳地点，无行政区、跨层同名及旧相册链接都能回到所属纸页', () => {
+    const records = [
+        ['CN', '中国', '江苏省', '苏州'], ['SG', '新加坡', '', '滨海湾'], ['CN', '中国', '浙江省', '杭州'],
+        ['CN', '中国', '江苏省', '南京'], ['CN', '中国', '', '浙江省'], ['CN', '中国', '江苏省', '南京']
+    ].map(([country_code, country, admin_area, locality], i) => normalizeTravelLocation({
+        country_code, country, admin_area, locality, date: '2026-01-0' + (i + 1), desc_md: 'data/' + i + '.md'
+    }));
+    const { book } = app.deriveTravelModel(records);
+    const params = [
+        { country: 'CN' }, { area: 'CN|江苏省' }, { locality: 'CN|江苏省|南京' }, { locality: 'CN|江苏省|苏州' },
+        { area: 'CN|浙江省' }, { locality: 'CN|浙江省|杭州' }, { locality: 'CN|浙江省' },
+        { country: 'SG' }, { locality: 'SG|滨海湾' }
+    ];
+    for (const name of ['place', 'photos']) {
+        assert.deepEqual(params.map(item => book.logicalPosition({ name, params: item })),
+            [16, 17, 18, 19, 20, 21, 22, 23, 24]);
+    }
+    assert.equal(book.position(app.parseRoute('#photos?all=1')), 25);
+    for (const [from, to] of [
+        ['#place?country=CN&province=江苏省&city=苏州', '#place?country=CN&area=浙江省'],
+        ['#place?country=CN&area=浙江省', '#place?country=SG'],
+        ['#place?country=CN&area=江苏省&locality=南京', '#photos?country=CN&province=江苏省&city=南京']
+    ]) {
+        assert.equal(app.testReadingDirection(records, from, to), 'forward');
+        assert.equal(app.testReadingDirection(records, to, from), 'back');
+    }
 });
 
 test('666 页封顶后保留逻辑页和三枚布签，均分纸折且共享页位仍能正反翻', () => {
@@ -2871,23 +2940,31 @@ test('666 页封顶后保留逻辑页和三枚布签，均分纸折且共享页�
         record_id: 'note-' + i, desc_md: 'data/old-' + i + '.md', photos: i ? [] : ['one.jpg'], videos: []
     }));
     let limit;
-    for (const count of [319, 320, 321, 1600]) {
+    for (const count of [319, 320, 321, 323, 324, 325, 1600]) {
         const { book, records: [first] } = app.deriveTravelModel(records.slice(0, count));
         const routes = [
-            ...['cover', 'preface', 'ledger', 'archive'].map(name => ({ name })),
-            ...[{ country: first.countryKey }, { area: first.adminAreaKey }, { locality: first.locationKey }]
-                .map(params => ({ name: 'place', params })),
+            ...['cover', 'preface', 'ledger'].map(name => ({ name })),
             { name: 'trip', params: { id: first.visitKey } },
             ...Array.from({ length: count }, (_, i) => ({ name: 'entry', params: { id: 'old-' + i } })),
-            ...[{ country: first.countryKey }, { area: first.adminAreaKey }, { locality: first.locationKey },
-                { trip: first.visitKey }, { id: 'note-0' }, { all: '1' }].map(params => ({ name: 'photos', params }))
+            { name: 'photos', params: { trip: first.visitKey } },
+            { name: 'archive' },
+            ...[{ country: first.countryKey }, { area: first.adminAreaKey }, { locality: first.locationKey }]
+                .map(params => ({ name: 'place', params })),
+            { name: 'photos', params: { all: '1' } }
         ];
-        assert.equal(book.pages, (count + 13) * 2);
-        assert.equal(book.material.sheets, Math.min(334, count + 14));
+        assert.equal(book.pages, (count + 9) * 2);
+        assert.equal(book.material.sheets, Math.min(334, count + 10));
         const positions = routes.map(book.position);
         assert.deepEqual(routes.map(book.logicalPosition), routes.map((_, i) => i));
-        assert.deepEqual(positions.slice(0, 5), [0, 1, 2, 3, 4]);
+        assert.deepEqual(positions.slice(0, 5), [0, 1, 2, 3, count === 1600 ? 3 : 4]);
         assert.equal(positions.at(-1), book.material.sheets - 1);
+        const archive = positions.at(-5);
+        assert.deepEqual(book.material.chapters, { cover: 0, preface: 1, ledger: 2, archive });
+        assert.deepEqual(book.fitted.chapters, book.material.chapters);
+        assert.ok(positions.at(-6) < archive && archive < positions.at(-4));
+        assert.ok(Math.abs((archive - 3) - (count + 2) * (book.material.sheets - 4) / (count + 6)) <= .5);
+        assert.equal(book.position({ name: 'photos', params: { id: 'note-0' } }), positions[4]);
+        assert.equal(book.position({ name: 'photos', params: { locality: first.locationKey } }), positions.at(-2));
         const sizes = Array(book.material.sheets).fill(0);
         positions.forEach((position, i) => {
             if (book.pages <= 666) assert.equal(position, i);
@@ -2895,16 +2972,24 @@ test('666 页封顶后保留逻辑页和三枚布签，均分纸折且共享页�
             sizes[position]++;
         });
         assert.ok(sizes.every(n => n > 0));
-        assert.ok(Math.max(...sizes.slice(4)) - Math.min(...sizes.slice(4)) <= 1);
+        assert.equal(sizes[archive], 1);
+        for (const group of [sizes.slice(3, archive), sizes.slice(archive + 1)]) {
+            assert.ok(Math.max(...group) - Math.min(...group) <= 1);
+        }
         const closed = bookSection(0, 0, 0, book.material).closed;
-        if (count === 319) assert.equal((closed * 1000).toFixed(2), '40.35');
-        if (count === 320) limit = book;
-        if (count >= 320) {
+        if (count === 323) assert.equal((closed * 1000).toFixed(2), '40.35');
+        if (count === 324) limit = book;
+        if (count >= 324) {
             assert.equal((closed * 1000).toFixed(2), '40.45');
-            assert.deepEqual(book.fitted, limit.fitted);
+            assert.deepEqual(book.fitted, { ...limit.fitted, chapters: book.material.chapters });
         }
     }
-    const shared = records.slice(0, 321);
+    const shared = records.slice(0, 325);
+    const { book } = app.deriveTravelModel(shared);
+    const last = '#entry?id=old-324', album = '#photos?trip=trip%3Alake';
+    assert.equal(book.position(app.parseRoute(last)), book.position(app.parseRoute(album)));
+    assert.equal(app.testReadingDirection(shared, last, album), 'forward');
+    assert.equal(app.testReadingDirection(shared, album, last), 'back');
     assert.equal(app.testReadingDirection(shared, '#photos?all=1', '#photos?id=old-0'), 'back');
     assert.equal(app.testReadingDirection(shared, '#photos?id=old-0', '#photos?all=1'), 'forward');
 });

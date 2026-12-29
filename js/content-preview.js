@@ -1,7 +1,7 @@
-import { escapeHtml } from './utils.js?v=2.2.23';
-import { parseMarkdown } from './data.js?v=2.2.23';
-import { createMediaFileLink, showMediaFilePreviewError } from './media-file-link.js?v=2.2.23';
-import { createMediaPreview, getMediaPreviewBlob, observeMediaVisibility, isMediaPreviewVisible } from './media-preview.mjs?v=2.2.23';
+import { escapeHtml } from './utils.js?v=2.2.24';
+import { parseMarkdown } from './data.js?v=2.2.24';
+import { createMediaFileLink, showMediaFilePreviewError } from './media-file-link.js?v=2.2.24';
+import { createMediaPreview, getMediaPreviewBlob, observeMediaVisibility, isMediaPreviewVisible } from './media-preview.mjs?v=2.2.24';
 import { sourceOf, readSourceText } from './zip-stream.mjs';
 
 const MAXIMUM_TEXT_PREVIEW_BYTES = 16 * 1024 * 1024;

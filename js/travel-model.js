@@ -1,8 +1,8 @@
-import { buildLedgerIndex, legacyRecordIds } from './ledger-index.mjs?v=2.2.23';
-import { buildRecordSetSnapshot, deriveOverviewAnalytics } from './analytics.mjs?v=2.2.23';
-import { createBookIndex } from './book-model.mjs?v=2.2.23';
-import { getVisitKey, groupVisitRecords } from './visits.mjs?v=2.2.23';
-import { buildFallbackTitle } from './utils.js?v=2.2.23';
+import { buildLedgerIndex, legacyRecordIds } from './ledger-index.mjs?v=2.2.24';
+import { buildRecordSetSnapshot, deriveOverviewAnalytics } from './analytics.mjs?v=2.2.24';
+import { createBookIndex } from './book-model.mjs?v=2.2.24';
+import { getVisitKey, groupVisitRecords } from './visits.mjs?v=2.2.24';
+import { buildFallbackTitle } from './utils.js?v=2.2.24';
 
 // 索引、行程和装订共享同一条记录。只排一次时间顺序，原数组保持录入顺序。
 export function deriveTravelModel(records, todayDate = getTodayDate()) {
@@ -64,7 +64,7 @@ export function deriveTravelModel(records, todayDate = getTodayDate()) {
 
     return {
         records: entries, recordsDesc, recordsById, recordsByTrip, tripNavigation, snapshot,
-        book: createBookIndex({ ...ledger, recordsByTrip, recordsById, ordered }),
+        book: createBookIndex({ ...ledger, recordsByTrip, recordsById }),
         years: ledger.yearStats.map(item => item.year),
         dateRangeLabel: formatDateRange(firstDate, endDate, 'day'),
         ...ledger,

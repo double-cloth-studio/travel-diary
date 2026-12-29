@@ -1071,7 +1071,8 @@ test('省份详情页在左页提供返回与相邻省份导航', () => {
     assert.match(appJs, /class="place-neighbor place-neighbor-\$\{direction\} entry-neighbor"/);
     assert.match(appJs, /class="place-neighbor place-neighbor-\$\{direction\} entry-neighbor entry-neighbor-empty"/);
     assert.match(appJs, /data-action="place-\$\{direction\}"/);
-    assert.match(appJs, /placeNav\.dataset\.action === 'place-prev' \? 'back' : 'forward'/);
+    assert.match(appJs, /direction: getTurnDirection\(fromHash \? parseRoute\(fromHash\) : previousRoute, route\)/);
+    assert.doesNotMatch(appJs, /(?:placeNav|entryNav)\.dataset\.action === '[^']+' \? 'back' : 'forward'/);
     assert.match(journalCss, /\.place-neighbors\s*{/);
     assert.match(journalCss, /body\[data-route="place"\] \.paper-page-left\s*{[^}]*min-height: 0;/);
     assert.doesNotMatch(appJs, /class="location-back location-close route-location-close"/);

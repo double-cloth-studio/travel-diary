@@ -276,16 +276,20 @@ function makeSpine() {
 
 test('扉页、目录、归档按物理页位揭开。详情和相册按来源高亮，不把布签重新塞进书页', () => {
     const spine = makeSpine();
-    for (const [name, position, current, count] of [
+    for (const [name, position, current, count, params = {}] of [
         ['cover', 0, null, 0], ['preface', 2, 'preface', 1], ['ledger', 10, 'ledger', 2],
-        ['archive', 24, 'archive', 3], ['place', 30, 'archive', 3], ['trip', 41, 'ledger', 3],
-        ['entry', 98, 'ledger', 3], ['photos', 145, 'ledger', 3], ['photos', 147, 'archive', 3]
+        ['trip', 11, 'ledger', 2], ['entry', 15, 'ledger', 2], ['photos', 15, 'ledger', 2, { id: 'note' }],
+        ['photos', 23, 'ledger', 2, { trip: 'trip:lake' }], ['archive', 24, 'archive', 3],
+        ['place', 30, 'archive', 3], ['photos', 30, 'archive', 3, { country: 'CN' }],
+        ['photos', 31, 'archive', 3, { area: 'CN|浙江省' }], ['photos', 32, 'archive', 3, { locality: 'CN|浙江省|杭州' }],
+        ['photos', 147, 'archive', 3, { all: true }]
     ]) {
-        updateChapterTabs(spine, { name, params: { all: position === 147 } }, position);
+        updateChapterTabs(spine, { name, params }, position);
         spine.links.forEach((link, i) => {
             assert.equal(link['aria-current'], names[i] === current ? 'page' : 'false');
             assert.equal(link.flags.has('chapter-tab-turned'), i < count);
             assert.equal(link.flags.has('chapter-tab-unturned'), i >= count);
+            assert.equal(link.flags.has('chapter-tab-left'), position > [2, 10, 24][i]);
         });
     }
 });

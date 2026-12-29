@@ -14,7 +14,7 @@ const distance = (a, b) => hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const positions = [0, 2, 10, 24, 80, 142, 158, BOOK.sheets];
 
 test('页位只依赖阅读顺序，跳章、反打与落稳只转移一次纸量', () => {
-    const names = ['cover', 'preface', 'ledger', 'archive', 'place', 'trip', 'entry', 'photos'];
+    const names = ['cover', 'preface', 'ledger', 'trip', 'entry', 'archive', 'place', 'photos'];
     for (const count of [0, 1, 60, 61, 100, 1000, 3000]) {
         let last = -1;
         for (const name of names) {

@@ -56,8 +56,8 @@ export function motionSample(poses, phase) {
 
 // 未传档案时沿用 160 张的标定本，供独立的装订与投影计算使用。
 const sections = Object.freeze({
-    cover: [0, 0], preface: [2, 2], ledger: [10, 10], archive: [24, 24],
-    place: [28, 40], trip: [41, 58], entry: [59, 142], photos: [143, 158]
+    cover: [0, 0], preface: [2, 2], ledger: [10, 10], trip: [11, 14],
+    entry: [15, 23], archive: [24, 24], place: [28, 142], photos: [143, 158]
 });
 
 export function bookPosition(name, index = 0, count = 0) {
@@ -69,56 +69,69 @@ export function bookPosition(name, index = 0, count = 0) {
 const MAX_BOOK_PAGES = 666;
 
 // 目录分类、筛选、弹窗和滚动高度都不改变装订。索引刷新时排一次，翻页只查表。
-export function createBookIndex({ countries, filterOptions, recordsByTrip, recordsById, ordered }) {
-    const chapters = { cover: 0, preface: 1, ledger: 2, archive: 3 };
-    let page = chapters.archive;
-    const places = new Map(), trips = new Map(), entries = new Map(), albums = new Map();
-    const placeKey = params => params.locality || params.area || params.country;
-    for (const country of countries) places.set(country.countryKey, ++page);
-    for (const country of countries) {
-        for (const area of country.adminAreas) places.set(area.key, ++page);
-    }
-    for (const item of filterOptions.localities) {
-        if (item.label) places.set(item.value, ++page);
-    }
-    for (const key of recordsByTrip.keys()) trips.set(key, ++page);
-    for (const record of ordered) entries.set(record.id, ++page);
-
-    // 有附件的各级相册各占一个跨页。用所属页码去重，避免重复遍历分组或加载媒体。
-    for (const record of ordered) {
-        if (!record.photos?.length && !record.videos?.length) continue;
-        for (const source of [places.get(record.countryKey), places.get(record.adminAreaKey),
-            places.get(record.locationKey), trips.get(record.visitKey), entries.get(record.id)]) {
-            if (source) albums.set(source, 0);
+export function createBookIndex({ countries, filterOptions, recordsByTrip, recordsById }) {
+    const chapters = { cover: 0, preface: 1, ledger: 2 };
+    let page = chapters.ledger;
+    const trips = new Map(), entries = new Map(), tripAlbums = new Map();
+    // 行程按首次出发排序，组内已按日期稳定排序。日期交错的两趟旅行也各自连续装订。
+    for (const [key, records] of recordsByTrip) {
+        trips.set(key, ++page);
+        let hasMedia = false;
+        for (const record of records) {
+            entries.set(record.id, ++page);
+            if (record.photos?.length || record.videos?.length) hasMedia = true;
         }
+        if (hasMedia) tripAlbums.set(key, ++page);
     }
-    if (albums.size) {
-        const last = page;
-        for (let source = chapters.archive + 1; source <= last; source++) {
-            if (albums.has(source)) albums.set(source, ++page);
+
+    chapters.archive = ++page;
+    // 依归档纸签顺序逐层展开。无行政区的地点直接归入国家，同名地点和行政区可以有相同的键。
+    const countryPages = new Map(), areaPages = new Map(), localityPages = new Map();
+    const children = new Map();
+    for (const item of filterOptions.localities) {
+        if (!item.label) continue;
+        const parent = item.adminAreaKey || item.countryKey;
+        if (!children.has(parent)) children.set(parent, []);
+        children.get(parent).push(item.value);
+    }
+    for (const country of countries) {
+        countryPages.set(country.countryKey, ++page);
+        for (const area of country.areas) {
+            if (!area.isCountryLevel) areaPages.set(area.key, ++page);
+            const parent = area.isCountryLevel ? country.countryKey : area.key;
+            for (const key of children.get(parent) || []) localityPages.set(key, ++page);
         }
     }
     const gallery = ++page;
-    const spreads = Math.min(gallery, Math.floor(MAX_BOOK_PAGES / 2));
-    const material = { ...BOOK, sheets: spreads + 1, chapters };
+    const entryPage = id => entries.get(recordsById.get(id)?.id);
+    const placePage = params => params.locality ? localityPages.get(params.locality)
+        : params.area ? areaPages.get(params.area) : countryPages.get(params.country);
     function logicalPosition({ name, params = {} } = {}) {
-        if (name === 'place') return places.get(placeKey(params)) ?? chapters.archive;
+        if (name === 'place') return placePage(params) ?? chapters.archive;
         if (name === 'trip') return trips.get(params.id) ?? chapters.ledger;
-        if (name === 'entry') return entries.get(recordsById.get(params.id)?.id) ?? chapters.ledger;
+        if (name === 'entry') return entryPage(params.id) ?? chapters.ledger;
         if (name === 'photos') {
             if (params.all) return gallery;
-            const owner = params.id ? entries.get(recordsById.get(params.id)?.id)
-                : params.trip ? trips.get(params.trip) : places.get(placeKey(params));
-            return albums.get(owner) ?? gallery;
+            if (params.id) return entryPage(params.id) ?? chapters.ledger;
+            if (params.trip) return tripAlbums.get(params.trip) ?? trips.get(params.trip) ?? chapters.ledger;
+            return placePage(params) ?? chapters.archive;
         }
         return chapters[name] ?? 0;
     }
+
+    // 三枚章节签各留一道独立纸缝。其余纸量按正文和归档的跨页数分配，归档后至少留一折。
+    const spreads = Math.min(gallery, Math.floor(MAX_BOOK_PAGES / 2));
+    const reserved = chapters.ledger + 1;
+    const available = spreads - reserved;
+    const tripSpreads = chapters.archive - reserved;
+    const tripSheets = Math.min(available - 1, Math.round(tripSpreads * available / (gallery - reserved)));
+    const archive = reserved + tripSheets;
+    const material = { ...BOOK, sheets: spreads + 1, chapters: { ...chapters, archive } };
     function position(route) {
         const index = logicalPosition(route);
-        // 三枚章节签各占一道纸缝，其后的跨页按顺序均分纸量，末页始终落在最后一折。
-        const fixed = chapters.archive;
-        if (gallery === spreads || index <= fixed) return index;
-        return fixed + Math.ceil((index - fixed) * (spreads - fixed) / (gallery - fixed));
+        if (gallery === spreads || index <= chapters.ledger) return index;
+        if (index < chapters.archive) return chapters.ledger + Math.ceil((index - chapters.ledger) * tripSheets / tripSpreads);
+        return archive + Math.ceil((index - chapters.archive) * (spreads - archive) / (gallery - chapters.archive));
     }
     return { material, fitted: fittedBook(material), pages: gallery * 2, logicalPosition, position };
 }

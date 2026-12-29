@@ -1,8 +1,8 @@
-import { BOOK, BOOK_STEP, interpolationError, keySamples } from './book-model.mjs?v=2.2.23';
-import { part, rim, snap } from './book-cover.mjs?v=2.2.23';
+import { BOOK, BOOK_STEP, interpolationError, keySamples } from './book-model.mjs?v=2.2.24';
+import { part, rim, snap } from './book-cover.mjs?v=2.2.24';
 import {
     CHAPTER, CLOSED_TAB, MOBILE_TAB, YEAR_TAB, bookmarkState, chapterAt, chapterSeat, driveChapter, followChapter, pressAt, solvePress
-} from './bookmark-model.mjs?v=2.2.23';
+} from './bookmark-model.mjs?v=2.2.24';
 
 const round = n => Math.round(n * 1e4) / 1e4;
 const rad = n => `${round(n)}rad`;
@@ -118,7 +118,7 @@ function setChapterFace(link, isActive, isTurned) {
 }
 
 export function updateChapterTabs(spine, route, position, material = BOOK) {
-    const active = route.name === 'photos' && route.params.all ? 'archive'
+    const active = route.name === 'photos' && (route.params.all || route.params.country || route.params.area || route.params.locality) ? 'archive'
         : ['entry', 'photos', 'trip'].includes(route.name) ? 'ledger'
         : route.name === 'place' ? 'archive' : route.name;
     (spine || document).querySelectorAll('[data-route-link]').forEach(link => {
