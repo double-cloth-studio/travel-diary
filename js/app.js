@@ -1,41 +1,41 @@
-import { example } from './example.mjs?v=2.2.19';
-import { buildMediaGallery, getRecordMedia } from './media-gallery.js?v=2.2.19';
-import { deriveTravelModel, formatDateRange, getTodayDate } from './travel-model.js?v=2.2.19';
-import { loadTravelData, loadTravelRecords, recordBodyHtml } from './data.js?v=2.2.19';
-import { createPasswordChangeDialog, createPasswordGate } from './record-password.js?v=2.2.19';
-import { detectWriterCapability } from './writer-capability.js?v=2.2.19';
-import { createRecordDeleteDialog } from './record-delete-dialog.js?v=2.2.19';
-import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=2.2.19';
-import { prepareProfilePicture, uploadProfilePicture } from './profile-picture.js?v=2.2.19';
-import { DEFAULT_OWNER_NAME, loadOwnerName, saveOwnerName } from './profile-owner.js?v=2.2.19';
-import { createOwnerNameDialog } from './profile-owner-dialog.js?v=2.2.19';
-import { createOperationProgress, downloadWithProgress, saveBlobDownload } from './operation-progress.js?v=2.2.19';
-import { compareLedgerRecords, resolveLedgerLocations, resolvePlace } from './ledger-index.mjs?v=2.2.19';
-import { buildRecordSetSnapshot } from './analytics.mjs?v=2.2.19';
-import { buildFallbackTitle, escapeHtml } from './utils.js?v=2.2.19';
-import { createMediaPreview, getMediaPreviewUrl, loadMediaPreview, releaseMediaPreview, saveMediaPreview, clearMediaPreviewCache, observeMediaVisibility, isMediaPreviewVisible, prefetchMediaPreview, useLocalPreviews } from './media-preview.mjs?v=2.2.19';
-import { loadOriginalImage, releaseOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=2.2.19';
-import { BOOK, bookPosition, sampleCover } from './book-model.mjs?v=2.2.19';
-import { createCoverMotion, createCoverScene, createCoverView, holdCover, installBookDimensions, liftClasp, mountCoverPages, setBookSection } from './book-cover.mjs?v=2.2.19';
-import { createBookmarkPress, prepareChapterTabs, updateChapterTabs } from './bookmarks.mjs?v=2.2.19';
-import { createBookDrag, completesSwipe } from './book-drag.mjs?v=2.2.19';
+import { example } from './example.mjs?v=2.2.20';
+import { buildMediaGallery, getRecordMedia } from './media-gallery.js?v=2.2.20';
+import { deriveTravelModel, formatDateRange, getTodayDate } from './travel-model.js?v=2.2.20';
+import { loadTravelData, loadTravelRecords, recordBodyHtml } from './data.js?v=2.2.20';
+import { createPasswordChangeDialog, createPasswordGate } from './record-password.js?v=2.2.20';
+import { detectWriterCapability } from './writer-capability.js?v=2.2.20';
+import { createRecordDeleteDialog } from './record-delete-dialog.js?v=2.2.20';
+import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=2.2.20';
+import { prepareProfilePicture, uploadProfilePicture } from './profile-picture.js?v=2.2.20';
+import { DEFAULT_OWNER_NAME, loadOwnerName, saveOwnerName } from './profile-owner.js?v=2.2.20';
+import { createOwnerNameDialog } from './profile-owner-dialog.js?v=2.2.20';
+import { createOperationProgress, downloadWithProgress, saveBlobDownload } from './operation-progress.js?v=2.2.20';
+import { compareLedgerRecords, resolveLedgerLocations, resolvePlace } from './ledger-index.mjs?v=2.2.20';
+import { buildRecordSetSnapshot } from './analytics.mjs?v=2.2.20';
+import { buildFallbackTitle, escapeHtml } from './utils.js?v=2.2.20';
+import { createMediaPreview, getMediaPreviewUrl, loadMediaPreview, releaseMediaPreview, saveMediaPreview, clearMediaPreviewCache, observeMediaVisibility, isMediaPreviewVisible, prefetchMediaPreview, useLocalPreviews } from './media-preview.mjs?v=2.2.20';
+import { loadOriginalImage, releaseOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=2.2.20';
+import { BOOK, bookPosition, sampleCover } from './book-model.mjs?v=2.2.20';
+import { createCoverMotion, createCoverScene, createCoverView, holdCover, installBookDimensions, liftClasp, mountCoverPages, setBookSection } from './book-cover.mjs?v=2.2.20';
+import { createBookmarkPress, prepareChapterTabs, updateChapterTabs } from './bookmarks.mjs?v=2.2.20';
+import { createBookDrag, completesSwipe } from './book-drag.mjs?v=2.2.20';
 import {
     createTransitionBook, findStackBoundary, prepareTransitionClone, restoreYearBookmarks, waitForVisibleAssets
-} from './book-snapshot.mjs?v=2.2.19';
-import { createPageBudget, createTurnPlayback } from './book-motion.mjs?v=2.2.19';
-import { bindRibbon } from './book-ribbon.mjs?v=2.2.19';
-import { supportsPaperMesh } from './book-mesh.mjs?v=2.2.19';
-import { mountDesktopTurn, mountMobileTurn } from './book-pages.mjs?v=2.2.19';
-import { createPageTurn } from './page-turn.mjs?v=2.2.19';
-import { createPaper } from './paper-model.mjs?v=2.2.19';
-import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=2.2.19';
-import { enhanceCustomSelects } from './custom-select.js?v=2.2.19';
-import { countDistinctVisits, getVisitKey } from './visits.mjs?v=2.2.19';
+} from './book-snapshot.mjs?v=2.2.20';
+import { createPageBudget, createTurnPlayback } from './book-motion.mjs?v=2.2.20';
+import { bindRibbon } from './book-ribbon.mjs?v=2.2.20';
+import { supportsPaperMesh } from './book-mesh.mjs?v=2.2.20';
+import { mountDesktopTurn, mountMobileTurn } from './book-pages.mjs?v=2.2.20';
+import { createPageTurn } from './page-turn.mjs?v=2.2.20';
+import { createPaper } from './paper-model.mjs?v=2.2.20';
+import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=2.2.20';
+import { enhanceCustomSelects } from './custom-select.js?v=2.2.20';
+import { countDistinctVisits, getVisitKey } from './visits.mjs?v=2.2.20';
 import {
     formatLocationText,
     getAdminAreaFilterLabel,
     isDomesticLocation
-} from './location.mjs?v=2.2.19';
+} from './location.mjs?v=2.2.20';
 import {
     constrainPhotoViewerTranslate,
     getInitialPhotoScale as calculateInitialPhotoScale,
@@ -44,7 +44,7 @@ import {
     getPhotoViewerBounds as calculatePhotoViewerBounds,
     getPhotoViewerRenderMetrics,
     getPhotoViewerZoomTranslate
-} from './photo-viewer-transform.mjs?v=2.2.19';
+} from './photo-viewer-transform.mjs?v=2.2.20';
 
 const DEFAULT_LEDGER_SORT = 'desc';
 const LEDGER_VIEW_STORAGE_KEY = 'travel-diary-ledger-view';
@@ -212,7 +212,7 @@ function loadJournalFonts(href) {
 }
 
 async function initApp() {
-    loadJournalFonts(new URL('../.cache/fonts/diary-kai-core.css?v=2.2.19', import.meta.url));
+    loadJournalFonts(new URL('../.cache/fonts/diary-kai-core.css?v=2.2.20', import.meta.url));
     cacheRefs();
     resizeBinding = installBookDimensions(document.documentElement, refs.spread?.parentElement, refs.spine,
         deriveTravelModel([]).book.fitted);
@@ -234,7 +234,7 @@ async function initApp() {
         trigger?.setAttribute('aria-busy', 'true');
         refs.status.textContent = '正在打开日记编辑器…';
         try {
-            const editor = await import('./record-editor.js?v=2.2.19');
+            const editor = await import('./record-editor.js?v=2.2.20');
             initializeEditors(editor);
         } catch (error) {
             throw new Error('日记编辑器加载失败，请检查网络后重试。', { cause: error });
@@ -360,9 +360,9 @@ async function initApp() {
 
 // 读取日记无需下载归档、差异预览和回收站代码。只在实际请求的工具上建立窗口。
 const storageImports = {
-    transfer: suffix => import('./data-transfer.js?v=2.2.19' + suffix),
-    media: suffix => import('./media-manager.js?v=2.2.19' + suffix),
-    recycle: suffix => import('./recycle-manager.js?v=2.2.19' + suffix)
+    transfer: suffix => import('./data-transfer.js?v=2.2.20' + suffix),
+    media: suffix => import('./media-manager.js?v=2.2.20' + suffix),
+    recycle: suffix => import('./recycle-manager.js?v=2.2.20' + suffix)
 };
 const storageLoads = new Map();
 let pendingStorageAction;
@@ -507,7 +507,7 @@ function enableDesktopBookView() {
             button.setAttribute('aria-busy', 'true');
             try {
                 // 浏览器会记住加载失败的模块地址，手动重试时才换一个请求地址。
-                const source = './book-view.mjs?v=2.2.19';
+                const source = './book-view.mjs?v=2.2.20';
                 const { createBookView } = await import(retries ? `${source}&retry=${retries}` : source);
                 bookView = createBookView(refs, button, prefersReducedMotion);
                 if (retries) {
@@ -1732,12 +1732,6 @@ function renderLedgerSelect(label, key, options, activeValue, settings = {}) {
 
 function renderArchive(params = {}, options = {}) {
     const query = (params.q || '').trim().toLowerCase();
-    const latest = travelModel.latestRecord;
-    const tripCount = travelModel.recordsByTrip.size;
-    const topYear = getTopYearStat(travelModel.yearStats);
-    const topMonth = getTopMonthStat(travelModel.monthStats);
-    const leadingAdminArea = travelModel.topAdminAreas[0] || null;
-    const broadestAdminArea = getBroadestAdminArea(travelModel.topAdminAreas);
     const countries = travelModel.countries
         .map(country => {
             if (!query) return country;
@@ -1767,10 +1761,11 @@ function renderArchive(params = {}, options = {}) {
             <header class="page-head archive-heading">
                 <h1>日记归档</h1>
                 ${renderMobileContextToggle('打开旅行概览')}
+                <blockquote class="page-copy" lang="en">“I was surprised, as always, by how easy the act of leaving was, and how good it felt. The world was suddenly rich with possibility.”</blockquote>
             </header>
             <label class="field-label" for="archiveSearch">搜索国家、一级行政区或目的地</label>
             <div class="ink-field search-field">
-                <input id="archiveSearch" type="search" value="${escapeHtml(params.q || '')}" autocomplete="off" aria-label="搜索国家、一级行政区或目的地" placeholder="例如：云南、苏州、北京">
+                <input id="archiveSearch" type="search" value="${escapeHtml(params.q || '')}" autocomplete="off" aria-label="搜索国家、一级行政区或目的地" placeholder="搜索地点">
                 <button class="search-clear" type="button" data-action="clear-search" data-target="archive" aria-label="清空地点搜索"${params.q ? '' : ' hidden'}>×</button>
             </div>
             <section class="archive-media-section" aria-labelledby="archiveMediaTitle">
@@ -1789,60 +1784,71 @@ function renderArchive(params = {}, options = {}) {
             </section>
             <p class="archive-search-note">${note}</p>
             <div class="archive-country-list">${results}</div>
-            <blockquote class="page-copy" lang="en">“I was surprised, as always, by how easy the act of leaving was, and how good it felt. The world was suddenly rich with possibility.”</blockquote>
         </div>
     `, `
         <div class="archive-overview-page">
             ${renderContextPanelHeading('旅行概览', '足迹摘要')}
-            <dl class="archive-journey-stats" aria-label="旅行档案概览">
-                <div><dt>${travelModel.records.length}</dt><dd>段旅程</dd></div>
-                <div><dt>${tripCount}</dt><dd>次出发</dd></div>
-                <div><dt>${travelModel.years.length}</dt><dd>个年份</dd></div>
-            </dl>
-            <section class="archive-overview-span" aria-labelledby="archiveTimelineTitle">
-                <h3 id="archiveTimelineTitle">记录时间轴</h3>
-                <strong>${escapeHtml(travelModel.dateRangeLabel)}</strong>
-                <small>共 ${travelModel.stats.total} 篇日记</small>
-                ${latest ? `
-                    <a class="archive-latest-entry" href="#entry?id=${encodeURIComponent(latest.id)}">
-                        <span>最新一页</span>
-                        <strong>${escapeHtml(latest.locality || latest.adminArea || latest.country)}</strong>
-                        <small>${escapeHtml(latest.date || '')}</small>
-                    </a>
-                ` : ''}
-            </section>
-            <section class="archive-overview-block archive-overview-scope">
-                <h3>足迹分布</h3>
-                <div class="overview-metric-grid">
-                    ${renderOverviewMetric('国家', travelModel.stats.countries)}
-                    ${renderOverviewMetric('目的地', travelModel.stats.localities)}
-                    ${renderOverviewMetric('图片', travelModel.stats.photos)}
-                    ${renderOverviewMetric('视频', travelModel.stats.videos)}
-                </div>
-            </section>
-            <section class="archive-overview-block archive-overview-rhythm">
-                <h3>记录节奏</h3>
-                <div class="archive-rhythm-metrics">
-                    ${renderOverviewMetric('活跃年份', travelModel.overviewAnalytics.activeYearCount)}
-                    ${renderOverviewMetric('活跃月份', `${travelModel.overviewAnalytics.activeMonthCount} / ${travelModel.overviewAnalytics.activeMonthCapacity}`)}
-                    ${renderOverviewMetric('复访地点', `${travelModel.overviewAnalytics.repeatLocationCount} 处`)}
-                </div>
-                <div class="overview-insight-list">
-                    ${renderTopYearInsight(topYear)}
-                    ${renderTopMonthInsight(topMonth)}
-                    ${renderLongestGapInsight(travelModel.overviewAnalytics.longestGap)}
-                </div>
-            </section>
+            ${renderArchiveOverview()}
+        </div>
+    `, 'dossier-page context-panel');
+}
+
+// 地点搜索只替换左页索引，摘要始终按整本日记计算。
+function renderArchiveOverview() {
+    const { latestRecord: latest, stats, overviewAnalytics, topAdminAreas } = travelModel;
+    if (!latest) {
+        return '<p class="empty-note">写下第一篇日记后，这里会显示你的旅行足迹。</p>';
+    }
+
+    const leadingAdminArea = topAdminAreas[0];
+    const broadestAdminArea = getBroadestAdminArea(topAdminAreas);
+    const sameArea = leadingAdminArea === broadestAdminArea;
+    const latestPlace = travelModel.locationText(latest);
+    return `
+        <dl class="archive-journey-stats" aria-label="旅行档案概览">
+            <div><dt>${stats.total}</dt><dd>篇日记</dd></div>
+            <div><dt>${travelModel.recordsByTrip.size}</dt><dd>趟行程</dd></div>
+            <div><dt>${stats.localities}</dt><dd>个目的地</dd></div>
+        </dl>
+        <div class="overview-metric-grid">
+            ${renderOverviewMetric('国家 / 地区', stats.countries)}
+            ${renderOverviewMetric('复访地点', overviewAnalytics.repeatLocationCount)}
+            ${renderOverviewMetric('图片', stats.photos)}
+            ${renderOverviewMetric('视频', stats.videos)}
+        </div>
+        <a class="archive-latest-entry" href="#entry?id=${encodeURIComponent(latest.id)}">
+            <span>最新日记</span>
+            <time>${escapeHtml(latest.date)}</time>
+            <strong>${escapeHtml(latest.descLoadFailed ? latestPlace : latest.title)}</strong>
+            <small>${latest.descLoadFailed ? '正文加载失败，打开日记可重试' : escapeHtml(latestPlace)}</small>
+        </a>
+        ${leadingAdminArea || travelModel.repeatLocations.length ? `
             <section class="archive-overview-block">
-                <h3>地点倾向</h3>
+                <h3>地点回顾</h3>
                 <div class="overview-insight-list overview-location-list">
-                    ${renderTopAdminAreaInsight(leadingAdminArea)}
-                    ${renderBroadAdminAreaInsight(broadestAdminArea)}
+                    ${leadingAdminArea ? renderTopAdminAreaInsight(leadingAdminArea, sameArea) : ''}
+                    ${broadestAdminArea && !sameArea ? renderBroadAdminAreaInsight(broadestAdminArea) : ''}
                     ${renderRepeatLocationInsights(travelModel.repeatLocations)}
                 </div>
             </section>
-        </div>
-    `, 'dossier-page context-panel');
+        ` : ''}
+        <section class="archive-overview-block">
+            <h3>记录节奏</h3>
+            <div class="archive-overview-span">
+                <span>统计时段</span>
+                <strong>${escapeHtml(travelModel.dateRangeLabel)}</strong>
+            </div>
+            <div class="archive-rhythm-metrics">
+                ${renderOverviewMetric('活跃年份', overviewAnalytics.activeYearCount)}
+                ${renderOverviewMetric('活跃月份', `${overviewAnalytics.activeMonthCount} / ${overviewAnalytics.activeMonthCapacity}`)}
+            </div>
+            <div class="overview-insight-list">
+                ${renderTopYearInsight(getTopYearStat(travelModel.yearStats))}
+                ${renderTopMonthInsight(getTopMonthStat(travelModel.monthStats))}
+                ${renderLongestGapInsight(overviewAnalytics.longestGap)}
+            </div>
+        </section>
+    `;
 }
 
 function renderNoResultsState(target) {
@@ -1900,27 +1906,23 @@ function renderOverviewMetric(label, value) {
 }
 
 function renderTopYearInsight(stat) {
-    if (!stat) {
-        return renderEmptyOverviewInsight('年度高峰', '暂无记录');
-    }
+    if (!stat) return '';
 
     return `
         <a class="overview-insight" href="${serializeRoute({ name: 'ledger', params: { year: stat.year, q: '', sort: DEFAULT_LEDGER_SORT } })}">
-            <span>年度高峰</span>
-            <strong>${escapeHtml(stat.year)}</strong>
+            <span>日记最多的年份</span>
+            <strong>${escapeHtml(stat.year)} 年</strong>
             <small>${stat.count} 篇日记 · ${stat.localityCount} 个地点</small>
         </a>
     `;
 }
 
 function renderTopMonthInsight(stat) {
-    if (!stat) {
-        return renderEmptyOverviewInsight('常出发月份', '暂无记录');
-    }
+    if (!stat) return '';
 
     return `
         <a class="overview-insight" href="${serializeRoute({ name: 'ledger', params: { month: stat.month, q: '', sort: DEFAULT_LEDGER_SORT } })}">
-            <span>常出发月份</span>
+            <span>日记最多的月份</span>
             <strong>${escapeHtml(stat.label)}</strong>
             <small>${stat.count} 篇日记 · ${stat.localityCount} 个地点</small>
         </a>
@@ -1928,9 +1930,7 @@ function renderTopMonthInsight(stat) {
 }
 
 function renderLongestGapInsight(longestGap) {
-    if (!longestGap) {
-        return renderEmptyOverviewInsight('最长记录间隔', '暂无足够记录', true);
-    }
+    if (!longestGap?.days) return '';
 
     return `
         <div class="overview-insight overview-insight-wide">
@@ -1941,39 +1941,27 @@ function renderLongestGapInsight(longestGap) {
     `;
 }
 
-function renderTopAdminAreaInsight(adminArea) {
-    if (!adminArea) {
-        return renderEmptyOverviewInsight('高频行政区', '暂无地点');
-    }
-
+function renderTopAdminAreaInsight(adminArea, broadest) {
     return `
         <a class="overview-insight overview-location-feature" href="${areaHash(adminArea)}">
-            <span>高频行政区</span>
+            <span>${broadest ? '到访最多 · 覆盖最广' : '到访最多'}</span>
             <strong>${escapeHtml(adminArea.label)}</strong>
-            <small>${adminArea.count} 次到访 · ${adminArea.localityCount} 个地点</small>
+            <small>${adminArea.count} 次到访 · ${adminArea.localityCount} 个地点 <time datetime="${escapeHtml(adminArea.latestDate)}">最近 ${escapeHtml(adminArea.latestDate)}</time></small>
         </a>
     `;
 }
 
 function renderBroadAdminAreaInsight(adminArea) {
-    if (!adminArea) {
-        return renderEmptyOverviewInsight('覆盖最广', '暂无地点');
-    }
-
     return `
         <a class="overview-insight overview-location-secondary" href="${areaHash(adminArea)}">
             <span>覆盖最广</span>
             <strong>${escapeHtml(adminArea.label)}</strong>
-            <small>${adminArea.localityCount} 个地点 · 最近 ${escapeHtml(adminArea.latestDate)}</small>
+            <small>${adminArea.localityCount} 个地点 <time datetime="${escapeHtml(adminArea.latestDate)}">最近 ${escapeHtml(adminArea.latestDate)}</time></small>
         </a>
     `;
 }
 
 function renderRepeatLocationInsights(items = []) {
-    if (!items.length) {
-        return renderEmptyOverviewInsight('复访地点', '暂无复访');
-    }
-
     return items.map(renderRepeatLocationInsight).join('');
 }
 
@@ -1982,19 +1970,10 @@ function renderRepeatLocationInsight(item) {
 
     return `
         <a class="overview-insight overview-repeat-location" href="${recordPlaceHash(record)}">
-            <span>复访地点</span>
+            <span>${item.count} 次到访</span>
             <strong>${escapeHtml(travelModel.locationText(record))}</strong>
-            <small>${item.count} 次 · ${escapeHtml(item.firstDate)} 至 ${escapeHtml(item.latestDate)}</small>
+            <small><time>${escapeHtml(item.firstDate)}</time> 至 <time>${escapeHtml(item.latestDate)}</time></small>
         </a>
-    `;
-}
-
-function renderEmptyOverviewInsight(label, value, wide = false) {
-    return `
-        <div class="overview-insight${wide ? ' overview-insight-wide' : ''}">
-            <span>${escapeHtml(label)}</span>
-            <strong>${escapeHtml(value)}</strong>
-        </div>
     `;
 }
 
@@ -5807,9 +5786,14 @@ function renderCountryFolder(country, filtered = false) {
 function renderLuggageTag(area) {
     return `
         <a class="luggage-tag" href="${areaHash(area)}">
-            <strong>${escapeHtml(area.label)}</strong>
-            <span>${area.count} 次到访 · ${area.localityCount} 个地点</span>
-            <small>最近 ${escapeHtml(area.latestDate)}</small>
+            <span class="luggage-content">
+                <strong>${escapeHtml(area.label)}</strong>
+                <span class="luggage-counts">
+                    <span>${area.count} 次到访</span>
+                    <span>${area.localityCount} 个地点</span>
+                </span>
+                <small>最近到访 <time>${escapeHtml(area.latestDate)}</time></small>
+            </span>
         </a>
     `;
 }

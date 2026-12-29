@@ -77,7 +77,13 @@ test('路线页不存在重复筛选入口', () => {
     assert.equal(appJs.match(/<button[^>]*data-action="show-ledger-filters"/g)?.length, 1);
     assert.doesNotMatch(appJs, /ledger-feature-actions|ledger-feature-add|ledger-filter-jump/);
     assert.doesNotMatch(appJs, /沿途拾光|ledger-feature-visual|ledger-feature-quote/);
-    assert.match(appJs, /function renderArchive[\s\S]*class="archive-journey-stats"[\s\S]*段旅程[\s\S]*次出发[\s\S]*个年份/);
+    const stats = appJs.match(/function renderArchiveOverview\(\)[\s\S]*?<dl class="archive-journey-stats"[^>]*>([\s\S]*?)<\/dl>/)[1];
+    assert.deepEqual(stats.trim().split(/\s*\n\s*/), [
+        '<div><dt>${stats.total}</dt><dd>篇日记</dd></div>',
+        '<div><dt>${travelModel.recordsByTrip.size}</dt><dd>趟行程</dd></div>',
+        '<div><dt>${stats.localities}</dt><dd>个目的地</dd></div>'
+    ]);
+    assert.doesNotMatch(appJs, /段旅程|次出发|个年份/);
 });
 
 test('足迹摘要按右页内容宽度切换紧凑布局并避免横向溢出', () => {
@@ -312,7 +318,7 @@ test('旅行概览渲染新增的可靠统计', () => {
         assert.match(appJs, new RegExp(label));
     }
     assert.doesNotMatch(appJs, /复访率|repeatRate/);
-    assert.match(appJs, /activeMonthCount\}\s*\/\s*\$\{travelModel\.overviewAnalytics\.activeMonthCapacity\}/);
+    assert.match(appJs, /\$\{overviewAnalytics\.activeMonthCount\} \/ \$\{overviewAnalytics\.activeMonthCapacity\}/);
     assert.match(appJs, /renderRepeatLocationInsights\(travelModel\.repeatLocations\)/);
     assert.match(appJs, /renderBroadAdminAreaInsight\(broadestAdminArea\)/);
     assert.match(appJs, /function getBroadestAdminArea/);
@@ -322,9 +328,9 @@ test('旅行概览渲染新增的可靠统计', () => {
     assert.match(appJs, /overview-insight overview-location-secondary/);
     assert.match(appJs, /overview-insight overview-repeat-location/);
     assert.match(journalCss, /\.overview-location-list\s*{/);
-    assert.match(journalCss, /\.overview-location-feature\s*{/);
-    assert.match(journalCss, /\.overview-location-secondary\s*{/);
-    assert.match(journalCss, /\.overview-repeat-location\s*{/);
+    assert.match(journalCss, /\.overview-location-feature strong,\s*\.overview-location-secondary strong\s*{[^}]*font-size: 20px;/);
+    assert.match(journalCss, /\.overview-location-list \.overview-insight\s*{[^}]*grid-template-areas: "title label arrow" "meta meta arrow";/);
+    assert.match(journalCss, /\.overview-repeat-location span\s*{[^}]*color: var\(--green\);/);
     assert.match(travelModelJs, /overviewAnalytics: deriveOverviewAnalytics\(entries,\s*todayDate\)/);
     assert.match(travelModelJs, /function deriveTravelModel\(records, todayDate = getTodayDate\(\)\)[\s\S]+const endDate = latestRecord\?\.date > todayDate \? latestRecord\.date : todayDate;[\s\S]+dateRangeLabel: formatDateRange\(firstDate, endDate, 'day'\)/);
 });

@@ -13,18 +13,33 @@
 }
 
 .ledger-page-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 6px 18px;
-    padding-bottom: 12px;
-    border-bottom: 1px solid var(--hairline);
+    display: grid;
+    grid-template-columns: auto minmax(20px, 1fr) auto;
+    align-items: center;
+    gap: 14px;
 }
+
+.ledger-page-head::after {
+    content: "";
+    grid-area: 1 / 2;
+    border-top: 1px solid var(--hairline);
+}
+
 .ledger-page-head p {
     margin: 0;
     color: var(--ink-muted);
-    font-size: 15px;
+    font-size: clamp(13px, 7.5cqw, 15px);
     line-height: 1.6;
+    text-wrap: balance;
+}
+
+@container catalog (max-width: 380px) {
+    .ledger-page-head {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 4px;
+    }
+
+    .ledger-page-head::after { content: none; }
 }
 
 .ledger-view-switch {
@@ -755,8 +770,7 @@
     display: none;
 }
 
-.index-dashboard,
-.archive-overview-block {
+.index-dashboard {
     display: grid;
     gap: 10px;
     padding: 12px 14px;
@@ -774,8 +788,7 @@
 
 .index-dashboard-main > span,
 .index-dashboard-grid,
-.index-filter-section h3,
-.archive-overview-block h3 {
+.index-filter-section h3 {
     font-size: 14px;
     line-height: 1.5;
 }
@@ -841,42 +854,8 @@
     margin-top: 0;
 }
 
-.index-filter-section h3,
-.archive-overview-block h3 {
+.index-filter-section h3 {
     margin: 0;
     color: var(--stamp);
     letter-spacing: 0.08em;
-}
-
-.overview-insight-list,
-.overview-metric-grid {
-    display: grid;
-    gap: 8px;
-}
-
-.overview-insight,
-.overview-metric {
-    display: grid;
-    gap: 4px;
-    padding: 10px 12px;
-    border: 1px solid rgba(72, 47, 25, 0.2);
-    border-radius: 8px;
-    color: var(--ink);
-    background:
-        linear-gradient(180deg, rgba(255, 250, 229, 0.38), transparent),
-        rgba(255, 246, 222, 0.42);
-}
-
-.overview-insight span,
-.overview-insight small,
-.overview-metric span {
-    color: var(--ink-soft);
-    font-family: var(--font-code);
-    font-size: 12px;
-}
-
-.overview-insight strong {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }

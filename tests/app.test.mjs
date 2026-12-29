@@ -491,6 +491,60 @@ test('归档搜索合并同一区域的正文，保留大小写和跨记录短�
     assert.match(all, /浙江省/);
 });
 
+test('归档引文只在页首出现，地点纸签和摘要区分日记、行程与目的地', () => {
+    const records = [
+        ['2026-05-01', 'spring', '洛阳市'],
+        ['2026-05-02', 'spring', '开封市'],
+        ['2026-05-02', 'spring', '开封市'],
+        ['2026-10-04', 'autumn', '洛阳市']
+    ].map(([date, trip_id, locality], index) => normalizeTravelLocation({
+        country: '中国', country_code: 'CN', admin_area: '河南省', locality, trip_id, date,
+        desc_md: `data/note-${index}.md`, descTitle: '再看 <洛阳> & 秋色', searchText: locality
+    }));
+    const { left, right } = app.renderTestSummary(records, 'archive');
+    assert.equal(left.match(/<blockquote/g)?.length, 1);
+    assert.match(left, /<h1>日记归档<\/h1>[\s\S]*<blockquote class="page-copy" lang="en">“I was surprised,[\s\S]*<\/blockquote>\s*<\/header>[\s\S]*id="archiveSearch"[\s\S]*class="archive-country-list"/);
+    const tag = left.match(/<a class="luggage-tag" href="([^"]+)">([\s\S]*?)<\/a>/);
+    assert.equal(app.parseRoute(tag[1]).params.area, records[0].adminAreaKey);
+    assert.match(tag[2], /<strong>河南省<\/strong>[\s\S]*2 次到访[\s\S]*2 个地点[\s\S]*最近到访 <time>2026-10-04<\/time>/);
+    assert.deepEqual([...right.matchAll(/<dt>(\d+)<\/dt><dd>([^<]+)<\/dd>/g)].map(match => match.slice(1)), [
+        ['4', '篇日记'], ['2', '趟行程'], ['2', '个目的地']
+    ]);
+    assert.match(right, /复访地点<\/span>\s*<strong>1<\/strong>/);
+    assert.match(right, /href="#entry\?id=note-3">\s*<span>最新日记<\/span>\s*<time>2026-10-04<\/time>\s*<strong>再看 &lt;洛阳&gt; &amp; 秋色<\/strong>\s*<small>中国 · 河南省 · 洛阳市<\/small>/);
+    assert.match(right, /到访最多 · 覆盖最广/);
+    assert.doesNotMatch(right, /overview-location-secondary/);
+    assert.match(right, /overview-repeat-location[\s\S]*河南省 · 洛阳市[\s\S]*<time>2026-05-01<\/time> 至 <time>2026-10-04<\/time>/);
+    assert.equal(app.renderTestSummary(records, 'archive', { q: '无匹配地点' }).right, right);
+});
+
+test('到访最多与覆盖最广的地区不同则分别保留链接，复访地点完整列出', () => {
+    const records = ['春', '秋'].flatMap((trip_id, index) => ['郑州', '洛阳', '开封', '安阳'].map(locality => ({
+        trip_id, date: index ? '2025-10-01' : '2025-04-01', admin_area: '河南省', locality
+    }))).concat(['苏州', '南京', '扬州', '常州', '无锡'].map(locality => ({
+        trip_id: '夏', date: '2025-07-01', admin_area: '江苏省', locality
+    }))).map((record, index) => normalizeTravelLocation({ ...record, country: '中国', country_code: 'CN', desc_md: `data/${index}.md` }));
+    const { right } = app.renderTestSummary(records, 'archive');
+    const places = [...right.matchAll(/class="overview-insight overview-[^"]+" href="([^"]+)"/g)].map(match => app.parseRoute(match[1]).params);
+    assert.deepEqual(places.map(place => place.area), ['CN|河南省', 'CN|江苏省', ...Array(4).fill('CN|河南省')]);
+    assert.deepEqual(places.slice(2).map(place => place.locality), records.slice(0, 4).map(record => record.locationKey));
+    assert.match(right, /到访最多<\/span>\s*<strong>河南省<\/strong>/);
+    assert.match(right, /覆盖最广<\/span>\s*<strong>江苏省<\/strong>/);
+});
+
+test('足迹摘要在无记录时提供引导，正文失败时保留可重试的日记入口', () => {
+    const empty = app.renderTestSummary([], 'archive').right;
+    assert.match(empty, /足迹摘要[\s\S]*写下第一篇日记/);
+    assert.doesNotMatch(empty, /统计时段|最新日记|0 \/ 0|未知/);
+    const record = normalizeTravelLocation({
+        country: '新加坡', country_code: 'SG', date: '2025-03-10', locality: '新加坡',
+        desc_md: 'data/missing.md', descLoadFailed: true
+    });
+    const { right } = app.renderTestSummary([record], 'archive');
+    assert.match(right, /href="#entry\?id=missing"[\s\S]*新加坡[\s\S]*正文加载失败，打开日记可重试/);
+    assert.doesNotMatch(right, /最长记录间隔|地点回顾|暂无地点/);
+});
+
 test('行程跨日期排序，同日维持录入顺序，筛选单篇仍显示整段行程', () => {
     const records = [
         { date: '2026-10-02', trip_id: 'holiday', locality: '杭州', searchText: '唯一命中' },
