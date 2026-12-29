@@ -14,7 +14,7 @@ const app = await loadBrowserModule(new URL('../js/app.js', import.meta.url), `
 export { getRecordMedia, buildMediaGallery, renderPhotoSleeveItem, parseRoute, deriveTravelModel, normalizePhotoIndex, hasRecordNoteContent, renderMediaOverview,
     renderLedgerGroups, restoreYearBookmarks, bindGlobalEvents, scheduleSheetViewport, beginTouchPress, loadJournalFonts, renderWithPageTurn, renderWithBookCover, clearPageTurn, waitForPageTurnAssets, observePhotoSleeveMedia, getTurnDirection, scheduleSearchRouteUpdate, syncRouteFromHash,
     applySearchRouteUpdate, syncPhotoSleevePreviewRows, queuePhotoSleevePreviewSync, syncProfilePictureImages, isMobileContextPanelDismissTarget, createCoverMotion, getEntryTitleSize,
-    deleteTravelRecord, renderEmptyArchiveState, matchesMediaFilter, formatMediaReferenceError, trapPanelFocus, handleDocumentClick,
+    deleteTravelRecord, requestRecordDeletion, renderEmptyArchiveState, matchesMediaFilter, formatMediaReferenceError, trapPanelFocus, handleDocumentClick,
     restoreFocus, handleDocumentKeydown, updateLedgerRoute, serializeRoute, getRememberedLedgerView, rememberLedgerView, getTripRoutePlaces,
     syncPhotoMoreControlsLayout, syncVideoMoreControlsLayout, fitPhotoToStage, updatePhotoViewerTransform, stopPhotoRotation, getInitialPhotoScale,
     getPhotoViewerBounds, constrainPhotoViewerTransform, getPhotoViewerBackgroundColor, updatePhotoViewerBackground, toggleViewerFullscreen, syncViewerFullscreenButton };
@@ -1225,6 +1225,21 @@ test('地点快捷翻页沿用省份顺序，目的地仅在当前行政区内�
     assert.match(country.pageTurns, /data-country-key="MY" data-admin-area="" data-locality=""/);
     const photos = app.renderTestPlace(records, { country: 'CN', area: '江苏省' }, true);
     assert.equal(photos.pageTurns, undefined);
+});
+
+test('单篇删除只提交原索引和成功读取的正文快照，正文读取失败仍可清理记录', async t => {
+    const sourceRecord = { desc_md: 'data/travel-diary/2026/test.md', city: '苏州' };
+    const record = { ...sourceRecord, sourceRecord, title: '派生标题', descMarkdown: '' };
+    const capability = { methods: new Set(['DELETE']), endpoint: '/api/travel-records' };
+    const requests = [];
+    t.mock.method(globalThis, 'fetch', async (_, options) => {
+        requests.push(JSON.parse(options.body));
+        return { ok: true, json: async () => ({ deleted: true }) };
+    });
+    await app.requestRecordDeletion(record, capability);
+    await app.requestRecordDeletion({ ...record, descLoadFailed: true }, capability);
+    const expected = { desc_md: sourceRecord.desc_md, expectedRecords: [sourceRecord] };
+    assert.deepEqual(requests, [{ ...expected, expectedMarkdown: '' }, expected]);
 });
 
 test('删除已提交但数据刷新失败时返回已删除状态，避免误报删除失败', async t => {

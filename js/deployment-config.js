@@ -29,7 +29,7 @@ function normalizeAllowedOrigins(origins) {
         let parsed;
         try { parsed = new URL(origin); }
         catch { throw new Error(`remote write mode 的允许来源无效：${origin}`); }
-        if (parsed.protocol !== 'https:' || parsed.origin !== origin || parsed.pathname !== '/'
+        if (parsed.protocol !== 'https:' || parsed.port === '0' || parsed.origin !== origin || parsed.pathname !== '/'
             || parsed.username || parsed.password) {
             throw new Error(`remote write mode 只允许完整的 HTTPS Origin：${origin}`);
         }

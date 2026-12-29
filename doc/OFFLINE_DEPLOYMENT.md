@@ -1,10 +1,8 @@
 # 离线部署
 
-日常容器命令统一使用 `bash scripts/deploy.sh exec npm run <脚本>`，自动沿用离线及门户模式。断网演练也可通过 `npm run test:offline -- <离线包路径>` 启动。
-
-离线包同时包含 `compose.portal.yaml`、共享 Caddy 示例及门户部署文档。设置 `TRAVEL_DEPLOYMENT_MODE=portal` 后，管理脚本叠加离线与门户覆盖文件，仅管理应用，继续支持备份、恢复、离线包升级和镜像回滚。共享网关独立准备，`doctor` 会检查公开子路径并报告外部入口不可达的原因。[离线门户安装与迁移步骤](PORTAL_DEPLOYMENT.md)
-
 离线包适用于无法访问互联网的 Linux 服务器。提前安装 Docker Engine、Docker Compose 插件和常见 Linux 工具：Bash、`flock`、`awk`、`sed`、`grep`、`tar`、`sha256sum`。Compose 需支持 `--wait`、`--pull never`、`pull_policy` 和 `config --format json`。服务器无需 Node.js、npm、Git 或镜像仓库账户。安装、运行、编辑、备份和升级均不访问 Docker Hub、GHCR 或其他外部服务。
+
+使用共享网关时，按[门户部署](PORTAL_DEPLOYMENT.md#全新部署)初始化。管理脚本会同时加载离线和门户配置，只启动应用。独立站点按下列步骤操作。
 
 ## 选择与校验安装包
 
@@ -19,10 +17,10 @@
 
 ```bash
 archive='下载的离线包文件名.tar.gz'
-sha256sum -c "$archive.sha256"
+sha256sum --strict -c "$archive.sha256" || exit 1
 mkdir -p /srv/travel-diary
-tar -xzf "$archive" -C /srv/travel-diary
-cd /srv/travel-diary
+tar -xzf "$archive" -C /srv/travel-diary || exit 1
+cd /srv/travel-diary || exit 1
 ```
 
 包内 `offline/images.tar` 使用 Docker 原生镜像归档，包含 Travel Diary、Caddy 的完整镜像层；`offline/manifest.env` 记录镜像标签、ID 和架构。`SHA256SUMS` 校验镜像和部署文件，安装及升级在导入前自动检查。外部 `.sha256` 校验整个压缩包。校验和用于发现传输或存储损坏，下载来源仍需可信。不要修改包内受校验的文件后再运行安装器；个人设置写入生成的 `.env`。
@@ -33,7 +31,7 @@ cd /srv/travel-diary
 
 为客户端准备内网 DNS 或 hosts 映射，让访问域名指向服务器内网地址。无需公网 DNS。也可使用 IPv4 地址作为入口。根据所选模式放行 TCP 80 或 443。安装账户应有 Docker 使用权限及目录写入权限。
 
-以下三种模式任选一种。安装器校验文件、检查架构、导入镜像、创建 `.env`、初始化空数据、交互设置访问密码并启动服务。密码仅在终端输入，不写入命令参数、环境变量或发布包。初始为远程只读浏览。
+首次安装在没有 `.env` 的目录执行，以下三种模式任选一种。已有 `.env` 时，`init` 复用配置并跳过镜像导入。首次安装时，安装器校验文件、检查架构、导入镜像、创建 `.env`、初始化空数据、交互设置访问密码并启动服务。密码仅在终端输入，不写入命令参数、环境变量或发布包。初始为远程只读浏览。
 
 ### 内部 CA 的 HTTPS
 
@@ -70,6 +68,8 @@ bash install.sh 192.168.1.10 http
 
 ## 开启编辑与日常维护
 
+在部署目录使用 `bash scripts/deploy.sh exec npm run <脚本>` 执行容器内命令，脚本自动沿用离线及门户配置。
+
 HTTPS 入口验证通过后，将 `.env` 中 `TRAVEL_WRITE_MODE=local` 改为 `TRAVEL_WRITE_MODE=remote`，执行：
 
 ```bash
@@ -94,23 +94,21 @@ docker compose -f compose.yaml -f compose.offline.yaml up -d --no-build --pull n
 ```bash
 # 在新包所在目录校验并解压
 archive='新下载的离线包文件名.tar.gz'
-sha256sum -c "$archive.sha256"
-mkdir -p /srv/travel-diary-next
-tar -xzf "$archive" -C /srv/travel-diary-next
+sha256sum --strict -c "$archive.sha256" || exit 1
+mkdir /srv/travel-diary-next || exit 1
+tar -xzf "$archive" -C /srv/travel-diary-next || exit 1
 
 # 回到原部署目录执行升级
-cd /srv/travel-diary
+cd /srv/travel-diary || exit 1
 bash scripts/deploy.sh --offline update --bundle /srv/travel-diary-next
 bash scripts/deploy.sh doctor
-# 回到上次切换前的应用镜像
-bash scripts/deploy.sh rollback
 ```
 
-升级先校验文件、架构与镜像 ID 并导入新镜像；失败时不停止正在运行的应用。随后复用既有升级逻辑：为旧应用镜像保留回滚标签、停止写入、备份数据和认证及回收站、验证新配置、等待服务就绪，成功后保存新镜像引用。配置检查或启动失败时自动切回旧镜像。也可先手动导入可信 Docker 镜像归档，再用 `--offline update <本地镜像引用>` 升级。
+升级先校验文件、架构与镜像 ID 并导入新镜像；失败时不停止正在运行的应用。导入成功后，脚本为旧应用镜像保留回滚标签，停止写入，备份数据、认证和回收站，验证新配置并等待服务就绪，成功后保存新镜像引用。配置检查或启动失败时自动切回旧镜像。也可先手动导入可信 Docker 镜像归档，再用 `--offline update <本地镜像引用>` 升级。
 
 应用升级保持原 Caddy 镜像、证书及入口配置，避免影响已部署的代理。新包同时包含对应 Caddy 镜像；需要更新 Caddy 时，确认兼容性后将现有 `.env` 的 `CADDY_IMAGE` 改为新包 `offline/manifest.env` 中的值，再执行 `up`。需要更新管理脚本时，从已校验新包复制 `scripts/deploy.sh`、`scripts/offline-images.sh`、`compose*.yaml`、`install.sh` 及公共代理模板，保留 `.env`、证书、备份与镜像回滚记录；涉及配置变更时按 Release 说明迁移。
 
-镜像回滚保留当前数据。数据格式不兼容时，需要恢复升级前备份；具体边界及步骤见 [恢复与回退](DEPLOYMENT.md#恢复与回退)。不要清理 `.env.previous-image` 指向的本地镜像，离线环境无法临时从仓库补回。
+需要回退时，在原部署目录执行 `bash scripts/deploy.sh rollback`。镜像回滚保留当前数据。数据格式不兼容时，需要恢复升级前备份；具体边界及步骤见 [恢复与回退](DEPLOYMENT.md#恢复与回退)。不要清理 `.env.previous-image` 指向的本地镜像，离线环境无法临时从仓库补回。
 
 ## 断网演练
 
@@ -131,4 +129,4 @@ node scripts/test-offline-deployment.mjs dist/实际生成的离线包文件名.
 
 同一个离线包也能用于[门户部署演练](PORTAL_DEPLOYMENT.md#验证命令)，两项测试分别创建隔离环境。内部 CA 验证不覆盖公网证书签发。
 
-测试 Engine 需要 Docker 的 privileged 容器支持，结束后仅删除本次创建的隔离 Engine 及测试数据卷。
+测试 Engine 需要 Docker 的 privileged 容器支持，结束后仅删除演练创建的隔离 Engine 及测试数据卷。

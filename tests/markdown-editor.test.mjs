@@ -158,6 +158,17 @@ test('Markdown 源码高亮转义 HTML 并标记标题、列表、链接和代�
     assert.doesNotMatch(html, /<script>/);
 });
 
+test('源码和预览只用相同符号和长度的独立围栏结束代码块', () => {
+    const source = '  ~~~~js  \n~~~\n```\n~~~~js\n## 代码里的标题\n  ~~~~  \n## 正文标题';
+    const html = highlightMarkdown(source);
+    assert.equal(html.match(/class="md-fence"/g).length, 2);
+    assert.match(html, /md-code">## 代码里的标题<\/span>/);
+    assert.match(html, /md-heading">正文标题<\/span>/);
+    assert.equal(html.replace(/<[^>]+>/g, ''), source);
+    assert.match(previewHtml('# 例子\n\n' + source, '例子'), /## 代码里的标题<\/code><\/pre>[\s\S]*<h2>正文标题<\/h2>/);
+    assert.doesNotMatch(highlightMarkdown('~~~多个 词\n## 标题'), /md-fence|md-code/);
+});
+
 test('预览与源码来回编辑时空标题不吃掉首段，也不生成孤立井号', () => {
     assert.equal(previewHtml('# \n\n首段\n第二行', ''), '<h1></h1><p>首段<br>第二行</p>');
     assert.equal(previewHtml('# \n\n# 日程', ''), '<h1></h1><p># 日程</p>');

@@ -2,10 +2,35 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadBrowserModule } from './helpers/browser-modules.mjs';
 
-const { moveMediaGroup, selectedMediaGroups, mediaDragKeys, mediaDropTarget, mediaScrollStep } = await loadBrowserModule(
+const { moveMediaGroup, selectedMediaGroups, mediaDragKeys, mediaDropTarget, mediaScrollStep, restoreMediaItems, sameEditorTarget } = await loadBrowserModule(
     new URL('../js/record-editor.js', import.meta.url),
-    '\nexport { moveMediaGroup, selectedMediaGroups, mediaDragKeys, mediaDropTarget, mediaScrollStep };'
+    '\nexport { moveMediaGroup, selectedMediaGroups, mediaDragKeys, mediaDropTarget, mediaScrollStep, restoreMediaItems, sameEditorTarget };'
 );
+
+test('只有固定标识和路径都相同的日记可以沿用编辑窗口里的草稿', () => {
+    const record = { desc_md: 'data/travel-diary/2026/a.md', record_id: 'r-' + 'a'.repeat(32) };
+    assert.ok(sameEditorTarget(null, null));
+    assert.ok(!sameEditorTarget(record, null));
+    assert.ok(sameEditorTarget(record, { ...record, title: '标题' }));
+    assert.ok(!sameEditorTarget(record, { ...record, record_id: 'r-' + 'b'.repeat(32) }));
+    assert.ok(!sameEditorTarget(record, { ...record, desc_md: 'data/travel-diary/2026/b.md' }));
+});
+
+test('恢复交错附件时保留其他待恢复项的位置，同名上传仍按选择次序分配文件名', () => {
+    const photo = { key: 'photo:1', name: 'day.jpg' };
+    const video = { key: 'video:2', name: 'night.mp4' };
+    const first = { key: 'upload:a', upload: { name: 'day.jpg', sequence: 1 } };
+    const second = { key: 'upload:b', upload: { name: 'day.jpg', sequence: 2 } };
+    const order = [second.key, video.key, photo.key, first.key];
+    const part = restoreMediaItems(order, [photo], [first, second]);
+    assert.deepEqual(part.items, [second, photo, first]);
+    assert.deepEqual(part.uploads, [first.upload, second.upload]);
+    const full = restoreMediaItems(order, part.items, [video]);
+    assert.deepEqual(full.items, [second, video, photo, first]);
+    assert.deepEqual(full.uploads, part.uploads);
+    const all = Array.from({ length: 2000 }, (_, index) => ({ key: 'item:' + index }));
+    assert.deepEqual(restoreMediaItems(all.map(item => item.key), [], [...all].reverse()).items, all);
+});
 
 test('拖动手柄只合并连续选中的附件，保留未选附件之间的间隔', () => {
     const order = ['photo:1', 'video:1', 'upload:1', 'photo:2', 'video:2', 'photo:3'];

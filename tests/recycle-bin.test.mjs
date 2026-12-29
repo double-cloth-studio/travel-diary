@@ -1244,6 +1244,56 @@ test('批量删除验证全部选择，分别回收日记并保留仍有引用�
     assert.equal(await fs.readFile(path.join(root, 'data/photos/trip/unique.png'), 'utf8'), 'unique');
 });
 
+test('单篇删除拒绝过期的索引或正文，允许重新核对后删除及恢复', async t => {
+    const root = await fixture(t);
+    const { base, headers } = await api(t, root);
+    const remove = body => fetch(`${base}/api/travel-records`, { method: 'DELETE', headers,
+        body: JSON.stringify({ desc_md: note.desc_md, expectedRecords: [note], ...body }) });
+    const original = await fs.readFile(path.join(root, 'data/travel_data.json'));
+    assert.equal((await remove({ expectedRecords: [{ ...note, locality: '旧地点' }] })).status, 409);
+    assert.equal((await remove({ expectedMarkdown: true })).status, 400);
+    assert.equal((await remove({ paths: [note.desc_md, other.desc_md], expectedMarkdown: '' })).status, 400);
+    await write(root, note.desc_md, '\uFEFF# 新正文');
+    assert.equal((await remove({ expectedMarkdown: '# 标题\n\n原正文' })).status, 409);
+    assert.equal(await fs.readFile(path.join(root, note.desc_md), 'utf8'), '\uFEFF# 新正文');
+    await fs.unlink(path.join(root, note.desc_md));
+    assert.equal((await remove({ expectedMarkdown: '# 新正文' })).status, 409);
+    assert.deepEqual(await fs.readFile(path.join(root, 'data/travel_data.json')), original);
+    assert.equal(await fs.readFile(path.join(root, 'data/photos/trip/unique.png'), 'utf8'), 'unique');
+    assert.equal((await readRecycleBin(root)).items.length, 0);
+    await write(root, note.desc_md, '\uFEFF# 新正文');
+    assert.equal((await remove({ expectedMarkdown: '# 新正文' })).status, 200);
+    await action(root, (await readRecycleBin(root)).items[0].id);
+    assert.equal(await fs.readFile(path.join(root, note.desc_md), 'utf8'), '\uFEFF# 新正文');
+});
+
+test('批量删除留存期间正文或共享附件发生变化时保留外部版本，撤回整批操作', async t => {
+    const root = await fixture(t);
+    const { base, headers } = await api(t, root);
+    const original = await fs.readFile(path.join(root, 'data/travel_data.json'));
+    const remove = () => fetch(`${base}/api/travel-records`, { method: 'DELETE', headers,
+        body: JSON.stringify({ paths: [note.desc_md, other.desc_md] }) });
+    const copy = fs.copyFile;
+    for (const name of [other.desc_md, 'data/photos/trip/shared.png', 'data/photos/trip/unique.png']) {
+        const file = path.join(root, name);
+        const external = '外部新增内容 ' + name;
+        const mock = t.mock.method(fs, 'copyFile', async (source, ...args) => {
+            await copy(source, ...args);
+            if (source === file) await fs.writeFile(file, external);
+        });
+        const response = await remove();
+        mock.mock.restore();
+        assert.equal(response.status, 409);
+        assert.match((await response.json()).error, /回收站期间已变化/);
+        assert.equal(await fs.readFile(file, 'utf8'), external);
+        assert.deepEqual(await fs.readFile(path.join(root, 'data/travel_data.json')), original);
+        assert.deepEqual((await fs.readdir(path.dirname(file))).filter(name => name.startsWith('.travel-')), []);
+        assert.equal((await readRecycleBin(root)).items.length, 0);
+    }
+    assert.equal((await remove()).status, 200);
+    assert.equal((await readRecycleBin(root)).items.length, 2);
+});
+
 test('批量删除中途失败撤回所有正文、媒体和回收留存', async t => {
     const root = await fixture(t);
     const { base, headers } = await api(t, root);

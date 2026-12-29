@@ -67,7 +67,7 @@ npm start -- --local --write-mode=remote --allowed-origin=https://diary.example.
 | `server.port` / `server.maxPortRetries` | `9000` / `1000` | 起始端口和最多尝试次数，次数包含起始端口 |
 | `server.local` | `true` | 绑定 `127.0.0.1`，设为 `false` 时绑定 `0.0.0.0` |
 | `server.writeMode` / `server.allowedOrigins` | `"local"` / `[]` | 本机写入，或 `remote` 与明确允许的 HTTPS 来源 |
-| `server.publicOrigin` / `server.basePath` | `""` / `"/"` | 对外来源与门户前缀，来源含非默认端口且不含路径 |
+| `server.publicOrigin` / `server.basePath` | `""` / `"/"` | 对外来源与门户前缀，来源可含非默认端口且不含路径 |
 | `mediaPreviews.enabled` | `true` | 缓存缺失时由后端按需生成缩略图 |
 | `mediaPreviews.browserPath` | `""` | 自动查找浏览器，可填写可执行文件或所在目录 |
 | `mediaPreviews.progressTimeoutMs` | `70000` | 后端浏览器无进度的最长等待时间，单位为毫秒 |
@@ -158,11 +158,11 @@ bash scripts/deploy.sh exec -T npm run fonts:core
 
 | 需要保留的内容 | 操作 | 恢复范围 |
 | --- | --- | --- |
-| 指定日记或行程 | 扉页「导出部分记录」或行程详情导出 | 比较后合并所选记录，保留站点密码 |
+| 指定日记或行程 | 扉页「导出部分记录」或行程详情导出 | 比较后合并所选记录，保留站点密码和个人资料 |
 | 整本手账 | 扉页「导出全部数据」或 `npm run data:archive` | 完整 ZIP 包含 `data/` 和认证配置。全部导入会替换现有数据和密码 |
 | 站点迁移与灾备 | 部署脚本 `backup` 或下方迁移工具 | 同时保留数据、认证和回收站。单独保存 `.env`、证书及网关配置 |
 
-**备份包含敏感资料。** 将备份存放在站点之外并限制读取权限。恢复前核对目标和可用空间，完成后使用备份时的密码登录。镜像回滚和恢复日记是两个独立操作。
+**备份包含敏感资料。** 部分记录 ZIP 也包含密码哈希。将备份存放在站点之外并限制读取权限。恢复前核对目标和可用空间，恢复认证配置后使用备份时的密码登录。镜像回滚和恢复日记是两个独立操作。
 
 | 本机命令 | 用途 |
 | --- | --- |
@@ -222,7 +222,7 @@ npm run benchmark
 git diff --check
 ```
 
-修改浏览器代码时同步更新 `package.json` 的 `version`，运行 `npm run assets:version` 写入资源版本。`node scripts/sync-asset-versions.js --check` 仅检查。基准使用合成数据，分别测量大档案、静态资源、归档和预览。浏览器验收与测量口径见[验证指南](doc/VERIFICATION.md)。
+每次修改都要更新 `package.json` 的 `version`，运行 `npm run assets:version` 写入资源版本。`node scripts/sync-asset-versions.js --check` 仅检查。基准使用合成数据，分别测量大档案、静态资源、归档和预览。浏览器验收与测量口径见[验证指南](doc/VERIFICATION.md)。
 
 ### 构建、验证与发布
 

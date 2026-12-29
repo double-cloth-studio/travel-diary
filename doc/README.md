@@ -7,6 +7,7 @@
 | 我想做什么 | 阅读 |
 | --- | --- |
 | 记录行程、编辑 Markdown、管理附件和草稿 | [内容维护指南](CONTENT_GUIDE.md) |
+| 比较备份、清理附件或恢复日记 | [部分记录备份与增量导入](CONTENT_GUIDE.md#部分记录备份与增量导入) · [媒体整理](CONTENT_GUIDE.md#媒体整理) · [回收站](CONTENT_GUIDE.md#回收站) |
 | 设置密码、配置浏览器、备份资料或处理写入中断 | [维护与部署指南](MAINTENANCE.md) |
 | 管理公共图片、字体、纹理和地点数据 | [资产管理规范](ASSET_MANAGEMENT.md) |
 

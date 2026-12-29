@@ -24,7 +24,8 @@
         "publicOrigin": {
           "type": "string",
           "default": "",
-          "description": "完整 HTTPS Origin，可含端口。留空保留原来源配置。remote 模式下作为唯一允许来源，显式 CLI --allowed-origin 优先。"
+          "pattern": "^(?:https://(?!.*:0*$)[^\\s/?#\\\\@]+)?$",
+          "description": "完整 HTTPS Origin，可含端口，不能带路径、末尾斜杠或用户信息。留空时使用其他来源配置。remote 模式下作为唯一允许来源，显式 CLI --allowed-origin 优先。"
         },
         "port": {
           "type": "integer",
@@ -49,14 +50,14 @@
           "type": "string",
           "enum": ["local", "remote"],
           "default": "local",
-          "description": "local 仅允许本机认证与写入。remote 允许白名单 HTTPS 来源认证与写入，需配置 allowedOrigins 并预先设置密码。"
+          "description": "local 仅允许本机认证与写入。remote 允许白名单 HTTPS 来源认证与写入，需指定允许来源并预先设置密码。"
         },
         "allowedOrigins": {
           "type": "array",
-          "items": { "type": "string", "pattern": "^https://" },
+          "items": { "type": "string", "pattern": "^https://(?!.*:(?:0*|443)$)[^\\s/?#\\\\@]+$" },
           "default": [],
           "examples": [["https://diary.example.com"]],
-          "description": "remote 模式允许的完整 HTTPS Origin。local 模式保持空数组。本机覆盖文件和命令行会整体替换此数组。"
+          "description": "remote 模式允许的规范 HTTPS Origin，不带路径、末尾斜杠或默认端口。local 模式保持空数组。各配置层独立校验，高优先级的来源数组整体替换低优先级数组。"
         }
       }
     },

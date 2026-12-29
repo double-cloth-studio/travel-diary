@@ -382,6 +382,35 @@ test('旧窗口修改不会覆盖最新元数据和正文，同内容重试仍�
     assert.equal(await fs.readFile(markdownFile, 'utf8'), '# 外部修改\n');
 });
 
+test('同一路径重建的日记不能被旧窗口修改，兼容旧标识和带 BOM 的正文', async () => {
+    const value = draft('9', { date: '2046-06-03', locality: '湖边' });
+    const record = (await (await post(value)).json()).record;
+    const file = path.join(root, record.desc_md);
+    const markdown = await fs.readFile(file, 'utf8');
+    const changed = { ...value, input: { ...value.input, trip_id: 'lake' } };
+    const expected = { record, markdown };
+    assert.equal((await remove(record.desc_md)).status, 200);
+    const replacement = (await (await post({ ...value, requestId: '8'.repeat(32) })).json()).record;
+    assert.notEqual(replacement.record_id, record.record_id);
+    assert.equal((await put(record.desc_md, changed, {}, expected)).status, 409);
+    assert.equal((await put(record.desc_md, value, {}, expected)).status, 409);
+    const index = await readIndex();
+    const legacy = index.find(item => item.desc_md === record.desc_md);
+    assert.deepEqual(legacy, replacement);
+    delete legacy.record_id;
+    await fs.writeFile(path.join(root, 'data/travel_data.json'), JSON.stringify(index));
+    await fs.writeFile(file, '\uFEFF' + markdown);
+    const current = { record: legacy, markdown };
+    const updated = await put(record.desc_md, changed, {}, current);
+    assert.equal(updated.status, 200);
+    assert.equal((await updated.json()).record.record_id, 'legacy:' + record.desc_md);
+    assert.equal(await fs.readFile(file, 'utf8'), '\uFEFF' + markdown);
+    assert.equal((await put(record.desc_md, changed, {}, current)).status, 200);
+    for (const key of ['province', 'city']) {
+        assert.notEqual(recordMetadataSnapshot(legacy), recordMetadataSnapshot({ ...legacy, [key]: '其他地点' }));
+    }
+});
+
 test('写索引期间原正文被外部修改，同路径、迁移和只改元数据都拒绝覆盖', async t => {
     const value = draft('c', { locality: '外部编辑检查', date: '2044-06-19' });
     const record = (await (await post(value)).json()).record;

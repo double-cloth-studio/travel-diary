@@ -1,5 +1,5 @@
-import { markdownToHtml, getSafeInlineUrl, MARKDOWN_FENCE_PATTERN } from './data.js?v=2.2.36';
-import { escapeHtml } from './utils.js?v=2.2.36';
+import { markdownToHtml, getSafeInlineUrl, MARKDOWN_FENCE_PATTERN } from './data.js?v=2.2.37';
+import { escapeHtml } from './utils.js?v=2.2.37';
 
 export function splitMarkdown(source, fallbackTitle = '') {
     const normalized = source.replace(/\r\n?/g, '\n');
@@ -31,15 +31,17 @@ function highlightedInline(source) {
 }
 
 export function highlightMarkdown(source) {
-    let inFence = false;
+    let marker = '';
     return source.replace(/\r\n?/g, '\n').split('\n').map(line => {
         if (!line) return '';
-        const fence = line.match(/^(\s*)(```+|~~~+)(.*)$/);
+        const trimmed = line.trim();
+        const fence = marker ? (trimmed === marker ? marker : '') : trimmed.match(MARKDOWN_FENCE_PATTERN)?.[1];
         if (fence) {
-            inFence = !inFence;
-            return `${escapeHtml(fence[1])}<span class="md-fence">${escapeHtml(fence[2])}</span><span class="md-meta">${escapeHtml(fence[3])}</span>`;
+            marker = marker ? '' : fence;
+            const start = line.indexOf(fence);
+            return `${line.slice(0, start)}<span class="md-fence">${fence}</span><span class="md-meta">${escapeHtml(line.slice(start + fence.length))}</span>`;
         }
-        if (inFence) return `<span class="md-code">${escapeHtml(line)}</span>`;
+        if (marker) return `<span class="md-code">${escapeHtml(line)}</span>`;
         const heading = line.match(/^(\s{0,3})(#{1,6})(\s+)(.*)$/);
         if (heading) return `${escapeHtml(heading[1])}<span class="md-marker">${heading[2]}</span>${escapeHtml(heading[3])}<span class="md-heading">${highlightedInline(heading[4])}</span>`;
         const quote = line.match(/^(\s*)(>+)(\s?)(.*)$/);

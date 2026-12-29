@@ -15,70 +15,49 @@ Travel Diary 继续独立保存数据、认证和备份。共享 Caddy 与 Porta
 | `TRAVEL_PORTAL_ALIAS` | `travel-diary` | 共享网络中的唯一应用 DNS 别名 |
 | `COMPOSE_PROJECT_NAME` | 沿用 Compose 推导值 | `init` 将当前解析结果固定到 `.env`，迁移必须沿用原项目名 |
 
-公开路径支持 `/travel`、`/travel/log` 等形式，每段由 ASCII 字母、数字、下划线、短横线组成，最长 256 字符。拒绝空值、重复斜杠、点段、百分号编码、反斜杠、空白、查询和片段。网关配置使用无末尾斜杠的路径。
+公开路径支持 `/travel`、`/travel/log` 等形式，路径总长最多 256 字符，每段由 ASCII 字母、数字、下划线、短横线组成。拒绝空值、重复斜杠、点段、百分号编码、反斜杠、空白、查询和片段。网关配置使用无末尾斜杠的路径。
 
-`TRAVEL_PUBLIC_ORIGIN` 示例为 `https://example.com:63445`，不能附带 `/`、路径、查询、片段或用户信息。默认 HTTPS 端口会规范化。未设置时，原有 `SITE_DOMAIN` 来源生成方式继续生效。`SITE_DOMAIN` 继续填写无协议、无端口的域名。`SITE_SCHEME` 描述公开入口，SakuraFrp 终止 TLS 时仍填 `https`。
+`TRAVEL_PUBLIC_ORIGIN` 示例为 `https://example.com:63445`，不能附带 `/`、路径、查询、片段或用户信息。默认 HTTPS 端口会规范化。未设置时，来源由 `SITE_DOMAIN` 生成。`SITE_DOMAIN` 填写无协议、无端口的域名。`SITE_SCHEME` 描述公开入口，SakuraFrp 终止 TLS 时仍填 `https`。
 
 ## 全新部署
 
-先按独立部署文档下载并校验目标 Release 部署包，解压到固定目录。离线服务器使用同架构离线附件，先完成校验与解压。以下命令在部署目录执行。
+按[在线部署](DEPLOYMENT.md#首次部署)或[离线部署](OFFLINE_DEPLOYMENT.md#选择与校验安装包)下载、校验并解压部署包，在执行 `init` 前切换到以下步骤。在没有 `.env` 的部署目录执行，按实际入口替换域名、端口、路径、网络和别名。网关需接入同一外部网络。
 
 ```bash
-docker network create portal
-cp .env.example .env
-chmod 600 .env
-# 编辑 .env，保持部署包已经固定的 TRAVEL_IMAGE
-```
+docker network inspect portal >/dev/null 2>&1 || docker network create portal
+export TRAVEL_DEPLOYMENT_MODE=portal
+export TRAVEL_BASE_PATH=/diary
+export TRAVEL_PUBLIC_ORIGIN=https://example.com:63445
+export TRAVEL_PORTAL_NETWORK=portal
+export TRAVEL_PORTAL_ALIAS=travel-diary
 
-在 `.env` 设置以下内容，首次初始化保持 `local`。
-
-```dotenv
-SITE_DOMAIN=example.com
-SITE_SCHEME=https
-COMPOSE_PROJECT_NAME=travel-diary
-TRAVEL_DEPLOYMENT_MODE=portal
-TRAVEL_BASE_PATH=/diary
-TRAVEL_PUBLIC_ORIGIN=https://example.com:63445
-TRAVEL_PORTAL_NETWORK=portal
-TRAVEL_PORTAL_ALIAS=travel-diary
-TRAVEL_WRITE_MODE=local
-```
-
-```bash
 # 在线安装
-bash scripts/deploy.sh init
-# 离线安装改用此命令，复用包内镜像，不获取自带 Caddy
-# bash scripts/deploy.sh --offline init
-# 初始化成功后如需远程编辑，将 .env 的 TRAVEL_WRITE_MODE 改为 remote
+bash scripts/deploy.sh init example.com
+# 离线安装时用下一行替代上一行
+# bash scripts/deploy.sh --offline init example.com
+```
+
+`init` 将以上配置和解析出的 Compose 项目名保存到 `.env`，交互设置密码，已有密码会保留。离线安装会校验文件与架构、导入应用和 Caddy 镜像并核对 ID。Portal 只启动 `app`，运维命令使用独立的 `maintenance` 容器。
+
+若已手动创建 `.env`，`init` 会复用文件并跳过自动导入。请在文件中写入上述配置、`SITE_DOMAIN=example.com`、`SITE_SCHEME=https` 和 `TRAVEL_WRITE_MODE=local`，保留部署包指定的镜像并执行 `chmod 600 .env`。离线安装还需在运行 `--offline init` 前完成以下操作。
+
+1. 在部署目录执行 `sha256sum --strict -c SHA256SUMS`，校验通过后核对 `offline/manifest.env` 中的 `ARCH` 与服务器架构。
+2. 执行 `docker load --input offline/images.tar`。对两个镜像标签分别执行 `docker image inspect --format '{{.Id}}' 标签`，核对 `TRAVEL_IMAGE_ID`、`CADDY_IMAGE_ID`。任一检查失败都应停止。
+3. 将清单的 `TRAVEL_IMAGE`、`CADDY_IMAGE` 写入 `.env`，设置 `TRAVEL_OFFLINE=1`。
+
+初始化成功后如需远程编辑，将 `.env` 的 `TRAVEL_WRITE_MODE` 改为 `remote`。启动并检查应用。
+
+```bash
 bash scripts/deploy.sh up
 bash scripts/deploy.sh status
 ```
-
-已复制 `.env` 的离线首次安装需先导入包内镜像，再执行初始化。
-
-```bash
-sha256sum --strict -c SHA256SUMS
-docker load --input offline/images.tar
-# 将 offline/manifest.env 中 TRAVEL_IMAGE、CADDY_IMAGE 填入 .env
-# 设置 TRAVEL_OFFLINE=1，再运行 --offline init 和 --offline up
-```
-
-也可在未创建 `.env` 时通过环境变量完成离线初始化，安装器会校验清单、导入镜像并保存配置。
-
-```bash
-TRAVEL_DEPLOYMENT_MODE=portal TRAVEL_BASE_PATH=/diary \
-TRAVEL_PUBLIC_ORIGIN=https://example.com:63445 \
-bash scripts/deploy.sh --offline init example.com
-```
-
-`init` 交互设置密码，已有密码会保留。Portal 模式只启动 `app`，维护命令通过独立 `maintenance` 容器运行。所有生产命令保留持久卷。原有容器内 npm 运维命令继续可用。
 
 手动 Compose 操作需要显式叠加覆盖文件，`.env` 中的部署模式由 `deploy.sh` 读取。
 
 ```bash
 docker compose -f compose.yaml -f compose.portal.yaml up -d --no-build --wait app
 docker compose -f compose.yaml -f compose.portal.yaml ps
-# 离线时在以上两个 -f 之间增加 -f compose.offline.yaml，并使用 --pull never
+# 离线时在以上两个 -f 之间增加 -f compose.offline.yaml，并仅在 up 中增加 --pull never
 ```
 
 ## 共享 Caddy
@@ -148,7 +127,7 @@ TRAVEL_IMAGE=pagehub-managed-travel-diary:完整提交SHA
 
 `SITE_DOMAIN` 只包含域名；`TRAVEL_PUBLIC_ORIGIN` 是不带路径的完整 Origin；应用内基路径使用无末尾斜杠的 `/diary`。共享网关将 `/diary/api/...` 一次性剥离为 `/api/...`，不得重复添加或剥离前缀。应用只暴露 Docker 内部端口 `9000`，PageHub 不启动本项目的 `caddy` service，也不把 `9000`、`80` 或 `443` 发布到宿主机。网络别名必须在 `pagehub-ingress` 中唯一。
 
-已有独立安装先按下方“从 Standalone 迁移”完成切换，使用 PageHub 网关的 `pagehub-ingress` 作为共享网络。已有 Portal 安装可直接准备接管。在日记部署目录读取原项目名、镜像和挂载，将 PageHub 应用配置的 `deployment.project` 填成同一项目名。PageHub 会检查这个项目的所有容器，包括已停止的容器。列表中应只有 `app`，其 `/var/lib/travel-diary` 应挂载原来的 `<项目名>_runtime` 具名卷。
+已有独立安装先按下方“从 Standalone 迁移”完成切换，使用 PageHub 网关的 `pagehub-ingress` 作为共享网络。已有 Portal 安装可直接准备接管。在日记部署目录读取原项目名、镜像和挂载，将 PageHub 应用配置的 `deployment.project` 填成同一项目名。PageHub 会检查这个项目的所有容器，包括已停止的容器。列表中应只有 `app`，其 `/var/lib/travel-diary` 应挂载接管前的 `<项目名>_runtime` 具名卷。
 
 ```bash
 app_id=$(docker compose -f compose.yaml -f compose.portal.yaml ps --all -q app)
@@ -178,11 +157,11 @@ docker image inspect --format '{{.Id}} {{index .Config.Labels "org.opencontainer
 
 PageHub 应校验输出的 revision 与锁定 SHA 完全一致，并持久化实际镜像 ID、冻结后的受管配置和部署时间；更新与回滚引用已验收的镜像 ID。未传 `VCS_REF` 的本地或离线构建继续可用，标签明确为 `unknown`，不能将其推测成真实提交。
 
-当前仓库不提供 PageHub 专属能力清单或 `status --json`：相关 Schema 尚未在两个项目间固定，PageHub 也可以直接从受信任适配器与 Docker API 读取这些信息。在协议确定前不维护第二套可能冲突的配置或状态源。现有 `deploy.sh status` 的人类可读输出和全部原命令、参数、退出码保持不变。
+`bash scripts/deploy.sh status` 输出供人工检查。PageHub 通过受信任的适配器和 Docker API 读取容器、镜像与健康状态。
 
 ## 从 Standalone 迁移
 
-以下操作在原部署目录执行。迁移前先更新到本次兼容版本并完成原入口验证。
+以下操作在原部署目录执行。先确认部署目录包含 `compose.portal.yaml`，管理脚本支持 `TRAVEL_DEPLOYMENT_MODE=portal`，并检查原入口是否可用。
 
 ```bash
 bash scripts/deploy.sh backup
@@ -216,17 +195,16 @@ docker inspect "$(docker compose -f compose.yaml -f compose.portal.yaml ps -q ap
 
 以下命令适用于自行管理的 Portal。PageHub 已接管的日记使用 `pagehub backup <应用 ID>`、`pagehub restore <应用 ID> <备份目录>`、`pagehub update <应用 ID>` 和 `pagehub rollback <应用 ID>`。
 
-```bash
-bash scripts/deploy.sh backup
-bash scripts/deploy.sh verify travel-diary-实际备份名称
-bash scripts/deploy.sh update v目标版本
-bash scripts/deploy.sh rollback
-bash scripts/deploy.sh restore travel-diary-实际备份名称
-bash scripts/deploy.sh down
-bash scripts/deploy.sh up
-# 离线升级从新包导入已校验镜像，保留当前模式、项目名和入口
-bash scripts/deploy.sh --offline update --bundle /srv/packages/新离线包目录
-```
+按需选择操作，将示例参数替换为实际值。
+
+| 操作 | 命令 |
+| --- | --- |
+| 备份并记录输出的目录名 | `bash scripts/deploy.sh backup` |
+| 校验待恢复的备份 | `bash scripts/deploy.sh verify travel-diary-备份名` |
+| 恢复已校验的数据、认证与回收站 | `bash scripts/deploy.sh restore travel-diary-备份名` |
+| 在线升级 | `bash scripts/deploy.sh update v目标版本` |
+| 离线升级，保留模式、项目名和入口 | `bash scripts/deploy.sh --offline update --bundle /srv/packages/新离线包目录` |
+| 仅回退应用镜像 | `bash scripts/deploy.sh rollback` |
 
 更新和回滚保留升级前备份与本地回退镜像，恢复操作需两次交互确认。Portal 模式的更新、停止与恢复只操作本项目应用，共享网络与外部网关继续运行。离线包仍携带 Standalone 所需 Caddy 镜像，Portal 不启动它。更新部署脚本和模板时使用新包对应文件，保留 `.env` 和原项目名。
 

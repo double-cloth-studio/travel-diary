@@ -164,6 +164,26 @@ test('配置 Schema 覆盖所有默认字段并提供中文说明', async t => {
     }
 });
 
+test('配置 Schema 区分可留空的公开入口与规范的来源白名单', async () => {
+    const schema = JSON.parse(await readFile(path.resolve(import.meta.dirname, '../travel-diary.config.schema.json'), 'utf8'));
+    const { publicOrigin, allowedOrigins } = schema.properties.server.properties;
+    const entry = new RegExp(publicOrigin.pattern);
+    const origin = new RegExp(allowedOrigins.items.pattern);
+    for (const valid of ['https://diary.example', 'https://[::1]:9443']) {
+        assert.match(valid, entry);
+        assert.match(valid, origin);
+    }
+    for (const invalid of ['http://diary.example', 'https://diary.example:0', 'https://diary.example:', 'https://diary.example/',
+        'https://user@diary.example', 'https://diary.example?query', 'https://diary.example#hash']) {
+        assert.doesNotMatch(invalid, entry);
+        assert.doesNotMatch(invalid, origin);
+    }
+    for (const value of ['', 'https://diary.example:443']) {
+        assert.match(value, entry);
+        assert.doesNotMatch(value, origin);
+    }
+});
+
 test('服务读取 --dir 指向的配置，命令行覆盖配置且来源数组整体替换', async t => {
     const root = await fixture(t);
     await saveConfig(root, { server: { port: 8080, local: false } });
@@ -179,6 +199,19 @@ test('服务读取 --dir 指向的配置，命令行覆盖配置且来源数组�
     assert.throws(() => parseArgs(['--dir', root]), /HTTPS Origin/);
     await saveConfig(root, { server: { writeMode: 'remote' } });
     assert.throws(() => parseArgs(['--dir', root]), /allowed-origin/);
+});
+
+test('各层配置独立校验写入来源，错误值不能被更高优先级配置掩盖', async t => {
+    const root = await fixture(t);
+    await writeFile(path.join(root, LOCAL_CONFIG_FILENAME), JSON.stringify({ server: { allowedOrigins: [] } }));
+    for (const origin of ['http://diary.example', 'https://diary.example:0', 'https://diary.example/path']) {
+        await saveConfig(root, { server: { allowedOrigins: [origin] } });
+        assert.throws(() => loadRuntimeConfig(root, { TRAVEL_ALLOWED_ORIGINS: '[]' }), /travel-diary\.config\.json.*HTTPS Origin/);
+    }
+    await saveConfig(root, {});
+    assert.throws(() => parseArgs(['--dir', root, '--write-mode=remote', '--allowed-origin=https://diary.example:0']), /HTTPS Origin/);
+    assert.deepEqual(parseArgs(['--dir', root, '--write-mode=remote', '--allowed-origin=https://diary.example:8443']).allowedOrigins,
+        ['https://diary.example:8443']);
 });
 
 test('端口尝试次数从配置读取，占用时按配置停止', async t => {

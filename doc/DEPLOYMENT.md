@@ -17,11 +17,11 @@
 ```bash
 version='目标 Release Tag'
 mkdir -p /srv/travel-diary
-cd /srv/travel-diary
+cd /srv/travel-diary || exit 1
 curl -fLO "https://github.com/double-cloth-studio/travel-diary/releases/download/$version/travel-diary-deploy-$version.tar.gz"
 curl -fLO "https://github.com/double-cloth-studio/travel-diary/releases/download/$version/travel-diary-deploy-$version.tar.gz.sha256"
-sha256sum -c "travel-diary-deploy-$version.tar.gz.sha256"
-tar -xzf "travel-diary-deploy-$version.tar.gz"
+sha256sum -c "travel-diary-deploy-$version.tar.gz.sha256" || exit 1
+tar -xzf "travel-diary-deploy-$version.tar.gz" || exit 1
 bash scripts/deploy.sh init diary.example.com
 ```
 
@@ -76,7 +76,7 @@ bash scripts/deploy.sh exec npm run media:previews
 | `CADDY_CONFIG` | `./deploy/Caddyfile` | 在线自动 HTTPS；离线模板及证书设置见离线指南。 |
 | `BACKUP_DIR` | `./backups` | 专用宿主机备份目录，建议设为项目外绝对路径。 |
 
-Compose 仅发布 Caddy 端口。应用固定监听内部 `0.0.0.0:9000`，端口被占用时直接报错。共用配置模块根据 `SITE_DOMAIN` 自动设置唯一来源 `https://<域名>`，local 模式使用空来源数组。应用会在监听前核对 remote 所需的密码配置。应用内的 Host、Origin、会话、令牌与路径校验继续执行。
+Compose 仅发布 Caddy 端口。应用固定监听内部 `0.0.0.0:9000`，端口被占用时直接报错。remote 模式使用 `TRAVEL_PUBLIC_ORIGIN` 指定的 HTTPS 来源，留空时按 `SITE_DOMAIN` 生成 `https://<域名>`。local 模式使用空来源数组。应用会在监听前核对 remote 所需的密码配置。应用内的 Host、Origin、会话、令牌与路径校验继续执行。
 
 原生 Node.js 的服务配置优先级依次为 CLI、环境变量、本机 JSON、共享 JSON、内置默认值。每层配置的类型错误都会报错。
 
@@ -109,7 +109,7 @@ Compose 仅发布 Caddy 端口。应用固定监听内部 `0.0.0.0:9000`，端�
 
 命名卷首次创建时继承镜像中 UID/GID 1000 的目录属主。手动改用宿主机绑定目录时，先准备好可由 1000 写入的普通目录。固定 Compose 项目名与目录位置，迁移项目目录时可显式指定 `COMPOSE_PROJECT_NAME`，核对将继续使用原有卷。
 
-日常停止使用 `bash scripts/deploy.sh down`，重启使用 `docker compose restart`。保留卷是数据持久化的前提。`docker compose down -v` 会删除数据卷与证书卷，仅可用于已确认可销毁的隔离测试项目。
+日常停止使用 `bash scripts/deploy.sh down`，再次启动使用 `bash scripts/deploy.sh up`。保留卷是数据持久化的前提。`docker compose down -v` 会删除数据卷与证书卷，仅可用于已确认可销毁的隔离测试项目。
 
 ## 迁移已有日记
 
@@ -195,7 +195,7 @@ version='历史 Release Tag'
 bash scripts/deploy.sh update "$version"
 ```
 
-`rollback` 使用本机保留的上一镜像，执行当前状态备份、配置检查和健康检查，再同步 `.env`。回滚本身也记录切换前镜像，可再次切换。保留 `.env.previous-image` 指向的本地标签，清理镜像前核对回滚需求。更新部署管理文件时，先校验并解压新 Release 部署包到原目录，保留 `.env`、`.env.previous-image`、备份与相同 Compose 项目名，再执行 `update`。
+`rollback` 使用本机保留的上一镜像，执行当前状态备份、配置检查和健康检查，再同步 `.env`。回滚本身也记录切换前镜像，可再次切换。保留 `.env.previous-image` 指向的本地标签，清理镜像前核对回滚需求。更新部署管理文件时，将校验通过的 Release 包解压到独立空目录。按发布说明将管理脚本、Compose 文件和代理模板同步到原部署目录，保留 `.env`、`.env.previous-image`、证书、备份及 Compose 项目名，再执行 `update`。
 
 镜像回滚保留当前数据。若新版改变索引、认证或回收站格式，旧程序可能无法读取新版数据，健康检查也无法覆盖所有业务格式差异。先查看 Release 的兼容性说明。此时应停止服务，选用能读取升级前备份的旧镜像，并恢复配套的升级前备份。可在 `.env` 设置旧版本后执行 `bash scripts/deploy.sh restore <升级前备份名称>`，恢复完成后由工具启动旧服务。备份之后新增或修改的内容会被替换，恢复前先保留当前状态备份。自动镜像回退失败时保持停机，按此流程恢复。
 
@@ -223,7 +223,8 @@ bash scripts/deploy.sh update
 version="v$(node -p "require('./package.json').version")"
 gh release create "$version" --target main --title "$version" --notes-file release-notes.md
 gh run list --workflow release.yml
-gh run watch <运行编号> --exit-status
+run_id='上一步中对应版本的运行编号'
+gh run watch "$run_id" --exit-status
 ```
 
 `.github/workflows/release.yml` 监听 `release.published`，草稿正式发布和预发布均会触发。它复用现有测试工作流，在原生 AMD64、ARM64 runner 上执行字体准备、全部 Node.js 测试、镜像构建和虚拟数据容器演练。任一测试失败，发布作业不会运行。发布作业用 `GITHUB_TOKEN` 及 `packages: write` 登录 GHCR，构建两个平台并在构建成功后推送完整版本清单。构建失败可能留下无版本标签的中间层，版本标签只指向完整的多架构清单。
@@ -243,25 +244,25 @@ docker buildx imagetools inspect "ghcr.io/double-cloth-studio/travel-diary:$vers
 
 ### 发布失败与重试
 
-通过 `gh run view <运行编号> --log-failed` 定位失败。临时网络或 runner 故障可使用 `gh run rerun <运行编号> --failed` 重试。若需修改代码，应修复、更新版本并创建新 Release，确保 Tag 对应代码与包版本一致。发布完整版本后保持该 Tag 指向的代码固定。在线附件上传失败可以重跑发布作业；离线导出、测试或上传失败可重跑对应架构的离线作业。离线作业使用发布作业输出的镜像摘要，保持与本次发布一致。附件会更新为该次完整构建的结果。发布完成以 Actions 成功、附件齐全、双架构清单及匿名拉取均通过为准。
+通过 `gh run view "$run_id" --log-failed` 定位失败。临时网络或 runner 故障可使用 `gh run rerun "$run_id" --failed` 重试。若需修改代码，应修复、更新版本并创建新 Release，确保 Tag 对应代码与包版本一致。发布完整版本后保持该 Tag 指向的代码固定。在线附件上传失败可以重跑发布作业；离线导出、测试或上传失败可重跑对应架构的离线作业。离线作业按发布作业输出的镜像摘要生成附件。发布完成以 Actions 成功、附件齐全、双架构清单及匿名拉取均通过为准。
 
 ## 健康状态与停止
 
 `GET /healthz` 返回进程存活状态，`GET /readyz` 检查基本数据入口和写权限，失败返回 503。响应只包含简短文本并禁止缓存。服务完成初始化和 remote 认证配置检查后才开始监听。就绪接口用于基础探测，完整内容和磁盘余量仍需运维检查。
 
-SIGINT 和 SIGTERM 共用停止流程。收到信号后停止接受新连接，等待现有连接及异步提交、清理和回滚，最长 120 秒。Compose 给出 130 秒停止窗口。超过上限会明确报错并以失败状态退出，未完成的大型任务可能需要恢复。重启前应保留并检查卷中的锁及暂存目录，按 [维护指南](MAINTENANCE.md#写入故障恢复) 操作。
+SIGINT 和 SIGTERM 共用停止流程。收到信号后停止接受新连接，等待现有连接及异步提交、清理和回滚，最长 120 秒。Compose 给出 130 秒停止窗口。超过上限会明确报错并以失败状态退出，未完成的大型任务可能需要恢复。重启前先确认所有写入端已停止，保留运行卷副本、数据锁和暂存目录。若出现 `DATA_ROLLBACK_INCOMPLETE`，核对同批次的 `.travel-data-backup-*`、`.travel-secrets-backup-*` 和 `.cache/recycle-bin/`。数据与认证不一致时保持停机，按[恢复与回退](#恢复与回退)使用已校验的备份。
 
 Compose 的 `unless-stopped` 策略可在进程异常退出和 Docker 重启后恢复服务。健康检查失败会标记 unhealthy，操作者可根据日志定位后重启。
 
 ## 容量、预览与常见故障
 
-Caddy 将全部业务路径转发给 Node.js，保留 Host 和 Origin。代理使用流式传输，后端传输超时为 8 小时。配置中省略请求体容量限制，应用继续执行原有上传上限与连接空闲限制。若前面还有其他代理或 CDN，应允许完整备份 100 GiB、记录 ZIP 100 GiB + 16 MiB，以及相应的长时间传输。
+Caddy 将全部业务路径转发给 Node.js，保留 Host 和 Origin。代理使用流式传输，后端传输超时为 8 小时。配置中省略请求体容量限制，应用限制上传大小和连接空闲时间。若前面还有其他代理或 CDN，应允许完整备份 100 GiB、记录 ZIP 100 GiB + 16 MiB，以及相应的长时间传输。
 
-导入过程中同时保留当前内容、上传 ZIP 和新解包内容。导入 60 GiB 未压缩备份时，除现有数据外至少预留约 120 GiB 及文件系统余量。运维恢复还会创建恢复前备份并保留旧目录，规划时需计入这些副本。
+网页导入时，除现有数据和回收站外，还要为上传 ZIP、解包目录和被替换内容的回收站副本留出空间。导入 60 GiB 未压缩备份时，仅 ZIP 与解包内容就约占 120 GiB。部分合并还需暂存合并后的数据树。运维恢复会创建恢复前备份并保留旧目录，规划容量时也要计入这些副本和文件系统余量。
 
 镜像内置 Chromium，默认开启后端按需生成图片、视频和头像缩略图，字体通过内置 WASM 按需自动生成。两类缓存保存在运行卷的 `.cache/` 中，已有有效缓存自动复用。后端生成失败时，前端继续通过 Canvas 生成并回传缓存。容器中的 Chromium 使用 `--no-sandbox` 适配 `no-new-privileges` 与容器权限限制，使用 `--disable-dev-shm-usage` 避免依赖默认大小的共享内存。进程沿用非 root 用户及 Compose 的容器隔离设置。
 
-导入后需要提前生成缓存时，在部署目录执行以下命令。更多命令及离线用法见 [Docker 中执行 npm 命令](../README.md#docker-中执行-npm-命令)。
+导入后需要提前生成缓存时，在部署目录执行以下命令。脚本按[统一运维入口](#统一运维入口)读取离线和门户配置。
 
 ```bash
 bash scripts/deploy.sh exec npm run media:previews

@@ -43,6 +43,15 @@ test('部署归档校验覆盖全部发布文件，固定镜像且不携带运�
         }
     };
     await walk(extracted);
+    // 部署包可独立使用，说明中的相对链接不能指向只在源码仓库中存在的文件。
+    for (const file of names) {
+        if (!file.endsWith('.md')) continue;
+        const markdown = await fs.readFile(path.join(extracted, file), 'utf8');
+        for (const [, link] of markdown.matchAll(/\]\((?![a-z][\w+.-]*:)([^#)]+)(?:#[^)]*)?\)/gi)) {
+            const target = path.posix.join(path.posix.dirname(file), decodeURIComponent(link));
+            assert.ok(names.has(target), `${file} 指向部署包之外的文件 ${link}`);
+        }
+    }
     assert.match(await fs.readFile(path.join(extracted, '.env.example'), 'utf8'), /^TRAVEL_IMAGE=example\/diary:package-test$/m);
     for (const name of ['scripts/offline-images.sh', 'scripts/deploy.sh', 'install.sh', 'compose.offline.yaml', 'compose.portal.yaml', 'deploy/Caddyfile.portal.example', 'doc/PORTAL_DEPLOYMENT.md', 'doc/OFFLINE_DEPLOYMENT.md']) assert.ok(names.has(name));
 });

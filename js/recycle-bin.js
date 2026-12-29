@@ -62,7 +62,7 @@ async function discardRecycle(root, id) {
 }
 
 // 调用方持有数据锁，先完整留存，再提交删除；失败时可以丢弃本次留存。
-async function captureRecycle(root, { title, kind = 'files', records = [], mediaReferences = [], displayRecords = [], files }) {
+async function captureRecycle(root, { title, kind = 'files', records = [], mediaReferences = [], displayRecords = [], files, sourceVersions }) {
     await migrateLegacyTrash(root);
     if (kind === 'snapshot') files = await dataFiles(root);
     const id = randomBytes(16).toString('hex');
@@ -78,8 +78,11 @@ async function captureRecycle(root, { title, kind = 'files', records = [], media
             catch (error) { if (error.code === 'ENOENT' && file.optional) continue; throw error; }
             const target = `${prefix}/${file.path}`;
             await ensureParent(root, target);
+            // 批量删除时，多篇日记可能共用原件。移动前按第一次复制的版本复核。
+            const stat = await fs.stat(source, { bigint: true });
+            if (sourceVersions && !sourceVersions.has(fileKey(source))) sourceVersions.set(fileKey(source), statVersion(stat));
             await fs.copyFile(source, path.join(root, target), fs.constants.COPYFILE_EXCL);
-            manifest.files.push({ path: file.path, size: (await fs.stat(source)).size });
+            manifest.files.push({ path: file.path, size: Number(stat.size) });
         }
         await fs.writeFile(path.join(root, prefix, 'manifest.json'), JSON.stringify(manifest), { flag: 'wx' });
         return id;

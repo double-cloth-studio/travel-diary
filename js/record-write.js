@@ -5,16 +5,19 @@ const { serializeRecords } = require('./record-order.js');
 const { failure } = require('./data-error.js');
 const { acquireDataLock } = require('./data-lock.js');
 const { digestSource, readMediaIndex } = require('./media-index.js');
-const { fileSource } = require('./file-stream.js');
+const { fileSource, fileVersion } = require('./file-stream.js');
 const { captureRecycle, discardRecycle } = require('./recycle-bin.js');
 const { ordinaryPath, checkedDirectory, fileKey } = require('./data-path.js');
 
 const MAXIMUM_PROFILE_IMAGE_BYTES = 6 * 1024 * 1024;
 const MAXIMUM_OWNER_NAME_LENGTH = 24;
 
-async function checkedFile(file) {
-    const stat = await fs.lstat(file);
+async function checkedFile(file, sourceVersions) {
+    const stat = await fs.lstat(file, { bigint: true });
     if (stat.isSymbolicLink() || !stat.isFile()) throw failure(403, '数据文件必须是普通文件，不能是链接。');
+    if (sourceVersions && sourceVersions.get(fileKey(file)) !== fileVersion(stat)) {
+        throw failure(409, '日记正文或附件在移入回收站期间已变化，请刷新后重新核对。');
+    }
 }
 
 async function writeSynced(file, content) {
@@ -303,7 +306,7 @@ function referencedMedia(root, records) {
     return referenced;
 }
 
-async function stageUnusedMedia(root, previous, stillReferenced, updated) {
+async function stageUnusedMedia(root, previous, stillReferenced, { updated, sourceVersions } = {}) {
     const { isSafeAsciiFileName } = await import('./slug.mjs');
     const staged = [];
     const directories = new Map();
@@ -340,7 +343,7 @@ async function stageUnusedMedia(root, previous, stillReferenced, updated) {
                 if (!isSafeAsciiFileName(name)) continue;
                 const file = path.join(directory, name);
                 if (stillReferenced.has(fileKey(file))) continue;
-                try { await checkedFile(file); }
+                try { await checkedFile(file, sourceVersions); }
                 catch (error) { if (error.code === 'ENOENT') continue; throw error; }
                 const backup = path.join(directory, `.travel-media-${randomBytes(16).toString('hex')}.bak`);
                 await fs.rename(file, backup);
@@ -571,6 +574,11 @@ async function saveRecord(root, payload, authorize, confirmation) {
     }
 }
 
+// 浏览器读取 UTF-8 正文时会去掉开头的 BOM，快照仍须逐字匹配其余内容。
+function matchesMarkdown(markdown, expected) {
+    return markdown === expected || (markdown.startsWith('\uFEFF') && markdown.slice(1) === expected);
+}
+
 async function updateRecord(root, payload, authorize, confirmation) {
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)
         || typeof payload.originalDescMd !== 'string' || payload.originalDescMd.length > 200) {
@@ -616,13 +624,16 @@ async function updateRecord(root, payload, authorize, confirmation) {
         const preserved = Object.fromEntries(Object.entries(existing).filter(([key]) => !recordFields.has(key)));
         const { recordIdentity } = await import('./record-identity.mjs');
         const { canonical } = await import('./record-diff.mjs');
+        if (payload.expected && recordIdentity(existing) !== recordIdentity(payload.expected.record)) {
+            throw failure(409, '原正文路径已属于另一篇日记，请先导出草稿，再刷新页面核对。');
+        }
         const updatedRecord = { ...preserved, ...record, record_id: recordIdentity(existing) };
         oldDiaryFile = await resolveMarkdownFile(root, payload.originalDescMd);
         newDiaryFile = await resolveMarkdownFile(root, record.desc_md, true);
         await checkedFile(oldDiaryFile);
         const oldMarkdown = await fs.readFile(oldDiaryFile, 'utf8');
         // 按编辑器的标题、正文规则比较，格式差异不触发回收或改写原文件。
-        const normalizedMarkdown = oldMarkdown.replace(/\r\n?/g, '\n');
+        const normalizedMarkdown = oldMarkdown.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
         const heading = normalizedMarkdown.match(/^# ([^\n]*)(?:\n|$)/);
         const comparableMarkdown = heading
             ? buildMarkdown({ title: heading[1], body: normalizedMarkdown.slice(heading[0].length) })
@@ -630,7 +641,7 @@ async function updateRecord(root, payload, authorize, confirmation) {
         const markdownChanged = comparableMarkdown !== markdown;
         if (canonical(existing) === canonical(updatedRecord) && !markdownChanged && !uploads.length) {
             if (syncMediaFiles) {
-                unusedMediaStage = await stageUnusedMedia(root, existing, referencedMedia(root, records), updatedRecord);
+                unusedMediaStage = await stageUnusedMedia(root, existing, referencedMedia(root, records), { updated: updatedRecord });
                 await authorize?.();
                 committed = true;
                 await unusedMediaStage.commit();
@@ -638,7 +649,7 @@ async function updateRecord(root, payload, authorize, confirmation) {
             return { record: updatedRecord, alreadySaved: true };
         }
         if (payload.expected && (recordMetadataSnapshot(existing) !== recordMetadataSnapshot(payload.expected.record)
-            || oldMarkdown !== payload.expected.markdown)) {
+            || !matchesMarkdown(oldMarkdown, payload.expected.markdown))) {
             throw failure(409, '这条旅行记录已在其他窗口或文件中修改，未覆盖最新内容。请先导出草稿，再刷新页面并重新打开记录。');
         }
 
@@ -648,7 +659,7 @@ async function updateRecord(root, payload, authorize, confirmation) {
         const nextRecords = [...records];
         nextRecords[index] = updatedRecord;
         // 先暂存待删除或已搬迁的文件，索引提交失败时恢复原文件。
-        if (syncMediaFiles) unusedMediaStage = await stageUnusedMedia(root, existing, referencedMedia(root, nextRecords), updatedRecord);
+        if (syncMediaFiles) unusedMediaStage = await stageUnusedMedia(root, existing, referencedMedia(root, nextRecords), { updated: updatedRecord });
         if (newDiaryFile === oldDiaryFile && markdownChanged) {
             temporaryMarkdown = path.join(path.dirname(newDiaryFile), `.travel-edit-${randomBytes(16).toString('hex')}.tmp`);
             await writeSynced(temporaryMarkdown, markdown);
@@ -719,6 +730,9 @@ async function deleteRecord(root, payload, authorize) {
     if (!Array.isArray(paths) || !paths.length || paths.length > MAXIMUM_RECORDS
         || paths.some(name => typeof name !== 'string' || !name || name.length > 200)
         || new Set(paths).size !== paths.length) throw failure(400, '请选择有效且不重复的旅行记录。');
+    if (payload.expectedMarkdown !== undefined && (paths.length !== 1 || typeof payload.expectedMarkdown !== 'string')) {
+        throw failure(400, '正文快照仅适用于单篇日记，请刷新后重新选择。');
+    }
     const releaseLock = await acquireDataLock(root);
     const moved = [];
     const stages = [];
@@ -738,25 +752,32 @@ async function deleteRecord(root, payload, authorize) {
         }
         if (matched.size !== paths.length) throw failure(409, '旅行记录已不存在，请刷新页面后重试。');
         const deleted = paths.map(name => matched.get(name));
-        if (payload.expectedRecords && JSON.stringify(deleted) !== JSON.stringify(payload.expectedRecords)) {
+        if (payload.expectedRecords !== undefined && JSON.stringify(deleted) !== JSON.stringify(payload.expectedRecords)) {
             throw failure(409, '所选日记在选择后已变化，请刷新后重新选择。');
         }
         const retained = referencedMedia(root, next);
+        const sourceVersions = new Map();
         const { recordFilePaths } = await import('./record-backup.mjs');
         // 全部留存成功后才移动文件，各篇日记分别留在回收站便于选择恢复。
         for (const record of deleted) recycleIds.push(await captureRecycle(root, {
-            kind: 'record', title: `${record.date || ''} ${record.locality || '删除的日记'}`.trim(), records: [record],
+            kind: 'record', title: `${record.date || ''} ${record.locality || '删除的日记'}`.trim(), records: [record], sourceVersions,
             files: [...recordFilePaths([record])].map(name => ({ path: name, optional: true }))
         }));
         for (const record of deleted) {
-            stages.push(await stageUnusedMedia(root, record, retained));
+            stages.push(await stageUnusedMedia(root, record, retained, { sourceVersions }));
             try {
                 const original = await resolveMarkdownFile(root, record.desc_md);
-                await checkedFile(original);
+                await checkedFile(original, sourceVersions);
                 const backup = path.join(path.dirname(original), `.travel-delete-${randomBytes(16).toString('hex')}.bak`);
                 await fs.rename(original, backup);
                 moved.push({ original, backup });
-            } catch (error) { if (error.code !== 'ENOENT') throw error; }
+                if (payload.expectedMarkdown !== undefined && !matchesMarkdown(await fs.readFile(backup, 'utf8'), payload.expectedMarkdown)) {
+                    throw failure(409, '日记正文在阅读后已变化，请刷新后重新核对。');
+                }
+            } catch (error) {
+                if (error.code !== 'ENOENT') throw error;
+                if (payload.expectedMarkdown !== undefined) throw failure(409, '日记正文已不存在，请刷新后重新核对。');
+            }
         }
         await replaceIndex(snapshot, next, authorize);
         committed = true;

@@ -77,7 +77,6 @@ function loadRuntimeConfig(root, environment = process.env) {
             config[section][field] = type === 'boolean' ? value === 'true'
                 : type === 'integer' ? Number(value) : type === 'json' ? JSON.parse(value) : value;
             validateConfig(config);
-            if (field === 'allowedOrigins') normalizeAllowedOrigins(config.server.allowedOrigins);
         } catch (error) {
             throw new Error(`环境变量 ${name} 无效：${error.message}`);
         }
@@ -103,9 +102,7 @@ function validateConfig(config) {
     if (!['local', 'remote'].includes(server.writeMode)) throw new Error('server.writeMode 必须是 local 或 remote。');
     normalizeBasePath(server.basePath);
     normalizePublicOrigin(server.publicOrigin);
-    if (!Array.isArray(server.allowedOrigins) || server.allowedOrigins.some(value => typeof value !== 'string')) {
-        throw new Error('server.allowedOrigins 必须是 HTTPS Origin 字符串数组。');
-    }
+    normalizeAllowedOrigins(server.allowedOrigins);
     if (typeof mediaPreviews.enabled !== 'boolean') throw new Error('mediaPreviews.enabled 必须是布尔值。');
     if (typeof mediaPreviews.browserPath !== 'string' || mediaPreviews.browserPath.includes('\0')) {
         throw new Error('mediaPreviews.browserPath 必须是有效的路径字符串。');

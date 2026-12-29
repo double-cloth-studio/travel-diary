@@ -1,12 +1,12 @@
-import { BOOK, bookSection, createCoverBody, deskShadow, foldOffset } from './book-model.mjs?v=2.2.36';
+import { BOOK, bookSection, createCoverBody, deskShadow, foldOffset } from './book-model.mjs?v=2.2.37';
 import { arc, bindingFrame, coverCorner, createFastener, emboss, mountLettering, part, placeFastener, rim,
-    shoulderProfile, snap } from './book-cover.mjs?v=2.2.36';
-import { createRibbon, ribbonAnchor, ribbonState } from './ribbon-model.mjs?v=2.2.36';
-import { ribbonSections, setRibbonWeave } from './book-ribbon.mjs?v=2.2.36';
-import { chapterSeat } from './bookmark-model.mjs?v=2.2.36';
-import { mountTab, tabShape } from './bookmarks.mjs?v=2.2.36';
-import { cloneTurningPage, createPaperSampler, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.36';
-import { createTurnPlayback } from './book-motion.mjs?v=2.2.36';
+    shoulderProfile, snap } from './book-cover.mjs?v=2.2.37';
+import { createRibbon, ribbonAnchor, ribbonState } from './ribbon-model.mjs?v=2.2.37';
+import { ribbonSections, setRibbonWeave } from './book-ribbon.mjs?v=2.2.37';
+import { chapterSeat } from './bookmark-model.mjs?v=2.2.37';
+import { mountTab, tabShape } from './bookmarks.mjs?v=2.2.37';
+import { cloneTurningPage, createPaperSampler, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.37';
+import { createTurnPlayback } from './book-motion.mjs?v=2.2.37';
 
 const px = n => `${n}px`;
 const upright = [0, 0, 0, 1];

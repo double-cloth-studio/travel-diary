@@ -21,8 +21,8 @@
 | POST `/api/travel-auth/setup` | 本机首次设密，JSON 含字符串 `password`，6 位数字，成功 201。 |
 | POST / PUT / DELETE `/api/travel-auth` | POST 用 `password` 登录。PUT 用新 `password` 换密，需要有效会话与令牌。DELETE 退出并清除 Cookie。认证 JSON 上限 4 KiB。 |
 | POST `/api/travel-records` | 创建日记，推荐草稿 ZIP，兼容直接提交 JSON 草稿。成功 201，同一份已保存内容重试可返回 200 和 `alreadySaved`。 |
-| PUT `/api/travel-records` | 修改 ZIP 或 JSON 含 `originalDescMd` 和 `draft`。传入 `expected: { record, markdown }` 防止覆盖外部修改。暂存完成并复核授权后，服务再核对实际移走的正文或原地保留的正文。内容变化时返回 409，保留外部版本与草稿，需重新打开后再保存。数据锁只协调本服务的操作，不能阻止其他程序在文件替换瞬间继续写盘。`syncMediaFiles` 默认为 true。 |
-| DELETE `/api/travel-records` | JSON 单篇用 `desc_md`，批量用不重复的 `paths`，建议同时传选择时的 `expectedRecords`。成功返回 `deleted: true`。 |
+| PUT `/api/travel-records` | 修改 ZIP 或 JSON 含 `originalDescMd` 和 `draft`。建议传 `expected: { record, markdown }`，分别使用读取时的原始索引项和正文。先核对固定标识或由原路径派生的标识。若目标内容与磁盘已一致且没有上传文件，可按重复保存返回成功。实际变更前核对字段及正文。正文比较允许浏览器去除开头的 UTF-8 BOM。暂存完成并复核授权后，服务再核对实际移走的正文或原地保留的正文。内容变化时返回 409，保留外部版本与草稿，需重新打开后再保存。数据锁只协调本服务的操作，不能阻止其他程序在文件替换瞬间继续写盘。`syncMediaFiles` 默认为 true。 |
+| DELETE `/api/travel-records` | JSON 单篇用 `desc_md`，批量用不重复的 `paths`，建议同时传 `expectedRecords`（依请求路径排列的原始索引项数组）。单篇已读到正文时可传字符串 `expectedMarkdown`。快照不符或预期存在的正文已丢失返回 409。旧客户端可省略快照。成功返回 `deleted: true`。 |
 | PUT `/api/travel-profile` | 单次 JSON 只传 `name` 或 `data`。头像使用不带 URL 前缀的 PNG Base64，图片上限 6 MiB，整个请求上限 8 MiB。返回 `saved` 和相对 `path`。 |
 
 草稿与附件封装见 [draft-archive.mjs](../js/draft-archive.mjs)，字段、文件与回收规则见[内容维护指南](CONTENT_GUIDE.md)。跨记录重复媒体可能返回 409、`MEDIA_DUPLICATE_WARNING`、`duplicates` 和 `confirmation`。经用户确认后才可用同一请求携带 `X-Travel-Media-Confirmation` 重试。其他冲突不能用该字段解除。
@@ -44,6 +44,10 @@
 | GET / POST `?mode=recycle-bin` | 读取报告，提交 JSON 的 `revision`、`action` 及目标。支持 `preview`、`restore`、`restore-selected`、`purge`、`purge-selected` 和 `clear`。 |
 | GET `?mode=recycle-file&id=…&path=…` | 按回收项目和文件相对路径预览，参数分别编码。支持单段字节 Range。 |
 | GET / POST `?mode=media-health` | 读取媒体报告，提交 `revision` 与 `action`。用 `paths` 执行 `trash` 或 `remove-missing`，用 `id` 执行 `restore` 或 `purge`。 |
+
+完整与部分记录 ZIP 都包含密码哈希，下载文件按敏感数据保管。部分导入保留认证和会话，整站导入成功后须重新登录。
+
+回收站批量恢复先对各项执行 `preview`，再向 `restore-selected` 提交 `selections`。每项含 `id`、`previewToken`，指定目标或部分恢复时附上与预览一致的 `targetDescMd`、`parts`。部分恢复保留原批次。`purge-selected` 接收整项 `ids`，不可撤销。选择范围及覆盖规则见[回收站](CONTENT_GUIDE.md#回收站)。
 
 部分导入、整站导入和清空会替换 `data/` 目录。暂存和回收留存完成后，服务逐项检查路径、文件身份、大小和时间戳。期间新增、删除或修改文件时返回 409 并保留当前数据。外部程序不参与服务的数据锁，导入与清空时仍应避免同时编辑目录。
 

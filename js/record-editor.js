@@ -1,8 +1,8 @@
-import { example } from './example.mjs?v=2.2.36';
-import { createMediaPreview, saveMediaPreview } from './media-preview.mjs?v=2.2.36';
-import { escapeHtml, getMediaFileUrl } from './utils.js?v=2.2.36';
-import { createMediaFileLink, mediaOrderIcon } from './media-file-link.js?v=2.2.36';
-import { markdownHighlightChange, splitMarkdown, previewHtml, previewToMarkdown } from './markdown-editor.js?v=2.2.36';
+import { example } from './example.mjs?v=2.2.37';
+import { createMediaPreview, saveMediaPreview } from './media-preview.mjs?v=2.2.37';
+import { escapeHtml, getMediaFileUrl } from './utils.js?v=2.2.37';
+import { createMediaFileLink, mediaOrderIcon } from './media-file-link.js?v=2.2.37';
+import { markdownHighlightChange, splitMarkdown, previewHtml, previewToMarkdown } from './markdown-editor.js?v=2.2.37';
 import {
     MAXIMUM_IMAGE_FILE_BYTES,
     MAXIMUM_MEDIA_BATCH_BYTES,
@@ -11,19 +11,19 @@ import {
     mediaBytes,
     readUploads,
     sameMediaContent
-} from './photo-uploads.mjs?v=2.2.36';
-import { DRAFT_FORMAT, RECORD_FIELDS, buildMarkdown, defaultMarkdownPath, prepareRecord, readDraft, recordSlug } from './record-input.mjs?v=2.2.36';
-import { getRecordAutofill, getRecordOptions, suggestedMarkdownPath, suggestedTripId } from './record-suggestions.mjs?v=2.2.36';
-import { createDraftBlob, readRecordSource } from './draft-archive.mjs?v=2.2.36';
-import { fetchMediaTime, readMediaTime, sortMediaByTime } from './media-time.mjs?v=2.2.36';
-import { orderMedia } from './media-order.mjs?v=2.2.36';
-import { detectWriterCapability } from './writer-capability.js?v=2.2.36';
-import { createPasswordGate } from './record-password.js?v=2.2.36';
-import { enhanceCustomSelects, updateCustomSelectPlacement } from './custom-select.js?v=2.2.36';
-import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=2.2.36';
+} from './photo-uploads.mjs?v=2.2.37';
+import { DRAFT_FORMAT, RECORD_FIELDS, buildMarkdown, defaultMarkdownPath, prepareRecord, readDraft, recordSlug } from './record-input.mjs?v=2.2.37';
+import { getRecordAutofill, getRecordOptions, suggestedMarkdownPath, suggestedTripId } from './record-suggestions.mjs?v=2.2.37';
+import { createDraftBlob, readRecordSource } from './draft-archive.mjs?v=2.2.37';
+import { fetchMediaTime, readMediaTime, sortMediaByTime } from './media-time.mjs?v=2.2.37';
+import { orderMedia } from './media-order.mjs?v=2.2.37';
+import { detectWriterCapability } from './writer-capability.js?v=2.2.37';
+import { createPasswordGate } from './record-password.js?v=2.2.37';
+import { enhanceCustomSelects, updateCustomSelectPlacement } from './custom-select.js?v=2.2.37';
+import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=2.2.37';
 import { ByteSource, sourceOf } from './zip-stream.mjs';
-import { MAXIMUM_JSON_DRAFT_BYTES, MAXIMUM_RECORD_ARCHIVE_BYTES, MAXIMUM_RECORD_MEDIA_ITEMS } from './file-limits.mjs?v=2.2.36';
-import { createOperationProgress, saveBlobDownload, uploadWithProgress } from './operation-progress.js?v=2.2.36';
+import { MAXIMUM_JSON_DRAFT_BYTES, MAXIMUM_RECORD_ARCHIVE_BYTES, MAXIMUM_RECORD_MEDIA_ITEMS } from './file-limits.mjs?v=2.2.37';
+import { createOperationProgress, saveBlobDownload, uploadWithProgress } from './operation-progress.js?v=2.2.37';
 
 const POINTER_MOVE_TOLERANCE = 8;
 const PHOTO_PREVIEW_WIDTH = 320;
@@ -114,6 +114,14 @@ function moveMediaGroup(order, keys, beforeKey = null) {
     return [...remaining.slice(0, index), ...moving, ...remaining.slice(index)];
 }
 
+function restoreMediaItems(order, active, restored) {
+    const byKey = new Map([...active, ...restored].map(item => [item.key, item]));
+    const items = order.filter(key => byKey.has(key)).map(key => byKey.get(key));
+    // 同名上传按选择次序分配文件名，不能因分批恢复而交换内容。
+    const uploads = items.filter(item => item.upload).map(item => item.upload).sort((a, b) => a.sequence - b.sequence);
+    return { items, uploads };
+}
+
 function selectedMediaGroups(order, keys) {
     const groups = [];
     let group;
@@ -166,6 +174,11 @@ function restoreEditorAction(dialog, selector) {
     if (action.closest('.record-editor-scroll')) {
         action.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     }
+}
+
+function sameEditorTarget(current, requested) {
+    if (!current || !requested) return current === requested;
+    return current.desc_md === requested.desc_md && (current.record_id || current.id) === (requested.record_id || requested.id);
 }
 
 function focusEditorTrigger(trigger, editing) {
@@ -327,19 +340,20 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         status(message);
         restoreEditorAction(dialog, selector);
     }
-    const getDraft = () => ({
-        format: DRAFT_FORMAT,
-        requestId,
-        uploads: uploads.map(({ id, name, data }) => ({ id, name, data })),
-        mediaOrder: { sequence: orderedMedia().map(item => item.type), ...Object.fromEntries(['photo', 'video'].map(type => {
-            const items = canonicalMedia(type);
-            const indexes = new Map(items.map((item, index) => [item.key, index]));
-            return [`${type}s`, orderedMedia(type).map(item => indexes.get(item.key))];
-        })) },
-        input: Object.fromEntries(RECORD_FIELDS.map(key => [key, ['photos', 'videos'].includes(key)
-            ? field(key).value.split(/\r?\n/).map(name => name.trim()).filter(Boolean)
-            : field(key).value]))
-    });
+    function getDraft() {
+        const ordered = orderedMedia();
+        const order = { sequence: ordered.map(item => item.type) };
+        for (const type of ['photo', 'video']) {
+            const indexes = new Map(canonicalMedia(type).map((item, index) => [item.key, index]));
+            order[type + 's'] = ordered.filter(item => item.type === type).map(item => indexes.get(item.key));
+        }
+        return {
+            format: DRAFT_FORMAT, requestId, mediaOrder: order,
+            uploads: uploads.map(({ id, name, data }) => ({ id, name, data })),
+            input: Object.fromEntries(RECORD_FIELDS.map(key => [key, key === 'photos' || key === 'videos'
+                ? mediaNames(key.slice(0, -1)) : field(key).value]))
+        };
+    }
 
     function getRecordInput(record) {
         const markdown = splitMarkdown(record.descMarkdown || '', record.title || record.descTitle || '');
@@ -632,7 +646,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
     function orderedMedia(type) {
         const items = ['photo', 'video'].flatMap(canonicalMedia);
         const byKey = new Map(items.map(item => [item.key, item]));
-        const removedKeys = new Set(removedMedia.map(item => item.orderKey));
+        const removedKeys = new Set(removedMedia.map(item => item.key));
         mediaOrder = mediaOrder.filter(key => byKey.has(key) || removedKeys.has(key));
         const known = new Set(mediaOrder);
         mediaOrder.push(...items.filter(item => !known.has(item.key)).map(item => item.key));
@@ -640,8 +654,20 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             .filter(item => !type || item.type === type);
     }
 
-    function syncExistingOrder(type) {
-        field(`${type}s`).value = orderedMedia(type).filter(item => !item.upload).map(item => item.name).join('\n');
+    function syncMediaFields(items) {
+        for (const type of ['photo', 'video']) {
+            const entries = items.filter(item => item.type === type && !item.upload);
+            existingMediaEntries[type] = entries;
+            field(type + 's').value = entries.map(item => item.name).join('\n');
+        }
+    }
+
+    // 拖动、拍摄时间和方向键只重排可见文件，待恢复的附件保留各自的槽位。
+    function reorderMedia(items) {
+        const active = new Set(items.map(item => item.key));
+        let index = 0;
+        mediaOrder = mediaOrder.map(key => active.has(key) ? items[index++].key : key);
+        syncMediaFields(items);
     }
 
     function syncAdvancedMediaOrder(type) {
@@ -655,11 +681,11 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         existingMediaEntries[type].push(...baseline.filter(item => !previousKeys.has(item.key)));
         const keys = canonicalMedia(type).filter(item => !item.upload).map(item => item.key);
         const active = new Set(keys);
-        removedMedia = removedMedia.filter(item => !active.has(item.orderKey));
-        const removedKeys = new Set(removedMedia.map(item => item.orderKey));
-        baseline.forEach((item, index) => {
+        removedMedia = removedMedia.filter(item => !active.has(item.key));
+        const removedKeys = new Set(removedMedia.map(item => item.key));
+        baseline.forEach(item => {
             if (active.has(item.key) || removedKeys.has(item.key)) return;
-            removedMedia.push({ ...item, orderKey: item.key, index });
+            removedMedia.push(item);
             removedKeys.add(item.key);
         });
         const order = mediaOrder;
@@ -683,10 +709,14 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         const list = dialog.querySelector('[data-editor-existing-media]');
         const items = orderedMedia();
         const existing = new Map([...list.children].map(row => [row.dataset.mediaKey, row]));
+        const folders = {};
+        for (const type of ['photo', 'video']) {
+            folders[type] = uploads.some(upload => upload.kind === (type === 'photo' ? 'image' : 'video'))
+                ? 'data/' + type + 's/' + recordSlug(field('locality').value || '目的地') : field(type + '_folder').value.trim();
+        }
         const rows = items.map((item, index) => {
             const type = item.type;
-            const targetFolder = uploads.some(upload => upload.kind === (type === 'photo' ? 'image' : 'video'))
-                ? `data/${type}s/${recordSlug(field('locality').value || '目的地')}` : field(`${type}_folder`).value.trim();
+            const targetFolder = folders[type];
             const path = item.upload ? '' : existingMediaPath(type, item.name);
             let row = existing.get(item.key);
             if (row?.dataset.mediaPath !== path) row = null;
@@ -705,10 +735,6 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
                     : createMediaFileLink({ path, name: item.name, kind: type === 'video' ? 'video' : 'image' }),
                 document.createElement('div'));
             }
-            const checkbox = row.querySelector('[data-media-select]');
-            checkbox.checked = selectedMedia.has(item.key);
-            checkbox.disabled = saved;
-            row.classList.toggle('is-selected', checkbox.checked);
             const link = row.querySelector('.media-file-link');
             link.dataset.mediaIndex = String(mediaIndex);
             if (link.matches('a')) {
@@ -739,12 +765,11 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         list.replaceChildren(...rows);
         mediaHandleObserver.disconnect();
         rows.forEach(row => mediaHandleObserver.observe(row));
-        updateMediaSelection();
+        updateMediaSelection(items);
         renderRemovedMedia();
     }
 
-    function updateMediaSelection() {
-        const items = orderedMedia();
+    function updateMediaSelection(items = orderedMedia()) {
         const itemsByKey = new Map(items.map(item => [item.key, item]));
         for (const key of selectedMedia) if (!itemsByKey.has(key)) selectedMedia.delete(key);
         const groups = selectedMediaGroups(items.map(item => item.key), selectedMedia);
@@ -764,11 +789,10 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             if (joined && !handle.hidden) handle.dataset.mediaDragEnd = group.at(-1);
             else delete handle.dataset.mediaDragEnd;
             if (!joined || handle.hidden) handle.style.removeProperty('height');
-            const dragsGroup = joined;
-            handle.toggleAttribute('data-media-drag-group', dragsGroup);
+            handle.toggleAttribute('data-media-drag-group', joined);
             const name = itemsByKey.get(key).name;
-            handle.setAttribute('aria-label', dragsGroup ? `从 ${name} 拖动连续选中的 ${group.length} 项排序` : `拖动 ${name} 排序`);
-            handle.title = dragsGroup ? '上下拖动此组文件；也可用方向键调整' : '上下拖动排序；也可用方向键调整';
+            handle.setAttribute('aria-label', joined ? `从 ${name} 拖动连续选中的 ${group.length} 项排序` : `拖动 ${name} 排序`);
+            handle.title = joined ? '上下拖动此组文件；也可用方向键调整' : '上下拖动排序；也可用方向键调整';
         });
         updateMediaHandleSizes();
         dialog.querySelector('[data-editor-media-batch]').hidden = saved || !items.length;
@@ -904,14 +928,11 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         if (dialog.hasPointerCapture(drag.id)) dialog.releasePointerCapture(drag.id);
         let changed = false;
         if (commit && drag.valid && !saved && !busy && !readingPhotos) {
-            const order = orderedMedia().map(item => item.key);
-            const next = moveMediaGroup(order, drag.keys, drag.beforeKey);
-            if (next.some((key, index) => key !== order[index])) {
-                const active = new Set(order);
-                let index = 0;
-                // 待恢复文件保留原来的槽位，拖动只重排当前可见文件。
-                mediaOrder = mediaOrder.map(key => active.has(key) ? next[index++] : key);
-                ['photo', 'video'].forEach(syncExistingOrder);
+            const items = orderedMedia();
+            const byKey = new Map(items.map(item => [item.key, item]));
+            const next = moveMediaGroup([...byKey.keys()], drag.keys, drag.beforeKey);
+            if (next.some((key, index) => key !== items[index].key)) {
+                reorderMedia(next.map(key => byKey.get(key)));
                 changed = true;
             }
         }
@@ -952,13 +973,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
                 times.set(item.key, time);
             }
             operationProgress.throwIfCancelled();
-            const ordered = orderedMedia();
-            const next = sortMediaByTime(ordered, times);
-            const active = new Set(ordered.map(item => item.key));
-            let index = 0;
-            // 保留待移除文件的槽位，恢复操作继续沿用现有顺序规则。
-            mediaOrder = mediaOrder.map(key => active.has(key) ? next[index++].key : key);
-            ['photo', 'video'].forEach(syncExistingOrder);
+            reorderMedia(sortMediaByTime(items, times));
             dirty = true;
             renderPhotos();
             const timed = [...times.values()].filter(Number.isFinite).length;
@@ -973,20 +988,13 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
     function operateMedia(keys, action) {
         const items = orderedMedia();
         if (action === 'remove') {
-            for (const item of items.filter(item => keys.has(item.key))) {
-                const type = item.type;
-                const index = item.upload ? uploads.indexOf(item.upload) : existingMediaEntries[type].findIndex(entry => entry.key === item.key);
-                removedMedia.push({ ...item, orderKey: item.key, index,
-                    path: item.upload ? '' : existingMediaPath(type, item.name) });
-                if (item.upload) uploads.splice(index, 1);
-                else {
-                    const names = mediaNames(type);
-                    names.splice(index, 1);
-                    existingMediaEntries[type].splice(index, 1);
-                    field(`${type}s`).value = names.join('\n');
-                }
+            for (const item of items) {
+                if (!keys.has(item.key)) continue;
+                removedMedia.push({ ...item, path: item.upload ? '' : existingMediaPath(item.type, item.name) });
                 selectedMedia.delete(item.key);
             }
+            uploads = uploads.filter(upload => !keys.has('upload:' + upload.id));
+            syncMediaFields(items.filter(item => !keys.has(item.key)));
         } else {
             const direction = action === 'previous' ? -1 : 1;
             const indexes = items.map((_, index) => index);
@@ -997,11 +1005,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
                     [items[index], items[next]] = [items[next], items[index]];
                 }
             }
-            // 保留待移除条目的槽位，恢复时仍回到原来的相对位置。
-            let index = 0;
-            const active = new Set(items.map(item => item.key));
-            mediaOrder = mediaOrder.map(key => active.has(key) ? items[index++].key : key);
-            ['photo', 'video'].forEach(syncExistingOrder);
+            reorderMedia(items);
         }
         dirty = true;
         renderPhotos(action === 'remove'
@@ -1010,9 +1014,6 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
     }
 
     function renderRemovedMedia() {
-        removedMedia = removedMedia.filter(item => item.upload
-            ? !uploads.some(upload => upload.id === item.upload.id)
-            : !canonicalMedia(item.type).some(active => active.key === item.orderKey));
         const list = dialog.querySelector('[data-editor-removed-list]');
         let mediaIndex = 0;
         list.replaceChildren(...removedMedia.map(item => {
@@ -1021,7 +1022,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             selection.className = 'media-file-selection';
             const checkbox = document.createElement('input');
             checkbox.type = 'checkbox';
-            checkbox.dataset.mediaRemovedSelect = item.orderKey;
+            checkbox.dataset.mediaRemovedSelect = item.key;
             checkbox.setAttribute('aria-label', `选择待恢复 ${item.name}`);
             selection.append(checkbox);
             const link = item.upload ? uploadMediaLink(item.upload, mediaIndex) : createMediaFileLink({
@@ -1033,7 +1034,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             const restore = document.createElement('button');
             restore.type = 'button';
             restore.className = 'media-file-restore';
-            restore.dataset.mediaRestore = item.orderKey;
+            restore.dataset.mediaRestore = item.key;
             restore.textContent = '恢复';
             restore.setAttribute('aria-label', `恢复 ${item.name}`);
             restore.disabled = saved;
@@ -1045,7 +1046,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
     }
 
     function updateRemovedSelection() {
-        const keys = new Set(removedMedia.map(item => item.orderKey));
+        const keys = new Set(removedMedia.map(item => item.key));
         for (const key of selectedRemovedMedia) if (!keys.has(key)) selectedRemovedMedia.delete(key);
         dialog.querySelectorAll('[data-media-removed-select]').forEach(checkbox => {
             checkbox.checked = selectedRemovedMedia.has(checkbox.dataset.mediaRemovedSelect);
@@ -1063,27 +1064,20 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
     }
 
     function restoreMedia(keys) {
-        const items = removedMedia.filter(item => keys.has(item.orderKey));
+        const items = removedMedia.filter(item => keys.has(item.key));
         // 恢复前整批校验，失败时保留原来的选择和排序槽位。
         try { checkMediaSelection(mediaSelection(), items); }
         catch (error) { status(error.message); return; }
-        for (const item of items) {
-            // 逐项恢复，其他选中项的槽位在它们恢复之前仍由待移除列表保留。
-            removedMedia = removedMedia.filter(removed => removed.orderKey !== item.orderKey);
-            if (item.upload) uploads.splice(Math.min(item.index, uploads.length), 0, item.upload);
-            else {
-                const names = mediaNames(item.type);
-                names.push(item.name);
-                existingMediaEntries[item.type].push({ key: item.orderKey, type: item.type, name: item.name });
-                field(`${item.type}s`).value = names.join('\n');
-            }
-            syncExistingOrder(item.type);
-            selectedRemovedMedia.delete(item.orderKey);
-        }
+        const active = orderedMedia();
+        const restored = restoreMediaItems(mediaOrder, active, items);
+        removedMedia = removedMedia.filter(item => !keys.has(item.key));
+        for (const item of items) selectedRemovedMedia.delete(item.key);
+        uploads = restored.uploads;
+        syncMediaFields(restored.items);
         renderPhotos(`已将 ${items.length} 项恢复到附件列表。`);
         updatePhotoStatus();
         dirty = true;
-        const row = [...dialog.querySelectorAll('[data-media-key]')].find(row => row.dataset.mediaKey === items[0]?.orderKey);
+        const row = [...dialog.querySelectorAll('[data-media-key]')].find(row => row.dataset.mediaKey === items[0]?.key);
         (row?.querySelector('a, [data-media-select]') || dialog.querySelector('[data-editor-upload]')).focus();
     }
 
@@ -1424,6 +1418,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             const pending = await readSelectedMedia(files, mediaSelection(), operationProgress, status);
             // 读取文件期间，用户可能在高级设置中修改了已有引用。
             checkMediaSelection(mediaSelection([...uploads, ...pending]));
+            for (const upload of pending) upload.sequence = ++mediaKeySequence;
             uploads.push(...pending);
             dirty = true;
             renderPhotos();
@@ -1757,7 +1752,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         }
         if (event.target.closest('[data-editor-fullscreen]')) setBodyFullscreen(!bodyFullscreen);
         if (event.target.closest('[data-media-restore-all]') && !saved) {
-            removedMedia.forEach(item => selectedRemovedMedia.add(item.orderKey));
+            removedMedia.forEach(item => selectedRemovedMedia.add(item.key));
             updateRemovedSelection();
             dialog.querySelector('[data-media-restore-selected]').focus();
             return;
@@ -1910,6 +1905,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             field('country_code').dispatchEvent(new Event('change'));
             requestId = draft.requestId;
             uploads = readUploads(draft.uploads);
+            for (const upload of uploads) upload.sequence = ++mediaKeySequence;
             removedMedia = [];
             selectedMedia.clear();
             selectedRemovedMedia.clear();
@@ -1934,7 +1930,6 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             updatePathHint();
             updateAutofill();
             updateBodyView(bodyView);
-            removedMedia = [];
             dialog.querySelector('.record-editor-files').open = false;
             renderPhotos();
             message = '草稿和媒体已导入，请核对后保存。';
@@ -2105,9 +2100,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
 
     async function confirmDiscard(record = null) {
         if (record?.descLoadFailed) throw new Error('这篇日记的正文加载失败，暂时不能安全修改。请修复正文文件后重试。');
-        const requestedRecordKey = record ? `record:${record.desc_md || record.id || ''}` : 'new';
-        const currentRecordKey = editingRecord ? `record:${editingRecord.desc_md || editingRecord.id || ''}` : 'new';
-        if (!initialized || saved || !dirty || requestedRecordKey === currentRecordKey) return true;
+        if (!initialized || saved || !dirty || sameEditorTarget(editingRecord, record)) return true;
         return confirmFeedback('打开另一条记录会清空当前未保存内容，且无法撤销。需要保留时，请取消并导出草稿。', {
             label: '编辑器',
             title: '编辑器中有未保存内容',
@@ -2123,9 +2116,8 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             if (!discardConfirmed && !await confirmDiscard(record)) return;
             if (record?.descLoadFailed) throw new Error('这篇日记的正文加载失败，暂时不能安全修改。请修复正文文件后重试。');
             trigger = document.activeElement;
-            const requestedRecordKey = record ? `record:${record.desc_md || record.id || ''}` : 'new';
-            const currentRecordKey = editingRecord ? `record:${editingRecord.desc_md || editingRecord.id || ''}` : 'new';
-            const shouldRender = !initialized || saved || requestedRecordKey !== currentRecordKey;
+            const shouldRender = !initialized || saved || !sameEditorTarget(editingRecord, record)
+                || (!dirty && editingRecord !== record);
             if (shouldRender) {
                 if (!countries.length) {
                     const [countryResponse, chinaLocationResponse] = await Promise.all([
