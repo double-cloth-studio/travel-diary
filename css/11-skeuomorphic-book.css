@@ -2871,8 +2871,9 @@ body:is([data-route='entry'], [data-route='place'], [data-route='trip']) .notebo
         --bookmark-cloth: #74533e;
         --bookmark-cloth-light: #926c50;
         --bookmark-cloth-dark: #563b2d;
+        --chapter-switch-duration: 240ms;
         transition-property: flex-basis, min-height, transform;
-        transition-duration: 180ms;
+        transition-duration: var(--chapter-switch-duration);
         transition-timing-function: var(--ease-settle);
         min-height: 44px;
         padding: 9px 2px 13px;
@@ -3373,7 +3374,8 @@ body.media-viewer-open .book-view-lock { visibility: hidden; }
 
 .journal-spine :is(.brand-lockup, .chapter-tab, .spine-avatar):is(:active, [data-touch-press]) {
     filter: brightness(.86);
-    transition-duration: var(--press-duration);
+    /* 触屏切章时新书签可能仍处于按下状态，展开和收回应保持同步。 */
+    transition-duration: var(--chapter-switch-duration, var(--press-duration));
 }
 
 @media (min-width: 961px) and (max-height: 540px) {

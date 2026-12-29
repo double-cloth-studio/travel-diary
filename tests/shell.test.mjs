@@ -274,7 +274,7 @@ test('索引夹层分段按钮具备拟物化层次', () => {
 
 test('按钮按程、清除按钮占位、上下展开方向和减少动态效果保持一致', () => {
     assert.match(journalCss, /:is\(:active, \[data-touch-press\]\):where\(:not\(:disabled\)\)\s*{[^}]*transition-duration: var\(--press-duration\);[^}]*box-shadow: inset/);
-    assert.match(journalCss, /\.journal-spine :is\(\.brand-lockup, \.chapter-tab, \.spine-avatar\):is\(:active, \[data-touch-press\]\)\s*{[^}]*filter: brightness\(\.86\);[^}]*transition-duration: var\(--press-duration\);/);
+    assert.match(journalCss, /\.journal-spine :is\(\.brand-lockup, \.chapter-tab, \.spine-avatar\):is\(:active, \[data-touch-press\]\)\s*{[^}]*filter: brightness\(\.86\);[^}]*transition-duration: var\(--chapter-switch-duration, var\(--press-duration\)\);/);
     assert.match(journalCss, /button\.entry-neighbor:hover\s*{\s*background: #fff9e455;[\s\S]*button\.entry-neighbor:is\(:active, \[data-touch-press\]\)\s*{[^}]*background-color: #bd905328;/);
     assert.match(journalCss, /\.paper-button:disabled\s*{[^}]*color: #6b5947;[^}]*transition: none;/);
     assert.match(journalCss, /\.search-field \{ padding-right: 42px; \}/);
@@ -987,7 +987,7 @@ test('章节书签选中态用高亮细节表达且不产生位置缩进', () =>
 test('手机吸顶栏内移动焦点不会把正文向上推，文字与底色同时切换', () => {
     assert.match(journalCss, /:root:has\(\.journal-spine:focus-within\)\s*\{\s*scroll-padding-block-start: 0;/);
     assert.match(journalCss, /\.journal-spine :is\(a, button\)\s*\{\s*scroll-margin-block: 0;/);
-    assert.match(journalCss, /--bookmark-cloth-dark: #563b2d;\s*transition-property: flex-basis, min-height, transform;\s*transition-duration: 180ms;\s*transition-timing-function: var\(--ease-settle\);/);
+    assert.match(journalCss, /--bookmark-cloth-dark: #563b2d;\s*--chapter-switch-duration: 240ms;\s*transition-property: flex-basis, min-height, transform;\s*transition-duration: var\(--chapter-switch-duration\);\s*transition-timing-function: var\(--ease-settle\);/);
 });
 
 test('移动端当前章节以整片金棕材质高亮且标签不再套铭牌', () => {
