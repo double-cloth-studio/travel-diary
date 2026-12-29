@@ -1,7 +1,7 @@
-import { createTurnPlayback } from './book-motion.mjs?v=2.2.25';
-import { completesSwipe } from './book-drag.mjs?v=2.2.25';
-import { holdPaper, readPaperProjection } from './book-pages.mjs?v=2.2.25';
-import { samplePaper, solvePaper } from './paper-model.mjs?v=2.2.25';
+import { createTurnPlayback } from './book-motion.mjs?v=2.2.26';
+import { completesSwipe } from './book-drag.mjs?v=2.2.26';
+import { holdPaper, readPaperProjection } from './book-pages.mjs?v=2.2.26';
+import { samplePaper, solvePaper } from './paper-model.mjs?v=2.2.26';
 
 const PAGE_TURN_MS = 920;
 const MOBILE_PAGE_TURN_MS = 760;
