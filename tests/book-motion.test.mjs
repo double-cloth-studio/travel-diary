@@ -117,8 +117,38 @@ test('整本书挂载后重新检查连续绘制机会，慢帧后重算', t => 
     d.playback.stop();
 });
 
+test('桌面纸带在栅格化长帧后重新测量，交接前不消耗动画时间', t => {
+    const d = driver(t);
+    const begin = performance.now();
+    d.playback.prepare(() => d.playback.play(920, () => d.playback.stop()), false, 'strips');
+    for (const dt of [0, 4, 8, 150, 166, 290, 306]) {
+        d.frames.shift()(begin + dt);
+        assert.equal(d.main.playState, 'paused');
+        assert.equal(d.main.currentTime, 0);
+    }
+    d.frames.shift()(begin + 322);
+    assert.equal(d.main.playState, 'running');
+    assert.equal(d.frames.length, 0);
+    d.playback.stop();
+});
+
+test('桌面纸带首次排版很慢时，不能在第一次回调或同一批高刷新回调中启动', t => {
+    const d = driver(t);
+    const begin = performance.now();
+    d.playback.prepare(() => d.playback.play(920, () => d.playback.stop()), false, 'strips');
+    for (const dt of [500, 504, 508, 512, 516, 520, 524, 528]) {
+        d.frames.shift()(begin + dt);
+        assert.equal(d.main.playState, 'paused');
+        assert.equal(d.main.currentTime, 0);
+    }
+    d.frames.shift()(begin + 532);
+    assert.equal(d.main.playState, 'running');
+    assert.equal(d.frames.length, 0);
+    d.playback.stop();
+});
+
 test('持续低帧率时也能在桌面和手机的绘制等待上限启动播放', t => {
-    for (const [kind, maximum] of [['cover', 900], ['mobile-cover', 240]]) {
+    for (const [kind, maximum] of [['cover', 900], ['mobile-cover', 240], ['strips', 360]]) {
         const d = driver(t);
         const start = () => d.playback.play(1180, () => d.playback.stop());
         const t0 = performance.now();

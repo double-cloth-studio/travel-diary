@@ -59,12 +59,16 @@ export function createTurnPlayback(onAbort) {
 
     // 图层在挂好首帧之后才开始栅格化。高刷新率下前几次回调可能都排在同一次提交之前。
     // 同时检查实际间隔和回调迟到量，避免图形线程刚恢复时用积压的时间戳误判为已稳定。
-    function waitForCover(start, mobile) {
-        const begin = performance.now();
-        const limit = mobile ? 240 : 900;
+    function waitForPaint(start, surface) {
+        const mobile = surface === 'mobile-cover';
+        const strips = surface === 'strips';
+        const limit = mobile ? 240 : strips ? 360 : 900;
+        // 双面纸带第一次排版可能已经占满整个期限。以首次绘制回调为起点，至少再给一次绘制机会。
+        let begin = strips ? null : performance.now();
         let last, stable = 0, span = 0;
         function check(time) {
             const now = Math.max(time, performance.now());
+            begin ??= now;
             const gap = now - last;
             if (gap > 0 && gap < 34 && now - time < 34) {
                 stable++;
@@ -73,7 +77,8 @@ export function createTurnPlayback(onAbort) {
                 stable = span = 0;
             }
             last = now;
-            if (stable >= 5 || (stable >= 2 && (mobile || span >= 30)) || now - begin >= limit) start();
+            const settled = stable >= 2 && (mobile || span >= 30 || (!strips && stable >= 5));
+            if (settled || now - begin >= limit) start();
             else next(check);
         }
         next(check);
@@ -86,9 +91,9 @@ export function createTurnPlayback(onAbort) {
             animation.pause();
             animation.currentTime = 0;
         }
-        // Windows 上绘制缓冲会晚于普通图层提交一帧。在首幅曲面送入合成器后再启动时钟。
         if (resume) start();
-        else if (surface === 'cover' || surface === 'mobile-cover') waitForCover(start, surface === 'mobile-cover');
+        else if (surface === 'strips' || surface === 'cover' || surface === 'mobile-cover') waitForPaint(start, surface);
+        // Windows 上绘制缓冲会晚于普通图层提交一帧。在首幅曲面送入合成器后再启动时钟。
         else next(() => next(surface === 'mesh' ? () => next(start) : start));
     }
 

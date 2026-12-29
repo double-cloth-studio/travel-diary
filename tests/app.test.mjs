@@ -2156,7 +2156,9 @@ test('桌面连续翻页加速落稳后衔接最新目标，取消会清理副�
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const previous = { window: globalThis.window, document: globalThis.document, getComputedStyle: globalThis.getComputedStyle, requestAnimationFrame: globalThis.requestAnimationFrame, cancelAnimationFrame: globalThis.cancelAnimationFrame };
     t.after(() => { app.clearPageTurn(); Object.assign(globalThis, previous); });
-    globalThis.requestAnimationFrame = callback => { callback(); return 1; };
+    let tick = 0;
+    const autoFrame = callback => { callback(performance.now() + (tick += 16)); return 1; };
+    globalThis.requestAnimationFrame = autoFrame;
     globalThis.cancelAnimationFrame = () => {};
     const copies = new Set();
     const animations = [];
@@ -2256,11 +2258,14 @@ test('桌面连续翻页加速落稳后衔接最新目标，取消会清理副�
     assert.equal(startingPage.scrollTop, 45, '准备帧保留旧页阅读位置');
     const waitingAnimations = animations.length;
     app.renderWithPageTurn(() => assert.fail('首帧等待时不应绘制中间目标'));
-    pendingFrames.shift()();
+    const begin = performance.now();
+    pendingFrames.shift()(begin);
     assert.equal(copies.has(startingPage), true, '首次绘制完成前保留平面旧页');
     app.renderWithPageTurn(() => { rendered = '首帧期间的最终目标'; });
     assert.equal(animations.length, waitingAnimations, '准备期间只建一组曲面');
-    pendingFrames.shift()();
+    pendingFrames.shift()(begin + 16);
+    assert.equal(copies.has(startingPage), true, '两次合成回调仍不足以确认双面纸带已栅格化');
+    pendingFrames.shift()(begin + 32);
     assert.equal(copies.has(startingPage), false, '播放动画时交接给曲面纸带');
     t.mock.timers.tick(159);
     assert.equal(rendered, '等待首帧');
@@ -2343,7 +2348,7 @@ test('桌面连续翻页加速落稳后衔接最新目标，取消会清理副�
     assert.equal(rendered, '手持翻页');
     assert.equal(spread.classList.values.size, 0);
     assert.equal(animations.every(animation => animation.cancelled), true);
-    globalThis.requestAnimationFrame = callback => { callback(); return 1; };
+    globalThis.requestAnimationFrame = autoFrame;
     app.renderWithPageTurn(() => { rendered = '调整窗口前'; });
     app.renderWithPageTurn(() => { rendered = '窗口调整后的目标'; });
     app.clearPageTurn();
@@ -4046,7 +4051,8 @@ test('纸带分配失败、播放失败、主时钟和子动画被取消，都�
     const previous = { window: globalThis.window, document: globalThis.document, getComputedStyle: globalThis.getComputedStyle,
         requestAnimationFrame: globalThis.requestAnimationFrame, cancelAnimationFrame: globalThis.cancelAnimationFrame };
     t.after(() => { app.clearPageTurn(); Object.assign(globalThis, previous); });
-    globalThis.requestAnimationFrame = fn => { fn(0); return 1; };
+    let tick = 0;
+    globalThis.requestAnimationFrame = fn => { fn(performance.now() + (tick += 16)); return 1; };
     globalThis.cancelAnimationFrame = () => {};
     globalThis.getComputedStyle = () => ({ background: 'white' });
     for (const mobile of [false, true]) for (const reason of ['create', 'play', 'reject', 'child', 'bug']) {

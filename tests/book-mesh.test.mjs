@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPageCurlFrames, createMobilePageCurlFrames, createClipFrames,
     getCurlDimensions, mobileStripCuts } from '../js/page-curl.mjs';
-import { createPaperMesh, meshLayout, meshTrack, needsPaperBuffer, reservePaperBuffer, sampleMesh, supportsPaperMesh } from '../js/book-mesh.mjs';
+import { canTryDesktopMesh, createPaperMesh, meshLayout, meshTrack, needsPaperBuffer, reservePaperBuffer, sampleMesh, supportsPaperMesh } from '../js/book-mesh.mjs';
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < .0002, `${a} 不接近 ${b}`);
 const elements = s => s.slice(s.indexOf('(') + 1, -1).split(',').map(Number);
@@ -191,6 +191,7 @@ test('图集只上传一次，等待、丢失与超时均释放资源，迟到�
         fn();
     }
 
+    assert.ok(canTryDesktopMesh(), '查询重试状态不要求提前创建上下文');
     assert.ok(supportsPaperMesh());
     assert.equal(needsPaperBuffer(), false);
     const old = start();
@@ -230,21 +231,28 @@ test('图集只上传一次，等待、丢失与超时均释放资源，迟到�
     start();
     canvas.onpaint();
     const late = frames.get(uid);
-    t.mock.timers.tick(1000);
+    expired = true;
+    t.mock.timers.tick(999);
+    assert.equal(fences, 1, '未到回执期限仍保留图集');
+    t.mock.timers.tick(1);
     late();
     clean();
     assert.deepEqual(signal, [true, '丢失', false]);
+    assert.ok(canTryDesktopMesh(), '首次显卡回执超时只影响本页');
     // 首帧交接前的失败交给翻页控制器换用纸带。已播放的图层才调用中止入口。
     start();
     const lostPaint = canvas.onpaint;
     canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
     lostPaint();
     clean();
+    assert.equal(canTryDesktopMesh(), false);
     canvas.dispatchEvent(new Event('webglcontextrestored'));
+    assert.ok(canTryDesktopMesh(), '恢复后的上下文可用于下一次翻页');
     const refuse = () => { throw new DOMException('无法绘制图集', 'InvalidStateError'); };
     canvas.requestPaint = refuse;
     start();
     clean();
+    assert.equal(canTryDesktopMesh(), false, '明确拒绝绘制时避免连续重试');
     delete canvas.requestPaint;
     gl.texElementSubImage2D = refuse;
     start();
@@ -253,6 +261,43 @@ test('图集只上传一次，等待、丢失与超时均释放资源，迟到�
     delete gl.texElementSubImage2D;
     assert.deepEqual(signal, [true, '丢失', false, false, false, false]);
     assert.equal(canvas.width, width);
+
+    // 浏览器阻塞到定时器先于下一帧触发时，已经完成的上传仍应交给网格。
+    const delayed = start();
+    t.mock.timers.tick(850);
+    canvas.onpaint();
+    const queued = frames.get(uid);
+    t.mock.timers.tick(999);
+    assert.equal(fences, 1, '绘制图集耗费的时间不能挤占上传回执的期限');
+    expired = false;
+    t.mock.timers.tick(1);
+    assert.deepEqual(signal, [true, '丢失', false, false, false, false, true]);
+    assert.equal(frames.size, 0);
+    queued();
+    assert.equal(signal.length, 7);
+    delayed.clear();
+    clean();
+    start();
+    const notPainted = canvas.onpaint;
+    t.mock.timers.tick(1000);
+    notPainted();
+    assert.deepEqual(signal, [true, '丢失', false, false, false, false, true, false]);
+    clean();
+    assert.ok(canTryDesktopMesh(), '成功上传后，下一次超时仍可重试');
+    let now = 10000;
+    t.mock.method(performance, 'now', () => now);
+    start();
+    canvas.onpaint();
+    expired = true;
+    t.mock.timers.tick(1000);
+    clean();
+    assert.equal(signal.length, 9);
+    assert.equal(signal.at(-1), false);
+    now += 4999;
+    assert.equal(canTryDesktopMesh(), false, '连续两页超时后暂停重试');
+    now++;
+    assert.ok(canTryDesktopMesh(), '五秒后重新允许网格翻页');
+    expired = false;
     t.mock.timers.tick(5000);
     assert.deepEqual([canvas.width, canvas.height], [1, 1]);
 

@@ -1,8 +1,9 @@
-import { createClipFrames, createTabFrames } from './page-curl.mjs?v=2.2.20';
+import { createClipFrames, createTabFrames } from './page-curl.mjs?v=2.2.21';
 
 // 一次只取正反两个可见面，回形针和跨页布签排在图集末尾，按安装点的切面投影。
 // 每顶点六个浮点数，依次为书页坐标 xyz、纹理坐标 uv 和局部亮度或材质标记。
 const STRIDE = 6;
+const MESH_STAGE_TIMEOUT_MS = 1000;
 const TILE_WIDTH = 48;
 const TILE_HEIGHT = 56;
 const CLIP_CORNERS = [[-16, -16], [-16, 36], [26, -16], [26, -16], [-16, 36], [26, 36]];
@@ -313,7 +314,11 @@ function paperDevice() {
         state.program = null;
         state.abort?.();
     });
-    canvas.addEventListener('webglcontextrestored', () => { state.program = linkProgram(gl); });
+    canvas.addEventListener('webglcontextrestored', () => {
+        state.program = linkProgram(gl);
+        state.desktopRetryAt = 0;
+        state.desktopTimedOut = false;
+    });
     device = state;
     return state;
 }
@@ -322,6 +327,11 @@ function paperDevice() {
 export function needsPaperBuffer() {
     return device !== null && !device?.viewport && device?.initial !== viewportKey(window.innerWidth, window.innerHeight)
         && typeof globalThis.WebGL2RenderingContext?.prototype.texElementSubImage2D === 'function';
+}
+
+// 不在资源准备前创建上下文。桌面连续失败时只暂停桌面的网格尝试。
+export function canTryDesktopMesh() {
+    return !device?.desktopRetryAt || performance.now() >= device.desktopRetryAt;
 }
 
 export function supportsPaperMesh() {
@@ -410,7 +420,17 @@ export function createPaperMesh(host, layout, source, anchors, onAbort) {
         if (layout.extras) gl.drawArrays(gl.TRIANGLES, layout.surfaces, layout.extras);
     }
 
-    function prepare(ready, submitted) {
+    function prepare(report, submitted) {
+        function ready(ok, timedOut = false) {
+            if (stopped) return;
+            if (!cuts) {
+                // 冷启动的一次迟到只影响当前页。连续超时或明确拒绝时，避免后续连翻反复等待。
+                const pause = !ok && (!timedOut || device.desktopTimedOut);
+                device.desktopRetryAt = pause ? performance.now() + 5000 : 0;
+                device.desktopTimedOut = timedOut;
+            }
+            report(ok);
+        }
         if (!texture || !buffer || gl.isContextLost()) return ready(false);
         const output = reservePaperBuffer(layout.geometry);
         if (!output) return ready(false);
@@ -434,9 +454,28 @@ export function createPaperMesh(host, layout, source, anchors, onAbort) {
         Object.assign(source.style, { width: `${layout.width}px`, height: `${layout.height}px` });
         canvas.append(source);
         host.prepend(canvas);
-        timer = setTimeout(() => { if (!stopped) ready(false); }, 1000);
+        // 首次栅格化可能推迟整批帧回调。到期时先无阻塞地核对回执，避免丢弃已完成的纹理。
+        function checkUpload(expired) {
+            if (stopped || !fence) return;
+            const status = gl.clientWaitSync(fence, 0, 0);
+            if (status === gl.TIMEOUT_EXPIRED) {
+                if (expired) return ready(false, true);
+                pending = requestAnimationFrame(poll);
+                return;
+            }
+            gl.deleteSync(fence);
+            fence = null;
+            clearTimeout(timer);
+            device.abort = onAbort;
+            ready(status !== gl.WAIT_FAILED && gl.getError() === gl.NO_ERROR);
+        }
+        function poll() { checkUpload(false); }
+
+        // 浏览器交付图集和显卡确认上传分别计时。排版、首次绘制和上传本身不占用回执期限。
+        timer = setTimeout(() => ready(false, true), MESH_STAGE_TIMEOUT_MS);
         canvas.onpaint = () => {
             if (stopped) return;
+            clearTimeout(timer);
             canvas.onpaint = null;
             let success;
             try {
@@ -448,26 +487,17 @@ export function createPaperMesh(host, layout, source, anchors, onAbort) {
             }
             source.remove();
             if (!success) return ready(false);
-            // 先提交首幅投影，再让回执覆盖上传和首幅绘制，避免 getError 同步等待队列中的绘制。
+            // 手机自动翻动时让回执同时覆盖上传和首幅绘制。桌面在确认纹理后再投影。
             submitted?.();
             if (stopped) return;
             fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
             if (!fence) return ready(false);
             gl.flush();
-            function check() {
-                if (stopped) return;
-                const status = gl.clientWaitSync(fence, 0, 0);
-                if (status === gl.TIMEOUT_EXPIRED) {
-                    pending = requestAnimationFrame(check);
-                    return;
-                }
-                gl.deleteSync(fence);
-                fence = null;
-                clearTimeout(timer);
-                device.abort = onAbort;
-                ready(status !== gl.WAIT_FAILED && gl.getError() === gl.NO_ERROR);
-            }
-            pending = requestAnimationFrame(check);
+            pending = requestAnimationFrame(poll);
+            timer = setTimeout(() => {
+                cancelAnimationFrame(pending);
+                checkUpload(true);
+            }, MESH_STAGE_TIMEOUT_MS);
         };
         try {
             canvas.requestPaint();
