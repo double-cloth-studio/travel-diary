@@ -1,4 +1,4 @@
-import { BOOK_STEP } from './book-model.mjs?v=2.2.26';
+import { BOOK_STEP } from './book-model.mjs?v=2.2.27';
 
 const clamp = x => Math.min(1, Math.max(0, x));
 const tick = 1000 * BOOK_STEP;
