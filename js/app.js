@@ -1,41 +1,41 @@
-import { example } from './example.mjs?v=2.2.31';
-import { buildMediaGallery, getRecordMedia } from './media-gallery.js?v=2.2.31';
-import { deriveTravelModel, formatDateRange, getTodayDate } from './travel-model.js?v=2.2.31';
-import { loadTravelData, loadTravelRecords, recordBodyHtml } from './data.js?v=2.2.31';
-import { createPasswordChangeDialog, createPasswordGate } from './record-password.js?v=2.2.31';
-import { detectWriterCapability } from './writer-capability.js?v=2.2.31';
-import { createRecordDeleteDialog } from './record-delete-dialog.js?v=2.2.31';
-import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=2.2.31';
-import { prepareProfilePicture, uploadProfilePicture } from './profile-picture.js?v=2.2.31';
-import { DEFAULT_OWNER_NAME, loadOwnerName, saveOwnerName } from './profile-owner.js?v=2.2.31';
-import { createOwnerNameDialog } from './profile-owner-dialog.js?v=2.2.31';
-import { createOperationProgress, downloadWithProgress, saveBlobDownload } from './operation-progress.js?v=2.2.31';
-import { compareLedgerRecords, resolveLedgerLocations, resolvePlace } from './ledger-index.mjs?v=2.2.31';
-import { buildRecordSetSnapshot } from './analytics.mjs?v=2.2.31';
-import { buildFallbackTitle, escapeHtml } from './utils.js?v=2.2.31';
-import { createMediaPreview, getMediaPreviewUrl, loadMediaPreview, releaseMediaPreview, saveMediaPreview, clearMediaPreviewCache, observeMediaVisibility, isMediaPreviewVisible, prefetchMediaPreview, useLocalPreviews } from './media-preview.mjs?v=2.2.31';
-import { loadOriginalImage, releaseOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=2.2.31';
-import { BOOK, bookPosition, sampleCover } from './book-model.mjs?v=2.2.31';
-import { createCoverMotion, createCoverScene, createCoverView, holdCover, installBookDimensions, liftClasp, mountCoverPages, setBookSection } from './book-cover.mjs?v=2.2.31';
-import { createBookmarkPress, prepareChapterTabs, updateChapterTabs } from './bookmarks.mjs?v=2.2.31';
-import { createBookDrag, completesSwipe } from './book-drag.mjs?v=2.2.31';
+import { example } from './example.mjs?v=2.2.32';
+import { buildMediaGallery, getRecordMedia } from './media-gallery.js?v=2.2.32';
+import { deriveTravelModel, formatDateRange, getTodayDate } from './travel-model.js?v=2.2.32';
+import { loadTravelData, loadTravelRecords, recordBodyHtml } from './data.js?v=2.2.32';
+import { createPasswordChangeDialog, createPasswordGate } from './record-password.js?v=2.2.32';
+import { detectWriterCapability } from './writer-capability.js?v=2.2.32';
+import { createRecordDeleteDialog } from './record-delete-dialog.js?v=2.2.32';
+import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=2.2.32';
+import { prepareProfilePicture, uploadProfilePicture } from './profile-picture.js?v=2.2.32';
+import { DEFAULT_OWNER_NAME, loadOwnerName, saveOwnerName } from './profile-owner.js?v=2.2.32';
+import { createOwnerNameDialog } from './profile-owner-dialog.js?v=2.2.32';
+import { createOperationProgress, downloadWithProgress, saveBlobDownload } from './operation-progress.js?v=2.2.32';
+import { compareLedgerRecords, resolveLedgerLocations, resolvePlace } from './ledger-index.mjs?v=2.2.32';
+import { buildRecordSetSnapshot } from './analytics.mjs?v=2.2.32';
+import { buildFallbackTitle, escapeHtml } from './utils.js?v=2.2.32';
+import { createMediaPreview, getMediaPreviewUrl, loadMediaPreview, releaseMediaPreview, saveMediaPreview, clearMediaPreviewCache, observeMediaVisibility, isMediaPreviewVisible, prefetchMediaPreview, useLocalPreviews } from './media-preview.mjs?v=2.2.32';
+import { loadOriginalImage, releaseOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=2.2.32';
+import { BOOK, bookPosition, sampleCover } from './book-model.mjs?v=2.2.32';
+import { createCoverMotion, createCoverScene, createCoverView, holdCover, installBookDimensions, liftClasp, mountCoverPages, setBookSection } from './book-cover.mjs?v=2.2.32';
+import { createBookmarkPress, prepareChapterTabs, updateChapterTabs } from './bookmarks.mjs?v=2.2.32';
+import { createBookDrag, completesSwipe } from './book-drag.mjs?v=2.2.32';
 import {
     createTransitionBook, findStackBoundary, prepareTransitionClone, restoreYearBookmarks, waitForVisibleAssets
-} from './book-snapshot.mjs?v=2.2.31';
-import { createPageBudget, createTurnPlayback } from './book-motion.mjs?v=2.2.31';
-import { bindRibbon } from './book-ribbon.mjs?v=2.2.31';
-import { supportsPaperMesh } from './book-mesh.mjs?v=2.2.31';
-import { mountDesktopTurn, mountMobileTurn } from './book-pages.mjs?v=2.2.31';
-import { createPageTurn } from './page-turn.mjs?v=2.2.31';
-import { createPaper } from './paper-model.mjs?v=2.2.31';
-import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=2.2.31';
-import { enhanceCustomSelects } from './custom-select.js?v=2.2.31';
-import { countDistinctVisits, getVisitKey } from './visits.mjs?v=2.2.31';
+} from './book-snapshot.mjs?v=2.2.32';
+import { createPageBudget, createTurnPlayback } from './book-motion.mjs?v=2.2.32';
+import { bindRibbon } from './book-ribbon.mjs?v=2.2.32';
+import { supportsPaperMesh } from './book-mesh.mjs?v=2.2.32';
+import { mountDesktopTurn, mountMobileTurn } from './book-pages.mjs?v=2.2.32';
+import { createPageTurn } from './page-turn.mjs?v=2.2.32';
+import { createPaper } from './paper-model.mjs?v=2.2.32';
+import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=2.2.32';
+import { enhanceCustomSelects } from './custom-select.js?v=2.2.32';
+import { countDistinctVisits, getVisitKey } from './visits.mjs?v=2.2.32';
 import {
     formatLocationText,
     getAdminAreaFilterLabel,
     isDomesticLocation
-} from './location.mjs?v=2.2.31';
+} from './location.mjs?v=2.2.32';
 import {
     constrainPhotoViewerTranslate,
     getInitialPhotoScale as calculateInitialPhotoScale,
@@ -44,7 +44,7 @@ import {
     getPhotoViewerBounds as calculatePhotoViewerBounds,
     getPhotoViewerRenderMetrics,
     getPhotoViewerZoomTranslate
-} from './photo-viewer-transform.mjs?v=2.2.31';
+} from './photo-viewer-transform.mjs?v=2.2.32';
 
 const DEFAULT_LEDGER_SORT = 'desc';
 const LEDGER_VIEW_STORAGE_KEY = 'travel-diary-ledger-view';
@@ -212,7 +212,7 @@ function loadJournalFonts(href) {
 }
 
 async function initApp() {
-    loadJournalFonts(new URL('../.cache/fonts/diary-kai-core.css?v=2.2.31', import.meta.url));
+    loadJournalFonts(new URL('../.cache/fonts/diary-kai-core.css?v=2.2.32', import.meta.url));
     cacheRefs();
     resizeBinding = installBookDimensions(document.documentElement, refs.spread?.parentElement, refs.spine,
         deriveTravelModel([]).book.fitted);
@@ -234,7 +234,7 @@ async function initApp() {
         trigger?.setAttribute('aria-busy', 'true');
         refs.status.textContent = '正在打开日记编辑器…';
         try {
-            const editor = await import('./record-editor.js?v=2.2.31');
+            const editor = await import('./record-editor.js?v=2.2.32');
             initializeEditors(editor);
         } catch (error) {
             throw new Error('日记编辑器加载失败，请检查网络后重试。', { cause: error });
@@ -360,9 +360,9 @@ async function initApp() {
 
 // 读取日记无需下载归档、差异预览和回收站代码。只在实际请求的工具上建立窗口。
 const storageImports = {
-    transfer: suffix => import('./data-transfer.js?v=2.2.31' + suffix),
-    media: suffix => import('./media-manager.js?v=2.2.31' + suffix),
-    recycle: suffix => import('./recycle-manager.js?v=2.2.31' + suffix)
+    transfer: suffix => import('./data-transfer.js?v=2.2.32' + suffix),
+    media: suffix => import('./media-manager.js?v=2.2.32' + suffix),
+    recycle: suffix => import('./recycle-manager.js?v=2.2.32' + suffix)
 };
 const storageLoads = new Map();
 let pendingStorageAction;
@@ -507,7 +507,7 @@ function enableDesktopBookView() {
             button.setAttribute('aria-busy', 'true');
             try {
                 // 浏览器会记住加载失败的模块地址，手动重试时才换一个请求地址。
-                const source = './book-view.mjs?v=2.2.31';
+                const source = './book-view.mjs?v=2.2.32';
                 const { createBookView } = await import(retries ? `${source}&retry=${retries}` : source);
                 bookView = createBookView(refs, button, prefersReducedMotion);
                 if (retries) {
@@ -3123,13 +3123,15 @@ function renderVideoControls() {
                 <svg class="video-viewer-more-icon" viewBox="0 0 12 8" aria-hidden="true" focusable="false"><path d="M1 6.5 6 1.5l5 5"></path></svg>
             </button>
             <output class="video-viewer-time" data-video-time>00:00 / --:--</output>
-            ${renderTransformControls('视频', 'video-viewer-transform-controls')}
-            <div class="video-viewer-secondary-controls">
-                <button class="photo-viewer-control video-viewer-mute" type="button" data-video-action="toggle-mute" data-video-mute aria-label="静音">静音</button>
-                <label class="video-viewer-volume-label"><span class="video-viewer-volume-text" aria-hidden="true">音量</span><input class="video-viewer-range video-viewer-volume" type="range" min="0" max="1" step="0.05" value="${DEFAULT_VIDEO_VOLUME}" data-video-volume aria-label="音量"></label>
-                <label class="video-viewer-rate-label"><span>倍速</span><select id="videoPlaybackRate" data-custom-select data-video-rate aria-label="播放速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
-                <button class="photo-viewer-control video-viewer-fullscreen" type="button" data-video-action="fullscreen" aria-label="全屏播放">全屏</button>
-                <button class="photo-viewer-control" type="button" data-action="download-media" aria-label="下载原视频">下载</button>
+            <div class="video-viewer-options">
+                ${renderTransformControls('视频', 'video-viewer-transform-controls')}
+                <div class="video-viewer-secondary-controls">
+                    <button class="photo-viewer-control video-viewer-mute" type="button" data-video-action="toggle-mute" data-video-mute aria-label="静音">静音</button>
+                    <label class="video-viewer-volume-label"><span class="video-viewer-volume-text" aria-hidden="true">音量</span><input class="video-viewer-range video-viewer-volume" type="range" min="0" max="1" step="0.05" value="${DEFAULT_VIDEO_VOLUME}" data-video-volume aria-label="音量"></label>
+                    <label class="video-viewer-rate-label"><span>倍速</span><select id="videoPlaybackRate" data-custom-select data-video-rate aria-label="播放速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
+                    <button class="photo-viewer-control video-viewer-fullscreen" type="button" data-video-action="fullscreen" aria-label="全屏播放">全屏</button>
+                    <button class="photo-viewer-control" type="button" data-action="download-media" aria-label="下载原视频">下载</button>
+                </div>
             </div>
         </div>`;
 }

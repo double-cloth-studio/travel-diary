@@ -1373,16 +1373,26 @@ test('移动端视频查看器同排显示播放和进度并可折叠其余控�
     assert.match(journalCss, /@media \(max-width: 760px\)[\s\S]*\.video-viewer-primary-controls \{ grid-column: 1; grid-row: 1; \}/);
     assert.match(journalCss, /@media \(max-width: 760px\)[\s\S]*\.video-viewer-seek-label \{ grid-column: 2; grid-row: 1;/);
     assert.match(journalCss, /@media \(max-width: 760px\)[\s\S]*\.video-viewer-more-toggle\s*{[\s\S]*grid-column: 3;[\s\S]*grid-row: 1;[\s\S]*display: inline-grid;/);
-    assert.match(journalCss, /@media \(max-width: 760px\)[\s\S]*\.video-viewer-controls:not\(\.is-more-open\) \.video-viewer-time,[\s\S]*\.video-viewer-controls:not\(\.is-more-open\) \.video-viewer-secondary-controls { display: none; }/);
-    assert.match(journalCss, /@media \(max-width: 760px\)[\s\S]*\.video-viewer-transform-controls \{ grid-column: 1 \/ -1; grid-row: 3;/);
-    assert.match(journalCss, /@media \(max-width: 760px\)[\s\S]*\.video-viewer-secondary-controls\s*\{[\s\S]*grid-column: 1 \/ -1;[\s\S]*grid-row: 4;[\s\S]*grid-template-columns: minmax\(0, 1fr\) auto;/);
+    assert.match(journalCss, /@media \(max-width: 760px\)[\s\S]*\.video-viewer-controls:not\(\.is-more-open\) \.video-viewer-time,[\s\S]*\.video-viewer-controls:not\(\.is-more-open\) \.video-viewer-options { display: none; }/);
+    assert.match(appJs, /<div class="video-viewer-options">\s*\$\{renderTransformControls\('视频', 'video-viewer-transform-controls'\)\}\s*<div class="video-viewer-secondary-controls">/);
+    assert.match(journalCss, /\.video-viewer-options \{ display: contents; \}/, '桌面沿用原播放控件网格');
     assert.match(journalCss, /@media \(max-width: 760px\)[\s\S]*\.video-viewer-skip,\s*\.video-viewer-mute \{ display: none; \}/);
     assert.match(appJs, /class="photo-viewer-control video-viewer-skip"[\s\S]*data-video-action="rewind"/);
     assert.match(appJs, /class="photo-viewer-control video-viewer-mute"[\s\S]*data-video-action="toggle-mute"/);
     assert.match(appJs, /class="video-viewer-volume-text" aria-hidden="true">音量<\/span>[\s\S]*class="video-viewer-range video-viewer-volume"[\s\S]*data-video-volume aria-label="音量"/);
-    assert.match(journalCss, /@media \(max-width: 760px\)[\s\S]*\.video-viewer-volume-label\s*\{[\s\S]*grid-column: 1 \/ -1;[\s\S]*grid-template-columns: auto minmax\(0, 1fr\);/);
+    assert.match(journalCss, /@media \(max-width: 760px\)[\s\S]*\.video-viewer-volume-label\s*\{[^}]*flex: 1;[^}]*margin-inline-end: 4px;/);
     assert.match(journalCss, /@media \(max-width: 760px\)[\s\S]*\.video-viewer-volume-text \{ display: inline; \}/);
     assert.match(appJs, /class="photo-viewer-control video-viewer-fullscreen"[\s\S]*data-video-action="fullscreen"/);
+});
+
+test('手机视频时间与进度共用一行，展开工具按可用宽度排布并保留组间空隙', () => {
+    assert.match(journalCss, /\.video-viewer-controls\.is-more-open \.video-viewer-seek \{ height: 44px; padding-top: 16px; \}/);
+    assert.match(journalCss, /\.video-viewer-time\s*\{[^}]*grid-area: 1 \/ 2;[^}]*pointer-events: none;/);
+    assert.match(journalCss, /\.video-viewer-options\s*\{[^}]*grid-area: 2 \/ 1 \/ 3 \/ -1;[^}]*repeat\(auto-fit, minmax\(min\(100%, 308px\), 1fr\)\);[^}]*gap: 12px 16px;/);
+    assert.match(journalCss, /\.video-viewer-transform-controls,\s*\.video-viewer-secondary-controls\s*\{[^}]*width: min\(100%, 344px\);[^}]*flex-wrap: nowrap;[^}]*gap: var\(--video-tool-gap\);/);
+    assert.match(journalCss, /\.video-viewer-options \.photo-viewer-control\s*\{[^}]*flex: 0 0 44px;/);
+    assert.match(journalCss, /\.video-viewer-transform-controls \.photo-viewer-zoom-group\s*\{ margin-inline-end: auto;/);
+    assert.match(journalCss, /\.video-viewer-time \{ grid-area: 2 \/ 3;[^}]*\}\s*\.video-viewer-options\s*\{[^}]*grid-area: 3 \/ 1 \/ 4 \/ -1;/);
 });
 
 test('视频进度条使用原生 range 拖动并在拖动期间暂停自动同步', () => {

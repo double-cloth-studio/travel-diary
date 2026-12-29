@@ -1,8 +1,8 @@
-import { buildLedgerIndex, legacyRecordIds } from './ledger-index.mjs?v=2.2.31';
-import { buildRecordSetSnapshot, deriveOverviewAnalytics } from './analytics.mjs?v=2.2.31';
-import { createBookIndex } from './book-model.mjs?v=2.2.31';
-import { getVisitKey, groupVisitRecords } from './visits.mjs?v=2.2.31';
-import { buildFallbackTitle } from './utils.js?v=2.2.31';
+import { buildLedgerIndex, legacyRecordIds } from './ledger-index.mjs?v=2.2.32';
+import { buildRecordSetSnapshot, deriveOverviewAnalytics } from './analytics.mjs?v=2.2.32';
+import { createBookIndex } from './book-model.mjs?v=2.2.32';
+import { getVisitKey, groupVisitRecords } from './visits.mjs?v=2.2.32';
+import { buildFallbackTitle } from './utils.js?v=2.2.32';
 
 // 索引、行程和装订共享同一条记录。只排一次时间顺序，原数组保持录入顺序。
 export function deriveTravelModel(records, todayDate = getTodayDate()) {

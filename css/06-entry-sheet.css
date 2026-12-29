@@ -1052,6 +1052,8 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     gap: 8px 12px;
 }
 
+.video-viewer-options { display: contents; }
+
 .video-viewer-more-toggle {
     display: none;
 }
