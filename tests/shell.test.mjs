@@ -95,6 +95,14 @@ test('足迹摘要按右页内容宽度切换紧凑布局并避免横向溢出',
     assert.match(journalEntryCss, /10-refined-ui\.css\?v=[^']+/);
 });
 
+test('足迹摘要局部加深分隔线，保留统计实线与条目虚线', () => {
+    assert.match(journalCss, /\.archive-overview-page\s*\{[^}]*--line: #55361b47;[^}]*--hairline: #55361b59;/);
+    assert.match(journalCss, /\.archive-journey-stats\s*\{[^}]*border-block: 1px solid #9c77568c;/);
+    assert.match(journalCss, /\.archive-journey-stats div \+ div\s*\{[^}]*border-left: 1px solid var\(--line\);/);
+    assert.match(journalCss, /\.archive-overview-block h3::after\s*\{[^}]*border-block: 1px solid #9b44346b;/);
+    assert.match(journalCss, /\.overview-location-list \.overview-insight \+ \.overview-insight\s*\{[^}]*border-top: 1px dashed var\(--hairline\);/);
+});
+
 test('左侧三个章节入口更新为扉页、日记目录与日记归档', () => {
     assert.match(indexHtml, /href="#preface"[^>]*data-route-link="preface"[\s\S]*>扉页</);
     assert.match(indexHtml, /href="#ledger"[^>]*data-route-link="ledger"[\s\S]*>日记目录</);

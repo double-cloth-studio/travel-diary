@@ -30,6 +30,8 @@
 .archive-page > .field-label { display: none; }
 
 .archive-overview-page {
+    --line: #55361b47;
+    --hairline: #55361b59;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     align-content: start;
@@ -46,7 +48,7 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     margin: 0;
     padding-block: 16px;
-    border-block: 1px solid #9c775666;
+    border-block: 1px solid #9c77568c;
     background: linear-gradient(90deg, transparent, #fffae45e 28% 72%, transparent);
 }
 
@@ -137,7 +139,7 @@
     content: "";
     flex: 1;
     height: 3px;
-    border-block: 1px solid #9b44344f;
+    border-block: 1px solid #9b44346b;
 }
 
 .archive-overview-span {
