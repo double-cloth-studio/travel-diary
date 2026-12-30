@@ -1,12 +1,12 @@
-import { BOOK, bookSection, createCoverBody, deskShadow, foldOffset } from './book-model.mjs?v=2.2.37';
+import { BOOK, bookSection, createCoverBody, deskShadow, foldOffset } from './book-model.mjs?v=2.2.38';
 import { arc, bindingFrame, coverCorner, createFastener, emboss, mountLettering, part, placeFastener, rim,
-    shoulderProfile, snap } from './book-cover.mjs?v=2.2.37';
-import { createRibbon, ribbonAnchor, ribbonState } from './ribbon-model.mjs?v=2.2.37';
-import { ribbonSections, setRibbonWeave } from './book-ribbon.mjs?v=2.2.37';
-import { chapterSeat } from './bookmark-model.mjs?v=2.2.37';
-import { mountTab, tabShape } from './bookmarks.mjs?v=2.2.37';
-import { cloneTurningPage, createPaperSampler, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.37';
-import { createTurnPlayback } from './book-motion.mjs?v=2.2.37';
+    shoulderProfile, snap } from './book-cover.mjs?v=2.2.38';
+import { createRibbon, ribbonAnchor, ribbonState } from './ribbon-model.mjs?v=2.2.38';
+import { ribbonSections, setRibbonWeave } from './book-ribbon.mjs?v=2.2.38';
+import { chapterSeat } from './bookmark-model.mjs?v=2.2.38';
+import { mountTab, tabShape } from './bookmarks.mjs?v=2.2.38';
+import { cloneTurningPage, createPaperSampler, restoreYearBookmarks } from './book-snapshot.mjs?v=2.2.38';
+import { createTurnPlayback } from './book-motion.mjs?v=2.2.38';
 
 const px = n => `${n}px`;
 const upright = [0, 0, 0, 1];
@@ -789,12 +789,12 @@ export function createBookView(refs, button, reduced) {
         // 合书露出书脊，展开时稍稍抬起纸量较多的一侧。后续输入从当前朝向继续。
         let yaw = position === 0 ? 16 : position > fitted.sheets / 2 ? 12 : -12;
         let pitch = position === 0 ? 13 : 10, zoom = 1;
-        let pointer, coast, frame, returning = false;
+        let pointer, coast, frame, needsPaint = false, returning = false;
         let folds = position === 0 ? [] : null, lifted = false, backing, playback;
         const volume = mountVolume(refs, fitted, position, (strips, base) => {
             folds = strips;
             backing = base;
-            if (!frame) frame = requestAnimationFrame(paint);
+            requestPaint();
         });
         const camera = viewFrame(volume);
         const desk = part(document.body, 'book-view-desk');
@@ -897,23 +897,37 @@ export function createBookView(refs, button, reduced) {
             }
         }
 
+        function requestPaint() {
+            needsPaint = true;
+            if (!frame) frame = requestAnimationFrame(paint);
+        }
+
         function paint(now) {
             frame = 0;
+            needsPaint = false;
+            if (coast && reduced()) coast = null;
             if (coast) {
+                // 有位移的帧只跟手。高刷新率下两次鼠标采样之间可能多画一帧，留出 16 毫秒再判断停手。
+                coast.start ??= now;
+                const elapsed = Math.max(0, now - coast.start);
                 // 按经过时间求剩余角度，低帧率下也在同一时刻停稳。
-                const remaining = Math.max(0, 1 - Math.max(0, now - coast.start) / 300) ** 3;
+                const remaining = pointer && elapsed < 16 ? 1 : Math.max(0, 1 - elapsed / 300) ** 3;
                 const delta = coast.remaining - remaining;
-                const next = moveView(yaw, pitch, coast.x * delta, coast.y * delta);
-                ({ yaw, pitch } = next);
-                coast.remaining = remaining;
-                if (remaining && !reduced() && (coast.x || Math.abs(pitch) < pitchLimit)) {
+                if (delta) {
+                    ({ yaw, pitch } = moveView(yaw, pitch, coast.x * delta, coast.y * delta));
+                    coast.remaining = remaining;
+                    // 再次拖动从当前姿态重新测速，回拉时不带入上一段的余速。
+                    if (pointer) pointer.vx = pointer.vy = 0;
+                }
+                if (remaining && (coast.x || Math.abs(pitch) < pitchLimit)) {
                     frame = requestAnimationFrame(paint);
                 } else coast = null;
             }
             if (!folds) return;
             const rotation = rotateView(rotateView(upright, yaw, 0), 0, pitch);
-            shell.style.transform = viewTransform(camera, rotation, zoom);
-            shadow.style.transform = shell.style.transform;
+            const transform = viewTransform(camera, rotation, zoom);
+            shell.style.transform = transform;
+            shadow.style.transform = transform;
             projection.style.transform = viewShadow(volume, camera, rotation, zoom);
             if (!lifted) {
                 lifted = true;
@@ -926,32 +940,37 @@ export function createBookView(refs, button, reduced) {
         function rotate(horizontal, vertical) {
             coast = null;
             const next = moveView(yaw, pitch, horizontal, vertical);
-            if (next.yaw === yaw && next.pitch === pitch) return;
+            if (next.yaw === yaw && next.pitch === pitch) return false;
             ({ yaw, pitch } = next);
-            if (!frame) frame = requestAnimationFrame(paint);
+            requestPaint();
+            return true;
         }
 
         function magnify(value) {
             const next = Math.max(.5, Math.min(3, value));
             if (zoom === next) return;
             zoom = next;
-            if (!frame) frame = requestAnimationFrame(paint);
+            requestPaint();
         }
 
         function release(event) {
             if (!pointer || event?.pointerId != null && event.pointerId !== pointer.id) return;
-            const { id, time, vx, vy } = pointer;
+            const { id, time } = pointer;
             pointer = null;
             if (surface.hasPointerCapture(id)) surface.releasePointerCapture(id);
             surface.classList.remove('dragging');
-            if (event?.type !== 'pointerup' || reduced()) return;
-            const speed = Math.hypot(vx, vy);
-            const freshness = Math.max(0, 1 - (event.timeStamp - time) / 80);
-            if (speed * freshness < .012) return;
-            // 松手只沿最后的拖动方向滑行一小段，快速甩动最多再转 20°。
-            const travel = freshness * Math.min(100, 20 / speed);
-            coast = { start: event.timeStamp, remaining: 1, x: vx * travel, y: vy * travel };
-            if (!frame) frame = requestAnimationFrame(paint);
+            if (!coast) return;
+            // 松手只交还指针，沿用已经开始的滑行。卡帧时不再启动过期的动作。
+            if (event?.type === 'pointerup' && !reduced() && (coast.remaining < 1 || event.timeStamp - time < 80)) {
+                coast.start ??= event.timeStamp;
+                return;
+            }
+            // 取消惯性不能丢掉同帧待画的拖动、缩放或书页。
+            if (frame && !needsPaint) {
+                cancelAnimationFrame(frame);
+                frame = 0;
+            }
+            coast = null;
         }
 
         function stop() {
@@ -997,7 +1016,8 @@ export function createBookView(refs, button, reduced) {
         surface.addEventListener('pointermove', event => {
             if (event.pointerId !== pointer?.id) return;
             const dx = (event.clientX - pointer.x) * .55, dy = (pointer.y - event.clientY) * .46;
-            rotate(dx, dy);
+            if (!dx && !dy) return;
+            const moved = rotate(dx, dy);
             const elapsed = Math.max(1, event.timeStamp - pointer.time);
             const weight = 1 - Math.exp(-elapsed / 28);
             pointer.vx += (dx / elapsed - pointer.vx) * weight;
@@ -1005,6 +1025,11 @@ export function createBookView(refs, button, reduced) {
             pointer.time = event.timeStamp;
             pointer.x = event.clientX;
             pointer.y = event.clientY;
+            const speed = Math.hypot(pointer.vx, pointer.vy);
+            if (!moved || speed < .012) return;
+            // 每次有效拖动替换上一段余速，快速甩动最多再转 20°。
+            const travel = Math.min(100, 20 / speed);
+            coast = { remaining: 1, x: pointer.vx * travel, y: pointer.vy * travel };
         }, options);
         surface.addEventListener('wheel', event => {
             if (returning || event.ctrlKey || event.metaKey || event.altKey || !event.deltaY) return;
@@ -1036,7 +1061,7 @@ export function createBookView(refs, button, reduced) {
             }
             event.preventDefault();
         }, { ...options, capture: true });
-        if (folds && !frame) frame = requestAnimationFrame(paint);
+        if (folds) requestPaint();
     }
 
     return { toggle, reset };

@@ -809,8 +809,9 @@ test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断�
     for (let i = 1; i <= 24; i++) send(layer, 'pointermove', { ...pointer, clientX: 130 + i * 5 });
     assert.equal(frames.size, 1);
     assert.equal(shell.style.transform, held);
-    for (const callback of frames.values()) { callback(); paints++; }
+    const batch = [...frames.values()];
     frames.clear();
+    for (const callback of batch) { callback(16); paints++; }
     assert.equal(paints, 1);
     assert.equal(shell.style.transform, pose(82, 13));
     assert.notEqual(projection.style.transform, cast);
@@ -818,14 +819,12 @@ test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断�
     const original = scale();
     assert.equal(original, 1);
     assert.equal(shell.classList.contains('book-inspecting'), true);
-    const flush = () => {
-        assert.equal(frames.size, 1);
-        for (const callback of frames.values()) callback();
-        frames.clear();
-    };
+    let time = 16;
+    const flush = (elapsed = 16) => tick(time += elapsed);
     send(layer, 'pointermove', { ...pointer, clientX: 250, clientY: 260 });
     flush();
     assert.equal(shell.style.transform, pose(82, 36));
+    flush(300);
     const wheel = (deltaY, deltaMode = 0, ctrlKey = false) => send(layer, 'wheel', { deltaY, deltaMode, ctrlKey });
     assert.equal(wheel(-50, 0, true), true);
     assert.equal(wheel(0), true);
@@ -929,11 +928,11 @@ test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断�
         frames.clear();
         draw(now);
     }
-    function swipe(end = 'pointerup', wait = 0) {
+    function drag() {
         view.toggle(book, 0);
         const layer = byName('book-view-surface');
-        function at(type, time, x) {
-            const event = Object.assign(new Event(type), pointer, { clientX: x });
+        function at(type, time, x = 200, y = pointer.clientY) {
+            const event = Object.assign(new Event(type), pointer, { clientX: x, clientY: y });
             Object.defineProperty(event, 'timeStamp', { value: time });
             layer.dispatchEvent(event);
         }
@@ -941,13 +940,90 @@ test('桌面拿起后自动倾转，连续移动合并绘制，放回和中断�
         at('pointermove', 30, 200);
         tick(30);
         assert.equal(shell.style.transform, pose(71, 13));
-        at(end, 30 + wait, 200);
+        return at;
+    }
+    function swipe(end = 'pointerup', wait = 0) {
+        const at = drag();
+        at(end, 30 + wait);
     }
     // 初始俯仰保持不变，按四元数的 y / w 取回本次横拖角度。
     const degrees = () => {
         const [, y, , angle] = shell.style.transform.split('rotate3d(')[1].split(',').map(parseFloat);
         return 360 * Math.atan(y * Math.tan(angle / 2)) / Math.PI - 16;
     };
+    // 停手后仍保留指针。中途松手和停稳后松手都只滑行一次。
+    for (const releaseEarly of [false, true]) {
+        const at = drag();
+        const surface = byName('book-view-surface');
+        let speed = Infinity;
+        for (let time = 80; time <= 330; time += 50) {
+            const last = degrees();
+            tick(time);
+            const step = degrees() - last;
+            assert.ok(step > 0 && step < speed);
+            speed = step;
+            assert.equal(byName('book-view-shadow').style.transform, shell.style.transform);
+            if (time === 80) at('pointermove', time);
+            if (time === 130 && releaseEarly) at('pointerup', time);
+        }
+        near(degrees(), 75);
+        assert.equal(frames.size, 0);
+        if (!releaseEarly) {
+            assert.equal(surface.pointer, pointer.pointerId);
+            at('pointerup', 430);
+        }
+        assert.equal(surface.pointer, null);
+        assert.equal(frames.size, 0);
+        view.reset();
+    }
+    // 连续输入只算实际位移，反向接手从已经画出的角度开始。
+    const resume = drag();
+    tick(38);
+    near(degrees(), 55);
+    resume('pointermove', 46, 220);
+    tick(46);
+    near(degrees(), 66);
+    tick(62);
+    const paused = degrees();
+    assert.ok(paused > 66 && paused < 86);
+    resume('pointermove', 66, 210);
+    tick(78);
+    near(degrees(), paused - 5.5);
+    tick(94);
+    assert.ok(degrees() < paused - 5.5);
+    resume('pointercancel', 100);
+    assert.equal(frames.size, 0);
+    view.reset();
+    // 滑行碰到俯仰边界就收尾，不能在松手后继续排帧。
+    const tilt = drag();
+    tick(330);
+    tilt('pointermove', 350, 200, 160);
+    tick(350);
+    assert.equal(shell.style.transform, pose(91, 82));
+    tick(450);
+    assert.equal(shell.style.transform, pose(91, 88));
+    assert.equal(frames.size, 0);
+    tilt('pointerup', 470, 200, 160);
+    assert.equal(frames.size, 0);
+    view.reset();
+    const cancel = drag();
+    tick(80);
+    const angle = degrees();
+    send(document, 'keydown', { key: '+' });
+    cancel('lostpointercapture', 90);
+    tick(96);
+    near(degrees(), angle);
+    near(scale(), 1.2);
+    assert.equal(frames.size, 0);
+    view.reset();
+    const hold = drag();
+    reduced = true;
+    tick(80);
+    near(degrees(), 55);
+    hold('pointerup', 90);
+    assert.equal(frames.size, 0);
+    view.reset();
+    reduced = false;
     for (const step of [10, 50]) {
         swipe();
         for (let time = 30 + step; time <= 330; time += step) {

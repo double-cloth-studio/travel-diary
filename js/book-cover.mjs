@@ -1,9 +1,9 @@
 import { BOOK, bookPosition, bookSection, createCoverBody, solveCover, advanceCover, advanceClasp, coverState, claspPose, claspShadow,
     spinePoint, coverHinge, coverCamera, coverPlane, coverGrip, coverLighting, bindingLayout, coverTabs, tabRelease,
-    spineOpening, halfJoint, foldOffset, foldShade, coverDepthFactor, coverProjection, deskShadow } from './book-model.mjs?v=2.2.37';
-import { completesSwipe, createHandClock, fallsOpen, followHand } from './book-drag.mjs?v=2.2.37';
-import { endbandTransform } from './page-curl.mjs?v=2.2.37';
-import { CLOSED_TAB } from './bookmark-model.mjs?v=2.2.37';
+    spineOpening, halfJoint, foldOffset, foldShade, coverDepthFactor, coverProjection, deskShadow } from './book-model.mjs?v=2.2.38';
+import { completesSwipe, createHandClock, fallsOpen, followHand } from './book-drag.mjs?v=2.2.38';
+import { endbandTransform } from './page-curl.mjs?v=2.2.38';
+import { CLOSED_TAB } from './bookmark-model.mjs?v=2.2.38';
 
 const { PI, sin, cos } = Math;
 const spineTones = ['#26150d', '#32190e', '#422414', '#2d1710', '#59311a', '#754124', '#99643f'];

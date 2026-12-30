@@ -1,5 +1,5 @@
-import { recordIdentity, createRecordMatcher } from './record-identity.mjs?v=2.2.37';
-import { recordFilePaths } from './record-backup.mjs?v=2.2.37';
+import { recordIdentity, createRecordMatcher } from './record-identity.mjs?v=2.2.38';
+import { recordFilePaths } from './record-backup.mjs?v=2.2.38';
 import { sourceOf, updateCrc, readSourceText } from './zip-stream.mjs';
 
 export function canonical(value) {
