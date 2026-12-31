@@ -82,11 +82,13 @@ const site = `
 
 function createSchema(db, type = 'site') {
     if (!Object.hasOwn(APPLICATION, type)) throw new Error('数据库类型无效。');
-    transaction(db, () => {
+    const define = () => {
         db.exec(business);
         if (type === 'site') db.exec(site);
         db.exec(`PRAGMA application_id=${APPLICATION[type]}; PRAGMA user_version=${VERSION}`);
-    });
+    };
+    if (db.isTransaction) define();
+    else transaction(db, define);
 }
 
 function transaction(db, action, write = true) {

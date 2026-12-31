@@ -31,10 +31,11 @@ function expectedSchema(type) {
 function exportDatabase(root, file, paths) {
     const db = new DatabaseSync(file);
     try {
-        createSchema(db, paths ? 'selection' : 'full');
-        db.exec('PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON');
+        db.exec('PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL');
         db.prepare('ATTACH DATABASE ? AS origin').run(path.resolve(root, DATABASE));
         transaction(db, () => {
+            // 只写新库。建表与复制共同提交，失败时不留下已标记为有效备份的空库。
+            createSchema(db, paths ? 'selection' : 'full');
             const filter = paths ? 'WHERE desc_md IN (SELECT value FROM json_each(?))' : '';
             db.prepare(`INSERT INTO diary SELECT record_id,ordinal,date,desc_md,trip_id,country_code,country,
                 admin_area,admin_area_type,locality,locality_type,photo_folder,video_folder,

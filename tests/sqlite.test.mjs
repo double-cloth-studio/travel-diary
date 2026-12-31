@@ -13,6 +13,7 @@ import { deleteRecord, saveProfile } from '../js/record-write.js';
 import { failCommit } from './helpers/database.mjs';
 import { captureRecycle, readRecycleBin } from '../js/recycle-bin.js';
 import { exportDataArchive, importDataArchive } from '../js/data-archive.js';
+import { exportDatabase, inspectDatabase } from '../js/archive-database.js';
 import { createZipBlob, readZipSource } from '../js/zip-stream.mjs';
 import { authEntry, indexEntry, readBackupRecords } from './helpers/backup.mjs';
 import { readBackupState } from '../js/record-inventory.js';
@@ -77,6 +78,24 @@ test('连续同字段日记单独保留扩展属性、空列表和重复引用�
         db.prepare('UPDATE attachment SET mixed=2 WHERE record_id=? AND mixed=1').run(repeated[1].record_id);
     });
     assert.throws(() => loadRecords(root), /日记字段或附件顺序无效/);
+});
+
+test('导出库仅从运行库读取已提交快照，复制失败时连同结构与用途标识回滚', async t => {
+    const { base, root } = await sampleSite(t);
+    const selection = path.join(base, 'selection.sqlite');
+    withDatabase(root, db => {
+        db.exec("BEGIN IMMEDIATE; UPDATE diary SET locality='未提交'");
+        try {
+            exportDatabase(root, selection, [records[0].desc_md]);
+            assert.deepEqual(inspectDatabase(selection, 'selection').records, [records[0]]);
+        } finally { db.exec('ROLLBACK'); }
+    });
+    assert.deepEqual(loadRecords(root), records);
+    // 合成损坏的来源，使新库在已经复制日记、开始复制媒体时失败。
+    withDatabase(root, db => db.exec('DROP TABLE attachment'));
+    const failed = path.join(base, 'failed.sqlite');
+    assert.throws(() => exportDatabase(root, failed, null), /no such table: origin\.attachment/);
+    assert.throws(() => inspectDatabase(failed, 'full'), { status: 400 });
 });
 
 test('网页全量及增量只含白名单，保留同日、混排和共享关系，独立库无删除残留与备份状态', async t => {
