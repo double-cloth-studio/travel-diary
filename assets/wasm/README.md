@@ -1,6 +1,6 @@
 # 本地字体构建工具
 
-本目录随 Git 分发，供 Node.js 服务按需生成字体、命令行构建与测试使用。个人站点从 `.cache/fonts/` 加载 WOFF2，静态示例直接使用 `assets/fonts/` 内的 TTF。浏览器无需加载这些 WASM。构建不解析 npm 包、不访问 `node_modules`、不发起网络请求，也不启动外部命令。
+本目录随 Git 分发，供 Node.js 服务、字体构建命令与测试使用。个人站点从 `.cache/fonts/` 加载 WOFF2。`npm run example` 直接使用 TTF，`npm run example:build` 生成静态示例的 WOFF2 子集并保留 TTF 回退。浏览器无需加载 WASM。字体构建不依赖 npm 包、联网或外部命令。
 
 ## 固定来源
 

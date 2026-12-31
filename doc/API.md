@@ -5,7 +5,7 @@
 ## 访问边界
 
 - `npm run example` 和 GitHub Pages 只提供静态示例。预览服务仅接受 GET 和 HEAD，示例在浏览器内完成编辑，不调用以下接口。
-- `GET` 或 `HEAD /healthz` 检查服务响应，`/readyz` 另查 SQLite 版本、日记表可读、站点根目录可写和运行子目录权限。正常为 200，停止中或未就绪为 503。就绪探针不校验每一份日记内容。
+- `/healthz` 和 `/readyz` 只接受 GET、HEAD，其他方法返回 405。`/healthz` 返回 200 表示进程可响应。`/readyz` 检查 SQLite 版本、日记表可读、运行目录可写和各业务子目录读写权限。就绪返回 200，停止中或检查失败返回 503。探针不逐篇校验日记内容。
 - 入口、`data/` 和预览可直接读取。限制阅读需保护整个站点。管理 API 先校验 Host 和来源，local 仅限本机，remote 仅限已配置的 HTTPS 来源。首次设密和登录需要 Origin。
 - 登录建立与 Host 关联的 `travel_session` 会话，Cookie 为 HttpOnly、SameSite=Strict，remote 加 Secure。路径为公开前缀下的 `/api`，服务端有效期最长 8 小时。退出、重启或换密后重新探测。不要持久化或记录密码、令牌和 Cookie。
 - 登录后管理请求携带会话，写入还需把能力响应的 `token` 放入 `X-Travel-Token`。设密、登录和退出走认证专用流程。服务会在关键提交点再次核验权限。
@@ -39,7 +39,7 @@
 | --- | --- |
 | GET `?mode=inventory` | 返回记录盘点与备份状态，追加 `&scope=changes` 对比上次备份。 |
 | POST `?mode=select` | JSON 的 `paths` 指定日记正文路径，获得当前会话内的 `selection`，最多保留最近 8 份选择。 |
-| HEAD / GET 无参数或 `?selection=…` | 预检或下载完整、部分 ZIP。HEAD 不更新备份状态。GET 在服务端传输完成后按锁内快照更新基准，无法判断浏览器最终是否写盘。同一会话紧接着访问数据时会等待提交和解锁，再次核验会话。 |
+| HEAD / GET 无参数或 `?selection=…` | 预检或下载完整、部分 ZIP。HEAD 检查记录、路径、正文编码与容量，返回预计长度，不更新备份状态。GET 在服务端传输完成后按锁内快照更新基准，无法判断浏览器最终是否写盘。同一会话紧接着访问数据时会等待提交和解锁，再次核验会话。 |
 | POST `?mode=preview&type=full` 或 `type=selection` | `application/vnd.sqlite3`，仅上传 ZIP 内对应的数据库，最多 512 MiB。结构与内容校验成功返回 `records`，不写入站点库。 |
 | POST `?mode=plan` | JSON 对象以所选正文路径为键、当前内容指纹或新增标志 `null` 为值，返回本会话的 `id`。新计划替代上一次选择。 |
 | POST `?mode=verify-backup` | JSON 含备份的 `auth`，上限 4 KiB。返回 `verified`，正式导入仍会验证 ZIP 内配置。 |

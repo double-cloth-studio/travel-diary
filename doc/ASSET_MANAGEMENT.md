@@ -52,7 +52,7 @@ assets/
 
 `.secrets/` 存放本机认证配置，整个目录由 Git 忽略。个人内容与认证均不能进入镜像或公开示例。
 
-运行卷包含 `.diary/`、`data/`、`.secrets/` 和 `.cache/`。网页完整和部分备份携带独立业务库及认证哈希，运维归档另保留完整运行状态和回收文件。详见[备份范围](SQLITE.md#备份选择)。
+运行卷包含 `.diary/`、`data/`、`.secrets/` 和 `.cache/`。网页备份携带独立业务库及认证哈希。运维快照包含运行库、原件、认证和回收文件，配置及派生缓存不在其中。详见[备份范围](SQLITE.md#备份选择)。
 
 ## 媒体预览
 
@@ -72,7 +72,9 @@ assets/
 
 字体工具通过 Node.js 内置 API 加载 `assets/wasm/` 的 HarfBuzz 与 WOFF2 WASM，无需安装 npm 依赖、外部命令或联网。字体 CSS 优先声明完整字库，再按实际 cmap 声明轻量字集的 `unicode-range`，轻量字体 URL 带内容哈希。新增文字刷新轻量字集，轻量字集以外的字符按需请求完整字库。拼音字典、全国地点目录、缓存、回收站、日志及测试输出不纳入首屏文字收集。
 
-个人站点启动时并行请求字体样式和旅行索引，所有字重使用 `font-display: swap`，等待时可用系统字体阅读。静态示例在发布目录生成 `assets/fonts/diary-kai-core.css`，只引用随示例分发的 TTF。翻页时的资源等待与回退见[书本与翻页](ARCHITECTURE.md#书本与翻页)。
+个人站点并行请求字体样式和旅行索引，各字重使用 `font-display: swap`，加载时可用系统字体阅读。翻页时的资源等待与回退见[书本与翻页](ARCHITECTURE.md#书本与翻页)。
+
+示例从自身的 `assets/fonts/diary-kai-core.css` 加载字体。`npm run example` 直接引用 TTF。`npm run example:build` 仅采集公开示例文字，生成 WOFF2 子集并保留 TTF 回退。部署命令输出的整个子目录，保留其中的 HTML、CSS、模块、`assets/` 和 `example/`。
 
 缺失字体先由服务自动生成。轻量字集生成失败时 CSS 仍声明完整字体，字体请求生成失败后浏览器继续尝试完整 WOFF2、同字重 TTF 源文件，最终使用系统字体。字体 CSS 无法落盘时可从内存返回生成的样式。源字体本身没有的字符由字体栈继续回退。
 

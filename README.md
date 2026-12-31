@@ -15,7 +15,7 @@
 
 浏览器直接加载 HTML、CSS 和 ES modules。服务使用 Node.js 内置模块，**零 npm 依赖**，使用内置 `node:sqlite`，无需前端构建、独立数据库服务或 CDN。字体、地点目录和字体处理所需的 WASM 随项目分发。
 
-> **访问密码保护写入。** 能打开站点的人也能阅读日记、个人资料和媒体。保存私人旅行记录时，请将整个站点置于可信网络或带访问控制的网关之后。
+> **访问密码保护写入和管理操作。** 能打开站点的人也能阅读日记、个人资料和媒体。共享网络或公网部署前，请用防火墙、VPN 或带访问控制的网关保护整个站点。
 
 ## 快速开始
 
@@ -29,8 +29,6 @@ npm start
 
 只想先试试翻页、相册和编辑，可以运行 `npm run example`，打开 [示例手账](http://127.0.0.1:9001/)。示例只使用公开素材，修改保存在当前标签页，刷新后还原。
 
-**密码只保护写入和管理操作。** 能连到服务的人可以阅读日记、正文、图片和视频。共享网络或公网部署前，请用防火墙、VPN 或带身份校验的网关保护整个站点。
-
 ## Node.js 原生运行
 
 ### 启动服务
@@ -43,7 +41,7 @@ npm start
 | `npm start -- --request-log` | 记录方法、路由类别和响应状态，默认关闭 |
 | `node js/server.js --help` | 查看完整参数 |
 | `npm run example -- --port 9002` | 更改示例端口 |
-| `npm run example:build` | 在 `dist/` 中生成可独立托管的静态示例 |
+| `npm run example:build` | 在 `dist/` 下生成独立的静态示例，托管命令输出的子目录 |
 
 命令行维护某个独立站点时也要指定相同目录，例如 `npm run auth:set -- --dir "/path/to/site"`。该命令交互设置或重置密码。不要把密码写在命令行、环境变量或配置文件中。
 
@@ -96,7 +94,7 @@ node scripts/deployment-backup.js backup /srv/diary /secure/site-v1
 node scripts/deployment-backup.js verify /secure/site-v1
 ```
 
-**恢复会替换目标站点及密码。** 先在隔离目录验证，确认目标后才运行恢复命令。
+**恢复会替换目标站点及密码。** 先在隔离目录 `/srv/trial` 启动一次服务并设密，停服后再执行恢复。确认 `/secure/before-trial` 尚不存在。
 
 ```bash
 node scripts/deployment-backup.js restore /srv/trial /secure/site-v1 /secure/before-trial --confirm

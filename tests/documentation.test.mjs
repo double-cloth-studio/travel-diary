@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { readFile, readdir } from 'node:fs/promises';
+import { glob, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DATABASE, VERSION } from '../js/database.js';
@@ -9,6 +10,8 @@ import { AUTH_RELATIVE_PATH } from '../js/auth.js';
 import { FULL_DATABASE, SELECTION_DATABASE } from '../js/record-backup.mjs';
 import { DRAFT_FORMAT } from '../js/record-input.mjs';
 import { WRITER_SERVICE } from '../js/writer-protocol.mjs';
+import { validateImportedRecords } from '../js/data-archive.js';
+import { LOCAL_CONFIG_FILENAME, loadRuntimeConfig } from '../js/runtime-config.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 
@@ -56,7 +59,7 @@ test('文档链接检查排除代码示例和外部网址，保留重复标题�
     assert.deepEqual(page.links, [{ href: '#nodejs-本机运行-1', line: 7 }]);
 });
 
-test('项目文档中的相对链接及本地标题锚点有效', async () => {
+async function documentFiles() {
     const files = ['README.md', 'DESIGN.md', 'assets/wasm/README.md'];
     if (existsSync(path.join(root, 'AGENTS.md'))) files.push('AGENTS.md');
     for (const entry of await readdir(path.join(root, 'doc'), { recursive: true, withFileTypes: true })) {
@@ -64,8 +67,12 @@ test('项目文档中的相对链接及本地标题锚点有效', async () => {
             files.push(path.relative(root, path.join(entry.parentPath, entry.name)).replaceAll('\\', '/'));
         }
     }
+    return files;
+}
+
+test('项目文档中的相对链接及本地标题锚点有效', async () => {
     const pages = new Map();
-    for (const file of files) pages.set(file, parseDocument(await readFile(path.join(root, file), 'utf8')));
+    for (const file of await documentFiles()) pages.set(file, parseDocument(await readFile(path.join(root, file), 'utf8')));
     const errors = [];
     for (const [file, { links }] of pages) {
         for (const { href, line } of links) {
@@ -82,6 +89,41 @@ test('项目文档中的相对链接及本地标题锚点有效', async () => {
         }
     }
     assert.deepEqual(errors, []);
+});
+
+test('文档中的 npm 命令、程序入口和测试文件均可定位', async () => {
+    const { scripts } = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
+    for (const file of await documentFiles()) {
+        const text = await readFile(path.join(root, file), 'utf8');
+        for (const [, command, builtin] of text.matchAll(/\bnpm (?:run ([\w:-]+)|(start|test)\b)/g)) {
+            const name = command || builtin;
+            assert.ok(Object.hasOwn(scripts, name), file + ' 缺少 npm 命令 ' + name);
+        }
+        for (const [entry] of text.matchAll(/\b(?:js|scripts|tests)\/[\w/*.-]+\.m?js\b/g)) {
+            if (entry.includes('*')) {
+                const matches = await Array.fromAsync(glob(entry, { cwd: root }));
+                assert.ok(matches.length, file + ' 没有匹配的文件 ' + entry);
+            } else assert.ok(existsSync(path.join(root, entry)), file + ' 文件不存在 ' + entry);
+        }
+    }
+});
+
+test('专题文档中的 JSON 示例通过实际的配置读取与记录校验', async t => {
+    async function example(name) {
+        const text = await readFile(path.join(root, 'doc', name + '.md'), 'utf8');
+        const block = text.match(/^```json\r?\n([\s\S]*?)^```/m);
+        assert.ok(block, name + ' 缺少 JSON 示例');
+        return JSON.parse(block[1]);
+    }
+    const site = await mkdtemp(path.join(tmpdir(), 'travel-docs-'));
+    t.after(() => rm(site, { recursive: true, force: true }));
+    const config = await example('MAINTENANCE');
+    await writeFile(path.join(site, LOCAL_CONFIG_FILENAME), JSON.stringify(config));
+    const loaded = loadRuntimeConfig(site, {});
+    assert.equal(loaded.server.port, 8080);
+    assert.equal(loaded.mediaPreviews.browserPath, path.resolve(site, config.mediaPreviews.browserPath));
+    const record = await example('CONTENT_GUIDE');
+    await validateImportedRecords([record]);
 });
 
 test('文档区分运行卷、运维快照、两种网页备份和草稿格式', async () => {

@@ -42,14 +42,14 @@ docker run -d --init --stop-timeout 130 --cap-drop ALL --security-opt no-new-pri
 | --- | --- | --- |
 | `TRAVEL_LOCAL` | `server.local`、`--local` / `--network` | `true` 监听 `127.0.0.1`，`false` 监听 `0.0.0.0`。镜像为 `false`。不读取通用 `HOST`，避免环境意外扩大监听范围 |
 | `TRAVEL_PORT` | `server.port`、`--port` | 1–65535，默认 9000。未定义时可用 `PORT`。镜像预设 `PORT=9000`，容器内更改端口请用环境变量，确保探针与监听端口一致 |
-| `TRAVEL_MAX_PORT_RETRIES` | `server.maxPortRetries` | 含首个端口，原生默认 1000，镜像 1 |
+| `TRAVEL_MAX_PORT_RETRIES` | `server.maxPortRetries` | 1–65535，含首个端口，原生默认 1000，镜像 1。尝试到 65535 即停止 |
 | `TRAVEL_WRITE_MODE` | `server.writeMode`、`--write-mode` | `local` 仅允许回环客户端通过本机地址管理。`remote` 要求已设密及明确的 HTTPS 来源 |
 | `TRAVEL_PUBLIC_ORIGIN` | `server.publicOrigin` | 默认空。HTTPS 来源仅含协议、主机和可选端口 |
 | `TRAVEL_ALLOWED_ORIGINS` | `server.allowedOrigins`、`--allowed-origin` | 默认 `[]`，环境值为 JSON 数组。每项是完整规范的 HTTPS Origin，省略默认端口和末尾斜线 |
 | `TRAVEL_BASE_PATH` | `server.basePath` | 默认 `/`，未定义时可用 `BASE_PATH`。支持多段字母、数字、短横线及下划线，最多 256 字符 |
 | `TRAVEL_MEDIA_PREVIEWS_ENABLED` | `mediaPreviews.enabled` | 默认 `true`，设为 `false` 关闭服务端按需生成 |
 | `TRAVEL_BROWSER_PATH` | `mediaPreviews.browserPath`、批量命令 `--browser` | 按参数、环境、配置、自动发现选择，容器预设 `/usr/bin/chromium` |
-| — | `mediaPreviews.progressTimeoutMs` | 默认 70000 毫秒 |
+| — | `mediaPreviews.progressTimeoutMs` | 1000–2147483647 毫秒，默认 70000 毫秒 |
 
 `PORT` 和 `BASE_PATH` 供直接注入环境变量的运行器使用。仓库的 Compose 显式使用 `TRAVEL_PORT` 和 `TRAVEL_BASE_PATH`。布尔值只接受 `true` 或 `false`。运行 `npm run config:check` 或 `docker compose exec app npm run config:check` 核对生效配置，输出只在本机查看。
 
@@ -84,13 +84,13 @@ git archive HEAD Dockerfile .dockerignore LICENSE package.json index.html js css
 sed -i '/^    ports:/d' "$pkg/compose.yaml"
 ```
 
-在 `$pkg/compose.yaml` 的 `environment` 中直接填入 `TRAVEL_PORT: "9000"`、`TRAVEL_BASE_PATH: /diary/`、`TRAVEL_PUBLIC_ORIGIN: "https://example.com:8443"` 和 `TRAVEL_WRITE_MODE: local`。将来源换成实际地址。不要依赖平台生成变量。创建 `$pkg/app.yaml`，内容如下。
+在 `$pkg/compose.yaml` 的 `environment` 中直接填入 `TRAVEL_PORT: "9000"`、`TRAVEL_BASE_PATH: /diary/`、`TRAVEL_PUBLIC_ORIGIN: "https://example.com:8443"` 和 `TRAVEL_WRITE_MODE: local`。将来源换成实际地址。不要依赖平台生成变量。以下 `$pkg/app.yaml` 示例使用应用 ID `my-journal`，`version` 填写该应用包的发布版本。
 
 ```yaml
 schema_version: 1
 id: my-journal
 name: 旅行手账
-version: 4.1.0
+version: 1.0.0
 kind: compose
 path: /diary/
 startup: always
@@ -116,10 +116,9 @@ backup:
 docker compose --project-directory "$pkg" -f "$pkg/compose.yaml" config --quiet
 tar -C "$pkg" -czf my-journal.tar.gz app.yaml compose.yaml Dockerfile .dockerignore LICENSE package.json index.html js css assets scripts
 sudo pagehub add-app "$PWD/my-journal.tar.gz" --dry-run
-sudo pagehub add-app "$PWD/my-journal.tar.gz"
 ```
 
-检查预检计划后再正式导入。归档最大 64 MiB，展开最多 256 MiB、10000 项，路径最多 20 个分隔符，压缩比上限 200。不得包含链接、特殊文件、认证、个人数据、`.git`、`.env`、密钥或平台保留文件。预检不会启动应用。
+预检不会启动应用。归档最大 64 MiB，展开最多 256 MiB、10000 项，路径最多 20 个分隔符，压缩比上限 200。不得包含链接、特殊文件、认证、个人数据、`.git`、`.env`、密钥或平台保留文件。核对预检结果后，执行 `sudo pagehub add-app "$PWD/my-journal.tar.gz"` 正式导入。
 
 从平台登记和 Docker 标签确认该应用的唯一 `app` 容器、镜像与卷，执行 `docker exec -it 容器ID npm run auth:set`。若没有交互终端，需要宿主管理员执行这一步。首次启用远程写入和后续更新都使用新版本的包，保留相同 ID、路径、服务和卷名。按需更改公开性和 `TRAVEL_WRITE_MODE`，平台会冻结解析后的配置，单纯重启无法更新配置。
 
@@ -130,7 +129,7 @@ sudo pagehub backup my-journal
 sudo pagehub backup verify my-journal "$backup_dir"
 ```
 
-`sudo pagehub restore my-journal "$backup_dir" --dry-run` 也会执行同一隔离演练。按平台规范另存受限维护收据，填写 `id`、当前登记的 `digest`、指向本次 `receipt.json` 的 `backup`、`restore_verified: true` 和有效期 `expires_at`。平台还核对同目录的 `verification.json` 和归档摘要。执行 `sudo pagehub update my-journal /srv/uploads/new.tar.gz --maintenance-receipt /srv/approved/maintenance.json`，确认运行状态、就绪、登录和附件。回滚也须按当前登记重新准备维护收据。平台的卷校验无法验证日记引用或写入认证，仍须单独做业务恢复演练。
+`sudo pagehub restore my-journal "$backup_dir" --dry-run` 也会执行同一隔离演练。按平台规范另存受限维护收据，填写 `id`、当前登记的 `digest`、指向所选备份 `receipt.json` 的 `backup`、`restore_verified: true` 和有效期 `expires_at`。平台还核对同目录的 `verification.json` 和归档摘要。执行 `sudo pagehub update my-journal /srv/uploads/new.tar.gz --maintenance-receipt /srv/approved/maintenance.json`，确认运行状态、就绪、登录和附件。回滚也须按当前登记重新准备维护收据。平台的卷校验无法验证日记引用或写入认证，仍须单独做业务恢复演练。
 
 ## 备份与更新
 
@@ -160,7 +159,7 @@ docker compose up -d --wait
 
 ## 迁移已有日记
 
-1. 确认原站可正常启动、已设密且数据库符合[当前格式](SQLITE.md)。4.0.12 与 4.1.0 使用相同的 SQLite 版本、Markdown、媒体、认证和备份格式。更早的异构库需先用匹配版本读取并验证兼容性，禁止强行修改版本号。
+1. 确认原站可正常启动、已设密且数据库符合[当前格式](SQLITE.md#一致性与版本)。从 4.0.12 迁入时，核对运行库的 `PRAGMA user_version=2`、应用标识和表结构。异构库需先用匹配版本读取并验证兼容性，禁止强行修改版本号。
 2. 停止原服务和写者，保留原卷、原程序与配置。先做完整冷备并还原至隔离副本。在兼容的副本上用 `node scripts/deployment-backup.js backup 运行目录 外部备份目录`，再用 `verify` 校验。容器可将旧卷的**副本**挂为 `/site`，用新镜像执行 `node scripts/deployment-backup.js backup /site /backup/site-v1`，另挂独立备份目录。备份工具需要写锁，副本须可写。
 3. 按[恢复与回退](#恢复与回退)迁到新卷。快照带走完整 `data/`、数据库、认证、回收站和增量基准。程序、预览、字体缓存与运行配置不会导入。只迁移仍需要的配置。旧的 `--dir` 只作为运行目录使用，页面、脚本和字体源始终来自当前程序。
 4. 单独配置外部 HTTPS、网关和端口。不要复用旧编排配置、域名变量或多文件启动命令。确认新站后再切流量，保留旧卷用于回退。原生站点也可按 [README](../README.md#备份与恢复) 使用同样的快照流程。
