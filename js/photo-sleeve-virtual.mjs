@@ -28,6 +28,7 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
     let columns = 0;
     let width = 0;
     let needsLayout = true;
+    let measuredLayout;
     let frame;
     let disposed = false;
     let windowFrom = Infinity;
@@ -119,11 +120,14 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
         mounted.delete(index);
     }
 
-    function layout() {
+    function layout(resized) {
         const style = getComputedStyle(sleeve);
         const measuredWidth = style.width;
         const nextColumns = style.gridTemplateColumns.split(' ').filter(Boolean).length || 1;
         const gap = parseFloat(style.rowGap) || 0;
+        // 手机地址栏、软键盘改变可见高度时只更新窗口和焦点，保留全部行的实测位置。
+        if (!resized && measuredLayout && measuredLayout.width === measuredWidth
+            && measuredLayout.gap === gap && columns === nextColumns) return;
         if (columns !== nextColumns) {
             for (const [index, node] of mounted) removeRow(index, node);
             columns = nextColumns;
@@ -164,6 +168,7 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
         }
         for (const [index, node] of mounted) node.style.top = `${rows[index].top}px`;
         content.style.height = `${Math.max(0, top - gap)}px`;
+        measuredLayout = { width: measuredWidth, gap };
     }
 
     function update() {
@@ -197,12 +202,11 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
             const visibleRow = offset > 0 ? rows[findRow(offset)] : null;
             const focusIndex = Number(document.activeElement?.closest('.photo-sleeve-button')?.dataset.mediaIndex);
             const restoreFocus = Number.isInteger(focusIndex) && content.contains(document.activeElement);
-            const hasFocus = row => !row.heading && focusIndex >= row.start && focusIndex < row.end;
-            const wasVisible = old && restoreFocus && rows.some(row => hasFocus(row)
-                && row.top < old.to && row.top + row.height > old.from);
-            layout();
+            const oldFocus = old && restoreFocus && rows[findMediaRow(focusIndex)];
+            const wasVisible = oldFocus && oldFocus.top < old.to && oldFocus.top + oldFocus.height > old.from;
+            layout(resized);
             contentTop = content.getBoundingClientRect().top;
-            const focused = restoreFocus ? rows.findIndex(hasFocus) : -1;
+            const focused = restoreFocus ? findMediaRow(focusIndex) : -1;
             // 只让原来可见的焦点居中。主动滚离的照片仍保留焦点，不抢回视口。
             let delta = 0;
             if (wasVisible && focused >= 0) {
@@ -212,8 +216,8 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
                     delta = rowTop + row.height / 2 - (top + bottom) / 2;
                 }
             } else if (visibleRow) {
-                const anchor = rows.find(row => row.heading === visibleRow.heading && (row.heading
-                    ? row.start === visibleRow.start : row.start <= visibleRow.start && row.end > visibleRow.start));
+                const index = findMediaRow(visibleRow.start);
+                const anchor = rows[visibleRow.heading ? index - 1 : index];
                 if (anchor) delta = contentTop - top + anchor.top + Math.min(offset - visibleRow.top, anchor.height);
             } else if (changedContainer && offset <= 0) {
                 // 相册开头没有可用的行锚点，清除另一滚动容器残留的深滚动位置。
@@ -271,6 +275,18 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
         return low;
     }
 
+    // 分组标题的 end 等于首个附件的索引，第一个 end 更大的行才包含该附件。
+    function findMediaRow(index) {
+        let low = 0;
+        let high = rows.length;
+        while (low < high) {
+            const middle = (low + high) >>> 1;
+            if (rows[middle].end <= index) low = middle + 1;
+            else high = middle;
+        }
+        return low;
+    }
+
     function scheduleUpdate() {
         if (!disposed && frame === undefined) frame = requestAnimationFrame(update);
     }
@@ -280,13 +296,18 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
         scheduleUpdate();
     }
 
+    function invalidateFonts() {
+        measuredLayout = undefined;
+        invalidateLayout();
+    }
+
     function handleKeydown(event) {
         if (event.key !== 'Tab' || event.ctrlKey || event.altKey || event.metaKey) return;
         const button = event.target.closest('.photo-sleeve-button');
         if (!button) return;
         const next = Number(button.dataset.mediaIndex) + (event.shiftKey ? -1 : 1);
         if (next < 0 || next >= media.length) return;
-        const rowIndex = rows.findIndex(row => !row.heading && next >= row.start && next < row.end);
+        const rowIndex = findMediaRow(next);
         const node = mountRow(rowIndex);
         flushMedia();
         event.preventDefault();
@@ -299,9 +320,9 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
     sleeve.addEventListener('keydown', handleKeydown);
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(scheduleUpdate) : null;
     observer?.observe(sleeve);
-    document.fonts?.addEventListener('loadingdone', invalidateLayout);
+    document.fonts?.addEventListener('loadingdone', invalidateFonts);
     // 首次测量时字体已就绪，无需紧接着再排一次全部标题。迟到字形由 loadingdone 处理。
-    if (document.fonts?.status === 'loading') document.fonts.ready.then(invalidateLayout);
+    if (document.fonts?.status === 'loading') document.fonts.ready.then(invalidateFonts);
     update();
     function dispose() {
         disposed = true;
@@ -312,7 +333,7 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
         clearTimeout(displayTimer);
         flushDisplay();
         removeEventListener('resize', invalidateLayout);
-        document.fonts?.removeEventListener('loadingdone', invalidateLayout);
+        document.fonts?.removeEventListener('loadingdone', invalidateFonts);
         sleeve.removeEventListener('keydown', handleKeydown);
         for (const [index, node] of mounted) removeRow(index, node);
     }

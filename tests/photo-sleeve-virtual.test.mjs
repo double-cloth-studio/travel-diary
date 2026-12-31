@@ -140,6 +140,49 @@ test('相册仅在同宽、字体就绪且首行身份一致时复用标题高�
     assert.equal(mount(media).measured, 80);
 });
 
+test('仅改变相册高度复用行布局，字体、列宽或行距变化时重新测量', t => {
+    const { sleeve, page, listeners, tick } = virtualSleeveFixture(t);
+    const style = globalThis.getComputedStyle;
+    let measured = 0;
+    let gap = '10px';
+    let width = '400px';
+    globalThis.getComputedStyle = node => {
+        if (node === sleeve) return { ...style(node), width, rowGap: gap };
+        if (node.parent?.className === 'photo-sleeve-virtual-probe' && !node.images.length) measured++;
+        return style(node);
+    };
+    let fontReady;
+    document.fonts = { status: 'loaded', addEventListener(name, listener) { fontReady = listener; }, removeEventListener() {} };
+    const { dispose } = mountVirtualPhotoSleeve(sleeve, {
+        media: Array.from({ length: 1000 }, (_, recordId) => ({ recordId })), grouped: true,
+        renderItem: (_item, index) => `<img data-index="${index}">`,
+        renderHeading: item => `<h2>日记 ${item.recordId}</h2>`,
+        mountMedia() {}, releaseMedia() {}
+    });
+    assert.equal(measured, 1000);
+    page.scrollTop = 88000;
+    listeners.get('scroll')({ target: page });
+    tick();
+    const resize = () => { listeners.get('resize')(); tick(); };
+    for (let i = 0; i < 10; i++) {
+        globalThis.innerHeight = i % 2 ? 600 : 400;
+        resize();
+    }
+    assert.equal(measured, 1000);
+    assert.equal(page.scrollTop, 88000);
+    width = '400.25px';
+    resize();
+    assert.equal(measured, 2000);
+    gap = '12px';
+    resize();
+    assert.equal(measured, 3000);
+    assert.equal(page.scrollTop, 89600, '行距变化后保持原分组标题位置');
+    fontReady();
+    tick();
+    assert.equal(measured, 4000);
+    dispose();
+});
+
 test('万项附件连续快速滚动仍在下一帧覆盖视口，挂载数量有界且释放旧行', t => {
     const { sleeve, page, listeners, tick } = virtualSleeveFixture(t);
     let mounted = 0, released = 0;
