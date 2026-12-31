@@ -12,7 +12,7 @@ import {
     storedMediaNames
 } from '../js/photo-uploads.mjs';
 import { DRAFT_FORMAT, defaultMarkdownPath, recordSlug } from '../js/record-input.mjs';
-import { createDraftBlob, readRecordSource } from '../js/draft-archive.mjs';
+import { createDraftBlob, readRecordSource, readDraftFields } from '../js/draft-archive.mjs';
 import { createZip } from './helpers/zip-archive.mjs';
 
 const { highlightMarkdown, markdownHighlightChange, splitMarkdown, previewToMarkdown, previewHtml } = await loadBrowserModule(new URL('../js/markdown-editor.js', import.meta.url));
@@ -223,7 +223,7 @@ test('草稿 ZIP 将图片和视频保存为独立文件且兼容旧 ZIP 无损�
         name: entry.name,
         data: await readSourceText(entry.data)
     })));
-    const metadata = JSON.parse(new TextDecoder().decode(entries.find(entry => entry.name === 'draft.json').data));
+    const metadata = readDraftFields(new TextDecoder().decode(entries.find(entry => entry.name === 'draft.form').data));
     assert.equal(entries.some(entry => entry.name === 'media/001-hubian.png'), true);
     assert.equal(entries.some(entry => entry.name === 'media/002-jiejing.mp4'), true);
     assert.equal(metadata.uploads[0].file, 'media/001-hubian.png');

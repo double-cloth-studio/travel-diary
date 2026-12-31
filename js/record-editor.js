@@ -1,8 +1,8 @@
-import { example } from './example.mjs?v=3.0.0';
-import { createMediaPreview, saveMediaPreview } from './media-preview.mjs?v=3.0.0';
-import { escapeHtml, getMediaFileUrl } from './utils.js?v=3.0.0';
-import { createMediaFileLink, mediaOrderIcon } from './media-file-link.js?v=3.0.0';
-import { markdownHighlightChange, splitMarkdown, previewHtml, previewToMarkdown } from './markdown-editor.js?v=3.0.0';
+import { example } from './example.mjs?v=4.0.0';
+import { createMediaPreview, saveMediaPreview } from './media-preview.mjs?v=4.0.0';
+import { escapeHtml, getMediaFileUrl } from './utils.js?v=4.0.0';
+import { createMediaFileLink, mediaOrderIcon } from './media-file-link.js?v=4.0.0';
+import { markdownHighlightChange, splitMarkdown, previewHtml, previewToMarkdown } from './markdown-editor.js?v=4.0.0';
 import {
     MAXIMUM_IMAGE_FILE_BYTES,
     MAXIMUM_MEDIA_BATCH_BYTES,
@@ -11,19 +11,19 @@ import {
     mediaBytes,
     readUploads,
     sameMediaContent
-} from './photo-uploads.mjs?v=3.0.0';
-import { DRAFT_FORMAT, RECORD_FIELDS, buildMarkdown, defaultMarkdownPath, prepareRecord, readDraft, recordSlug } from './record-input.mjs?v=3.0.0';
-import { getRecordAutofill, getRecordOptions, suggestedMarkdownPath, suggestedTripId } from './record-suggestions.mjs?v=3.0.0';
-import { createDraftBlob, readRecordSource } from './draft-archive.mjs?v=3.0.0';
-import { fetchMediaTime, readMediaTime, sortMediaByTime } from './media-time.mjs?v=3.0.0';
-import { orderMedia } from './media-order.mjs?v=3.0.0';
-import { detectWriterCapability } from './writer-capability.js?v=3.0.0';
-import { createPasswordGate } from './record-password.js?v=3.0.0';
-import { enhanceCustomSelects, updateCustomSelectPlacement } from './custom-select.js?v=3.0.0';
-import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=3.0.0';
+} from './photo-uploads.mjs?v=4.0.0';
+import { DRAFT_FORMAT, RECORD_FIELDS, buildMarkdown, defaultMarkdownPath, prepareRecord, recordSlug } from './record-input.mjs?v=4.0.0';
+import { getRecordAutofill, getRecordOptions, suggestedMarkdownPath, suggestedTripId } from './record-suggestions.mjs?v=4.0.0';
+import { createDraftBlob, readRecordSource } from './draft-archive.mjs?v=4.0.0';
+import { fetchMediaTime, readMediaTime, sortMediaByTime } from './media-time.mjs?v=4.0.0';
+import { orderMedia } from './media-order.mjs?v=4.0.0';
+import { detectWriterCapability } from './writer-capability.js?v=4.0.0';
+import { createPasswordGate } from './record-password.js?v=4.0.0';
+import { enhanceCustomSelects, updateCustomSelectPlacement } from './custom-select.js?v=4.0.0';
+import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=4.0.0';
 import { ByteSource, sourceOf } from './zip-stream.mjs';
-import { MAXIMUM_JSON_DRAFT_BYTES, MAXIMUM_RECORD_ARCHIVE_BYTES, MAXIMUM_RECORD_MEDIA_ITEMS } from './file-limits.mjs?v=3.0.0';
-import { createOperationProgress, saveBlobDownload, uploadWithProgress } from './operation-progress.js?v=3.0.0';
+import { MAXIMUM_RECORD_ARCHIVE_BYTES, MAXIMUM_RECORD_MEDIA_ITEMS } from './file-limits.mjs?v=4.0.0';
+import { createOperationProgress, saveBlobDownload, uploadWithProgress } from './operation-progress.js?v=4.0.0';
 
 const POINTER_MOVE_TOLERANCE = 8;
 const PHOTO_PREVIEW_WIDTH = 320;
@@ -567,7 +567,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
                         </div>
                         <button class="brass-button" type="button" data-editor-reauthorize hidden>重新验证</button>
                         <button class="brass-button" type="submit" data-editor-save disabled aria-label="${editing ? '保存修改' : '保存旅行记录'}">保存<span>${editing ? '修改' : '旅行记录'}</span></button>
-                        <input type="file" accept=".zip,.json,application/zip,application/json" data-editor-file hidden aria-label="选择草稿 ZIP 或旧版 JSON 文件">
+                        <input type="file" accept=".zip,application/zip" data-editor-file hidden aria-label="选择草稿 ZIP 文件">
                     </div>
                     <p class="record-editor-note">${example ? '示例修改仅本页可见，刷新前可导出草稿。' : '草稿仅保留在本页，刷新或离开前请保存或导出。'}</p>
                 </footer>
@@ -1891,14 +1891,8 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         let message;
         dialog.querySelector('form').inert = true;
         try {
-            const isZip = file.name.toLocaleLowerCase('en-US').endsWith('.zip');
-            const maximumBytes = isZip ? MAXIMUM_RECORD_ARCHIVE_BYTES : MAXIMUM_JSON_DRAFT_BYTES;
-            if (file.size > maximumBytes) {
-                throw new Error(`草稿 ${isZip ? 'ZIP' : 'JSON'} 不能超过 ${maximumBytes / 1024 / 1024} MiB，大媒体请使用 ZIP 草稿。`);
-            }
-            const draft = isZip
-                ? (await readRecordSource(file, { verifyMedia: true, onProgress: archiveProgress })).draft
-                : readDraft(JSON.parse(await file.text()));
+            if (file.size > MAXIMUM_RECORD_ARCHIVE_BYTES) throw new Error('草稿 ZIP 超过大小上限。');
+            const draft = (await readRecordSource(file, { verifyMedia: true, onProgress: archiveProgress })).draft;
             operationProgress.throwIfCancelled();
             for (const key of RECORD_FIELDS) field(key).value = ['photos', 'videos'].includes(key) ? draft.input[key].join('\n') : draft.input[key];
             // 程序赋值后同步原生选择框的增强显示。
@@ -1935,7 +1929,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             message = '草稿和媒体已导入，请核对后保存。';
         } catch (error) {
             message = operationProgress.signal.aborted ? '草稿导入已取消。'
-                : error instanceof SyntaxError ? '文件不是有效的 JSON 草稿。' : error.message;
+                : error.message;
         } finally {
             event.target.value = '';
             finishFormOperation('[data-editor-import]', message);

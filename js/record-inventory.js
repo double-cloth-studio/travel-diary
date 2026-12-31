@@ -10,7 +10,7 @@ async function readRecords(root, { partialExport = false, paths } = {}) {
     const records = Array.isArray(paths)
         ? loadRecords(root, 'WHERE desc_md IN (SELECT value FROM json_each(?))', [JSON.stringify(paths)])
         : loadRecords(root);
-    // 老站可能已经超限，仍允许选择部分日记分批导出，打包时单独检查每批数量。
+    // 超出整站容量时，仍允许选择部分日记分批导出，打包时单独检查每批数量。
     if (!partialExport && records.length > MAXIMUM_RECORDS) {
         throw failure(409, `当前日记超过 ${MAXIMUM_RECORDS} 篇，请先分批导出部分记录并整理索引。`, 'RECORD_LIMIT_REACHED');
     }
@@ -22,22 +22,21 @@ function readFileSignatures(root, names) {
         .filter(row => /^\d+:\d+$/.test(row.signature)).map(row => [row.path, row])));
 }
 
-function rememberFileSignatures(root, entries, signatures) {
-    withDatabase(root, db => transaction(db, () => {
-        const save = db.prepare(`INSERT INTO signature VALUES(?,?,?) ON CONFLICT(path) DO UPDATE
-            SET version=excluded.version, signature=excluded.signature
-            WHERE version<>excluded.version OR signature<>excluded.signature`);
-        for (const { name, data } of entries) {
-            if (data.fileVersion && signatures[name]) save.run(name, data.fileVersion, signatures[name]);
+function saveSignatures(db, entries, signatures) {
+    const save = db.prepare(`INSERT INTO signature VALUES(?,?,?) ON CONFLICT(path) DO UPDATE
+        SET version=excluded.version, signature=excluded.signature
+        WHERE version<>excluded.version OR signature<>excluded.signature`);
+    for (const { name, data } of entries) {
+        if (data.fileVersion && signatures[name] && /^data\/(travel-diary|photos|videos)\//.test(name)) {
+            save.run(name, data.fileVersion, signatures[name]);
         }
-        db.exec('DELETE FROM signature WHERE path NOT IN (SELECT path FROM attachment UNION SELECT desc_md FROM diary)');
-    }));
+    }
 }
 
-async function inventory(root, { backedUp, signal } = {}) {
+async function inventory(root, { backedUp, signal, paths } = {}) {
     const { recordFilePaths } = await import('./record-backup.mjs');
     const { describeRecords, fileSignature } = await import('./record-diff.mjs');
-    const records = await readRecords(root);
+    const records = await readRecords(root, { paths });
     signal?.throwIfAborted();
     // 新增记录必定需要导出，首次备份及未备份的记录无需读取附件。
     const checked = backedUp ? records.filter(record => backedUp[record.record_id]) : records;
@@ -71,7 +70,10 @@ async function inventory(root, { backedUp, signal } = {}) {
     if (failed) throw failed.reason;
     const result = await describeRecords(checked, entries, { signal, signatures });
     signal?.throwIfAborted();
-    rememberFileSignatures(root, entries, result.signatures);
+    withDatabase(root, db => transaction(db, () => {
+        saveSignatures(db, entries, result.signatures);
+        if (!paths && !backedUp) db.exec('DELETE FROM signature WHERE path NOT IN (SELECT path FROM attachment UNION SELECT desc_md FROM diary)');
+    }));
     return { ...result, records };
 }
 
@@ -88,10 +90,10 @@ async function rememberBackup(root, snapshot, { entries = [], signatures = {}, c
         const save = db.prepare('INSERT OR REPLACE INTO backed_up SELECT record_id, ? FROM diary WHERE record_id=?');
         for (const [id, fingerprint] of Object.entries(snapshot)) save.run(fingerprint, id);
         db.exec('DELETE FROM backed_up WHERE record_id NOT IN (SELECT record_id FROM diary)');
+        saveSignatures(db, entries, signatures);
         db.prepare('UPDATE state SET confirmed_at=?').run(confirmedAt);
     }));
-    if (entries.length) rememberFileSignatures(root, entries, signatures);
     return readBackupState(root);
 }
 
-module.exports = { ordinaryPath, readRecords, inventory, readBackupState, rememberBackup };
+module.exports = { readRecords, inventory, readBackupState, rememberBackup };

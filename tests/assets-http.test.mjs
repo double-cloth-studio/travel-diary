@@ -78,9 +78,9 @@ test('仅公共文本按需压缩，GET、HEAD、缓存重验和替换文件保�
 test('个人文件及其别名不参与公共缓存和跨源读取，部署私钥、日志和备份清单拒绝访问', async t => {
     const { root, base } = await fixture(t);
     const source = '1234567890'.repeat(512);
-    await writeFile(join(root, 'data/test.json'), source);
+    await writeFile(join(root, 'data/test.txt'), source);
     await symlink(join(root, 'data'), join(root, 'js/link'), process.platform === 'win32' ? 'junction' : 'dir');
-    for (const path of ['/data/test.json', '/js/link/test.json']) {
+    for (const path of ['/data/test.txt', '/js/link/test.txt']) {
         const response = await fetch(base + path, { headers: {
             Origin: 'https://example.com', 'Accept-Encoding': 'gzip', Range: 'bytes=0-1', 'If-Range': '"old"'
         } });
@@ -91,7 +91,7 @@ test('个人文件及其别名不参与公共缓存和跨源读取，部署私�
             assert.equal(response.headers.has(header), false);
         }
     }
-    for (const path of ['deploy/certs/site.key', 'backups/manifest.json', 'report.log', 'test.PEM', 'deploy/entrypoint.sh']) {
+    for (const path of ['deploy/certs/site.key', 'backups/SHA256SUMS', 'data/test.json', 'data/diary.sqlite-journal', 'data/script.js', 'data/site.html', 'report.log', 'test.PEM', 'deploy/entrypoint.sh']) {
         await writeFile(join(root, path), '不可下载');
         assert.equal((await fetch(base + '/' + path)).status, 403);
     }

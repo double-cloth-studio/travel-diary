@@ -11,40 +11,83 @@ const DATABASE = '.diary/diary.sqlite';
 const fields = ['date', 'desc_md', 'trip_id', 'country_code', 'country', 'admin_area', 'admin_area_type',
     'locality', 'locality_type', 'photo_folder', 'video_folder'];
 const lists = ['photos', 'videos', 'media_order'];
-const migrations = [`
-    CREATE TABLE diary (
-        record_id TEXT PRIMARY KEY, date TEXT NOT NULL CHECK(date(date,'+0 days') IS date),
-        ordinal INTEGER NOT NULL, desc_md TEXT UNIQUE NOT NULL, trip_id TEXT,
+const VERSION = 2;
+const APPLICATION = { site: 0x54445332, full: 0x54444632, selection: 0x54445032 };
+const keys = ['record_id', ...fields, ...lists];
+const columns = `
+        date TEXT NOT NULL CHECK(date(date,'+0 days') IS date), desc_md TEXT NOT NULL, trip_id TEXT,
         country_code TEXT, country TEXT, admin_area TEXT, admin_area_type TEXT,
         locality TEXT, locality_type TEXT, photo_folder TEXT, video_folder TEXT,
-        field_names TEXT NOT NULL CHECK(json_valid(field_names)),
-        extra TEXT NOT NULL CHECK(json_valid(extra)), UNIQUE(date, ordinal)
+        field_names TEXT NOT NULL`;
+const attachmentColumns = `
+        kind TEXT NOT NULL CHECK(kind IN ('photo','video')),
+        position INTEGER NOT NULL CHECK(position BETWEEN 0 AND 999),
+        mixed INTEGER CHECK(mixed BETWEEN 0 AND 1999)`;
+const business = `
+    CREATE TABLE diary (
+        record_id TEXT PRIMARY KEY, ordinal INTEGER NOT NULL,${columns},
+        UNIQUE(desc_md), UNIQUE(date, ordinal)
     ) STRICT;
     CREATE INDEX diary_trip ON diary(trip_id,date,ordinal);
     CREATE INDEX diary_place ON diary(country_code,admin_area,locality,date);
     CREATE INDEX diary_body ON diary(desc_md COLLATE NOCASE);
     CREATE INDEX diary_photos ON diary(photo_folder COLLATE NOCASE);
     CREATE INDEX diary_videos ON diary(video_folder COLLATE NOCASE);
-    CREATE TABLE media (
-        path TEXT PRIMARY KEY, size INTEGER CHECK(size >= 0), version TEXT,
-        sha256 TEXT CHECK(length(sha256) = 64)
-    ) STRICT;
-    CREATE INDEX media_size ON media(size,sha256);
+    CREATE TABLE media (path TEXT PRIMARY KEY) STRICT;
     CREATE TABLE attachment (
         record_id TEXT REFERENCES diary ON DELETE CASCADE,
-        path TEXT NOT NULL REFERENCES media, kind TEXT NOT NULL CHECK(kind IN ('photo','video')),
-        position INTEGER NOT NULL CHECK(position >= 0), mixed INTEGER CHECK(mixed >= 0),
+        path TEXT NOT NULL REFERENCES media,${attachmentColumns},
         PRIMARY KEY(record_id,kind,position), UNIQUE(record_id,mixed)
     ) STRICT;
     CREATE INDEX attachment_path ON attachment(path);
     CREATE INDEX attachment_owner ON attachment(path COLLATE NOCASE);
+`;
+const site = `
+    ALTER TABLE media ADD COLUMN size INTEGER CHECK(size >= 0);
+    ALTER TABLE media ADD COLUMN version TEXT;
+    ALTER TABLE media ADD COLUMN sha256 TEXT CHECK(length(sha256) = 64);
+    CREATE INDEX media_size ON media(size,sha256);
+    CREATE TABLE diary_attribute (
+        record_id TEXT REFERENCES diary ON DELETE CASCADE, name TEXT, value ANY, boolean INTEGER NOT NULL,
+        PRIMARY KEY(record_id,name)
+    ) STRICT;
+    CREATE TABLE recycle_batch (
+        id TEXT PRIMARY KEY CHECK(length(id)=32 AND id NOT GLOB '*[^a-f0-9]*'),
+        kind TEXT NOT NULL CHECK(kind IN ('files','record','snapshot','version')),
+        title TEXT NOT NULL, created_at TEXT NOT NULL
+    ) STRICT;
+    CREATE INDEX recycle_time ON recycle_batch(created_at DESC);
+    CREATE TABLE recycle_file (
+        batch TEXT REFERENCES recycle_batch ON DELETE CASCADE, ordinal INTEGER NOT NULL,
+        path TEXT NOT NULL, size INTEGER NOT NULL CHECK(size>=0),
+        PRIMARY KEY(batch,ordinal), UNIQUE(batch,path COLLATE NOCASE)
+    ) STRICT;
+    CREATE TABLE recycle_record (
+        id INTEGER PRIMARY KEY, batch TEXT NOT NULL REFERENCES recycle_batch ON DELETE CASCADE,
+        role TEXT NOT NULL CHECK(role IN ('records','mediaReferences','displayRecords')),
+        ordinal INTEGER NOT NULL, record_id TEXT NOT NULL,${columns},
+        UNIQUE(batch,role,ordinal)
+    ) STRICT;
+    CREATE TABLE recycle_attachment (
+        owner INTEGER REFERENCES recycle_record ON DELETE CASCADE, path TEXT NOT NULL,${attachmentColumns},
+        PRIMARY KEY(owner,kind,position), UNIQUE(owner,mixed)
+    ) STRICT;
     CREATE TABLE signature (path TEXT PRIMARY KEY, version TEXT NOT NULL, signature TEXT NOT NULL) STRICT;
     CREATE TABLE backed_up (record_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL) STRICT;
     CREATE TABLE state (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, confirmed_at TEXT) STRICT;
     INSERT INTO state VALUES(1,0,NULL);
     CREATE TABLE file_operation (seq INTEGER PRIMARY KEY, source TEXT, target TEXT NOT NULL,
         identity TEXT, committed INTEGER NOT NULL DEFAULT 0) STRICT;
-`];
+`;
+
+function createSchema(db, type = 'site') {
+    if (!Object.hasOwn(APPLICATION, type)) throw new Error('数据库类型无效。');
+    transaction(db, () => {
+        db.exec(business);
+        if (type === 'site') db.exec(site);
+        db.exec(`PRAGMA application_id=${APPLICATION[type]}; PRAGMA user_version=${VERSION}`);
+    });
+}
 
 function transaction(db, action, write = true) {
     db.exec(write ? 'BEGIN IMMEDIATE' : 'BEGIN');
@@ -68,7 +111,7 @@ function databaseFile(root, create = false) {
         const stat = fs.lstatSync(file + suffix, { throwIfNoEntry: false });
         if (stat && (!stat.isFile() || stat.nlink !== 1)) throw failure(403, '数据库和辅助文件必须是独立普通文件。');
         if (!suffix && !stat) {
-            if (!fresh) throw new Error('数据库缺失，请检查运行目录或先执行迁移。');
+            if (!fresh) throw new Error('数据库缺失，请检查运行目录或恢复备份。');
             fs.closeSync(fs.openSync(file, 'wx', 0o600));
         } else if (!suffix && !stat.size) {
             throw new Error('数据库为空，请恢复备份。');
@@ -85,11 +128,9 @@ function withDatabase(root, action, { initialize = false, readOnly = false } = {
         db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000; PRAGMA trusted_schema=OFF');
         if (!readOnly) db.exec('PRAGMA synchronous=FULL');
         const version = db.prepare('PRAGMA user_version').get().user_version;
-        if (version > migrations.length || version < 0 || (!initialize && version !== migrations.length)) {
+        if (initialize && !version && !fs.statSync(file).size) createSchema(db);
+        else if (version !== VERSION || db.prepare('PRAGMA application_id').get().application_id !== APPLICATION.site) {
             throw new Error('数据库版本不兼容，请核对程序与备份版本。');
-        }
-        for (let i = version; i < migrations.length; i++) {
-            transaction(db, () => db.exec(migrations[i] + 'PRAGMA user_version=' + (i + 1)));
         }
         return action(db);
     } finally { db.close(); }
@@ -103,57 +144,80 @@ function checkDatabase(root) {
     }, { readOnly: true });
 }
 
-function recordWriter(db) {
-    const insert = db.prepare(`INSERT INTO diary(record_id,ordinal,${fields},field_names,extra)
-        VALUES(?,?,${fields.map(() => '?')},?,?)`);
-    const media = db.prepare('INSERT INTO media(path) VALUES(?) ON CONFLICT DO NOTHING');
-    const attach = db.prepare('INSERT INTO attachment VALUES(?,?,?,?,?)');
-    return (record, ordinal) => {
+// 日记和回收版本共用字段和附件编码，回收版本有独立主键，允许同一篇多次留存。
+function recordWriter(db, { history = false, portable = false } = {}) {
+    const prefix = history ? 'batch,role,' : '';
+    const table = history ? 'recycle_record' : 'diary';
+    const insert = db.prepare(`INSERT INTO ${table}(${prefix}record_id,ordinal,${fields},field_names)
+        VALUES(${history ? '?,?,' : ''}?,?,${fields.map(() => '?')},?)`);
+    const media = !history && db.prepare('INSERT INTO media(path) VALUES(?) ON CONFLICT DO NOTHING');
+    const attach = db.prepare(`INSERT INTO ${history ? 'recycle_attachment' : 'attachment'} VALUES(?,?,?,?,?)`);
+    const attribute = !history && !portable && db.prepare('INSERT INTO diary_attribute VALUES(?,?,?,?)');
+    return (record, ordinal, batch, role) => {
         if (!isValidDateString(record?.date)) throw new Error('每篇日记须包含有效的 YYYY-MM-DD 日期。');
         const id = recordIdentity(record);
         if (!validRecordIdentity(id)) throw new Error('日记固定标识无效。');
-        const extra = Object.fromEntries(Object.entries(record).filter(([key, value]) =>
-            !fields.includes(key) && key !== 'record_id' && (!lists.includes(key) || value === null)));
+        const names = Object.keys(record).filter(key => keys.includes(key));
+        const row = insert.run(...(history ? [batch, role] : []), id, ordinal,
+            ...fields.map(key => record[key] ?? null), names.join(','));
+        if (attribute) for (const [name, value] of Object.entries(record)) {
+            if (keys.includes(name)) continue;
+            const boolean = typeof value === 'boolean';
+            attribute.run(id, name, boolean ? Number(value) : value, Number(boolean));
+        }
         const order = new Map();
         for (const [i, key] of (record.media_order || []).entries()) {
             if (!order.has(key)) order.set(key, []);
             order.get(key).push(i);
         }
-        const links = [];
         for (const kind of ['photo', 'video']) {
             for (const [position, name] of (record[kind + 's'] || []).entries()) {
                 const file = record[kind + '_folder'] + '/' + name;
                 const mixed = order.get(kind + ':' + name)?.shift() ?? null;
-                links.push([id, file, kind, position, mixed]);
+                if (media) media.run(file);
+                attach.run(history ? row.lastInsertRowid : id, file, kind, position, mixed);
             }
         }
-        // 旧草稿可能还带有已移除附件的排序键，原样保留此类扩展信息。
-        if ([...order.values()].some(values => values.length)) extra.media_order = record.media_order;
-        insert.run(id, ordinal, ...fields.map(key => record[key] ?? null), JSON.stringify(Object.keys(record)), JSON.stringify(extra));
-        for (const link of links) {
-            media.run(link[1]);
-            attach.run(...link);
-        }
+        if ([...order.values()].some(values => values.length)) throw new Error('日记附件混排顺序无效。');
     };
 }
 
-function queryRecords(db, where = '', parameters = []) {
-    const rows = db.prepare('SELECT * FROM diary ' + where + ' ORDER BY date,ordinal').all(...parameters);
+function queryRecords(db, where = '', parameters = [], { history = false, portable = false } = {}) {
+    const table = history ? 'recycle_record' : 'diary';
+    const key = history ? 'id' : 'record_id';
+    const rows = db.prepare(`SELECT * FROM ${table} ${where} ORDER BY ${history ? 'batch,role,ordinal' : 'date,ordinal'}`).all(...parameters);
     const records = new Map();
+    const extras = new Map();
     for (const row of rows) {
-        const values = { ...row, photos: [], videos: [], media_order: [] };
-        records.set(row.record_id, values);
+        records.set(row[key], { ...row, photos: [], videos: [], media_order: [] });
     }
-    const links = db.prepare('SELECT * FROM attachment ' + (where ? 'WHERE record_id IN (SELECT record_id FROM diary ' + where + ')' : ''));
+    const owner = history ? 'owner' : 'record_id';
+    const selected = where ? ` WHERE ${owner} IN (SELECT ${key} FROM ${table} ${where})` : '';
+    const links = db.prepare(`SELECT * FROM ${history ? 'recycle_attachment' : 'attachment'}${selected}`);
     for (const link of links.iterate(...parameters)) {
-        const record = records.get(link.record_id);
-        const name = link.path.slice(record[link.kind + '_folder'].length + 1);
+        const record = records.get(link[owner]);
+        const folder = record[link.kind + '_folder'] + '/';
+        if (!link.path.startsWith(folder)) throw new Error('附件目录与日记不一致。');
+        const name = link.path.slice(folder.length);
         record[link.kind + 's'][link.position] = name;
         if (link.mixed !== null) record.media_order[link.mixed] = link.kind + ':' + name;
     }
+    if (!history && !portable) {
+        for (const row of db.prepare('SELECT * FROM diary_attribute' + selected).iterate(...parameters)) {
+            if (!extras.has(row.record_id)) extras.set(row.record_id, []);
+            extras.get(row.record_id).push([row.name, row.boolean ? !!row.value : row.value]);
+        }
+    }
     return rows.map(row => {
-        const values = { ...records.get(row.record_id), ...JSON.parse(row.extra) };
-        return Object.fromEntries(JSON.parse(row.field_names).map(key => [key, values[key]]));
+        const values = records.get(row[key]);
+        const names = row.field_names.split(',');
+        if (new Set(names).size !== names.length || names.some(name => !keys.includes(name))
+            || fields.some(name => !names.includes(name) && values[name] !== null)
+            || lists.some(name => (!names.includes(name) && values[name].length) || values[name].includes(undefined))) {
+            throw new Error('日记字段或附件顺序无效。');
+        }
+        const record = Object.fromEntries([...names.map(name => [name, values[name]]), ...extras.get(row.record_id) || []]);
+        return history ? { batch: row.batch, role: row.role, record } : record;
     });
 }
 
@@ -201,17 +265,20 @@ function updateMedia(root, db) {
     }
 }
 
-function replaceRecords(root, records, expected, baseline) {
+function replaceRecords(root, records, expected) {
     commitChanges(root, db => {
         db.exec('DELETE FROM diary');
         sortRecords(records).forEach(recordWriter(db));
-        if (baseline) {
-            db.exec('DELETE FROM backed_up');
-            const insert = db.prepare('INSERT INTO backed_up VALUES(?,?)');
-            for (const [id, fingerprint] of Object.entries(baseline.records)) insert.run(id, fingerprint);
-            db.prepare('UPDATE state SET confirmed_at=?').run(baseline.confirmedAt ?? null);
-        }
         db.exec('DELETE FROM media WHERE size IS NULL AND NOT EXISTS (SELECT 1 FROM attachment a WHERE a.path=media.path)');
+    }, expected);
+}
+
+// 只有导入涉及的日期可能需要重排同日序号。整天一起处理，避免改期时临时撞上唯一键。
+function mergeRecords(root, records, dates, expected) {
+    commitChanges(root, db => {
+        const drop = db.prepare('DELETE FROM diary WHERE date=?');
+        for (const date of dates) drop.run(date);
+        records.filter(record => dates.has(record.date)).forEach(recordWriter(db));
     }, expected);
 }
 
@@ -233,4 +300,4 @@ function changeRecords(root, removed, record, expected) {
     }, expected);
 }
 
-module.exports = { DATABASE, withDatabase, transaction, checkDatabase, loadRecords, replaceRecords, changeRecords, revision, commitChanges };
+module.exports = { keys, DATABASE, APPLICATION, VERSION, createSchema, queryRecords, recordWriter, withDatabase, transaction, checkDatabase, loadRecords, replaceRecords, mergeRecords, changeRecords, revision, commitChanges };

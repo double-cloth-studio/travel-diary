@@ -35,9 +35,9 @@ test('零字节文件直接显示状态，文本默认收起，空 JSON 与空�
     for (const [name, text, expected] of [
         ['a.json', ' \n', '文件仅含空白字符'],
         ['a.txt', '\t', '文件仅含空白字符'],
-        ['data/travel_data.json', '[]', '日记目录为空']
+        ['@diary', [], '日记目录为空']
     ]) {
-        const entry = await scope.file({ name, source: new TextEncoder().encode(text) });
+        const entry = await scope.file({ name, ...(name === '@diary' ? { records: text, size: 0 } : { source: new TextEncoder().encode(text) }) });
         assert.equal(entry.tagName, 'DETAILS');
         assert.equal(Boolean(entry.open), false);
         assert.equal(entry.children.length, 1);
@@ -257,10 +257,10 @@ test('恢复结果复用直接内容预览，空正文和空索引同样保留�
     t.after(() => scope.dispose());
     for (const [name, text, expected] of [
         ['data/empty.md', '', '空文件'], ['data/space.md', ' \n', '文件仅含空白字符'],
-        ['data/diary.md', '# 北京\n\n旅行正文', '旅行正文'], ['data/travel_data.json', '[]', '日记目录为空'],
+        ['data/diary.md', '# 北京\n\n旅行正文', '旅行正文'], ['@diary', [], '日记目录为空'],
         ['data/profile/owner-name.txt', '旅行者', '']
     ]) {
-        const entry = await scope.file({ name, source: new TextEncoder().encode(text), collapsible: false });
+        const entry = await scope.file({ name, ...(name === '@diary' ? { records: text, size: 0 } : { source: new TextEncoder().encode(text) }), collapsible: false });
         await new Promise(resolve => setImmediate(resolve));
         assert.equal(entry.tagName, 'DIV');
         assert.equal(entry.events.toggle, undefined);

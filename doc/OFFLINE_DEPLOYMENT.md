@@ -1,6 +1,6 @@
 # 离线部署
 
-> 从 2.x 升级到 3.x 需要先完成[旧卷离线迁移](SQLITE.md)。新版入口遇到旧索引会拒绝启动。迁移前保留旧镜像、管理脚本与完整备份。切换后禁止直接用旧镜像回滚该卷。
+> 4.0 仅使用当前版本的 [SQLite 运行库与运维备份](SQLITE.md)。先核对卷和镜像版本。不同格式请保留原程序和站点副本，不要原地覆盖。
 
 
 离线包适用于无法访问互联网的 Linux 服务器。提前安装 Docker Engine、Docker Compose 插件和常见 Linux 工具：Bash、`flock`、`awk`、`sed`、`grep`、`tar`、`sha256sum`。Compose 需支持 `--wait`、`--pull never`、`pull_policy` 和 `config --format json`。服务器无需 Node.js、npm、Git 或镜像仓库账户。安装、运行、编辑、备份和升级均不访问 Docker Hub、GHCR 或其他外部服务。

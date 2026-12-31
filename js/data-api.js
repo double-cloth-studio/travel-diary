@@ -18,7 +18,7 @@ const DATA_METHODS = new Map([
     [null, ['GET', 'HEAD', 'POST', 'DELETE']],
     ['inventory', ['GET']], ['recycle-file', ['GET']],
     ['recycle-bin', ['GET', 'POST']], ['media-health', ['GET', 'POST']],
-    ['select', ['POST']], ['backup-complete', ['POST']],
+    ['select', ['POST']], ['preview', ['POST']], ['plan', ['POST']],
     ['verify-backup', ['POST']], ['merge', ['POST']]
 ]);
 
@@ -34,8 +34,8 @@ async function handleDataRequest(root, req, res, requestUrl, send, access) {
     const download = mode === null && ['GET', 'HEAD'].includes(req.method);
     if (!methods || params.getAll('mode').length > 1
         || (mode === null && !download && params.size)
-        || (download && [...params.keys()].some(key => !['selection', 'backupReceipt'].includes(key) || params.getAll(key).length > 1))
-        || (!download && (params.has('selection') || params.has('backupReceipt')))) {
+        || (download && [...params.keys()].some(key => key !== 'selection' || params.getAll(key).length > 1))
+        || (!download && params.has('selection'))) {
         return send(400, { error: '数据操作类型或参数无效，请核对后重试。', code: 'DATA_MODE_INVALID' });
     }
     if (!methods.includes(req.method)) {
@@ -66,19 +66,42 @@ async function handleDataRequest(root, req, res, requestUrl, send, access) {
             send(200, result);
             return;
         }
-        if (req.method === 'POST' && ['media-health', 'backup-complete', 'recycle-bin'].includes(mode)) {
+        if (req.method === 'POST' && ['media-health', 'recycle-bin'].includes(mode)) {
             if (!hasMediaType(req, 'application/json')) throw failure(415, '此操作必须使用 application/json。');
             const payload = await readJsonBody(req, MAXIMUM_ACTION_BYTES);
             await authorize();
             if (mode === 'recycle-bin') send(200, await require('./recycle-bin.js').manageRecycleBin(root, payload, authorize));
-            else if (mode === 'media-health') send(200, await require('./media-health.js').manageMedia(root, payload, authorize));
-            else {
-                // 兼容旧页面的确认。传输完成时已记录基准，延迟回执不能再写回旧快照。
-                if (!session.backupReceipts?.delete(payload?.receipt)) {
-                    throw failure(409, '备份尚未传输完成或回执已失效，未更新备份状态。');
-                }
-                send(200, { remembered: true });
+            else send(200, await require('./media-health.js').manageMedia(root, payload, authorize));
+            return;
+        }
+        if (mode === 'preview') {
+            if (!hasMediaType(req, 'application/vnd.sqlite3')) throw failure(415, '预览需要 SQLite 数据库。');
+            const { inspectDatabase, MAX_DATABASE_BYTES } = require('./archive-database.js');
+            const type = params.get('type');
+            if (!['full','selection'].includes(type)) throw failure(400, '请选择正确的备份类型。');
+            declaredBodyLength(req, MAX_DATABASE_BYTES);
+            const upload = await receiveArchive(root, req, MAX_DATABASE_BYTES);
+            try {
+                await authorize();
+                const { records } = inspectDatabase(upload.file, type);
+                await require('./data-archive.js').validateImportedRecords(records);
+                send(200, { records });
+            } finally { await upload.cleanup(); }
+            return;
+        }
+        if (mode === 'plan') {
+            if (!hasMediaType(req, 'application/json')) throw failure(415, '导入选择必须使用 application/json。');
+            const plan = await readJsonBody(req, MAXIMUM_ACTION_BYTES);
+            await authorize();
+            const paths = Object.keys(plan || {});
+            if (typeof plan !== 'object' || Array.isArray(plan) || !paths.length || paths.length > require('./file-limits.mjs').MAXIMUM_RECORDS
+                || paths.some(name => !name.startsWith('data/travel-diary/') || name.length > 200
+                    || (plan[name] !== null && (typeof plan[name] !== 'string' || !/^[a-f0-9]{64}$/.test(plan[name]))))) {
+                throw failure(400, '记录差异预览清单无效。');
             }
+            const id = randomBytes(16).toString('hex');
+            session.mergePlan = { id, plan };
+            send(200, { id });
             return;
         }
         if (req.method === 'POST' && mode === 'select') {
@@ -127,6 +150,9 @@ async function handleDataRequest(root, req, res, requestUrl, send, access) {
                 send(200, { verified: true });
                 return;
             }
+            const id = req.headers['x-travel-merge-plan'];
+            if (id && (mode !== 'merge' || session.mergePlan?.id !== id)) throw failure(409, '导入选择已过期，请重新预览。');
+            const plan = id ? session.mergePlan.plan : undefined;
             const archive = await receiveArchive(root, req, MAXIMUM_ARCHIVE_BYTES);
             let result;
             try {
@@ -134,10 +160,11 @@ async function handleDataRequest(root, req, res, requestUrl, send, access) {
                     requireProductionAuth: writeMode === 'remote',
                     backupPassword: req.headers['x-travel-backup-password'],
                     authenticatedAuthConfig: authConfig,
-                    mergeRecords: mode === 'merge',
+                    mergeRecords: mode === 'merge', plan,
                     authorize
                 });
             } finally { await archive.cleanup(); }
+            if (id && session.mergePlan?.id === id) delete session.mergePlan;
             if (!result.merged) clearSessions();
             finishImport('success');
             finishImport = null;
@@ -174,7 +201,7 @@ async function sendRecycleFile(root, req, res, params) {
     const name = params.get('path');
     const file = await require('./recycle-bin.js').recycleFile(root, params.get('id'), name);
     const extension = path.extname(name).toLowerCase();
-    const type = ['.md', '.txt', '.json'].includes(extension) ? 'text/plain; charset=utf-8'
+    const type = ['.md', '.txt'].includes(extension) ? 'text/plain; charset=utf-8'
         : /^\.(?:png|jpe?g|webp|gif|avif|heic|heif|bmp|mp4|webm|mov|m4v|ogv|ogg)$/.test(extension) && guessContentType(name);
     if (!type) throw failure(415, '此文件不支持预览。');
     const handle = await fs.open(file, 'r');
@@ -207,15 +234,13 @@ async function sendBackup(root, req, res, params, session) {
             await releaseArchive();
             releaseArchive = undefined;
         }
-        const receipt = randomBytes(16).toString('hex');
         const today = new Date().toISOString().slice(0, 10);
         res.writeHead(200, {
             'Content-Type': 'application/zip',
             'Content-Length': archive.size,
             'Content-Disposition': `attachment; filename="travel-diary-${paths ? 'records' : 'data'}-${today}.zip"`,
             'Cache-Control': 'no-store',
-            'X-Content-Type-Options': 'nosniff',
-            'X-Travel-Backup-Receipt': receipt
+            'X-Content-Type-Options': 'nosniff'
         });
         if (req.method === 'HEAD') res.end();
         else {
@@ -229,9 +254,6 @@ async function sendBackup(root, req, res, params, session) {
             releaseArchive = undefined;
             try { await session.pendingWrite; }
             finally { delete session.pendingWrite; }
-            const receipts = session.backupReceipts ??= new Set();
-            if (receipts.size >= SESSION_HISTORY_LIMIT) receipts.delete(receipts.values().next().value);
-            receipts.add(receipt);
         }
     } finally { res.removeListener('close', onClose); await releaseArchive?.(); }
 }

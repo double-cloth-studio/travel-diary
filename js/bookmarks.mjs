@@ -1,8 +1,8 @@
-import { BOOK, BOOK_STEP, interpolationError, keySamples } from './book-model.mjs?v=3.0.0';
-import { part, rim, snap } from './book-cover.mjs?v=3.0.0';
+import { BOOK, BOOK_STEP, interpolationError, keySamples } from './book-model.mjs?v=4.0.0';
+import { part, rim, snap } from './book-cover.mjs?v=4.0.0';
 import {
     CHAPTER, CLOSED_TAB, MOBILE_TAB, YEAR_TAB, bookmarkState, chapterAt, chapterSeat, driveChapter, followChapter, pressAt, solvePress
-} from './bookmark-model.mjs?v=3.0.0';
+} from './bookmark-model.mjs?v=4.0.0';
 
 const round = n => Math.round(n * 1e4) / 1e4;
 const rad = n => `${round(n)}rad`;

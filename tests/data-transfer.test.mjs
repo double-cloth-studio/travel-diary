@@ -1,3 +1,4 @@
+import { authEntry, indexEntry } from './helpers/backup.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadBrowserModule } from './helpers/browser-modules.mjs';
@@ -5,7 +6,7 @@ import { MAXIMUM_ARCHIVE_BYTES } from '../js/file-limits.mjs';
 import { createZip } from './helpers/zip-archive.mjs';
 import { AUTH_CONFIG, AUTH_PASSWORD } from './helpers/auth.mjs';
 
-function backupFile(entries = [{ name: 'data/travel_data.json', data: '[]' }]) {
+function backupFile(entries = [indexEntry(), authEntry]) {
     return Object.assign(new Blob([createZip(entries)]), { name: 'backup.zip' });
 }
 
@@ -55,10 +56,10 @@ test('导入已提交但页面刷新失败时明确提示成功，正常重试�
     globalThis.fetch = async (_, options) => ({
         ok: true,
         status: 200,
-        json: async () => options?.headers?.['Content-Type'] === 'application/zip'
+        json: async () => options?.headers?.['X-Travel-Backup-Password'] && options?.headers?.['Content-Type'] === 'application/json' ? { verified: true } : options?.headers?.['Content-Type'] === 'application/zip'
             ? { imported: true }
             : {
-                service: 'travel-diary-writer-v1',
+                service: 'travel-diary-writer-v2',
                 authenticated: options?.method === 'POST',
                 token: options?.method === 'POST' ? 'test' : undefined,
                 methods: ['POST', 'PUT', 'DELETE']
@@ -132,7 +133,7 @@ test('无效服务拒绝全部备份导出和导入，显式只读参数也不�
     globalThis.window = { location: { hostname: 'diary.example', href: 'https://diary.example/' } };
     globalThis.fetch = async () => ({
         ok: true,
-        json: async () => ({ service: 'travel-diary-writer-v1', authenticated: true, token: 'remote-token', methods: ['POST', 'PUT', 'DELETE'] })
+        json: async () => ({ service: 'travel-diary-writer-v2', authenticated: true, token: 'remote-token', methods: ['POST', 'PUT', 'DELETE'] })
     });
     const writable = createDataTransfer(async () => {});
     assert.equal(await writable.getExportHref(), 'https://diary.example/api/travel-data');
@@ -187,7 +188,7 @@ test('动态认证失效、网络中断与异常 API 响应不会绕过服务认
             assert.equal(url.pathname, '/api/travel-records');
             if (code === 'WRITER_UNREACHABLE') throw new TypeError('网络中断');
             return new Response(JSON.stringify(code === 'AUTH_REQUIRED'
-                ? { service: 'travel-diary-writer-v1', authenticated: false } : {}));
+                ? { service: 'travel-diary-writer-v2', authenticated: false } : {}));
         };
         await assert.rejects(transfer.exportAll(), error => error.code === code);
         assert.equal(requests, 1);
@@ -221,9 +222,9 @@ test('导入缺少媒体文件的备份后提示缺失数量但保留旅行数�
     globalThis.window = { location: { hostname: 'diary.example', href: 'https://diary.example/' } };
     globalThis.fetch = async (_, options) => ({
         ok: true,
-        json: async () => options?.headers?.['Content-Type'] === 'application/zip'
+        json: async () => options?.headers?.['X-Travel-Backup-Password'] && options?.headers?.['Content-Type'] === 'application/json' ? { verified: true } : options?.headers?.['Content-Type'] === 'application/zip'
             ? { imported: true, missingMediaReferences: 2 }
-            : { service: 'travel-diary-writer-v1', authenticated: true, token: 'test', methods: ['POST', 'PUT', 'DELETE'] }
+            : { service: 'travel-diary-writer-v2', authenticated: true, token: 'test', methods: ['POST', 'PUT', 'DELETE'] }
     });
     const transfer = createDataTransfer(async () => {});
     const [input, confirmation, success, passwordDialog] = nodes;
@@ -328,7 +329,7 @@ test('完整导入复用当前会话，仅在备份配置不同时追加询问�
         }
         if (options?.headers?.['Content-Type'] !== 'application/zip') {
             probes += 1;
-            return { ok: true, json: async () => ({ service: 'travel-diary-writer-v1', authenticated: true, token: 'test', methods: ['POST', 'PUT', 'DELETE'] }) };
+            return { ok: true, json: async () => ({ service: 'travel-diary-writer-v2', authenticated: true, token: 'test', methods: ['POST', 'PUT', 'DELETE'] }) };
         }
         uploads += 1;
         const activeProgress = nodes.filter(item => item.className?.includes('operation-progress') && !item.removed);
@@ -350,7 +351,7 @@ test('完整导入复用当前会话，仅在备份配置不同时追加询问�
         await confirmImportRisk(transfer, confirmation);
         assert.equal(currentGate.open, false, '有效会话直接选择文件，不再询问当前密码');
         input.files = [backupFile([
-            { name: 'data/travel_data.json', data: '[]' },
+            indexEntry(),
             { name: '.secrets/auth.json', data: JSON.stringify(AUTH_CONFIG) }
         ])];
         const pending = input.events.change();

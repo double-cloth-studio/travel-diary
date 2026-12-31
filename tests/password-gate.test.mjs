@@ -53,7 +53,7 @@ test('验证中服务中断或返回网关错误时可在原窗口重试并保�
             return { ok: true, status: 200, json: async () => { throw new TypeError('terminated'); } };
         }
         if (options.method === 'POST' && failure === 'gateway') return new Response('Bad Gateway', { status: 502 });
-        return Response.json({ service: 'travel-diary-writer-v1',
+        return Response.json({ service: 'travel-diary-writer-v2',
             authenticated: options.method === 'POST', token: options.method === 'POST' ? 'restored' : undefined });
     };
     const open = createPasswordGate((capability, verifiedContext) => {
@@ -85,7 +85,7 @@ test('标准登录不把记录上下文传作超时时间，验证成功后仍�
         return {
             ok: true, status: 200,
             json: async () => ({
-                service: 'travel-diary-writer-v1',
+                service: 'travel-diary-writer-v2',
                 authenticated: options.method === 'POST',
                 token: options.method === 'POST' ? 'test-token' : undefined,
                 methods: ['POST', 'PUT', 'DELETE'], writeMode: 'local'
@@ -140,7 +140,7 @@ test('首次登录后跨入口复用会话，失效时重新验证，失败的�
     globalThis.fetch = async (_endpoint, options) => {
         if (options.method === 'POST') { authenticated = true; logins += 1; }
         return { ok: true, status: 200, json: async () => ({
-            service: 'travel-diary-writer-v1', authenticated,
+            service: 'travel-diary-writer-v2', authenticated,
             token: authenticated ? 'session-token' : undefined, methods: ['POST', 'PUT', 'DELETE']
         }) };
     };
@@ -183,7 +183,7 @@ test('复用会话仍先确认危险操作，且执行期间重复点击不会�
     globalThis.fetch = async () => {
         events.push('probe');
         return { ok: true, status: 200, json: async () => ({
-            service: 'travel-diary-writer-v1', authenticated: true, token: 'session-token'
+            service: 'travel-diary-writer-v2', authenticated: true, token: 'session-token'
         }) };
     };
     const open = createPasswordGate(async () => {
@@ -214,7 +214,7 @@ test('点击先确认风险，取消及重复点击不探测服务，确认后�
         return {
             ok: true, status: 200,
             json: async () => ({
-                service: 'travel-diary-writer-v1',
+                service: 'travel-diary-writer-v2',
                 authenticated: options.method === 'POST',
                 token: options.method === 'POST' ? 'test-token' : undefined,
                 methods: ['POST', 'PUT', 'DELETE']
@@ -270,7 +270,7 @@ test('首次设密与无效服务处理都在危险确认之后', async t => {
             return {
                 ok: !setupRequired, status: setupRequired ? 409 : 200,
                 json: async () => setupRequired
-                    ? { service: 'travel-diary-writer-v1', code: 'AUTH_SETUP_REQUIRED' }
+                    ? { service: 'travel-diary-writer-v2', code: 'AUTH_SETUP_REQUIRED' }
                     : { service: 'travel-diary-static-v1', readonly: true }
             };
         };
@@ -331,7 +331,7 @@ test('管理页离开后忽略旧的权限和键盘验证，返回同页只允�
     const pending = [];
     globalThis.fetch = (_url, options) => new Promise(resolve => {
         pending.push({ signal: options.signal, finish(authenticated = true) {
-            resolve(Response.json({ service: 'travel-diary-writer-v1', authenticated, token: authenticated ? 'fixture' : undefined }));
+            resolve(Response.json({ service: 'travel-diary-writer-v2', authenticated, token: authenticated ? 'fixture' : undefined }));
         } });
     });
     const calls = [];

@@ -4,7 +4,7 @@
 
 ## SQLite 验收
 
-执行 `node --test tests/sqlite.test.mjs` 验证共享媒体、同日顺序、备份基准、旧快照、迁移中断、损坏备份、外键约束、跨进程锁、提交前后崩溃以及静态访问隔离。执行[旧站演练](SQLITE.md)时另核对归档文件总数、路径、字节和 SHA-256。浏览器在带前缀的隔离站点核对 `api/diary`、搜索、归档、相册、空站与接口失败重试。
+执行 `node --test tests/sqlite.test.mjs tests/record-backup.test.mjs tests/deployment.test.mjs` 验证共享媒体、同日顺序、白名单、数据库篡改、跨会话导入、运维快照、异常回滚、跨进程锁、提交前后崩溃与静态隔离。按[恢复演练](SQLITE.md#恢复演练)复核文件路径、字节及 SHA-256。在隔离站点核对 `api/diary`、搜索、归档、相册、空站和重试。
 
 ## 本机回归
 

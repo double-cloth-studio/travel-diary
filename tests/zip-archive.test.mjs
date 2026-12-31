@@ -4,7 +4,7 @@ import { createZip } from './helpers/zip-archive.mjs';
 import { readZipSource, readSourceText } from '../js/zip-stream.mjs';
 
 function archive() {
-    const bytes = createZip([{ name: 'draft.json', data: '草稿内容' }]);
+    const bytes = createZip([{ name: 'draft.md', data: '草稿内容' }]);
     const view = new DataView(bytes.buffer);
     const end = bytes.length - 22;
     const central = view.getUint32(end + 16, true);
@@ -22,7 +22,7 @@ test('旧 ZIP 正常往返，并允许合法注释中的结束签名', async () 
     new DataView(commented.buffer).setUint16(end + 20, comment.length, true);
     assert.equal((await readZipSource(commented)).length, 1);
     const damaged = bytes.slice();
-    damaged[30 + 'draft.json'.length] ^= 255;
+    damaged[30 + 'draft.md'.length] ^= 255;
     await assert.rejects(readSourceText((await readZipSource(damaged))[0].data), /ZIP 文件校验失败/);
 });
 

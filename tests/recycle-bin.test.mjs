@@ -1,4 +1,5 @@
-import { seed, loadRecords, snapshot, failCommit } from './helpers/database.mjs';
+import { authEntry, indexEntry } from './helpers/backup.mjs';
+import { withDatabase, seed, loadRecords, snapshot, failCommit } from './helpers/database.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -7,7 +8,7 @@ import path from 'node:path';
 import os from 'node:os';
 import http from 'node:http';
 import { captureRecycle, readRecycleBin, manageRecycleBin } from '../js/recycle-bin.js';
-import { clearTravelData, importDataArchive } from '../js/data-archive.js';
+import { clearTravelData, importDataArchive, exportDataArchive } from '../js/data-archive.js';
 import { clearCache } from '../scripts/clear-cache.js';
 import { createHandler } from '../js/server.js';
 import fileStream from '../js/file-stream.js';
@@ -17,6 +18,13 @@ import { compareBackup, describeRecords, changedTextBlocks } from '../js/record-
 import { DRAFT_FORMAT } from '../js/record-input.mjs';
 import { installAuth, login } from './helpers/auth.mjs';
 import { listenOnFetchSafePort } from './helpers/http.mjs';
+
+async function classicDraft(draft, context) {
+    const { createZip } = await import('./helpers/zip-archive.mjs');
+    const { readZipSource, readSourceText } = await import('../js/zip-stream.mjs');
+    const entries = await readZipSource(await createDraftBlob(draft, context));
+    return createZip(await Promise.all(entries.map(async entry => ({ name: entry.name, data: await readSourceText(entry.data) }))));
+}
 
 const note = { date: '2026-11-03', country: '中国', country_code: 'CN', locality: '苏州市', desc_md: 'data/travel-diary/2026/2026-11-03-suzhou.md', photo_folder: 'data/photos/trip', photos: ['shared.png', 'unique.png'] };
 const other = { ...note, date: '2026-11-04', desc_md: 'data/travel-diary/2026/2026-11-04-suzhou.md', photos: ['shared.png'] };
@@ -77,20 +85,18 @@ test('展示关联独立留存，正文改名后仍可定位日记且恢复不�
     assert.equal(loadRecords(root)[0].locality, '新地点');
 });
 
-test('整站回收从归档索引提取展示信息，旧清单和无效索引仍可列出', async t => {
+test('整站回收只从 SQLite 关联表提取历史记录，级联清理附件', async t => {
     const root = await fixture(t);
     const id = await captureRecycle(root, { kind: 'snapshot', title: '整站历史' });
     seed(root, []);
     let report = await readRecycleBin(root);
     assert.deepEqual(report.items[0].records, []);
     assert.deepEqual(report.items[0].displayRecords, [note, other]);
-    const manifest = `.cache/recycle-bin/${id}/manifest.json`;
-    const invalid = JSON.parse(await fs.readFile(path.join(root, manifest)));
-    delete invalid.displayRecords;
-    await write(root, manifest, JSON.stringify(invalid));
+    withDatabase(root, db => db.prepare('DELETE FROM recycle_record WHERE batch=?').run(id));
     report = await readRecycleBin(root);
     assert.equal(report.items.length, 1);
-    assert.equal(report.items[0].displayRecords, undefined);
+    assert.deepEqual(report.items[0].displayRecords, []);
+    assert.equal(withDatabase(root, db => db.prepare('SELECT count(*) n FROM recycle_attachment').get().n), 0);
 });
 
 test('删除日记将正文和独占媒体移入回收站，共用媒体保留，恢复后索引与文件完整', async t => {
@@ -115,7 +121,7 @@ test('删除日记将正文和独占媒体移入回收站，共用媒体保留�
 test('保存时移除真实媒体先留存回收站，恢复不会覆盖冲突文件', async t => {
     const root = await fixture(t);
     const { base, headers } = await api(t, root);
-    const response = await fetch(`${base}/api/travel-records`, { method: 'PUT', headers, body: JSON.stringify({ originalDescMd: note.desc_md, draft: { format: DRAFT_FORMAT, requestId: 'b'.repeat(32), uploads: [], input: { ...note, admin_area: '', admin_area_type: '', locality_type: '', trip_id: '', title: '标题', body: '原正文', photos: ['shared.png'], video_folder: '', videos: [] } } }) });
+    const response = await fetch(`${base}/api/travel-records`, { method: 'PUT', headers: { ...headers, 'Content-Type': 'application/zip' }, body: await createDraftBlob({ format: DRAFT_FORMAT, requestId: 'b'.repeat(32), uploads: [], input: { ...note, admin_area: '', admin_area_type: '', locality_type: '', trip_id: '', title: '标题', body: '原正文', photos: ['shared.png'], video_folder: '', videos: [] } }, { originalDescMd: note.desc_md }) });
     assert.equal(response.status, 200, await response.text());
     assert.deepEqual((await readRecycleBin(root)).items.map(item => item.title), ['编辑日记时移除的媒体']);
     const item = (await readRecycleBin(root)).items.find(item => item.title === '编辑日记时移除的媒体');
@@ -130,7 +136,7 @@ test('保存时移除真实媒体先留存回收站，恢复不会覆盖冲突�
     assert.deepEqual(restored.photos, ['shared.png', 'unique.png']);
 });
 
-test('JSON 与 ZIP 保存未修改正文时忽略编辑器格式差异，保留原文件且重复保存不回收', async t => {
+test('ZIP 与 ZIP64 保存未修改正文时忽略编辑器格式差异，保留原文件且重复保存不回收', async t => {
     const variants = [
         '# 标题\n\n原正文',
         '# 标题\r\n\r\n原正文\r\n',
@@ -140,7 +146,7 @@ test('JSON 与 ZIP 保存未修改正文时忽略编辑器格式差异，保留�
     ];
     for (const zip of [false, true]) {
         for (const markdown of variants) {
-            await t.test(`${zip ? 'ZIP' : 'JSON'} ${JSON.stringify(markdown)}`, async t => {
+            await t.test(`${zip ? 'ZIP64' : 'ZIP'} ${JSON.stringify(markdown)}`, async t => {
                 const root = await fixture(t);
                 await write(root, note.desc_md, markdown);
                 const { base, headers } = await api(t, root);
@@ -152,8 +158,8 @@ test('JSON 与 ZIP 保存未修改正文时忽略编辑器格式差异，保留�
                 for (let attempt = 0; attempt < 2; attempt++) {
                     const context = { originalDescMd: note.desc_md, expected: { record, markdown } };
                     const response = await fetch(`${base}/api/travel-records`, {
-                        method: 'PUT', headers: { ...headers, 'Content-Type': zip ? 'application/zip' : 'application/json' },
-                        body: zip ? await createDraftBlob(draft, context) : JSON.stringify({ ...context, draft })
+                        method: 'PUT', headers: { ...headers, 'Content-Type': 'application/zip' },
+                        body: zip ? await createDraftBlob(draft, context) : await classicDraft(draft, context)
                     });
                     assert.equal(response.status, 200);
                     const result = await response.json();
@@ -176,9 +182,9 @@ test('仅修改日记元数据时保留原正文格式，移动路径时原样�
         ...note, admin_area: '', admin_area_type: '', locality_type: '', trip_id: 'updated',
         title: '标题', body: '原正文', video_folder: '', videos: []
     } };
-    const save = (original, currentDraft) => fetch(`${base}/api/travel-records`, {
-        method: 'PUT', headers, body: JSON.stringify({ originalDescMd: original.desc_md,
-            expected: { record: original, markdown }, draft: currentDraft })
+    const save = async (original, currentDraft) => fetch(`${base}/api/travel-records`, {
+        method: 'PUT', headers: { ...headers, 'Content-Type': 'application/zip' },
+        body: await createDraftBlob(currentDraft, { originalDescMd: original.desc_md, expected: { record: original, markdown } })
     });
     const response = await save(note, draft);
     assert.equal(response.status, 200);
@@ -215,8 +221,8 @@ test('正文文字、标题及内部 Markdown 空白变化仍保存并回收原�
                 ...note, admin_area: '', admin_area_type: '', locality_type: '', trip_id: '',
                 ...change, video_folder: '', videos: []
             } };
-            const response = await fetch(`${base}/api/travel-records`, { method: 'PUT', headers,
-                body: JSON.stringify({ originalDescMd: note.desc_md, expected: { record: note, markdown }, draft }) });
+            const response = await fetch(`${base}/api/travel-records`, { method: 'PUT', headers: { ...headers, 'Content-Type': 'application/zip' },
+                body: await createDraftBlob(draft, { originalDescMd: note.desc_md, expected: { record: note, markdown } }) });
             assert.equal(response.status, 200);
             assert.equal(await fs.readFile(path.join(root, note.desc_md), 'utf8'), `# ${change.title}\n\n${change.body}\n`);
             const report = await readRecycleBin(root);
@@ -244,7 +250,7 @@ test('媒体恢复只合并附件引用，保留后续修改，重复引用不�
 test('移除共用图片也保留日记关联，恢复不影响其他日记', async t => {
     const root = await fixture(t);
     const { base, headers } = await api(t, root);
-    const response = await fetch(`${base}/api/travel-records`, { method: 'PUT', headers, body: JSON.stringify({ originalDescMd: note.desc_md, draft: { format: DRAFT_FORMAT, requestId: 'c'.repeat(32), uploads: [], input: { ...note, admin_area: '', admin_area_type: '', locality_type: '', trip_id: '', title: '标题', body: '原正文', photos: ['unique.png'], video_folder: '', videos: [] } } }) });
+    const response = await fetch(`${base}/api/travel-records`, { method: 'PUT', headers: { ...headers, 'Content-Type': 'application/zip' }, body: await createDraftBlob({ format: DRAFT_FORMAT, requestId: 'c'.repeat(32), uploads: [], input: { ...note, admin_area: '', admin_area_type: '', locality_type: '', trip_id: '', title: '标题', body: '原正文', photos: ['unique.png'], video_folder: '', videos: [] } }, { originalDescMd: note.desc_md }) });
     assert.equal(response.status, 200, await response.text());
     const item = (await readRecycleBin(root)).items.find(item => item.title === '编辑日记时移除的媒体');
     assert.deepEqual(item.files.map(file => file.path), ['data/photos/trip/shared.png']);
@@ -430,7 +436,7 @@ test('整站暂存遇到磁盘写满或复制期间文件变化，保留当前�
     await assert.rejects(action(root, id), { status: 409 });
     await checkClean('# 暂存期间的修改');
     assert.equal(await fs.readFile(saved, 'utf8'), '# 回收版本也已变化');
-    duringCopy = () => fs.appendFile(path.join(root, '.cache/recycle-bin', id, 'manifest.json'), '\n');
+    duringCopy = () => withDatabase(root, db => db.prepare("UPDATE recycle_batch SET title='外部修改' WHERE id=?").run(id));
     await assert.rejects(selectedRestore(root, await selectionsFor(root, [id])), /回收站清单已变化/);
     await checkClean('# 暂存期间的修改');
     assert.deepEqual((await selectedRestore(root, await selectionsFor(root, [id]))).items, []);
@@ -463,8 +469,8 @@ test('整站恢复目录切换失败时还原当前数据，重试成功后清�
 
 test('导入替换前的数据可从回收站恢复，导入失败不产生可误恢复的项目', async t => {
     const root = await fixture(t);
-    const bytes = await createZipBlob([{ name: 'data/travel_data.json', data: '[]' }, { name: 'data/profile/owner-name.txt', data: '导入署名' }]);
-    await importDataArchive(root, bytes);
+    const bytes = await createZipBlob([indexEntry(), authEntry, { name: 'data/profile/owner-name.txt', data: '导入署名' }]);
+    await importDataArchive(root, bytes, { authenticatedAuthConfig: JSON.parse(authEntry.data) });
     const item = (await readRecycleBin(root)).items[0];
     assert.equal(item.title, '导入全部数据前的数据');
     await action(root, item.id);
@@ -474,24 +480,15 @@ test('导入替换前的数据可从回收站恢复，导入失败不产生可�
     assert.equal((await readRecycleBin(root)).items.length, count);
 });
 
-test('旧媒体回收区在导入时迁入 .cache，清缓存保留回收项目，永久删除只删除指定项目', async t => {
+test('清缓存保留 SQLite 回收记录与原件，永久删除只删除指定项目', async t => {
     const root = await fixture(t);
-    const id = 'a'.repeat(32);
     const file = 'data/photos/old.png';
-    await write(root, `data/media-trash/${id}/${file}`, 'old');
-    await write(root, `data/media-trash/${id}/manifest.json`, JSON.stringify({ createdAt: '2026-01-01', files: [{ path: file }] }));
+    await write(root, file, 'old');
+    const id = await captureRecycle(root, { title: '清理', files: [{ path: file }] });
     await write(root, '.cache/media-previews/cache.jpg', 'preview');
-    const { acquireDataLock } = await import('../js/data-lock.js');
-    const { importTrash } = await import('../js/backup-compat.js');
-    const { commitFiles } = await import('../js/file-journal.js');
-    const release = await acquireDataLock(root);
-    try {
-        await importTrash(root);
-        commitFiles(root);
-    } finally { await release(); }
-    let report = await readRecycleBin(root);
+    const report = await readRecycleBin(root);
     assert.equal(report.items[0].id, id);
-    await assert.rejects(fs.stat(path.join(root, 'data/media-trash')), { code: 'ENOENT' });
+    assert.deepEqual(await fs.readdir(path.join(root, '.cache/recycle-bin', id)), ['data']);
     await clearCache(root);
     await assert.rejects(fs.stat(path.join(root, '.cache/media-previews')), { code: 'ENOENT' });
     assert.equal((await readRecycleBin(root)).items.length, 1);
@@ -732,14 +729,14 @@ test('恢复预览的整个异步读取过程持有数据锁', async t => {
     const root = await fixture(t);
     const id = await captureRecycle(root, { kind: 'version', title: '旧正文', files: [{ path: note.desc_md }] });
     const revision = (await readRecycleBin(root)).revision;
-    const readFile = fs.readFile;
+    const readFile = fs.stat;
     let count = 0;
     let entered;
     let resume;
     const reading = new Promise(resolve => { entered = resolve; });
     const gate = new Promise(resolve => { resume = resolve; });
-    const mocked = t.mock.method(fs, 'readFile', async (target, ...args) => {
-        if (target.endsWith('manifest.json') && ++count === 1) {
+    const mocked = t.mock.method(fs, 'stat', async (target, ...args) => {
+        if (target.includes(id) && ++count === 1) {
             entered();
             await gate;
         }
@@ -1524,7 +1521,7 @@ test('索引独立恢复通过认证 API 回退全部元数据，保留实际文
         body: JSON.stringify({ ...payload, action: 'preview' }) });
     assert.equal(response.status, 200);
     const preview = await response.json();
-    assert.deepEqual(preview.savedPaths, ['@diary.json']);
+    assert.deepEqual(preview.savedPaths, ['@diary']);
     assert.ok(preview.changes.some(change => change.comparison.status === 'added'));
     assert.ok(preview.changes.some(change => change.comparison.status === 'removed'));
     assert.ok(preview.changes.every(change => !change.comparison.markdownChanged && !change.comparison.media.length));
@@ -1593,13 +1590,13 @@ test('索引恢复校验范围和批次冲突，写入失败撤回索引及资�
 
 test('仅索引顺序变化仍显示差异，空索引可选择恢复且保留正文文件', async t => {
     const root = await fixture(t);
-    const sameDay = [{ ...note, title: '第一篇' }, { ...other, date: note.date, title: '第二篇' }];
+    const sameDay = [{ ...note, trip_id: 'first' }, { ...other, date: note.date, trip_id: 'second' }];
     seed(root, sameDay);
     const id = await captureRecycle(root, { kind: 'snapshot', title: '原顺序' });
     seed(root, [...sameDay].reverse());
     let report = await readRecycleBin(root);
     const preview = await manageRecycleBin(root, { action: 'preview', id, parts: ['index'], revision: report.revision });
-    assert.deepEqual(preview.changes.map(change => change.record.desc_md), ['@diary.json']);
+    assert.deepEqual(preview.changes.map(change => change.record.desc_md), ['@diary']);
     await manageRecycleBin(root, { action: 'restore-selected', revision: report.revision, selections: [{ id, parts: ['index'], previewToken: preview.previewToken }] });
     assert.deepEqual(loadRecords(root), sameDay);
     seed(root, []);
@@ -1611,4 +1608,29 @@ test('仅索引顺序变化仍显示差异，空索引可选择恢复且保留�
     await manageRecycleBin(root, { action: 'restore-selected', revision: report.revision, selections: [{ id: empty, parts: ['index'], previewToken: cleared.previewToken }] });
     assert.deepEqual(loadRecords(root), []);
     assert.equal(await fs.readFile(path.join(root, note.desc_md), 'utf8'), '# 标题\n\n原正文');
+});
+
+test('恢复混排附件保留重复次数，预览与写入顺序一致且仍可整站导出', async t => {
+    const root = await fixture(t);
+    const saved = { ...note, record_id: 'r-' + 'c'.repeat(32), photos: ['shared.png', 'unique.png', 'unique.png'],
+        video_folder: 'data/videos/trip', videos: ['river.mp4'],
+        media_order: ['photo:shared.png', 'photo:unique.png', 'video:river.mp4', 'photo:unique.png'] };
+    await write(root, 'data/videos/trip/river.mp4', 'river');
+    const file = 'data/photos/trip/unique.png';
+    const id = await captureRecycle(root, { title: '附件', mediaReferences: [saved], files: [{ path: file }] });
+    await fs.unlink(path.join(root, file));
+    seed(root, [{ ...saved, photos: ['shared.png'], media_order: ['photo:shared.png', 'video:river.mp4'] }, other]);
+    const revision = (await readRecycleBin(root)).revision;
+    const preview = await manageRecycleBin(root, { action: 'preview', revision, id });
+    await manageRecycleBin(root, { action: 'restore', revision, id, previewToken: preview.previewToken });
+    assert.deepEqual(loadRecords(root)[0], saved);
+    const archive = await exportDataArchive(root);
+    try {
+        const bytes = [];
+        for await (const part of archive.stream) bytes.push(part);
+        const { readZipSource } = await import('../js/zip-stream.mjs');
+        const { readBackupRecords } = await import('./helpers/backup.mjs');
+        const exported = await readBackupRecords(await readZipSource(Buffer.concat(bytes)));
+        assert.deepEqual(exported.find(row => row.record_id === saved.record_id), saved);
+    } finally { await archive.release(); }
 });

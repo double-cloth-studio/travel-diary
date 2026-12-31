@@ -1,13 +1,13 @@
-import { escapeHtml, getMediaFileUrl, formatFileSize } from './utils.js?v=3.0.0';
-import { bindManagementSearch, bindManagementList } from './management-dialog.js?v=3.0.0';
-import { createPasswordGate } from './record-password.js?v=3.0.0';
-import { detectWriterCapability } from './writer-capability.js?v=3.0.0';
-import { confirmFeedback } from './feedback-dialog.js?v=3.0.0';
-import { createContentPreviewScope, mediaKind } from './content-preview.js?v=3.0.0';
-import { enhanceCustomSelects } from './custom-select.js?v=3.0.0';
-import { renderRecordDifference, loadDifferenceMedia } from './record-diff-view.js?v=3.0.0';
-import { recordIdentity } from './record-identity.mjs?v=3.0.0';
-import { buildRecycleTree, buildRestorePreviewTree, groupRecycleItems, recycleRestoreConflicts, recycleRecordLabel, recycleFileType, recycleSelectionGroups, selectRecycleParts } from './recycle-tree.mjs?v=3.0.0';
+import { escapeHtml, getMediaFileUrl, formatFileSize } from './utils.js?v=4.0.0';
+import { bindManagementSearch, bindManagementList } from './management-dialog.js?v=4.0.0';
+import { createPasswordGate } from './record-password.js?v=4.0.0';
+import { detectWriterCapability } from './writer-capability.js?v=4.0.0';
+import { confirmFeedback } from './feedback-dialog.js?v=4.0.0';
+import { createContentPreviewScope, mediaKind } from './content-preview.js?v=4.0.0';
+import { enhanceCustomSelects } from './custom-select.js?v=4.0.0';
+import { renderRecordDifference, loadDifferenceMedia } from './record-diff-view.js?v=4.0.0';
+import { recordIdentity } from './record-identity.mjs?v=4.0.0';
+import { buildRecycleTree, buildRestorePreviewTree, groupRecycleItems, recycleRestoreConflicts, recycleRecordLabel, recycleFileType, recycleSelectionGroups, selectRecycleParts } from './recycle-tree.mjs?v=4.0.0';
 
 function restoreChangeTitle(record, comparison) {
     const diary = record.date ? record : comparison.previous?.date ? comparison.previous : null;
@@ -31,7 +31,7 @@ const folderIcon = '<svg class="recycle-node-icon" viewBox="0 0 24 24" aria-hidd
 const fileIcon = '<svg class="recycle-node-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 3H5v18h14V8Z"/><path d="M14 3v5h5M8 12h8M8 16h6"/></svg>';
 
 function fileDisplayName(name) {
-    return ({ '@diary.json': '日记索引', 'data/profile/owner-name.txt': '个人署名', 'data/profile/profile-picture.png': '个人头像' })[name] || name.split('/').pop();
+    return ({ '@diary': '日记索引', 'data/profile/owner-name.txt': '个人署名', 'data/profile/profile-picture.png': '个人头像' })[name] || name.split('/').pop();
 }
 
 // 只串行比较仍选中的项目。取消当前项时让 fetch 退出，下一项不必等待原有的两分钟超时。
@@ -147,7 +147,7 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
         const restoreItems = items.map(item => selectRecycleParts(item, selected.get(item.id).parts, report.currentRecords));
         const pending = [...selected.values()].filter(state => state.phase === 'pending').length;
         const failed = [...selected.values()].filter(state => state.phase === 'error').length;
-        const exclusive = items.length > 1 && restoreItems.some(item => item.kind === 'snapshot' || item.files.some(file => file.path === '@diary.json'));
+        const exclusive = items.length > 1 && restoreItems.some(item => item.kind === 'snapshot' || item.files.some(file => file.path === '@diary'));
         const indexSelected = [...selected.values()].some(state => state.parts?.includes('index'));
         const conflicts = recycleRestoreConflicts(report?.items || [], report?.currentRecords || [], [...selected.values()]);
         const conflictingIds = new Set(conflicts.flatMap(group => group.items.map(item => item.id)));
@@ -228,7 +228,7 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
         const kind = mediaKind(file.path);
         const name = fileDisplayName(file.path);
         const metadata = [kind ? kind === 'image' ? '图片' : '视频' : '', Number.isFinite(size) ? formatFileSize(size) : '', detail].filter(Boolean).join(' · ');
-        let preview = await scope.file({ name: file.path, source: file.content, url, size, detail: kind ? metadata : '', label });
+        let preview = await scope.file({ name: file.path, source: file.content, records: file.records, url, size, detail: kind ? metadata : '', label });
         if (kind && name !== file.path.split('/').pop()) {
             const heading = preview.querySelector('.media-file-name');
             if (heading) heading.textContent = name;
@@ -241,7 +241,7 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
             if (/\.md$/i.test(file.path) && !label) summary.querySelector('span').classList.add('recycle-body-filename');
             summary.insertAdjacentHTML('afterbegin', fileIcon);
             const sizeNote = document.createElement('small');
-            sizeNote.textContent = Number.isFinite(size) ? formatFileSize(size) : '';
+            sizeNote.textContent = file.records ? `${file.records.length} 篇` : Number.isFinite(size) ? formatFileSize(size) : '';
             summary.append(sizeNote);
         }
         const empty = preview.matches('.content-file-empty') ? preview : null;
@@ -337,10 +337,9 @@ export function createRecycleManager(onRestored, { onClose, isActive = () => tru
             row.title = file.path;
             const bodyLabel = singleBody && recycleFileType(file.path, mediaKind) === '正文' ? '正文' : '';
             try {
-                const source = file.path === '@diary.json'
-                    ? { ...file, content: new TextEncoder().encode(JSON.stringify(item.displayRecords)) } : file;
+                const source = file.path === '@diary' ? { ...file, records: item.displayRecords } : file;
                 const preview = await filePreview(source, scope, { url: recycleUrl(item.id, file.path), label: bodyLabel });
-                if (partsSupported && file.path === '@diary.json') {
+                if (partsSupported && file.path === '@diary') {
                     const summary = preview.querySelector('summary');
                     summary.classList.add('recycle-index-choice');
                     summary.insertAdjacentHTML('afterbegin', '<label class="recycle-diary-selector"><input type="checkbox" data-recycle-part-select value="index" aria-label="选择日记索引"></label>');

@@ -60,23 +60,23 @@ test('损坏的草稿可以直接重选，取消读取后页脚播报结果并�
 
     for (const cancel of [false, true]) {
         document.activeElement = document.body;
-        const file = {
-            name: '未完成.json', size: 1,
-            async text() {
+        const file = new class extends Blob {
+            name = '未完成.zip';
+            slice(...args) {
                 assert.equal(form.inert, true);
                 const progress = nodes.at(-1);
                 assert.equal(progress.parentNode, dialog);
                 if (cancel) progress.querySelector('[data-progress-cancel]').events.click();
-                return '{';
+                return super.slice(...args);
             }
-        };
+        }([new Uint8Array(32)]);
         const target = { files: [file], value: file.name, matches: selector => selector === '[data-editor-file]' };
         await dialog.events.change({ target });
         assert.equal(target.value, '');
         assert.equal(nodes.at(-1).removed, true);
         assert.equal(document.activeElement, button);
     }
-    assert.deepEqual(messages, ['文件不是有效的 JSON 草稿。', '草稿导入已取消。']);
+    assert.deepEqual(messages, ['文件不是有效的 ZIP 压缩包。', '草稿导入已取消。']);
 });
 
 test('准备阶段不挂载进度，实际处理时选择当前模态窗口，移除后不会重新出现', t => {

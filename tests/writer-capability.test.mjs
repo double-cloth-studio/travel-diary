@@ -12,7 +12,7 @@ test('清空回收站仅接受服务明确声明的支持状态', async t => {
     t.after(() => Object.assign(globalThis, previous));
     globalThis.window = { location: { href: 'https://diary.example/' } };
     let recycleClear;
-    globalThis.fetch = async () => ({ status: 200, json: async () => ({ service: 'travel-diary-writer-v1', recycleClear }) });
+    globalThis.fetch = async () => ({ status: 200, json: async () => ({ service: 'travel-diary-writer-v2', recycleClear }) });
     assert.equal((await probeWriterService()).recycleClear, false);
     recycleClear = true;
     assert.equal((await probeWriterService()).recycleClear, true);
@@ -48,7 +48,7 @@ test('检测到未登录的动态写入服务时仍返回服务能力并要求�
             ok: status === 200,
             status,
             json: async () => ({
-                service: 'travel-diary-writer-v1',
+                service: 'travel-diary-writer-v2',
                 authenticated: false,
                 methods: [],
                 writeMode: 'remote'
@@ -72,7 +72,7 @@ test('写入服务认证配置异常时保留服务端错误码和明确提示',
         ok: false,
         status: 503,
         json: async () => ({
-            service: 'travel-diary-writer-v1',
+            service: 'travel-diary-writer-v2',
             code: 'AUTH_CONFIG_INVALID',
             error: '.secrets/auth.json 内容不完整，请运行 npm run auth:set 修复。'
         })
@@ -92,7 +92,7 @@ test('真实媒体同步、混合排序、删除缺失引用及回收站批量�
     for (const flag of [undefined, false, 'true', true]) {
         globalThis.fetch = async () => ({
             ok: true, status: 200,
-            json: async () => ({ service: 'travel-diary-writer-v1', authenticated: true, token: 'test', methods: ['PUT'], syncMediaFiles: flag, mediaOrder: flag, mixedMediaOrder: flag, mediaReferenceRemoval: flag, recycleSelection: flag, recyclePurgeSelection: flag })
+            json: async () => ({ service: 'travel-diary-writer-v2', authenticated: true, token: 'test', methods: ['PUT'], syncMediaFiles: flag, mediaOrder: flag, mixedMediaOrder: flag, mediaReferenceRemoval: flag, recycleSelection: flag, recyclePurgeSelection: flag })
         });
         const capability = await probeWriterService();
         assert.equal(capability.syncMediaFiles, flag === true);
@@ -112,7 +112,7 @@ test('写入服务未设置密码时保留首次设置状态', async t => {
         ok: false,
         status: 409,
         json: async () => ({
-            service: 'travel-diary-writer-v1',
+            service: 'travel-diary-writer-v2',
             code: 'AUTH_SETUP_REQUIRED',
             error: '尚未设置访问密码，请在当前页面创建。'
         })
@@ -135,7 +135,7 @@ test('首次设置密码提交到专用同源接口并返回写入能力', async
             ok: true,
             status: 201,
             json: async () => ({
-                service: 'travel-diary-writer-v1', authenticated: true,
+                service: 'travel-diary-writer-v2', authenticated: true,
                 token: 'a'.repeat(64), methods: ['POST', 'PUT', 'DELETE'], writeMode: 'local'
             })
         };
@@ -160,7 +160,7 @@ test('修改密码使用现有会话令牌并接收更新后的写入能力', as
             ok: true,
             status: 200,
             json: async () => ({
-                service: 'travel-diary-writer-v1', authenticated: true, changed: true,
+                service: 'travel-diary-writer-v2', authenticated: true, changed: true,
                 token: 'b'.repeat(64), methods: ['POST', 'PUT', 'DELETE'], writeMode: 'local'
             })
         };
@@ -227,7 +227,7 @@ test('认证响应体停滞同样受请求超时限制，服务恢复后可重�
         request.resume();
         response.setHeader('Content-Type', 'application/json');
         if (stalled) response.write('{"service":');
-        else response.end(JSON.stringify({ service: 'travel-diary-writer-v1', authenticated: true, token: 'restored' }));
+        else response.end(JSON.stringify({ service: 'travel-diary-writer-v2', authenticated: true, token: 'restored' }));
     });
     const base = await listenOnFetchSafePort(server);
     t.after(() => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
@@ -251,7 +251,7 @@ test('离开管理窗口取消权限复核，迟到的有效响应也不签发�
     assert.equal(signal.aborted, false);
     cancel.abort();
     assert.equal(signal.aborted, true);
-    complete(Response.json({ service: 'travel-diary-writer-v1', authenticated: true, token: 'fixture' }));
+    complete(Response.json({ service: 'travel-diary-writer-v2', authenticated: true, token: 'fixture' }));
     await assert.rejects(checking, { name: 'AbortError' });
     globalThis.fetch = () => assert.fail('已取消的操作不探测服务');
     await assert.rejects(probeWriterService(4000, cancel.signal), { name: 'AbortError' });

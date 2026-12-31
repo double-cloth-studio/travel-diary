@@ -25,7 +25,8 @@ function isPublicAsset(rootDir, filePath) {
 
 function isPrivateStaticPath(relativePath) {
   const parts = relativePath.replace(/\\/g, '/').split('/').filter(Boolean);
-  return parts.some(part => part.startsWith('.') || /^travel_data\.json$/i.test(part) || /\.(?:zip|bak|tmp|key|pem|pfx|p12|log|(?:sqlite3?|db)(?:-.*)?)$/i.test(part))
+  return (parts[0]?.toLowerCase() === 'data' && /\.(json|html?|svg|m?js|css)$/i.test(relativePath))
+    || parts.some(part => part.startsWith('.') || /\.(?:zip|bak|tmp|key|pem|pfx|p12|log|(?:sqlite3?|db)(?:-.*)?)$/i.test(part))
     || parts.some(part => [CONFIG_FILENAME, LOCAL_CONFIG_FILENAME].includes(part.toLowerCase()))
     || ['backups', 'deploy', 'logs', 'dist', 'build', 'output', 'tmp', 'temp', 'node_modules', '_site', 'coverage'].includes(parts[0]?.toLowerCase());
 }

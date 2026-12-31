@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, writeFile, rm, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { sortRecords, serializeRecords } from '../js/record-order.js';
+import { sortRecords } from '../js/record-order.js';
 import { ensureDataStructure } from '../js/server.js';
 import { sortTravelData } from '../js/sort-travel-data.js';
-import { acquireDataLock } from '../js/data-archive.js';
+import { acquireDataLock } from '../js/data-lock.js';
 
 test('重复释放旧锁不能中断下一次写入的互斥保护', async t => {
     const root = await mkdtemp(path.join(tmpdir(), 'travel-data-lock-'));
@@ -75,7 +75,7 @@ test('索引按日期升序排列，同日稳定且不修改输入或附件顺�
     const original = structuredClone(records);
     assert.deepEqual(sortRecords(records), [records[1], records[2], records[0]]);
     assert.deepEqual(records, original);
-    assert.deepEqual(JSON.parse(serializeRecords(records)), [records[1], records[2], records[0]]);
+    assert.deepEqual(sortRecords(sortRecords(records)), [records[1], records[2], records[0]]);
 });
 
 test('启动后仍按日期排序，再次启动不改数据库', async t => {
@@ -101,7 +101,7 @@ test('启动拒绝并存的旧索引，保留原文件并释放数据锁', async
     const file = path.join(root, 'data/travel_data.json');
     for (const source of ['{}', '[null]', '[{"date":"2026-02-30"}]', '[{"date":"2024-01-01"},{}]']) {
         await writeFile(file, source);
-        await assert.rejects(ensureDataStructure(root), /旧日记索引/);
+        await assert.rejects(ensureDataStructure(root), /未知索引/);
         assert.equal(await readFile(file, 'utf8'), source);
         assert.equal((await readdir(root)).includes('.travel-data.lock'), false);
         assert.deepEqual(await readdir(path.join(root, 'data')), ['photos', 'profile', 'travel-diary', 'travel_data.json', 'videos']);

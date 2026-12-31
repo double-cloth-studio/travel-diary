@@ -1,18 +1,18 @@
-import { escapeHtml, getMediaFileUrl } from './utils.js?v=3.0.0';
-import { bindManagementSearch } from './management-dialog.js?v=3.0.0';
-import { createPasswordGate } from './record-password.js?v=3.0.0';
-import { detectWriterCapability, probeWriterService } from './writer-capability.js?v=3.0.0';
-import { createOperationProgress, downloadWithProgress, uploadWithProgress } from './operation-progress.js?v=3.0.0';
+import { escapeHtml, getMediaFileUrl } from './utils.js?v=4.0.0';
+import { bindManagementSearch } from './management-dialog.js?v=4.0.0';
+import { createPasswordGate } from './record-password.js?v=4.0.0';
+import { detectWriterCapability, probeWriterService } from './writer-capability.js?v=4.0.0';
+import { createOperationProgress, downloadWithProgress, uploadWithProgress } from './operation-progress.js?v=4.0.0';
 import { readZipSource, createZipBlob, readSourceText, sourceOf } from './zip-stream.mjs';
-import { readBackupRecords, selectBackupRecords, recordBackupEntries, sortBackupRecords } from './record-backup.mjs?v=3.0.0';
-import { verifyBackupPassword } from './backup-password.js?v=3.0.0';
-import { MAXIMUM_ARCHIVE_BYTES, MAXIMUM_RECORDS } from './file-limits.mjs?v=3.0.0';
-import { compareBackup, fileSignature } from './record-diff.mjs?v=3.0.0';
-import { recordIdentity } from './record-identity.mjs?v=3.0.0';
-import { createContentPreviewScope } from './content-preview.js?v=3.0.0';
-import { confirmFeedback } from './feedback-dialog.js?v=3.0.0';
+import { backupDatabase, SELECTION_DATABASE, selectBackupRecords, selectedEntries, sortBackupRecords } from './record-backup.mjs?v=4.0.0';
+import { verifyBackupPassword } from './backup-password.js?v=4.0.0';
+import { MAXIMUM_ARCHIVE_BYTES, MAXIMUM_RECORDS } from './file-limits.mjs?v=4.0.0';
+import { compareBackup, fileSignature } from './record-diff.mjs?v=4.0.0';
+import { recordIdentity } from './record-identity.mjs?v=4.0.0';
+import { createContentPreviewScope } from './content-preview.js?v=4.0.0';
+import { confirmFeedback } from './feedback-dialog.js?v=4.0.0';
 
-import { renderRecordDifference, loadDifferenceMedia } from './record-diff-view.js?v=3.0.0';
+import { renderRecordDifference, loadDifferenceMedia } from './record-diff-view.js?v=4.0.0';
 
 
 export function createRecordTransfer(onImported, getRecords, { isDeleteActive = () => true, onDeleteClose = () => {}, onExportClose = () => {} } = {}) {
@@ -228,14 +228,14 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
         } catch (failure) { progress.fail(failure); throw failure; }
     }
 
-    async function upload(file, capability, currentPassword, backupPassword, progress) {
+    async function upload(file, planId, capability, currentPassword, backupPassword, progress) {
         try {
             progress.throwIfCancelled();
             progress.phase('正在上传所选记录…');
             const url = new URL('api/travel-data?mode=merge', window.location.href);
             const response = await uploadWithProgress(url, {
                 method: 'POST', credentials: 'same-origin', body: file, signal: progress.signal,
-                headers: { 'Content-Type': 'application/zip', 'X-Travel-Token': capability.token,
+                headers: { 'Content-Type': 'application/zip', 'X-Travel-Token': capability.token, 'X-Travel-Merge-Plan': planId,
                     ...(currentPassword === undefined ? {} : { 'X-Travel-Current-Password': currentPassword }),
                     ...(backupPassword === undefined ? {} : { 'X-Travel-Backup-Password': backupPassword }) }
             }, (loaded, total) => progress.update(loaded, total, '正在上传所选记录…'), () => {
@@ -266,14 +266,20 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
             progress.setCancelable(true);
             progress.phase('正在整理所选日记和附件…');
             const plan = Object.fromEntries(chosen.map(record => [record.desc_md, context.comparisons.get(record.desc_md).expected]));
-            const file = await createZipBlob([...recordBackupEntries(context.entries, chosen, { includeAuth: true }),
-                { name: 'data/record-merge.json', data: JSON.stringify(plan) }], (loaded, total) => {
+            const response = await fetch(new URL('api/travel-data?mode=plan', window.location.href), {
+                method: 'POST', credentials: 'same-origin', signal: progress.signal,
+                headers: { 'Content-Type': 'application/json', 'X-Travel-Token': capability.token },
+                body: JSON.stringify(plan)
+            });
+            const result = await response.json();
+            if (!response.ok || !result.id) throw new Error(result.error || '未能确认导入选择。');
+            const file = await createZipBlob(selectedEntries(context.entries, chosen), (loaded, total) => {
                 progress.signal.throwIfAborted();
                 progress.update(loaded, total, '正在整理正文及媒体文件…');
             });
             progress.signal.throwIfAborted();
             if (file.size > MAXIMUM_ARCHIVE_BYTES) throw new Error('所选记录 ZIP 不能超过 100 GiB。');
-            return await upload(file, capability, currentPassword, backupPassword, progress);
+            return await upload(file, result.id, capability, currentPassword, backupPassword, progress);
         } catch (failure) {
             progress.fail(failure);
             if (progress.signal.aborted) { status('已取消导入。'); return null; }
@@ -560,7 +566,15 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
         try {
             if (file.size > MAXIMUM_ARCHIVE_BYTES) throw new Error('ZIP 备份不能超过 100 GiB。');
             const incomingEntries = await readZipSource(file);
-            const incomingRecords = await readBackupRecords(incomingEntries);
+            const index = backupDatabase(incomingEntries);
+            const type = index.name === SELECTION_DATABASE ? 'selection' : 'full';
+            const response = await fetch(new URL(`api/travel-data?mode=preview&type=${type}`, window.location.href), {
+                method: 'POST', credentials: 'same-origin', body: index.data.blob,
+                headers: { 'Content-Type': 'application/vnd.sqlite3', 'X-Travel-Token': authorization.capability.token }
+            });
+            const result = await response.json();
+            if (!response.ok || !Array.isArray(result.records)) throw new Error(result.error || '备份数据库预览失败。');
+            const incomingRecords = sortBackupRecords(result.records);
             await loadInventory({ mode: 'import', records: incomingRecords, entries: incomingEntries }, authorization.currentPassword);
         } catch (failure) { status(`无法读取备份：${failure.message}`); restoreFocus(); }
         finally { setBusy(false); }

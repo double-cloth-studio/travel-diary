@@ -26,7 +26,7 @@ async function measure(paths) {
         const archive = await exportDataArchive(root, paths);
         await archive.release();
         if (run) times.push(performance.now() - start);
-        assert.equal(archive.entries.length, paths ? 5 : 1004);
+        assert.equal(archive.entries.length, paths ? 4 : 1005);
         size = archive.size;
     }
     return {
@@ -70,7 +70,11 @@ try {
     for (const folder of [record.photo_folder, 'data/photos/other', 'data/travel-diary/2026']) {
         await fs.mkdir(path.join(root, folder), { recursive: true });
     }
-    seed(root, [record]);
+    const other = { ...record, desc_md: 'data/travel-diary/2026/2026-09-11-other.md', photo_folder: 'data/photos/other',
+        photos: Array.from({ length: 1000 }, (_, i) => `${i}.png`) };
+    seed(root, [record, other]);
+    await fs.writeFile(path.join(root, other.desc_md), '# 其他照片\n');
+    await fs.writeFile(path.join(root, other.photo_folder, 'unused.png'), '未引用');
     await fs.writeFile(path.join(root, record.desc_md), '# 苏州\n');
     await fs.writeFile(path.join(root, record.photo_folder, record.photos[0]), 'lake');
     for (let i = 0; i < 1000; i += 20) {

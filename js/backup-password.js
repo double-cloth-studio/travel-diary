@@ -1,10 +1,10 @@
 import { readSourceText, sourceOf } from './zip-stream.mjs';
-import { requestWriterJson } from './writer-capability.js?v=3.0.0';
+import { requestWriterJson } from './writer-capability.js?v=4.0.0';
 
 // 上传大文件前验证密码；服务端正式导入时仍会重新验证 ZIP 内的配置。
 export async function verifyBackupPassword(entries, capability, currentPassword, backupPassword = currentPassword) {
     const auth = entries.find(entry => entry.name === '.secrets/auth.json');
-    if (!auth) return;
+    if (!auth || auth.data.size > 4096) throw new Error('备份缺少有效的认证配置。');
     const config = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await readSourceText(sourceOf(auth.data))));
     const { response, result } = await requestWriterJson(new URL('api/travel-data?mode=verify-backup', window.location.href), {
         method: 'POST', credentials: 'same-origin', signal: AbortSignal.timeout(15000),

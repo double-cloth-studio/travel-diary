@@ -1,3 +1,4 @@
+import { createDraftBlob } from '../js/draft-archive.mjs';
 import { seed, loadRecords } from './helpers/database.mjs';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -77,12 +78,13 @@ async function authenticate(origin = httpsOrigin, host = siteHost) {
         cookie: response.headers['set-cookie']?.[0].split(';', 1)[0] || ''
     };
 }
-const mutate = (method, value, options = {}) => {
-    const body = Buffer.from(JSON.stringify(value));
+const mutate = async (method, value, options = {}) => {
+    const body = method === 'DELETE' ? Buffer.from(JSON.stringify(value))
+        : Buffer.from(await (await createDraftBlob(value.draft || value, value)).arrayBuffer());
     return request({
         method,
         headers: {
-            'Content-Type': 'application/json',
+            'Content-Type': method === 'DELETE' ? 'application/json' : 'application/zip',
             'Content-Length': body.length,
             'X-Travel-Token': token,
             Cookie: cookie,

@@ -1,11 +1,10 @@
-import { isValidDateString } from './analytics.mjs?v=3.0.0';
-import { readUploads, storedMediaNames } from './photo-uploads.mjs?v=3.0.0';
-import { isSafeAsciiFileName, pinyinSlug } from './slug.mjs?v=3.0.0';
-import { MAXIMUM_RECORD_MEDIA_ITEMS } from './file-limits.mjs?v=3.0.0';
+import { isValidDateString } from './analytics.mjs?v=4.0.0';
+import { readUploads, storedMediaNames } from './photo-uploads.mjs?v=4.0.0';
+import { isSafeAsciiFileName, pinyinSlug } from './slug.mjs?v=4.0.0';
+import { MAXIMUM_RECORD_MEDIA_ITEMS } from './file-limits.mjs?v=4.0.0';
 
 export const DRAFT_FORMAT = 'travel-diary-draft-v4';
 export const RECORD_FIELDS = ['date', 'country_code', 'country', 'admin_area', 'admin_area_type', 'locality', 'locality_type', 'trip_id', 'title', 'body', 'desc_md', 'photo_folder', 'photos', 'video_folder', 'videos'];
-const LEGACY_FIELDS = ['date', 'country_code', 'admin_area', 'locality', 'trip_id', 'title', 'body'];
 const MEDIA_LIST_FIELDS = new Set(['photos', 'videos']);
 
 export function recordMetadataSnapshot(record) {
@@ -28,15 +27,14 @@ export function defaultMarkdownPath(date, locality) {
 }
 
 export function readDraft(value) {
-    if (!value || ![DRAFT_FORMAT, 'travel-diary-draft-v3', 'travel-diary-draft-v2', 'travel-diary-draft-v1'].includes(value.format) || !value.input || typeof value.input !== 'object' || Array.isArray(value.input)) {
-        throw new Error('请选择由本应用导出的草稿 JSON 文件。');
+    if (!value || value.format !== DRAFT_FORMAT || !value.input || typeof value.input !== 'object' || Array.isArray(value.input)) {
+        throw new Error('草稿格式无效，请使用当前版本导出的 ZIP。');
     }
     if (typeof value.requestId !== 'string' || !/^[a-f0-9]{32}$/.test(value.requestId)) throw new Error('草稿标识无效。');
     const input = {};
     for (const key of RECORD_FIELDS) {
         const isOptionalVideoField = key === 'video_folder' || key === 'videos';
-        const isLegacyOptionalField = value.format !== DRAFT_FORMAT && (!LEGACY_FIELDS.includes(key) || key === 'photos');
-        const field = value.input[key] ?? (isOptionalVideoField || isLegacyOptionalField ? (MEDIA_LIST_FIELDS.has(key) ? [] : '') : undefined);
+        const field = value.input[key] ?? (isOptionalVideoField ? (MEDIA_LIST_FIELDS.has(key) ? [] : '') : undefined);
         if (MEDIA_LIST_FIELDS.has(key)) {
             if (!Array.isArray(field) || field.length > MAXIMUM_RECORD_MEDIA_ITEMS || field.some(name => typeof name !== 'string' || name.length > 200)) {
                 throw new Error(`媒体列表必须是文件名数组，最多 ${MAXIMUM_RECORD_MEDIA_ITEMS} 项，每项不超过 200 字符。`);

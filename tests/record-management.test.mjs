@@ -1,3 +1,5 @@
+import { createDraftBlob } from '../js/draft-archive.mjs';
+import { selectionEntries } from './helpers/backup.mjs';
 import { seed, loadRecords, snapshot, failCommit, withDatabase } from './helpers/database.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +10,7 @@ import http from 'node:http';
 import { createRequire } from 'node:module';
 import { identifyRecords, recordIdentity, matchRecord } from '../js/record-identity.mjs';
 import { describeRecords, compareBackup } from '../js/record-diff.mjs';
-import { recordBackupEntries } from '../js/record-backup.mjs';
+import { AUTH_CONFIG } from './helpers/auth.mjs';
 import { createZipBlob, readZipSource } from '../js/zip-stream.mjs';
 import { installAuth, login } from './helpers/auth.mjs';
 import { listenOnFetchSafePort } from './helpers/http.mjs';
@@ -41,11 +43,11 @@ async function fixture(t) {
     return root;
 }
 
-async function archive(records, entries, plan) {
-    return createZipBlob([...recordBackupEntries(entries, records), ...(plan ? [{ name: 'data/record-merge.json', data: JSON.stringify(plan) }] : [])]);
+async function archive(records, entries) {
+    return createZipBlob(selectionEntries(entries, records));
 }
 
-test('固定标识不随路径变化，兼容旧备份并拒绝重复标识及身份路径冲突', () => {
+test('固定标识不随路径变化，保留原标识并拒绝重复标识及身份路径冲突', () => {
     const identified = identifyRecords([first, second]);
     const moved = { ...identified[0], date: '2026-11-04', desc_md: 'data/travel-diary/2026/2026-11-04-moved.md' };
     assert.equal(recordIdentity(moved), recordIdentity(first));
@@ -258,11 +260,11 @@ test('新增记录持久保存固定标识，修改日期及路径后标识和�
     const draft = { format: DRAFT_FORMAT, requestId: 'a'.repeat(32), uploads: [], input: {
         date: '2026-11-03', country_code: 'CN', country: '中国', admin_area: '', admin_area_type: '', locality: '新日记', locality_type: '', trip_id: '', title: '标题', body: '正文', desc_md: '', photo_folder: '', photos: [], video_folder: '', videos: []
     } };
-    const response = await fetch(`${base}/api/travel-records`, { method: 'POST', headers, body: JSON.stringify(draft) });
+    const response = await fetch(`${base}/api/travel-records`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/zip' }, body: await createDraftBlob(draft) });
     assert.equal(response.status, 201);
     const created = (await response.json()).record;
     assert.match(created.record_id, /^r-[a-f0-9]{32}$/);
-    const update = await fetch(`${base}/api/travel-records`, { method: 'PUT', headers, body: JSON.stringify({ originalDescMd: created.desc_md, draft: { ...draft, input: { ...draft.input, date: '2027-01-01', locality: '新的目的地' } } }) });
+    const update = await fetch(`${base}/api/travel-records`, { method: 'PUT', headers: { ...headers, 'Content-Type': 'application/zip' }, body: await createDraftBlob({ ...draft, input: { ...draft.input, date: '2027-01-01', locality: '新的目的地' } }, { originalDescMd: created.desc_md }) });
     assert.equal(update.status, 200);
     const changed = (await update.json()).record;
     assert.equal(changed.record_id, created.record_id);
@@ -271,11 +273,11 @@ test('新增记录持久保存固定标识，修改日期及路径后标识和�
     assert.equal(saved.find(record => record.record_id === created.record_id).desc_md, changed.desc_md);
 });
 
-test('固定标识合并改名记录及其旧备份不新增重复记录，身份冲突拒绝写入', async t => {
+test('固定标识合并改名记录及更名前的备份不新增重复记录，身份冲突拒绝写入', async t => {
     const root = await fixture(t);
     const moved = { ...identifyRecords([first])[0], date: '2026-11-04', desc_md: 'data/travel-diary/2026/2026-11-04-moved.md' };
     const files = [{ name: moved.desc_md, data: '# 改名正文' }, { name: 'data/photos/trip/shared.png', data: 'shared' }];
-    const result = await importDataArchive(root, await archive([moved], files), { mergeRecords: true });
+    const result = await importDataArchive(root, await archive([moved], files), { mergeRecords: true, authenticatedAuthConfig: AUTH_CONFIG });
     assert.equal(result.updatedRecords, 1);
     assert.equal(result.addedRecords, 0);
     let records = loadRecords(root);
@@ -284,12 +286,12 @@ test('固定标识合并改名记录及其旧备份不新增重复记录，身�
     assert.equal(records[1].record_id, recordIdentity(first));
     await assert.rejects(fs.stat(path.join(root, first.desc_md)), { code: 'ENOENT' });
     // 没有固定标识的老备份仍可按最初正文路径派生的身份找到改名后的记录。
-    await importDataArchive(root, await archive([first], [{ name: first.desc_md, data: '# 老备份正文' }, files[1]]), { mergeRecords: true });
+    await importDataArchive(root, await archive([first], [{ name: first.desc_md, data: '# 老备份正文' }, files[1]]), { mergeRecords: true, authenticatedAuthConfig: AUTH_CONFIG });
     records = loadRecords(root);
     assert.equal(records.length, 2);
     assert.equal(records.find(record => record.record_id === recordIdentity(first)).desc_md, first.desc_md);
     const before = snapshot(root);
-    await assert.rejects(importDataArchive(root, await archive([{ ...moved, desc_md: second.desc_md, date: second.date }], [{ name: second.desc_md, data: '# 冲突' }, files[1]]), { mergeRecords: true }), /不同记录/);
+    await assert.rejects(importDataArchive(root, await archive([{ ...moved, desc_md: second.desc_md, date: second.date }], [{ name: second.desc_md, data: '# 冲突' }, files[1]]), { mergeRecords: true, authenticatedAuthConfig: AUTH_CONFIG }), /不同记录/);
     assert.deepEqual(snapshot(root), before);
 });
 
@@ -300,10 +302,10 @@ test('差异预览后正文或媒体变化时合并返回冲突，重新预览�
     const files = [{ name: first.desc_md, data: '# 备份内容' }, { name: 'data/photos/trip/shared.png', data: 'shared' }];
     const plan = { [first.desc_md]: current.fingerprints[recordIdentity(first)] };
     await fs.writeFile(path.join(root, first.desc_md), '# 另一窗口刚保存');
-    await assert.rejects(importDataArchive(root, await archive([chosen], files, plan), { mergeRecords: true }), /预览后/);
+    await assert.rejects(importDataArchive(root, await archive([chosen], files), { plan, mergeRecords: true, authenticatedAuthConfig: AUTH_CONFIG }), /预览后/);
     assert.equal(await fs.readFile(path.join(root, first.desc_md), 'utf8'), '# 另一窗口刚保存');
     const refreshed = await inventory(root);
-    const result = await importDataArchive(root, await archive([chosen], files, { [first.desc_md]: refreshed.fingerprints[recordIdentity(first)] }), { mergeRecords: true });
+    const result = await importDataArchive(root, await archive([chosen], files), { plan: { [first.desc_md]: refreshed.fingerprints[recordIdentity(first)] }, mergeRecords: true, authenticatedAuthConfig: AUTH_CONFIG });
     assert.equal(result.updatedRecords, 1);
     assert.equal(await fs.readFile(path.join(root, first.desc_md), 'utf8'), '# 备份内容');
     await assert.rejects(fs.stat(path.join(root, 'data/record-merge.json')), { code: 'ENOENT' });
@@ -477,11 +479,11 @@ test('回收文件被新增引用时禁止永久删除，回收清单损坏时�
     report = await scanMedia(root);
     await assert.rejects(manageMedia(root, { action: 'purge', revision: report.revision, id: batch.id }), /现在被记录引用/);
     assert.equal(await fs.readFile(path.join(root, '.cache/recycle-bin', batch.id, 'data/photos/unused.png'), 'utf8'), 'unused');
-    await fs.unlink(path.join(root, '.cache/recycle-bin', batch.id, 'manifest.json'));
-    await assert.rejects(scanMedia(root), /清单缺失或损坏/);
+    withDatabase(root, db => db.prepare('DELETE FROM recycle_batch WHERE id=?').run(batch.id));
+    await assert.rejects(scanMedia(root), /目录与数据库清单不一致/);
 });
 
-test('导出传输完成自动记录快照，无需确认，回执仍校验会话且不覆盖后续修改', async t => {
+test('导出传输完成自动记录快照，无需确认，废弃请求受会话约束且不覆盖后续修改', async t => {
     const root = await fixture(t);
     const server = http.createServer(createHandler(root));
     const base = await listenOnFetchSafePort(server);
@@ -501,6 +503,7 @@ test('导出传输完成自动记录快照，无需确认，回执仍校验会�
     const select = await (await fetch(`${base}/api/travel-data?mode=select`, { method: 'POST', headers, body: JSON.stringify({ paths: [first.desc_md] }) })).json();
     const download = await fetch(`${base}/api/travel-data?selection=${select.selection}`, { headers });
     const receipt = download.headers.get('x-travel-backup-receipt');
+    assert.equal(receipt, null);
     await download.arrayBuffer();
     assert.deepEqual((await getInventory()).backup.records, { [recordIdentity(first)]: initial.fingerprints[recordIdentity(first)] }, '传输完成自动标记，未导出记录不标记');
     const publicInventory = await fetch(`${base}/api/travel-data?mode=inventory`);
@@ -509,9 +512,9 @@ test('导出传输完成自动记录快照，无需确认，回执仍校验会�
     const acknowledge = (extra = {}, value = receipt) => fetch(`${base}/api/travel-data?mode=backup-complete`, { method: 'POST', headers: { ...headers, ...extra }, body: JSON.stringify({ receipt: value }) });
     assert.equal((await acknowledge({ Cookie: '' })).status, 401);
     assert.equal((await acknowledge({ 'X-Travel-Token': '' })).status, 403);
-    assert.equal((await acknowledge({}, 'forged')).status, 409);
+    assert.equal((await acknowledge({}, 'forged')).status, 400);
     await fs.writeFile(path.join(root, first.desc_md), '# 下载后又修改');
-    assert.equal((await acknowledge()).status, 200);
+    assert.equal((await acknowledge()).status, 400);
     const next = await getInventory();
     assert.equal(next.backup.records[recordIdentity(first)], initial.fingerprints[recordIdentity(first)]);
     assert.notEqual(next.backup.records[recordIdentity(first)], next.fingerprints[recordIdentity(first)]);
@@ -522,11 +525,11 @@ test('导出传输完成自动记录快照，无需确认，回执仍校验会�
     const denied = await fetch(`${base}/api/travel-data?mode=media-health`, { method: 'POST', headers: { ...headers, 'X-Travel-Token': '' }, body: JSON.stringify({ action: 'trash', revision: report.revision, paths: ['data/photos/unused.png'] }) });
     assert.equal(denied.status, 403);
     const head = await fetch(`${base}/api/travel-data`, { method: 'HEAD', headers });
-    assert.equal((await acknowledge({}, head.headers.get('x-travel-backup-receipt'))).status, 409);
+    assert.equal((await acknowledge({}, head.headers.get('x-travel-backup-receipt'))).status, 400);
     const complete = await fetch(`${base}/api/travel-data`, { headers });
     await complete.arrayBuffer();
     await getInventory();
-    assert.equal((await acknowledge({}, complete.headers.get('x-travel-backup-receipt'))).status, 200);
+    assert.equal((await acknowledge({}, complete.headers.get('x-travel-backup-receipt'))).status, 400);
     const afterComplete = await getInventory();
     assert.deepEqual(afterComplete.backup.records, afterComplete.fingerprints, '完整导出为全部记录更新比较基准');
     await fs.writeFile(path.join(root, 'data/photos/trip/shared.png'), 'change');
@@ -536,8 +539,9 @@ test('导出传输完成自动记录快照，无需确认，回执仍校验会�
 
 test('备份下载中途断线释放锁且不推进比较基准，随后可以重新导出', async t => {
     const root = await fixture(t);
-    await fs.mkdir(path.join(root, 'data/videos'));
-    const large = await fs.open(path.join(root, 'data/videos/large.mp4'), 'w');
+    await fs.mkdir(path.join(root, 'data/videos/trip'), { recursive: true });
+    const large = await fs.open(path.join(root, 'data/videos/trip/large.mp4'), 'w');
+    seed(root, [{ ...first, video_folder: 'data/videos/trip', videos: ['large.mp4'] }, second]);
     try { await large.truncate(16 * 1024 * 1024); } finally { await large.close(); }
     const server = http.createServer(createHandler(root));
     const base = await listenOnFetchSafePort(server);

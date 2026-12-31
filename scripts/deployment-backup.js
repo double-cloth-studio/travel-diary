@@ -5,14 +5,16 @@ const { createHash, randomBytes } = require('node:crypto');
 const { Readable } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { resolveBackupDirectory } = require('./build-data-backup.js');
-const { acquireDataLock, exportDataArchive, importDataArchive } = require('../js/data-archive.js');
+const { acquireDataLock } = require('../js/data-lock.js');
+const { validateImportedRecords, validatePortablePaths, collectFiles, archiveAuth } = require('../js/data-archive.js');
+const { inspectDatabase, installDatabase, MAX_DATABASE_BYTES } = require('../js/archive-database.js');
+const { ordinaryPath, safeArchivePath } = require('../js/data-path.js');
+const { AUTH_RELATIVE_PATH } = require('../js/auth.js');
 const { fileSource, writeSource } = require('../js/file-stream.js');
-const { ensureDataStructure } = require('../js/data-init.js');
-const { DATABASE, withDatabase, loadRecords, replaceRecords } = require('../js/database.js');
+const { DATABASE, withDatabase } = require('../js/database.js');
 const journal = require('../js/file-journal.js');
-const { readBackupState, rememberBackup } = require('../js/record-inventory.js');
-
-const ARCHIVES = ['data.zip', 'recycle-bin.zip'];
+const { createZipStream, readZipSource, readSourceText } = require('../js/zip-stream.mjs');
+const { tmpdir } = require('node:os');
 
 async function checksum(file) {
     const hash = createHash('sha256');
@@ -37,23 +39,6 @@ async function ordinaryDirectory(directory) {
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error(`必须是普通目录：${directory}`);
 }
 
-async function recycleEntries(root, relative = '.cache/recycle-bin') {
-    const directory = path.join(root, relative);
-    try { await ordinaryDirectory(directory); }
-    catch (error) { if (error.code === 'ENOENT') return []; throw error; }
-    const entries = [];
-    for (const name of await fs.readdir(directory)) {
-        const relativeFile = `${relative}/${name}`;
-        const file = path.join(root, relativeFile);
-        const stat = await fs.lstat(file);
-        if (stat.isSymbolicLink()) throw new Error('回收站备份拒绝符号链接。');
-        if (stat.isDirectory()) entries.push(...await recycleEntries(root, relativeFile));
-        else if (stat.isFile()) entries.push({ name: relativeFile, data: await fileSource(file) });
-        else throw new Error('回收站包含不支持的文件类型。');
-    }
-    return entries;
-}
-
 async function outsideRuntime(root, directory) {
     const resolved = await resolveBackupDirectory(directory);
     const relative = path.relative(root, resolved);
@@ -63,54 +48,110 @@ async function outsideRuntime(root, directory) {
     return resolved;
 }
 
+function snapshot(root, destination) {
+    withDatabase(root, db => db.prepare('VACUUM INTO ?').run(destination));
+}
+
 async function backupBundle(root, directory) {
     root = await fs.realpath(root);
+    const release = await acquireDataLock(root);
+    try { return await backupLocked(root, directory); }
+    finally { await release(); }
+}
+
+async function backupLocked(root, directory) {
     directory = await outsideRuntime(root, directory);
     await fs.mkdir(path.dirname(directory), { recursive: true, mode: 0o700 });
     await fs.mkdir(directory, { mode: 0o700 });
-    // 独占创建备份目录，已有目标一律报错。失败时保留不带完整清单的产物供诊断。
-    const archive = await exportDataArchive(root);
-    const files = {};
+    const file = path.join(directory, 'snapshot.sqlite');
+    snapshot(root, file);
     try {
-        files['data.zip'] = await writeArchive(path.join(directory, 'data.zip'), archive.stream);
-        const { createZipStream } = await import('../js/zip-stream.mjs');
-        try { await ordinaryDirectory(path.join(root, '.cache')); }
+        const { batches } = inspectDatabase(file, 'site');
+        const auth = await ordinaryPath(root, AUTH_RELATIVE_PATH);
+        const stat = await fs.lstat(auth);
+        if (stat.nlink !== 1 || stat.size > 4096) throw new Error('认证配置必须是独立普通文件。');
+        const entries = [{ name: DATABASE, data: await fileSource(file) },
+            { name: AUTH_RELATIVE_PATH, data: await fileSource(auth) },
+            ...await collectFiles(await ordinaryPath(root, 'data', true))];
+        const prefix = '.cache/recycle-bin';
+        let recycle;
+        try { recycle = await ordinaryPath(root, prefix, true); }
         catch (error) { if (error.code !== 'ENOENT') throw error; }
-        const entries = await recycleEntries(root);
-        const baseline = await readBackupState(root);
-        entries.unshift({ name: '.recycle-backup.json', data: Buffer.from(JSON.stringify({ version: 2, baseline })) });
-        files['recycle-bin.zip'] = await writeArchive(path.join(directory, 'recycle-bin.zip'), createZipStream(entries));
-    } finally { await archive.release(); }
-    await verifyArchives(directory, files);
-    const temporary = path.join(directory, 'manifest.json.tmp');
-    await fs.writeFile(temporary, JSON.stringify({ version: 1, files }, null, 2), { flag: 'wx', mode: 0o600 });
-    await fs.rename(temporary, path.join(directory, 'manifest.json'));
-    return directory;
+        const ids = new Set(batches.map(item => item.id));
+        const names = recycle ? await fs.readdir(recycle) : [];
+        if (names.length !== ids.size || names.some(name => !ids.has(name))) throw new Error('回收目录与数据库不一致。');
+        // 枚举实物，逐项与快照比对。漏存、孤立文件、链接和长度不一致都不能发布备份。
+        if (recycle) entries.push(...await collectFiles(recycle, undefined, undefined, prefix));
+        const result = await writeArchive(path.join(directory, 'data.zip'), createZipStream(entries));
+        await verifyArchive(directory, result);
+        const temporary = path.join(directory, 'SHA256SUMS.tmp');
+        await fs.writeFile(temporary, `${result.sha256}  data.zip\n`, { flag: 'wx', mode: 0o600 });
+        await fs.rename(temporary, path.join(directory, 'SHA256SUMS'));
+        return directory;
+    } finally { await fs.unlink(file); }
 }
 
-async function verifyBundle(directory) {
+async function verifyBundle(directory, stage) {
     await ordinaryDirectory(directory);
-    const manifestFile = path.join(directory, 'manifest.json');
-    if (!(await fs.lstat(manifestFile)).isFile()) throw new Error('备份清单必须是普通文件。');
-    const manifest = JSON.parse(await fs.readFile(manifestFile, 'utf8'));
-    if (manifest?.version !== 1) throw new Error('备份版本无效。');
-    await verifyArchives(directory, manifest.files);
+    const sums = path.join(directory, 'SHA256SUMS');
+    const stat = await fs.lstat(sums);
+    if (!stat.isFile() || stat.size !== 75) throw new Error('备份校验清单无效。');
+    const match = /^([a-f0-9]{64})  data\.zip\n$/.exec(await fs.readFile(sums, 'utf8'));
+    if (!match) throw new Error('备份校验清单无效。');
+    await verifyArchive(directory, { sha256: match[1] }, stage);
 }
 
-async function verifyArchives(directory, files) {
-    const { readZipSource } = await import('../js/zip-stream.mjs');
-    for (const name of ARCHIVES) {
-        const file = path.join(directory, name);
-        const stat = await fs.lstat(file);
-        const expected = files?.[name];
-        if (!stat.isFile() || stat.isSymbolicLink() || stat.size !== expected?.bytes || await checksum(file) !== expected.sha256) {
-            throw new Error(`备份完整性校验失败：${name}`);
+async function verifyArchive(directory, expected, stage) {
+    const file = path.join(directory, 'data.zip');
+    const stat = await fs.lstat(file);
+    if (!stat.isFile() || stat.nlink !== 1 || (expected.bytes !== undefined && stat.size !== expected.bytes)
+        || await checksum(file) !== expected.sha256) throw new Error('备份完整性校验失败：data.zip');
+    const entries = await readZipSource(await fileSource(file));
+    validatePortablePaths(entries, 400, '备份路径冲突。');
+    const index = entries.find(entry => entry.name === DATABASE);
+    const auth = entries.find(entry => entry.name === AUTH_RELATIVE_PATH);
+    if (!index || index.data.size > MAX_DATABASE_BYTES || !auth || auth.data.size > 4096) throw new Error('备份缺少有效数据库或认证配置。');
+    archiveAuth(await readSourceText(auth.data), { requireProduction: true });
+    const work = stage || await fs.mkdtemp(path.join(tmpdir(), 'travel-check-'));
+    try {
+        const snapshot = path.join(work, DATABASE);
+        await fs.mkdir(path.dirname(snapshot), { mode: 0o700 });
+        await writeSource(snapshot, index.data);
+        const { records, batches } = inspectDatabase(snapshot, 'site');
+        await validateImportedRecords(records, entries);
+        const files = new Map();
+        if (stage) for (const name of ['data','.secrets','.cache/recycle-bin']) {
+            await fs.mkdir(path.join(work, name), { recursive: true, mode: 0o700 });
         }
-        for (const entry of await readZipSource(await fileSource(file))) {
-            // 逐块核对 ZIP CRC，不把媒体整体加载到内存。
-            for await (const bytes of entry.data.chunks()) { void bytes; }
+        for (const item of batches) {
+            const prefix = '.cache/recycle-bin/' + item.id;
+            if (stage) await fs.mkdir(path.join(work, prefix), { mode: 0o700 });
+            for (const part of item.files) {
+                if (!safeArchivePath(part.path) || !part.path.startsWith('data/')) throw new Error('回收站备份路径无效。');
+                files.set(prefix + '/' + part.path, part.size);
+            }
+            for (const role of ['records','mediaReferences','displayRecords']) await validateImportedRecords(item[role] || []);
         }
-    }
+        for (const entry of entries) {
+            if (entry === index) continue;
+            if (files.has(entry.name)) {
+                if (files.get(entry.name) !== entry.data.size) throw new Error('回收文件长度无效。');
+                files.delete(entry.name);
+            } else if (entry !== auth && !safeArchivePath(entry.name)) {
+                throw new Error('备份路径无效。');
+            }
+            if (stage) {
+                const target = path.join(stage, entry.name);
+                await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
+                await writeSource(target, entry.data);
+                if (entry === auth) await fs.chmod(target, 0o600);
+            } else {
+                // 顺序消费每个字节源，触发 ZIP CRC 检查，不缓存整段媒体。
+                for await (const bytes of entry.data.chunks()) { void bytes; }
+            }
+        }
+        if (files.size) throw new Error('回收站备份缺少文件。');
+    } finally { if (!stage) await fs.rm(work, { recursive: true, force: true }); }
 }
 
 async function restoreBundle(root, directory, { confirm = false, backupDirectory } = {}) {
@@ -118,67 +159,36 @@ async function restoreBundle(root, directory, { confirm = false, backupDirectory
     if (!backupDirectory) throw new Error('必须指定恢复前备份目录。');
     root = await fs.realpath(root);
     directory = await outsideRuntime(root, directory);
-    await verifyBundle(directory);
-    await backupBundle(root, backupDirectory);
     const release = await acquireDataLock(root);
     const id = randomBytes(16).toString('hex');
     const stage = path.join(root, `.travel-restore-stage-${id}`);
     const rollback = path.join(root, `.travel-restore-rollback-${id}`);
     const moved = [];
-    const installed = [];
     let rollbackFailed = false;
     try {
         await fs.mkdir(stage, { mode: 0o700 });
-        await ensureDataStructure(stage);
-        const { readZipSource, readSourceText } = await import('../js/zip-stream.mjs');
-        const archive = await fileSource(path.join(directory, 'data.zip'));
-        const entries = await readZipSource(archive);
-        const auth = entries.find(entry => entry.name === '.secrets/auth.json');
-        if (!auth) throw new Error('运维备份缺少认证配置。');
-        const config = JSON.parse(Buffer.from(await readSourceText(auth.data)).toString('utf8'));
-        // 操作系统管理员已通过离线恢复确认，复用现有导入器进行格式及内容校验。
-        await importDataArchive(stage, archive, { authenticatedAuthConfig: config, requireProductionAuth: true });
-        await fs.rm(path.join(stage, '.cache'), { recursive: true, force: true });
-        await fs.mkdir(path.join(stage, '.cache/recycle-bin'), { recursive: true, mode: 0o700 });
-        for (const entry of await readZipSource(await fileSource(path.join(directory, 'recycle-bin.zip')))) {
-            if (entry.name === '.recycle-backup.json') {
-                const meta = JSON.parse(Buffer.from(await readSourceText(entry.data)).toString('utf8'));
-                if (meta.version === 2 && meta.baseline?.confirmedAt) {
-                    await rememberBackup(stage, meta.baseline.records, { confirmedAt: meta.baseline.confirmedAt });
-                } else if (![1, 2].includes(meta.version)) throw new Error('回收站备份版本无效。');
-                continue;
-            }
-            if (!entry.name.startsWith('.cache/recycle-bin/') || /[\\:\x00-\x1f]/.test(entry.name)
-                || entry.name.split('/').some(part => !part || part === '.' || part === '..')) throw new Error('回收站备份路径无效。');
-            const target = path.join(stage, ...entry.name.split('/'));
-            await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
-            await writeSource(target, entry.data);
-        }
-        for (const plan of await require('./migrate-sqlite.js').recyclePlans(stage)) {
-            await fs.writeFile(path.join(stage, plan.name), JSON.stringify(plan.manifest));
-            await fs.unlink(path.join(stage, plan.index));
-        }
+        await verifyBundle(directory, stage);
+        await backupLocked(root, backupDirectory);
         await fs.mkdir(rollback, { mode: 0o700 });
-        // 原库持续保存文件事务日志。目录安装完成后一次提交日记、关联与备份基准。
         await fs.mkdir(path.join(rollback, '.diary'), { mode: 0o700 });
-        withDatabase(root, db => db.prepare('VACUUM INTO ?').run(path.join(rollback, DATABASE)));
-        const records = loadRecords(stage);
-        const baseline = await readBackupState(stage);
+        snapshot(root, path.join(rollback, DATABASE));
         for (const name of ['data', '.secrets', '.cache']) {
+            const current = path.join(root, name);
+            const previous = path.join(rollback, name);
+            const next = path.join(stage, name);
             try {
-                await ordinaryDirectory(path.join(root, name));
-                await journal.move(root, path.join(root, name), path.join(rollback, name));
-                moved.push(name);
+                await ordinaryDirectory(current);
+                await journal.move(root, current, previous);
+                moved.push([previous, current]);
             } catch (error) { if (error.code !== 'ENOENT') throw error; }
-            await journal.move(root, path.join(stage, name), path.join(root, name));
-            installed.push(name);
+            await journal.move(root, next, current);
+            moved.push([current, next]);
         }
-        replaceRecords(root, records, undefined, baseline);
+        installDatabase(root, path.join(stage, DATABASE), { site: true });
         return { rollback, backupDirectory };
     } catch (error) {
         try {
-            for (const name of installed.reverse()) await fs.rename(path.join(root, name), path.join(stage, name));
-            for (const name of moved.reverse()) await fs.rename(path.join(rollback, name), path.join(root, name));
+            for (const [from, to] of moved.reverse()) await fs.rename(from, to);
         } catch (rollbackError) {
             rollbackFailed = true;
             throw new Error(`恢复及回退失败，保持停机并保留 ${stage} 和 ${rollback}：${rollbackError.message}`, { cause: error });

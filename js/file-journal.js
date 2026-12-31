@@ -15,16 +15,18 @@ async function identity(file) {
 
 function log(root, source, target, id) {
     const relative = file => path.relative(root, file).split(path.sep).join('/');
-    withDatabase(root, db => db.prepare('INSERT INTO file_operation(source,target,identity) VALUES(?,?,?)')
+    const entry = withDatabase(root, db => db.prepare('INSERT INTO file_operation(source,target,identity) VALUES(?,?,?)')
         .run(source && relative(source), relative(target), id));
     active.add(path.resolve(root));
+    return entry.lastInsertRowid;
 }
 
 // 先持久化原件身份再移动。新文件在独占创建后、写入内容前登记。
 async function move(root, source, target) {
     const id = await identity(source);
-    if (id) log(root, source, target, id);
+    const seq = id && log(root, source, target, id);
     await fs.rename(source, target);
+    return seq;
 }
 
 async function created(root, target) {

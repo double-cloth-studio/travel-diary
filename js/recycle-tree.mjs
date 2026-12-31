@@ -1,5 +1,5 @@
-import { recordFilePaths } from './record-backup.mjs?v=3.0.0';
-import { recordIdentity, matchRecord } from './record-identity.mjs?v=3.0.0';
+import { recordFilePaths } from './record-backup.mjs?v=4.0.0';
+import { recordIdentity, matchRecord } from './record-identity.mjs?v=4.0.0';
 
 export function recycleRecordLabel(record) {
     return [record.date, record.country, record.admin_area, record.locality].filter(Boolean).join(' · ') || '日记';
@@ -8,7 +8,7 @@ export function recycleRecordLabel(record) {
 export function recycleFileType(path, mediaKind = () => '') {
     const kind = mediaKind(path);
     if (path.startsWith('data/profile/')) return '个人资料';
-    if (path === '@diary.json') return '日记索引';
+    if (path === '@diary') return '日记索引';
     if (kind === 'image' || path.startsWith('data/photos/')) return '图片';
     if (kind === 'video' || path.startsWith('data/videos/')) return '视频';
     if (/\.md$/i.test(path)) return '正文';
@@ -17,7 +17,7 @@ export function recycleFileType(path, mediaKind = () => '') {
 
 // 信息与文件分别选择，共用文件只出现一次，索引由所选日记合并生成。
 export function recyclePartGroups(item) {
-    const full = item.kind === 'snapshot' || item.files.some(file => file.path === '@diary.json');
+    const full = item.kind === 'snapshot' || item.files.some(file => file.path === '@diary');
     const records = new Map([...(item.records || []), ...(item.mediaReferences || []), ...(item.displayRecords || [])]
         .filter(record => record?.desc_md).map(record => [record.desc_md, record]));
     const metadata = new Set((full ? item.displayRecords || [] : item.records || []).map(record => record.desc_md));
@@ -32,7 +32,7 @@ export function recyclePartGroups(item) {
         }
     }
     for (const file of item.files) {
-        if (file.path === '@diary.json') continue;
+        if (file.path === '@diary') continue;
         const owners = ownersByPath.get(file.path) || [];
         const key = owners.length === 1 ? owners[0].desc_md : owners.length > 1 ? 'shared' : recycleFileType(file.path);
         if (!groups.has(key)) groups.set(key, { key, label: owners.length > 1 ? '共用内容' : key, parts: [] });
@@ -62,9 +62,35 @@ export function recycleSelectionGroups(item) {
     const parts = item.files.filter(file => file.path.startsWith('data/profile/'))
         .map(file => ({ key: `file:${file.path}`, file }));
     if (parts.length || item.kind === 'snapshot') groups.push({ key: 'profile', label: '个人资料', parts });
-    const index = item.files.find(file => file.path === '@diary.json');
+    const index = item.files.find(file => file.path === '@diary');
     if (index) groups.push({ key: 'index', label: '日记索引', parts: [{ key: `file:${index.path}`, file: index }] });
     return groups;
+}
+
+// 保留现有附件的相对顺序，只将本次恢复的引用插回历史位置。同一文件可以有多次引用。
+export function mergeAttachmentOrder(current, saved, selected) {
+    const remaining = new Map();
+    for (const key of selected) remaining.set(key, (remaining.get(key) || 0) + 1);
+    const take = key => {
+        const count = remaining.get(key);
+        if (!count) return false;
+        remaining.set(key, count - 1);
+        return true;
+    };
+    const merged = current.filter(take);
+    saved.forEach((key, index) => {
+        if (take(key)) merged.splice(index, 0, key);
+    });
+    for (const key of selected) if (take(key)) merged.push(key);
+    return merged;
+}
+
+export function restoreMediaOrder(record, current, saved) {
+    const entries = row => [...(row?.photos || []).map(name => 'photo:' + name),
+        ...(row?.videos || []).map(name => 'video:' + name)];
+    if (!current?.media_order && !saved.media_order) return;
+    record.media_order = mergeAttachmentOrder(current?.media_order || entries(current),
+        saved.media_order || entries(saved), entries(record));
 }
 
 export function selectRecycleParts(item, parts, currentRecords = []) {
@@ -77,7 +103,7 @@ export function selectRecycleParts(item, parts, currentRecords = []) {
         selectedDiaries = new Set(parts.flatMap(key => choices.get(key).record ? [choices.get(key).record.desc_md] : []));
         parts = [...new Set(parts.flatMap(key => choices.get(key).parts.map(part => part.key)))];
         // 整份索引已包含全部元数据，同时勾选日记时只补回其归档文件。
-        if (parts.includes('file:@diary.json')) {
+        if (parts.includes('file:@diary')) {
             const keys = new Set(parts);
             return { ...item, kind: 'version', records: [], mediaReferences: [],
                 files: item.files.filter(file => keys.has(`file:${file.path}`)) };
@@ -97,7 +123,7 @@ export function selectRecycleParts(item, parts, currentRecords = []) {
     const bodyTargets = new Map();
     const candidates = new Map([...(item.records || []), ...(item.mediaReferences || []), ...(item.displayRecords || [])]
         .filter(record => record?.desc_md).map(record => [record.desc_md, record]));
-    const full = item.kind === 'snapshot' || item.files.some(file => file.path === '@diary.json');
+    const full = item.kind === 'snapshot' || item.files.some(file => file.path === '@diary');
     for (const saved of candidates.values()) {
         if (selectedDiaries && !selectedDiaries.has(saved.desc_md)) continue;
         const group = groups.find(group => group.record?.desc_md === saved.desc_md);
@@ -118,9 +144,11 @@ export function selectRecycleParts(item, parts, currentRecords = []) {
             for (const [folder, list] of [['photo_folder', 'photos'], ['video_folder', 'videos']]) {
                 restored[folder] = current?.[folder] || saved[folder] || '';
                 const chosen = (saved[list] || []).filter(name => paths.has(`${saved[folder]}/${name}`));
-                restored[list] = [...new Set([...(current?.[list] || []), ...chosen])];
+                const existing = current?.[list] || [];
+                restored[list] = mergeAttachmentOrder(existing, saved[list] || [],
+                    [...existing, ...chosen.filter(name => !existing.includes(name))]);
             }
-            if (current) restored.media_order = current.media_order || [];
+            restoreMediaOrder(restored, current, saved);
             records.push(restored);
             if (!current && !paths.has(saved.desc_md)) {
                 const body = item.files.find(file => file.path === saved.desc_md);

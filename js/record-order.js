@@ -3,8 +3,4 @@ function sortRecords(records) {
     return [...records].sort((a, b) => a.date.localeCompare(b.date));
 }
 
-function serializeRecords(records) {
-    return JSON.stringify(sortRecords(records), null, 2) + '\n';
-}
-
-module.exports = { sortRecords, serializeRecords };
+module.exports = { sortRecords };

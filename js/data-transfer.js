@@ -1,10 +1,11 @@
-import { createPasswordGate } from './record-password.js?v=3.0.0';
-import { detectWriterCapability } from './writer-capability.js?v=3.0.0';
-import { MAXIMUM_ARCHIVE_BYTES } from './file-limits.mjs?v=3.0.0';
+import { createPasswordGate } from './record-password.js?v=4.0.0';
+import { detectWriterCapability } from './writer-capability.js?v=4.0.0';
+import { MAXIMUM_ARCHIVE_BYTES } from './file-limits.mjs?v=4.0.0';
+import { backupDatabase, SELECTION_DATABASE } from './record-backup.mjs?v=4.0.0';
 import { readZipSource } from './zip-stream.mjs';
-import { createRecordTransfer } from './record-transfer.js?v=3.0.0';
-import { verifyBackupPassword } from './backup-password.js?v=3.0.0';
-import { createOperationProgress, downloadWithProgress, uploadWithProgress } from './operation-progress.js?v=3.0.0';
+import { createRecordTransfer } from './record-transfer.js?v=4.0.0';
+import { verifyBackupPassword } from './backup-password.js?v=4.0.0';
+import { createOperationProgress, downloadWithProgress, uploadWithProgress } from './operation-progress.js?v=4.0.0';
 
 function setStatus(message) {
     const output = document.querySelector('[data-data-transfer-status]');
@@ -209,7 +210,7 @@ export function createDataTransfer(onImported, getRecords = () => [], recordTran
         resolve(confirmed);
     }
 
-    function confirmImport(file = null, hasBackupPassword = false) {
+    function confirmImport(file = null) {
         if (dialog.open || confirmationResolver) return Promise.resolve(false);
         if (!file) importTrigger = document.activeElement;
         dialog.querySelector('#dataImportConfirmTitle').textContent = file ? '核对所选备份' : '替换当前旅行数据？';
@@ -217,9 +218,7 @@ export function createDataTransfer(onImported, getRecords = () => [], recordTran
         dialog.querySelector('[data-import-file-name]').textContent = file?.name || '';
         dialog.querySelector('[data-import-confirm]').textContent = file ? '确认导入' : '继续验证';
         dialog.querySelector('#dataImportConfirmDescription').textContent = file
-            ? (hasBackupPassword
-                ? '导入后，网站访问密码将恢复为备份时的密码。若该密码与当前密码不一致，下一步将验证备份密码。'
-                : '这份备份不含密码设置。导入后，此网站的访问密码保持不变。')
+            ? '导入后，网站访问密码将恢复为备份时的密码。若该密码与当前密码不一致，下一步将验证备份密码。'
             : '导入会替换全部日记、图片、视频、头像和署名。替换前的数据会保存在回收站，可以恢复。';
         return new Promise(resolve => {
             confirmationResolver = resolve;
@@ -307,18 +306,16 @@ export function createDataTransfer(onImported, getRecords = () => [], recordTran
         try {
             // 文件核对仍属于导入确认流程，全部确认后才在 uploadArchive 中显示进度。
             const entries = await readZipSource(file);
-            if (entries.some(entry => entry.name === 'data/record-backup.json')) throw new Error('这是部分记录备份，请使用「导入部分记录」。');
-            const hasBackupPassword = entries.some(entry => entry.name.toLowerCase() === '.secrets/auth.json');
-            if (!await confirmImport(file, hasBackupPassword)) return;
+            if (backupDatabase(entries).name === SELECTION_DATABASE) throw new Error('这是部分记录备份，请使用「导入部分记录」。');
+            if (!entries.some(entry => entry.name === '.secrets/auth.json')) throw new Error('备份中缺少认证配置。');
+            if (!await confirmImport(file)) return;
             const token = writerToken(capability);
             let result;
             let needsBackupPassword = false;
-            if (hasBackupPassword) {
-                try { await verifyBackupPassword(entries, { token }, currentPassword); }
-                catch (error) {
-                    if (error.code !== 'BACKUP_PASSWORD_INVALID') throw error;
-                    needsBackupPassword = true;
-                }
+            try { await verifyBackupPassword(entries, { token }, currentPassword); }
+            catch (error) {
+                if (error.code !== 'BACKUP_PASSWORD_INVALID') throw error;
+                needsBackupPassword = true;
             }
             if (needsBackupPassword) {
                 result = await new Promise((resolve, reject) => {

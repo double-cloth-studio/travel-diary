@@ -1,8 +1,13 @@
-import { readSourceText, sourceOf } from './zip-stream.mjs';
-import { MAXIMUM_RECORDS } from './file-limits.mjs?v=3.0.0';
+import { MAXIMUM_RECORDS } from './file-limits.mjs?v=4.0.0';
 
-export const RECORD_BACKUP_PATH = 'data/record-backup.json';
-export const RECORD_BACKUP_FORMAT = 'travel-diary-records-v1';
+export const FULL_DATABASE = 'diary.sqlite';
+export const SELECTION_DATABASE = 'selection.sqlite';
+
+export function backupDatabase(entries) {
+    const databases = entries.filter(entry => [FULL_DATABASE, SELECTION_DATABASE].includes(entry.name));
+    if (databases.length !== 1) throw new Error('请选择含独立 SQLite 数据库的日记备份。');
+    return databases[0];
+}
 
 export function sortBackupRecords(records) {
     return [...records].sort((left, right) => String(right.date || '').localeCompare(String(left.date || '')));
@@ -25,24 +30,12 @@ export function selectBackupRecords(records, paths) {
     return sortBackupRecords(result);
 }
 
-export async function readBackupRecords(entries) {
-    const index = entries.find(entry => entry.name === 'data/travel_data.json');
-    if (!index) throw new Error('备份缺少 data/travel_data.json。');
-    const records = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await readSourceText(sourceOf(index.data))));
-    if (!Array.isArray(records) || records.length > MAXIMUM_RECORDS || records.some(record => !record || typeof record.desc_md !== 'string')
-        || new Set(records.map(record => record.desc_md)).size !== records.length) throw new Error('备份中的旅行索引无效。');
-    return records;
-}
-
-export function recordBackupEntries(entries, records, { includeAuth = false } = {}) {
+// 浏览器仅重组被选中的文件，数据库交给服务端校验和筛选。
+export function selectedEntries(entries, records) {
     const paths = recordFilePaths(records);
-    const files = entries.filter(entry => paths.has(entry.name) || (includeAuth && entry.name === '.secrets/auth.json'));
+    const database = backupDatabase(entries);
+    const files = entries.filter(entry => entry === database || paths.has(entry.name) || entry.name === '.secrets/auth.json');
     const available = new Set(files.map(entry => entry.name));
     if (records.some(record => !available.has(record.desc_md))) throw new Error('所选记录缺少正文文件。');
-    const encoder = new TextEncoder();
-    return [
-        { name: 'data/travel_data.json', data: encoder.encode(JSON.stringify(records, null, 2) + '\n') },
-        { name: RECORD_BACKUP_PATH, data: encoder.encode(JSON.stringify({ format: RECORD_BACKUP_FORMAT })) },
-        ...files
-    ];
+    return files;
 }

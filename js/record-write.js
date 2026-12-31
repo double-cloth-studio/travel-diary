@@ -151,7 +151,8 @@ async function saveProfile(root, payload, authorize) {
 function placeCandidates(root, record) {
     return database.withDatabase(root, db => db.prepare(`
         SELECT date, desc_md, country_code, country, admin_area, locality, photo_folder, video_folder,
-            json_extract(extra,'$.province') AS province, json_extract(extra,'$.city') AS city
+            (SELECT value FROM diary_attribute WHERE record_id=diary.record_id AND name='province') AS province,
+            (SELECT value FROM diary_attribute WHERE record_id=diary.record_id AND name='city') AS city
         FROM diary WHERE desc_md LIKE ? OR photo_folder LIKE ? OR video_folder LIKE ?
         ORDER BY date,ordinal`).all(record.desc_md.slice(0, -3) + '%',
             record.photo_folder ? record.photo_folder + '%' : null, record.video_folder ? record.video_folder + '%' : null));

@@ -19,7 +19,9 @@ async function ensureDataStructure(rootDir) {
     const exists = async name => fs.lstat(path.join(resolvedRoot, name)).catch(error => {
       if (error.code !== 'ENOENT') throw error;
     });
-    if (await exists('data/travel_data.json')) throw new Error('检测到旧日记索引，请停服后执行 npm run data:migrate。');
+    if (await exists('data') && (await fs.readdir(await ordinaryPath(resolvedRoot, 'data', true))).some(name => /\.json$/i.test(name))) {
+      throw new Error('数据目录含未知索引，请停服检查，禁止创建空库。');
+    }
     if (!await exists(DATABASE) && (await exists('.diary') || (await exists('data/travel-diary')
         && (await fs.readdir(await ordinaryPath(resolvedRoot, 'data/travel-diary', true))).length))) {
       throw new Error('已有日记但数据库缺失，请恢复备份。');

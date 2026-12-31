@@ -1,7 +1,7 @@
-import { escapeHtml } from './utils.js?v=3.0.0';
-import { parseMarkdown } from './data.js?v=3.0.0';
-import { createMediaFileLink, showMediaFilePreviewError } from './media-file-link.js?v=3.0.0';
-import { createMediaPreview, getMediaPreviewBlob, observeMediaVisibility, isMediaPreviewVisible } from './media-preview.mjs?v=3.0.0';
+import { escapeHtml } from './utils.js?v=4.0.0';
+import { parseMarkdown } from './data.js?v=4.0.0';
+import { createMediaFileLink, showMediaFilePreviewError } from './media-file-link.js?v=4.0.0';
+import { createMediaPreview, getMediaPreviewBlob, observeMediaVisibility, isMediaPreviewVisible } from './media-preview.mjs?v=4.0.0';
 import { sourceOf, readSourceText } from './zip-stream.mjs';
 
 const MAXIMUM_TEXT_PREVIEW_BYTES = 16 * 1024 * 1024;
@@ -80,10 +80,10 @@ export function createContentPreviewScope() {
             urls.forEach(url => URL.revokeObjectURL(url));
             urls.clear();
         },
-        async file({ name, url, source, size, detail = '', index = 0, collapsible = true, label = '' }) {
+        async file({ name, url, source, records, size, detail = '', index = 0, collapsible = true, label = '' }) {
             const fileSource = source == null ? null : sourceOf(source);
             const sourceSize = fileSource?.size ?? size;
-            if (sourceSize === 0 && !label && collapsible) {
+            if (!records && sourceSize === 0 && !label && collapsible) {
                 if (fileSource) await readSourceText(fileSource);
                 const entry = document.createElement('div');
                 entry.className = 'content-file-preview content-file-empty';
@@ -137,7 +137,7 @@ export function createContentPreviewScope() {
             heading.textContent = `${label || name.split('/').pop()}${detail ? ` · ${detail}` : ''}`;
             summary.append(heading);
             entry.append(summary);
-            if (!/\.(md|json|txt)$/i.test(name)) { heading.textContent += ' · 暂不支持预览'; return entry; }
+            if (name !== '@diary' && !/\.(md|json|txt)$/i.test(name)) { heading.textContent += ' · 暂不支持预览'; return entry; }
             let loaded = false;
             const load = async () => {
                 if (disposed || (collapsible && !entry.open) || loaded) return;
@@ -148,15 +148,16 @@ export function createContentPreviewScope() {
                 content.textContent = '正在读取内容…';
                 entry.append(content);
                 try {
+                    if (name === '@diary') {
+                        if (!Array.isArray(records)) throw new Error('日记目录格式无效。');
+                        content.innerHTML = records.length ? `<ul class="content-record-list">${records.map(record => `<li><strong>${escapeHtml([record.date, record.locality].filter(Boolean).join(' · ') || '未命名日记')}</strong><small>${escapeHtml([record.country, record.admin_area, record.trip_id].filter(Boolean).join(' · '))}</small><small>${(record.photos || []).length} 张图片 · ${(record.videos || []).length} 个视频</small></li>`).join('')}</ul>` : '<p class="content-preview-empty">日记目录为空</p>';
+                        return;
+                    }
                     const text = await readPreviewText(fileSource, sourceSize, url, controller.signal);
                     if (disposed) return;
                     if (!text.trim()) content.innerHTML = `<p class="content-preview-empty">${text.length ? '文件仅含空白字符' : '空文件'}</p>`;
                     else if (/\.md$/i.test(name)) content.innerHTML = markdownPreview(text);
-                    else if (name === 'data/travel_data.json' || name === '@diary.json') {
-                        const records = JSON.parse(text);
-                        if (!Array.isArray(records)) throw new Error('日记目录格式无效。');
-                        content.innerHTML = records.length ? `<ul class="content-record-list">${records.map(record => `<li><strong>${escapeHtml([record.date, record.locality].filter(Boolean).join(' · ') || '未命名日记')}</strong><small>${escapeHtml([record.country, record.admin_area, record.trip_id].filter(Boolean).join(' · '))}</small><small>${(record.photos || []).length} 张图片 · ${(record.videos || []).length} 个视频</small></li>`).join('')}</ul>` : '<p class="content-preview-empty">日记目录为空</p>';
-                    } else {
+                    else {
                         const pre = document.createElement('pre');
                         pre.textContent = /\.json$/i.test(name) ? JSON.stringify(JSON.parse(text), null, 2) : text;
                         content.replaceChildren(pre);

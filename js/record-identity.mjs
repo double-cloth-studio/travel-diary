@@ -1,4 +1,4 @@
-// 旧记录从原正文路径派生标识；一旦写入索引，移动正文也不再改变标识。
+// 已分配的标识保持原值，包括以 legacy: 开头的标识。未入库的示例可从正文路径获得确定标识。
 export function recordIdentity(record) {
     return record.record_id ?? `legacy:${record.desc_md}`;
 }

@@ -1,3 +1,4 @@
+import { authEntry, indexEntry } from './helpers/backup.mjs';
 import { failCommit, seed, loadRecords, snapshot } from './helpers/database.mjs';
 import { identifyRecords } from '../js/record-identity.mjs';
 import test from 'node:test';
@@ -42,14 +43,14 @@ test('无行政区和无媒体的最小记录可从备份恢复，异常可选�
     const root = await fixture(t);
     const record = { date: '2026-09-11', country: '新加坡', country_code: 'SG', locality: '新加坡', desc_md: 'data/travel-diary/2026/2026-09-11-singapore.md' };
     const makeArchive = value => createZip([
-        { name: 'data/travel_data.json', data: JSON.stringify([value]) },
+        indexEntry([value]), authEntry,
         { name: record.desc_md, data: '# 新加坡\n\n旅途' }
     ]);
-    const result = await importDataArchive(root, makeArchive(record));
-    assert.equal(result.authPreserved, true);
+    const result = await importDataArchive(root, makeArchive(record), { authenticatedAuthConfig: AUTH_CONFIG });
+    assert.equal(result.authPreserved, false);
     assert.equal(result.missingMediaReferences, 0);
     assert.deepEqual(loadRecords(root), identifyRecords([record]));
-    for (const fields of [{ admin_area: [] }, { photos: 'lake.png' }, { photo_folder: 1 }]) {
+    for (const fields of [{ admin_area: 'x'.repeat(201) }, { trip_id: '\u0001' }, { photo_folder: 'x'.repeat(201) }]) {
         await assert.rejects(importDataArchive(root, makeArchive({ ...record, ...fields })), /字段无效|列表无效/);
     }
 });
@@ -102,8 +103,8 @@ test('完整 ZIP 包含 data 与认证配置，并可恢复访问密码', async 
         '.secrets/auth.json',
         'data/photos/suzhou/lake.png',
         'data/travel-diary/2026/2026-09-11-suzhou.md',
-        'data/travel_data.json',
-        'data/videos/suzhou/walk.mp4'
+        'data/videos/suzhou/walk.mp4',
+        'diary.sqlite'
     ]);
     seed(root, []);
     const result = await importDataArchive(root, archive, { requireProductionAuth: true, backupPassword: AUTH_PASSWORD });
@@ -134,7 +135,7 @@ test('导入切换认证失败且回滚短暂占用，两个原目录都还原�
     await fs.writeFile(path.join(root, 'data/local.txt'), '原站内容');
     await fs.writeFile(path.join(root, '.secrets/local.txt'), '原目录标志');
     const archive = createZip([
-        { name: 'data/travel_data.json', data: '[]' },
+        indexEntry(),
         { name: '.secrets/auth.json', data: JSON.stringify(AUTH_CONFIG) }
     ]);
     const rename = fs.rename;
@@ -165,13 +166,13 @@ test('导入切换认证失败且回滚短暂占用，两个原目录都还原�
 test('导入回滚持续失败时保留可恢复副本，报告独立错误且释放锁', async t => {
     const root = await fixture(t);
     await fs.writeFile(path.join(root, 'data/local.txt'), '原站内容');
-    const archive = createZip([{ name: 'data/travel_data.json', data: '[]' }]);
+    const archive = createZip([indexEntry(), authEntry]);
     const rename = fs.rename;
     t.mock.method(fs, 'rename', async (from, to) => {
         if (to === path.join(root, 'data')) throw Object.assign(new Error('模拟无法安装和回滚'), { code: 'EIO' });
         return rename(from, to);
     });
-    await assert.rejects(importDataArchive(root, archive), { code: 'DATA_ROLLBACK_INCOMPLETE', status: 500 });
+    await assert.rejects(importDataArchive(root, archive, { authenticatedAuthConfig: AUTH_CONFIG }), { code: 'DATA_ROLLBACK_INCOMPLETE', status: 500 });
     await assert.rejects(clearTravelData(root), /未完成的文件操作/);
     const backup = (await fs.readdir(root)).find(name => name.startsWith('.travel-data-backup-'));
     assert.ok(backup);
@@ -188,7 +189,7 @@ test('认证目录持续无法还原时仍单独恢复原站内容', async t => 
     await fs.writeFile(path.join(root, 'data/local.txt'), '原站内容');
     await fs.writeFile(path.join(root, '.secrets/local.txt'), '原目录标志');
     const archive = createZip([
-        { name: 'data/travel_data.json', data: '[]' },
+        indexEntry(),
         { name: '.secrets/auth.json', data: JSON.stringify(AUTH_CONFIG) }
     ]);
     const rename = fs.rename;
@@ -230,7 +231,7 @@ test('解包后再次核对导入授权，失效时保留原数据并清理暂�
     await fs.mkdir(path.join(root, 'data/profile'), { recursive: true });
     await fs.writeFile(path.join(root, 'data/profile/owner-name.txt'), '当前署名');
     const archive = createZip([
-        { name: 'data/travel_data.json', data: '[]' },
+        indexEntry(),
         { name: 'data/profile/owner-name.txt', data: '备份署名' },
         { name: '.secrets/auth.json', data: JSON.stringify(AUTH_CONFIG) }
     ]);
@@ -250,13 +251,13 @@ test('解包后再次核对导入授权，失效时保留原数据并清理暂�
 test('整站清空和导入留存期间文件被改动，保留外部内容并撤销未提交的留存', async t => {
     const root = await fixture(t);
     const source = path.join(root, 'data/note.txt');
-    const archive = createZip([{ name: 'data/travel_data.json', data: '[]' }]);
+    const archive = createZip([indexEntry(), authEntry]);
     const copy = fs.copyFile;
     t.mock.method(fs, 'copyFile', async (from, to, flags) => {
         await copy(from, to, flags);
         if (from === source) await fs.writeFile(source, '复制完成后的新版本');
     });
-    for (const operation of [() => clearTravelData(root), () => importDataArchive(root, archive)]) {
+    for (const operation of [() => clearTravelData(root), () => importDataArchive(root, archive, { authenticatedAuthConfig: AUTH_CONFIG })]) {
         await fs.writeFile(source, '当前内容');
         await assert.rejects(operation(), { status: 409 });
         assert.equal(await fs.readFile(source, 'utf8'), '复制完成后的新版本');
@@ -269,13 +270,13 @@ test('整站留存期间授权失效会中止清空或导入，保留原站且�
     const root = await fixture(t);
     const source = path.join(root, 'data/note.txt');
     await fs.writeFile(source, '当前数据');
-    const archive = createZip([{ name: 'data/travel_data.json', data: '[]' }]);
+    const archive = createZip([indexEntry(), authEntry]);
     const recycle = path.join(root, '.cache/recycle-bin');
     const authorize = async () => {
         const items = await fs.readdir(recycle).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
         if (items.length) throw Object.assign(new Error('会话已失效'), { status: 401 });
     };
-    for (const operation of [() => clearTravelData(root, authorize), () => importDataArchive(root, archive, { authorize })]) {
+    for (const operation of [() => clearTravelData(root, authorize), () => importDataArchive(root, archive, { authorize, authenticatedAuthConfig: AUTH_CONFIG })]) {
         await assert.rejects(operation(), { status: 401 });
         assert.equal(await fs.readFile(source, 'utf8'), '当前数据');
         assert.deepEqual(await fs.readdir(recycle), []);
@@ -323,32 +324,32 @@ test('Windows 中文件仍被页面读取时也能清空全部数据', { skip: p
     assert.equal((await fs.readdir(root)).some(name => name.startsWith('.travel-')), false);
 });
 
-test('旧备份没有认证配置时保留当前认证，旧明文密码不会重新写入', async t => {
+test('拒绝缺少认证配置和包含明文密码的备份，原认证不变', async t => {
     const root = await fixture(t, 'travel-diary-archive-legacy-');
     const archive = createZip([
-        { name: 'data/travel_data.json', data: '[]' },
+        indexEntry(),
         { name: 'data/password.json', data: '{"password":"123456"}' }
     ]);
-    const result = await importDataArchive(root, archive, { requireProductionAuth: true });
-    assert.deepEqual(result, { files: 1, authPreserved: true, missingMediaReferences: 0 });
+    await assert.rejects(importDataArchive(root, archive, { requireProductionAuth: true }), /不安全的路径/);
+    await assert.rejects(importDataArchive(root, createZip([indexEntry()])), /认证配置/);
     await assert.rejects(fs.access(path.join(root, 'data/password.json')));
     assert.equal(JSON.parse(await fs.readFile(path.join(root, '.secrets/auth.json'), 'utf8')).hash, AUTH_CONFIG.hash);
 });
 
 test('导入拒绝越界路径、缺失正文及伪造认证路径', async t => {
     const root = await fixture(t, 'travel-diary-archive-invalid-');
-    await assert.rejects(importDataArchive(root, createZip([{ name: 'other/file.txt', data: 'x' }])), /只能包含 data/);
+    await assert.rejects(importDataArchive(root, createZip([indexEntry(), { name: 'other/file.txt', data: 'x' }])), /不安全的路径/);
     const record = [{ date: '2026-09-11', country: '中国', country_code: 'CN', admin_area: '江苏省', locality: '苏州市', desc_md: 'data/travel-diary/2026/2026-09-11-missing.md', photo_folder: '', photos: [] }];
-    await assert.rejects(importDataArchive(root, createZip([{ name: 'data/travel_data.json', data: JSON.stringify(record) }])), /缺少正文文件/);
+    await assert.rejects(importDataArchive(root, createZip([indexEntry(record)])), /缺少正文文件/);
     const invalidAuth = await assert.rejects(importDataArchive(root, createZip([
-        { name: 'data/travel_data.json', data: '[]' },
+        indexEntry(),
         { name: '.secrets/auth.json', data: '{}' }
     ])), error => error.status === 400);
     assert.equal(invalidAuth, undefined);
     await assert.rejects(importDataArchive(root, createZip([
-        { name: 'data/travel_data.json', data: '[]' },
+        indexEntry(),
         { name: '.SECRETS/auth.json', data: JSON.stringify(AUTH_CONFIG) }
-    ])), /认证配置路径无效/);
+    ])), /不安全的路径/);
     assert.equal(snapshot(root), '[]');
 });
 
@@ -361,13 +362,13 @@ test('导入保留缺少图片或视频附件的旅行记录并报告缺失引�
         video_folder: 'data/videos/suzhou', videos: ['missing.mp4']
     };
     const archive = createZip([
-        { name: 'data/travel_data.json', data: JSON.stringify([record]) },
+        indexEntry([record]), authEntry,
         { name: record.desc_md, data: '# 苏州\n' }
     ]);
 
-    const result = await importDataArchive(root, archive);
+    const result = await importDataArchive(root, archive, { authenticatedAuthConfig: AUTH_CONFIG });
 
-    assert.deepEqual(result, { files: 2, authPreserved: true, missingMediaReferences: 2 });
+    assert.deepEqual(result, { files: 3, authPreserved: false, missingMediaReferences: 2 });
     assert.deepEqual(loadRecords(root), identifyRecords([record]));
 });
 
@@ -379,18 +380,18 @@ test('导入仍拒绝不安全的媒体文件名', async t => {
         video_folder: 'data/videos/suzhou', videos: ['../outside.mp4']
     };
     const archive = createZip([
-        { name: 'data/travel_data.json', data: JSON.stringify([record]) },
+        indexEntry([record]), authEntry,
         { name: record.desc_md, data: '# 苏州\n' }
     ]);
 
-    await assert.rejects(importDataArchive(root, archive), /第 1 项视频文件名无效/);
+    await assert.rejects(importDataArchive(root, archive, { authenticatedAuthConfig: AUTH_CONFIG }), /第 1 项视频文件名无效/);
 });
 
 test('remote 导入恢复备份中的有效认证配置并拒绝弱配置', async t => {
     const root = await fixture(t, 'travel-diary-archive-weak-auth-');
     const weak = { ...AUTH_CONFIG, policy: { format: 'digits', length: 6, productionReady: false } };
     const archive = createZip([
-        { name: 'data/travel_data.json', data: '[]' },
+        indexEntry(),
         { name: '.secrets/auth.json', data: JSON.stringify(weak) }
     ]);
     await assert.rejects(importDataArchive(root, archive, { requireProductionAuth: true }), error => error.status === 400);
@@ -403,10 +404,10 @@ test('备份导入与记录保存使用相同日期校验，支持低年份与�
         const record = { date, country: '中国', country_code: 'CN', admin_area: '', locality: '测试',
             desc_md: `data/travel-diary/${date.slice(0, 4)}/${date}-test.md`, photo_folder: '', photos: [] };
         const archive = createZip([
-            { name: 'data/travel_data.json', data: JSON.stringify([record]) },
+            indexEntry([record]), authEntry,
             { name: record.desc_md, data: '# 测试\n' }
         ]);
-        await importDataArchive(root, archive);
+        await importDataArchive(root, archive, { authenticatedAuthConfig: AUTH_CONFIG });
         assert.deepEqual(loadRecords(root), identifyRecords([record]));
     }
 });
@@ -415,7 +416,7 @@ test('导入在写入前拒绝无效字段、路径大小写冲突、文件目�
     const root = await fixture(t, 'travel-diary-archive-paths-');
     const invalidRecord = [{ date: '2026-02-30', country: '中国', country_code: 'cn', admin_area: '', locality: '苏州市', desc_md: 'data/travel-diary/2026/2026-02-30-suzhou.md', photo_folder: '', photos: [] }];
     await assert.rejects(importDataArchive(root, createZip([
-        { name: 'data/travel_data.json', data: JSON.stringify(invalidRecord) },
+        indexEntry([{ ...invalidRecord[0], date: '2026-02-28' }], 'full', db => db.exec("PRAGMA ignore_check_constraints=ON; UPDATE diary SET date='2026-02-30'")),
         { name: 'data/travel-diary/2026/2026-02-30-suzhou.md', data: '# 苏州' }
     ])), /date 必须是有效/);
 
@@ -426,10 +427,10 @@ test('导入在写入前拒绝无效字段、路径大小写冲突、文件目�
         ...['<', '>', '"', '|', '?', '*'].map(character => [`data/test${character}.txt`])
     ]) {
         const archive = createZip([
-            { name: 'data/travel_data.json', data: '[]' },
+            indexEntry(),
             ...names.map(name => ({ name, data: 'x' }))
         ]);
-        await assert.rejects(importDataArchive(root, archive), error => error.status === 400);
+        await assert.rejects(importDataArchive(root, archive, { authenticatedAuthConfig: AUTH_CONFIG }), error => error.status === 400);
         assert.equal(snapshot(root), '[]');
     }
 });
@@ -440,7 +441,7 @@ test('数据备份包含认证配置，便于完整恢复部署', async t => {
     const result = await writeDataBackup(root, outputFile);
     const archive = await fs.readFile(outputFile);
     assert.equal(result.bytes, archive.length);
-    assert.deepEqual((await readZip(archive)).map(entry => entry.name), ['data/travel_data.json', '.secrets/auth.json']);
+    assert.deepEqual((await readZip(archive)).map(entry => entry.name), ['diary.sqlite', '.secrets/auth.json']);
 });
 
 test('命令行备份拒绝覆盖数据、认证及缓存目录，失败后不留锁或临时文件', async t => {

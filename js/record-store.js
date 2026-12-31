@@ -1,13 +1,11 @@
-const { normalizeAllowedOrigins } = require('./deployment-config.js');
-const { createWriterAuth, isValidHostHeader, isWriterRequestAllowed } = require('./writer-auth.js');
+const { createWriterAuth } = require('./writer-auth.js');
 const { handleDataRequest } = require('./data-api.js');
 const { receiveArchive } = require('./file-stream.js');
-const { hasMediaType, declaredBodyLength, readBody, readJsonBody } = require('./http-body.js');
+const { hasMediaType, declaredBodyLength, readJsonBody } = require('./http-body.js');
 const { archiveFailure } = require('./data-error.js');
 const { saveProfile, saveRecord, updateRecord, deleteRecord } = require('./record-write.js');
 
-// 保留旧版 JSON 写入兼容；新版媒体通过二进制 ZIP 提交。
-const MAXIMUM_RECORD_BYTES = 768 * 1024 * 1024;
+const MAXIMUM_DELETE_BYTES = 64 * 1024 * 1024;
 const MAXIMUM_PROFILE_BYTES = 8 * 1024 * 1024;
 
 function createRecordApi(root, options = {}) {
@@ -61,8 +59,8 @@ function createRecordApi(root, options = {}) {
             return;
         }
         const isArchive = req.method !== 'DELETE' && hasMediaType(req, 'application/zip');
-        if (!isArchive && !hasMediaType(req, 'application/json')) {
-            send(415, { error: '写入请求必须使用 application/json 或 application/zip；删除请求使用 application/json。' });
+        if (!isArchive && (req.method !== 'DELETE' || !hasMediaType(req, 'application/json'))) {
+            send(415, { error: '新建与修改请使用 ZIP，删除请使用 application/json。' });
             return;
         }
         let receivedArchive;
@@ -80,7 +78,7 @@ function createRecordApi(root, options = {}) {
                     throw archiveFailure(error);
                 }
             } else {
-                payload = await readJsonBody(req, MAXIMUM_RECORD_BYTES);
+                payload = await readJsonBody(req, MAXIMUM_DELETE_BYTES);
             }
             if (req.method === 'PUT') {
                 const result = await updateRecord(root, payload, authorize, req.headers['x-travel-media-confirmation']);
@@ -106,7 +104,4 @@ function createRecordApi(root, options = {}) {
     };
 }
 
-module.exports = {
-    createRecordApi, readBody, isValidHostHeader, isWriterRequestAllowed,
-    normalizeAllowedOrigins
-};
+module.exports = { createRecordApi };

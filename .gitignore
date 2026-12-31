@@ -25,7 +25,8 @@ data/
 *.db
 *.db-*
 .travel-recycle-*/
-.travel-migration-*/
+.travel-archive-*/
+.travel-upload-*.tmp
 tmp/
 temp/
 dist/

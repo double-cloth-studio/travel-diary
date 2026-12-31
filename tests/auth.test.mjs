@@ -1,3 +1,4 @@
+import { createDraftBlob } from '../js/draft-archive.mjs';
 import { seed, snapshot } from './helpers/database.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -52,7 +53,7 @@ test('认证配置缺失或内容不完整时接口返回可直接展示的明�
         const response = await fetch(`${base}/api/travel-records`);
         const result = await response.json();
         assert.equal(response.status, 409);
-        assert.equal(result.service, 'travel-diary-writer-v1');
+        assert.equal(result.service, 'travel-diary-writer-v2');
         assert.equal(result.code, 'AUTH_SETUP_REQUIRED');
         assert.match(result.error, /当前页面创建新的 6 位数字密码/);
         assert.doesNotMatch(result.error, /npm run auth:set/);
@@ -90,7 +91,7 @@ test('本机首次设置接口创建密码、登录会话且不覆盖已有配�
     });
     const result = await setup.json();
     assert.equal(setup.status, 201);
-    assert.equal(result.service, 'travel-diary-writer-v1');
+    assert.equal(result.service, 'travel-diary-writer-v2');
     assert.equal(result.authenticated, true);
     assert.equal(result.token.length, 64);
     assert.match(setup.headers.get('set-cookie'), /HttpOnly/);
@@ -131,7 +132,7 @@ test('能力端点不再公开令牌，登录后签发受限 HttpOnly 会话', a
     const anonymous = await fetch(`${base}/api/travel-records`);
     assert.equal(anonymous.status, 200);
     const anonymousBody = await anonymous.json();
-    assert.equal(anonymousBody.service, 'travel-diary-writer-v1');
+    assert.equal(anonymousBody.service, 'travel-diary-writer-v2');
     assert.equal(anonymousBody.token, undefined);
     assert.equal(anonymousBody.authenticated, false);
     assert.deepEqual(anonymousBody.methods, []);
@@ -342,7 +343,7 @@ test('首次设密与登录对畸形和分块超限 JSON 返回 400 或 413，�
     }
 });
 
-test('JSON 上传期间注销后，记录写入、资料保存和备份选择均拒绝且不留暂存文件', async t => {
+test('分块 ZIP 与 JSON 上传期间注销后，记录写入、资料保存和备份选择均拒绝且不留暂存文件', async t => {
     const { base, root, server } = await fixture(t);
     const desc_md = 'data/travel-diary/2026/2026-11-04-audit.md';
     const record = { date: '2026-11-04', country: '中国', country_code: 'CN', locality: '苏州', desc_md, photos: [] };
@@ -377,11 +378,13 @@ test('JSON 上传期间注销后，记录写入、资料保存和备份选择均
             };
             request.on('newListener', onListener);
         }));
-        const body = JSON.stringify(payload);
+        const archive = route === '/api/travel-records' && method !== 'DELETE';
+        const body = archive ? Buffer.from(await (await createDraftBlob(payload.draft || payload, payload)).arrayBuffer())
+            : JSON.stringify(payload);
         let upload;
         const responsePromise = new Promise((resolve, reject) => {
             upload = http.request(`${base}${route}`, { method, headers: {
-                Origin: base, 'Content-Type': 'application/json', Cookie: cookie, 'X-Travel-Token': token,
+                Origin: base, 'Content-Type': archive ? 'application/zip' : 'application/json', Cookie: cookie, 'X-Travel-Token': token,
                 'Transfer-Encoding': 'chunked'
             } }, response => {
                 response.resume();

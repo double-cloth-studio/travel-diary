@@ -31,11 +31,11 @@ const draft = (id = 'a', input = {}) => ({
     input: { date: '2026-09-10', country_code: 'CN', country: '', admin_area: '江苏省', admin_area_type: '', locality: `苏州市-${id}`, locality_type: '', trip_id: '', title: '沿河散步', body: '## 雨后\n\n石板路与茶馆。', desc_md: '', photo_folder: '', photos: [], video_folder: '', videos: [], ...input }
 });
 
-test('旧版草稿补齐可选字段，完整字段草稿保留照片顺序和类型信息', () => {
+test('拒绝旧版草稿，完整字段草稿保留照片顺序和类型信息', () => {
     const legacy = draft();
     legacy.format = 'travel-diary-draft-v1';
     for (const key of ['country', 'admin_area_type', 'locality_type', 'desc_md', 'photo_folder', 'photos', 'video_folder', 'videos']) delete legacy.input[key];
-    assert.deepEqual(readDraft(legacy), draft());
+    assert.throws(() => readDraft(legacy), /草稿格式无效/);
     const value = draft('f', { country: '中华人民共和国', admin_area_type: '省', locality_type: '城市', trip_id: 'jiangsu', desc_md: 'data/travel-diary/2026/2026-09-10-suzhou.md', photo_folder: 'data/photos/suzhou', photos: ['river.jpg', 'garden.png', 'river.jpg'], video_folder: 'data/videos/suzhou', videos: ['walk.mp4'] });
     const { record } = prepareRecord(value, countries);
     for (const key of ['country', 'admin_area_type', 'locality_type', 'trip_id', 'desc_md', 'photo_folder', 'photos', 'video_folder', 'videos']) assert.deepEqual(record[key], value.input[key]);
@@ -98,12 +98,12 @@ async function sendRecord(url, options) {
 }
 
 const readIndex = async () => loadRecords(root);
-const post = (value, headers = {}) => sendRecord(`${base}/api/travel-records`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Travel-Token': token, Cookie: cookie, Origin: base, ...headers }, body: JSON.stringify(value)
+const post = async (value, headers = {}) => sendRecord(`${base}/api/travel-records`, {
+    method: 'POST', headers: { 'Content-Type': 'application/zip', 'X-Travel-Token': token, Cookie: cookie, Origin: base, ...headers }, body: await createDraftBlob(value)
 });
-const put = (originalDescMd, value, headers = {}, expected, options = {}) => sendRecord(`${base}/api/travel-records`, {
-    method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Travel-Token': token, Cookie: cookie, Origin: base, ...headers },
-    body: JSON.stringify({ originalDescMd, draft: value, ...(expected ? { expected } : {}), ...options })
+const put = async (originalDescMd, value, headers = {}, expected, options = {}) => sendRecord(`${base}/api/travel-records`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/zip', 'X-Travel-Token': token, Cookie: cookie, Origin: base, ...headers },
+    body: await createDraftBlob(value, { originalDescMd, expected, ...options })
 });
 const remove = (descMd, headers = {}) => sendRecord(`${base}/api/travel-records`, {
     method: 'DELETE', headers: { 'Content-Type': 'application/json', 'X-Travel-Token': token, Cookie: cookie, Origin: base, ...headers },
@@ -133,7 +133,12 @@ test('媒体数量限制合并已有引用与新上传，图片和视频分别�
     }), /媒体顺序必须完整/);
 
     const previous = await readIndex();
-    const response = await post({ ...value, uploads: [image] });
+    const raw = await readZipSource(await createDraftBlob({ ...value, input: { ...value.input, photos: photos.slice(1) }, uploads: [image] }));
+    const form = raw.find(entry => entry.name === 'draft.form');
+    form.data = new TextDecoder().decode(await readSourceText(form.data)) + '&draft.input.photos.999=sadded.png';
+    const response = await fetch(`${base}/api/travel-records`, { method: 'POST',
+        headers: { 'Content-Type': 'application/zip', Origin: base, Cookie: cookie, 'X-Travel-Token': token },
+        body: await (await import('../js/zip-stream.mjs')).createZipBlob(raw) });
     assert.equal(response.status, 400);
     assert.match((await response.json()).error, /合计不能超过 1000 项/);
     assert.deepEqual(await readIndex(), previous);
@@ -167,8 +172,8 @@ test('同篇拒绝改名或大小写变化的重复图片视频，跨日记必�
         const previous = await readIndex();
         const duplicate = { ...value, input: { ...value.input, date: `2040-02-0${index + 1}` },
             uploads: [{ id: 'b'.repeat(32), name: `renamed-${name.toLowerCase()}`, data }] };
-        const headers = { 'Content-Type': 'application/json', 'X-Travel-Token': token, Cookie: cookie, Origin: base };
-        const response = await fetch(`${base}/api/travel-records`, { method: 'POST', headers, body: JSON.stringify(duplicate) });
+        const headers = { 'Content-Type': 'application/zip', 'X-Travel-Token': token, Cookie: cookie, Origin: base };
+        const response = await fetch(`${base}/api/travel-records`, { method: 'POST', headers, body: await createDraftBlob(duplicate) });
         assert.equal(response.status, 409);
         const result = await response.json();
         assert.equal(result.code, 'MEDIA_DUPLICATE_WARNING');
@@ -190,7 +195,7 @@ test('同篇拒绝改名或大小写变化的重复图片视频，跨日记必�
         const differentPlace = { ...duplicate, input: { ...duplicate.input, locality: `其他目的地-${index}` } };
         const changed = await fetch(`${base}/api/travel-records`, { method: 'POST', headers: {
             ...headers, 'X-Travel-Media-Confirmation': result.confirmation
-        }, body: JSON.stringify(differentPlace) });
+        }, body: await createDraftBlob(differentPlace) });
         assert.equal((await changed.json()).code, 'MEDIA_DUPLICATE_WARNING');
         assert.equal((await post(differentPlace)).status, 201);
     }
@@ -296,7 +301,7 @@ test('ZIP64 媒体 CRC 损坏会回滚文件；上传期间注销会话则拒绝
     value.uploads = [{ id: '3'.repeat(32), name: 'river.png', data: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5uoAAAAASUVORK5CYII=', 'base64') }];
     const archive = Buffer.from(await (await createDraftBlob(value)).arrayBuffer());
     const damaged = Buffer.from(archive);
-    const localOffset = damaged.indexOf(Buffer.from([0x50, 0x4b, 3, 4]), 4);
+    const localOffset = damaged.lastIndexOf(Buffer.from([0x50, 0x4b, 3, 4]));
     const view = new DataView(damaged.buffer, damaged.byteOffset, damaged.length);
     const dataStart = localOffset + 30 + view.getUint16(localOffset + 26, true) + view.getUint16(localOffset + 28, true);
     damaged[dataStart + value.uploads[0].data.length - 1] ^= 255;
@@ -612,7 +617,13 @@ test('写入端点拒绝跨源请求、伪造 Host、缺失令牌及不合法数
     assert.equal((await post(draft('b'), { 'Content-Type': 'text/plain' })).status, 415);
     assert.equal((await sendRecord(`${base}/api/travel-records`, { headers: { Origin: 'https://example.com' } })).status, 403);
     assert.equal((await post(draft('b', { date: '2026-02-30' }))).status, 400);
-    assert.equal((await post(draft('b', { body: '字'.repeat(180000) }))).status, 400);
+    await assert.rejects(post(draft('b', { body: '字'.repeat(180000) })), /过长/);
+    const raw = await readZipSource(await createDraftBlob(draft('b')));
+    raw.find(entry => entry.name === 'draft.md').data = '字'.repeat(180000);
+    assert.equal((await fetch(`${base}/api/travel-records`, { method: 'POST',
+        headers: { 'Content-Type': 'application/zip', Origin: base, Cookie: cookie, 'X-Travel-Token': token },
+        body: await (await import('../js/zip-stream.mjs')).createZipBlob(raw) })).status, 400);
+    assert.equal((await post(draft('b'), { 'Content-Type': 'application/json' })).status, 415);
     assert.deepEqual(await readIndex(), before);
 });
 
@@ -629,7 +640,12 @@ test('上传照片自动建目录并写入原始字节，草稿重试校验照�
     assert.equal((await post(value)).status, 200);
     assert.equal((await post({ ...value, uploads: [{ ...value.uploads[0], data: Buffer.concat([bytes, Buffer.from('改动')]).toString('base64') }] })).status, 409);
     const invalid = { ...draft('3'), uploads: [{ id: '4'.repeat(32), name: '伪装.png', data: Buffer.from('<svg onload="evil"/>').toString('base64') }] };
-    assert.equal((await post(invalid)).status, 400);
+    await assert.rejects(post(invalid), /图片|视频|文件|媒体/);
+    const forged = await readZipSource(await createDraftBlob(value));
+    forged.find(entry => entry.name.startsWith('media/')).data = '<svg onload="evil"/>';
+    assert.equal((await fetch(`${base}/api/travel-records`, { method: 'POST',
+        headers: { 'Content-Type': 'application/zip', Origin: base, Cookie: cookie, 'X-Travel-Token': token },
+        body: await (await import('../js/zip-stream.mjs')).createZipBlob(forged) })).status, 400);
 });
 
 test('上传视频自动建目录、保留原始字节并写入视频元数据', async () => {
@@ -1098,7 +1114,7 @@ test('图片视频交错顺序真实落盘、重试及重新编辑保持顺序�
     const updated = (await updatedResponse.json()).record;
     assert.deepEqual(updated.media_order, ['video:middle.mp4', 'photo:last.png', 'photo:first.png']);
     const unchanged = await readIndex();
-    assert.equal((await put(created.desc_md, { ...edited, mediaOrder: { sequence: ['photo'] } })).status, 400);
+    await assert.rejects(put(created.desc_md, { ...edited, mediaOrder: { sequence: ['photo'] } }), /顺序/);
     assert.deepEqual(await readIndex(), unchanged);
     for (const [name, content] of [['first.png', 'first'], ['last.png', 'last']]) assert.equal(await fs.readFile(path.join(root, folder, name), 'utf8'), content);
     assert.equal(await fs.readFile(path.join(root, videoFolder, 'middle.mp4'), 'utf8'), 'middle');
@@ -1136,7 +1152,7 @@ test('新旧图片交错排序真实落盘、重试与修改后文件内容保�
     assert.deepEqual(await fs.readFile(path.join(root, updated.photo_folder, 'first.png')), first);
 
     const unchanged = await readIndex();
-    assert.equal((await put(created.desc_md, { ...edited, mediaOrder: { photos: [0, 0, 1, 2] } })).status, 400);
+    await assert.rejects(put(created.desc_md, { ...edited, mediaOrder: { photos: [0, 0, 1, 2] } }), /顺序/);
     assert.deepEqual(await readIndex(), unchanged);
 });
 

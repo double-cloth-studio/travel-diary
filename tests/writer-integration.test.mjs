@@ -1,7 +1,9 @@
+import { indexEntry } from './helpers/backup.mjs';
 import { seed } from './helpers/database.mjs';
 import { PassThrough } from 'node:stream';
 import inventory from '../js/record-inventory.js';
-import { isWriterRequestAllowed, readBody } from '../js/record-store.js';
+import { isWriterRequestAllowed } from '../js/writer-auth.js';
+import { readBody } from '../js/http-body.js';
 import { archiveFailure } from '../js/data-error.js';
 import { setTimeout as wait } from 'node:timers/promises';
 import assert from 'node:assert/strict';
@@ -50,7 +52,7 @@ test('错误模式、重复参数和方法不匹配均不会清空数据、覆�
     const { root, base, headers } = await site(t);
     const file = join(root, 'data/profile/owner-name.txt');
     await writeFile(file, '保留已有资料');
-    const archive = createZip([{ name: 'data/travel_data.json', data: '[]' }]);
+    const archive = createZip([indexEntry()]);
     for (const [method, query, status] of [
         ['DELETE', 'mode=recycle-bin', 405], ['DELETE', 'mode=invalid', 400],
         ['DELETE', 'selection=partial', 400], ['POST', 'mode=merg', 400],
@@ -154,7 +156,7 @@ test('请求正文停滞中止后清理监听器，磁盘错误不当作用户�
     assert.equal(archiveFailure(new Error('目录损坏')).status, 400);
 });
 
-test('下载完立即确认会等待同一次备份状态落盘并解锁，回执仅能消费一次', async t => {
+test('下载后立即盘点会等待同一次备份状态落盘并解锁', async t => {
     const { root, base, headers } = await site(t);
     const remember = inventory.rememberBackup;
     const saved = t.mock.method(inventory, 'rememberBackup', async (...args) => {
@@ -165,10 +167,8 @@ test('下载完立即确认会等待同一次备份状态落盘并解锁，回�
     const backup = await fetch(url, { headers });
     assert.equal(backup.status, 200);
     await backup.arrayBuffer();
-    const response = await fetch(url + '?mode=backup-complete', {
-        method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ receipt: backup.headers.get('x-travel-backup-receipt') })
-    });
+    assert.equal(backup.headers.get('x-travel-backup-receipt'), null);
+    const response = await fetch(url + '?mode=inventory', { headers });
     assert.equal(response.status, 200);
     assert.equal(saved.mock.callCount(), 1);
     assert.ok((await inventory.readBackupState(root)).confirmedAt);
@@ -218,11 +218,11 @@ test('等待备份落盘时允许注销，后续管理操作必须重新核验�
     assert.equal((await next).status, 401);
 });
 
-test('延迟的旧回执不会回退新备份基准，多次 HEAD 不会挤掉下载回执', async t => {
+test('拒绝旧回执，多次 HEAD 不会改变下载基准', async t => {
     const { root, base, headers } = await site(t);
     const file = 'data/travel-diary/2026/2026-01-01-a.md';
     await mkdir(join(root, 'data/travel-diary/2026'));
-    seed(root, [{ date: '2026-01-01', desc_md: file }]);
+    seed(root, [{ date: '2026-01-01', desc_md: file, country: '中国', country_code: 'CN', locality: '苏州' }]);
     const url = base + '/api/travel-data';
     const get = async title => {
         await writeFile(join(root, file), title);
@@ -243,7 +243,7 @@ test('延迟的旧回执不会回退新备份基准，多次 HEAD 不会挤掉�
     const confirm = () => fetch(url + '?mode=backup-complete', {
         method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ receipt: first })
     });
-    assert.equal((await confirm()).status, 200);
+    assert.equal((await confirm()).status, 400);
     assert.equal(await state(), latest);
-    assert.equal((await confirm()).status, 409);
+    assert.equal((await confirm()).status, 400);
 });

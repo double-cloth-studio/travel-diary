@@ -17,7 +17,7 @@
 
 ## 方式一 在本机运行 Node.js
 
-**从 2.x 升级请先停写并备份。** 先在旧版保存站点外完整副本，再更新代码。旧仓库曾跟踪 `data/`，直接检出新版可能移除旧文件。使用 `npm run data:migrate -- --dir /path/to/site /secure/new-backup` 进行备份、隔离演练与正式切换。详见[迁移与回退](doc/SQLITE.md)。旧程序不可直接打开新数据卷。
+**4.0 使用独立的 SQLite 存储格式。** 只接受当前版本的站点和备份。不同格式会停止加载。已有站点请保留原程序和完整副本，勿直接换镜像或覆盖文件。详见[存储与恢复](doc/SQLITE.md)。
 
 准备 Node.js 24 和现代浏览器。在源码仓库根目录执行以下命令即可启动个人手账。
 
@@ -116,7 +116,7 @@ bash scripts/deploy.sh doctor
 ```
 
 - [离线部署](doc/OFFLINE_DEPLOYMENT.md)还支持自备证书 `certificate` 和内网只读 `http`。完整包已含应用与 Caddy 镜像。
-- [共享门户](doc/PORTAL_DEPLOYMENT.md)使用 `TRAVEL_DEPLOYMENT_MODE=portal`、`TRAVEL_PUBLIC_ORIGIN` 和 `TRAVEL_BASE_PATH`。共享网关剥离路径前缀，自带 Caddy 停用。PageHub 接入和旧卷迁移见同一指南。
+- [共享门户](doc/PORTAL_DEPLOYMENT.md)使用 `TRAVEL_DEPLOYMENT_MODE=portal`、`TRAVEL_PUBLIC_ORIGIN` 和 `TRAVEL_BASE_PATH`。共享网关剥离路径前缀，自带 Caddy 停用。PageHub 接入和现有卷接管见同一指南。
 - [服务器部署](doc/DEPLOYMENT.md)列出环境变量、依赖版本要求、源码构建、磁盘容量和故障恢复方法。
 
 ## 服务器运维命令
@@ -134,7 +134,6 @@ bash scripts/deploy.sh doctor
 | 日志 | `bash scripts/deploy.sh logs` | 最近 100 行并持续跟踪，`Ctrl+C` 退出 |
 | 诊断 | `bash scripts/deploy.sh doctor` | 检查配置、网络、卷权限和站点入口 |
 | 容器命令 | `bash scripts/deploy.sh exec npm run config:check` | 在运行卷执行，自动沿用当前部署模式 |
-| 旧卷迁移 | `bash scripts/deploy.sh migrate` | 使用新版维护镜像，停服、备份并演练，成功后用 `up` 启动新版 |
 | 备份 | `bash scripts/deploy.sh backup` | 暂停应用，备份并校验，成功后恢复原运行状态 |
 | 校验 | `bash scripts/deploy.sh verify travel-diary-备份名` | 检查清单、文件长度、SHA-256 和 ZIP CRC |
 | 恢复 | `bash scripts/deploy.sh restore travel-diary-备份名` | 两次确认后先备份现状，再恢复数据、认证和回收站 |
@@ -161,9 +160,9 @@ bash scripts/deploy.sh exec -T npm run fonts:core
 
 | 需要保留的内容 | 操作 | 恢复范围 |
 | --- | --- | --- |
-| 指定日记或行程 | 扉页「导出部分记录」或行程详情导出 | 比较后合并所选记录，保留站点密码和个人资料 |
-| 整本手账 | 扉页「导出全部数据」或 `npm run data:archive` | 完整 ZIP 包含导出的索引、`data/` 和认证配置。全部导入会替换现有数据和密码 |
-| 站点迁移与灾备 | 部署脚本 `backup` 或下方迁移工具 | 同时保留数据、认证和回收站。单独保存 `.env`、证书及网关配置 |
+| 指定日记、行程或增量 | 扉页「导出部分记录」或行程详情导出 | `selection.sqlite`、所选正文、共用媒体与验证用认证配置，合并保留当前资料和密码 |
+| 整本手账 | 扉页「导出全部数据」或 `npm run data:archive` | `diary.sqlite`、引用文件、个人资料和认证配置。全部导入会替换现有数据和密码，不含未引用文件、回收站及增量基准 |
+| 站点搬迁与灾备 | 部署脚本 `backup` 或下方运维命令 | `data.zip` 和 `SHA256SUMS`，包含运行库快照、完整数据、认证、回收站、文件签名和增量基准。另存 `.env`、证书及网关配置 |
 
 **备份包含敏感资料。** 部分记录 ZIP 也包含密码哈希。将备份存放在站点之外并限制读取权限。恢复前核对目标和可用空间，恢复认证配置后使用备份时的密码登录。镜像回滚和恢复日记是两个独立操作。
 

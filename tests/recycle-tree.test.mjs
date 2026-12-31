@@ -67,7 +67,7 @@ test('回收目录按内容类型展示，保留原文件并汇总大小', () =>
         { path: 'data/photos/trip/day1/a.jpg', size: 20 },
         { path: 'data/photos/trip/day2/a.jpg', size: 30 },
         { path: 'data/videos/trip/a.mp4', size: 40 },
-        { path: '@diary.json', size: 0 }
+        { path: '@diary', size: 0 }
     ];
     const before = structuredClone(files);
     const tree = buildRecycleTree(files);
@@ -238,13 +238,13 @@ test('部分恢复选项按日记和共用内容分组，文件只出现一次�
     const a = { date: '2026-11-12', desc_md: 'data/a.md', photo_folder: 'data/photos/shared', photos: ['shared.png', 'a.png'] };
     const b = { ...a, desc_md: 'data/b.md', photos: ['shared.png'] };
     const item = { kind: 'snapshot', records: [], displayRecords: [a, b], files: [
-        '@diary.json', 'data/a.md', 'data/b.md', 'data/photos/shared/shared.png', 'data/photos/shared/a.png', 'data/profile/owner-name.txt'
+        '@diary', 'data/a.md', 'data/b.md', 'data/photos/shared/shared.png', 'data/photos/shared/a.png', 'data/profile/owner-name.txt'
     ].map(path => ({ path, size: 0 })) };
     const groups = recyclePartGroups(item);
     const keys = groups.flatMap(group => group.parts.map(part => part.key));
     assert.equal(keys.length, 7);
     assert.equal(new Set(keys).size, keys.length);
-    assert.ok(!keys.includes('file:@diary.json'));
+    assert.ok(!keys.includes('file:@diary'));
     assert.deepEqual(groups.find(group => group.key === 'shared').parts.map(part => part.key), ['file:data/photos/shared/shared.png']);
     const before = structuredClone(item);
     const partial = selectRecycleParts(item, ['record:data/a.md', 'file:data/photos/shared/a.png'], []);
@@ -268,7 +268,7 @@ test('部分恢复共用文件保留原附件批次的关联，整站批次仅�
     const file = { path: 'data/photos/shared/shared.png', size: 1 };
     const media = { kind: 'files', records: [], mediaReferences: [a, b], files: [file] };
     assert.deepEqual(selectRecycleParts(media, [`file:${file.path}`], [a,b]).mediaReferences, [a,b]);
-    const snapshot = { kind: 'snapshot', records: [], displayRecords: [a,b], files: [file,{path:'@diary.json'}] };
+    const snapshot = { kind: 'snapshot', records: [], displayRecords: [a,b], files: [file,{path:'@diary'}] };
     const current = [a,b].map(record => ({...record,photos:[]}));
     const partial = selectRecycleParts(snapshot, ['record:data/a.md', `file:${file.path}`], current);
     assert.equal(partial.records.length, 1);
@@ -283,7 +283,7 @@ test('按日记恢复自动包含正文和全部归档附件，共用文件去�
     const b = { ...a, desc_md: 'data/b.md', photos: ['shared.png', 'b.png'] };
     for (const kind of ['snapshot', 'record', 'files']) {
         const item = { kind, records: kind === 'record' ? [a, b] : [], mediaReferences: kind === 'files' ? [a, b] : [],
-            displayRecords: [a, b], files: ['@diary.json', 'data/a.md', 'data/b.md', 'data/photos/trip/shared.png',
+            displayRecords: [a, b], files: ['@diary', 'data/a.md', 'data/b.md', 'data/photos/trip/shared.png',
                 'data/photos/trip/a.png', 'data/photos/trip/b.png', 'data/profile/owner-name.txt'].map(path => ({ path, size: 1 })) };
         const before = structuredClone(item);
         const groups = recycleDiaryGroups(item);
@@ -349,7 +349,7 @@ test('单个正文与文件合并入口，多正文继续保留文件区分且�
 });
 
 test('日记索引始终直接展示，混合目录和恢复预览只统计一次且保留搜索', () => {
-    const index = { path: '@diary.json', size: 0 };
+    const index = { path: '@diary', size: 0 };
     const body = { path: 'data/a.md', size: 8 };
     for (const files of [[index], [index, body]]) {
         const tree = buildRecycleTree(files, '日记索引');
@@ -372,7 +372,7 @@ test('日记索引始终直接展示，混合目录和恢复预览只统计一�
 
 test('索引旁仅剩一个分类时继续压扁，归档和恢复预览保留全部文件及统计', () => {
     const files = [
-        { path: '@diary.json', size: 0 },
+        { path: '@diary', size: 0 },
         { path: 'data/profile/owner-name.txt', size: 8 },
         { path: 'data/profile/profile-picture.png', size: 12 }
     ];
@@ -489,7 +489,7 @@ test('日记信息始终合并为一个入口，与正文和多种媒体并存�
 
 test('个人资料可单独勾选或与日记混合选择，纯资料批次保留目录勾选入口', () => {
     const record = { date: '2026-11-12', desc_md: 'data/a.md' };
-    const files = ['@diary.json', record.desc_md, 'data/profile/owner-name.txt', 'data/profile/profile-picture.png']
+    const files = ['@diary', record.desc_md, 'data/profile/owner-name.txt', 'data/profile/profile-picture.png']
         .map(path => ({ path, size: 1 }));
     const item = { kind: 'snapshot', displayRecords: [record], files };
     const original = structuredClone(item);
@@ -513,7 +513,7 @@ test('个人资料可单独勾选或与日记混合选择，纯资料批次保�
 });
 
 test('空个人资料快照保留勾选入口，空范围仍需有效分组', () => {
-    const item = { kind: 'snapshot', files: [{ path: '@diary.json', size: 2 }] };
+    const item = { kind: 'snapshot', files: [{ path: '@diary', size: 2 }] };
     assert.deepEqual(recycleSelectionGroups(item).map(group => group.key), ['profile', 'index']);
     const selected = selectRecycleParts(item, ['profile']);
     assert.equal(selected.kind, 'version');
@@ -526,7 +526,7 @@ test('空个人资料快照保留勾选入口，空范围仍需有效分组', ()
 
 test('日记索引可单独恢复，混选同批次日记和资料时精确采用整份索引及所选文件', () => {
     const record = { date: '2026-11-12', desc_md: 'data/a.md' };
-    const files = ['@diary.json', record.desc_md, 'data/b.md', 'data/profile/owner-name.txt'].map(path => ({ path, size: 1 }));
+    const files = ['@diary', record.desc_md, 'data/b.md', 'data/profile/owner-name.txt'].map(path => ({ path, size: 1 }));
     const item = { kind: 'snapshot', displayRecords: [record], files };
     const original = structuredClone(item);
     const index = selectRecycleParts(item, ['index'], []);

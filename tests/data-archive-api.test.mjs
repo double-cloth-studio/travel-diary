@@ -1,3 +1,4 @@
+import { indexEntry } from './helpers/backup.mjs';
 import { seed, loadRecords, snapshot } from './helpers/database.mjs';
 import { identifyRecords } from '../js/record-identity.mjs';
 import { after, before, test } from 'node:test';
@@ -81,22 +82,22 @@ test('登录会话与写入令牌共同保护导入，成功后失效全部旧�
     assert.equal(capabilityBody.token, undefined);
 });
 
-test('新旧数据备份按内容恢复或保留认证配置', async () => {
+test('拒绝缺失或损坏的认证配置', async () => {
     const first = await login(base);
-    const legacyArchive = createZip([{ name: 'data/travel_data.json', data: '[]' }]);
+    const legacyArchive = createZip([indexEntry()]);
     const legacyImport = await fetch(`${base}/api/travel-data`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/zip', 'X-Travel-Token': first.token, Cookie: first.cookie, Origin: base,
             'X-Travel-Current-Password': AUTH_PASSWORD },
         body: legacyArchive
     });
-    assert.equal(legacyImport.status, 200);
-    assert.equal((await legacyImport.json()).authPreserved, true);
+    assert.equal(legacyImport.status, 400);
+    assert.match((await legacyImport.json()).error, /认证配置/);
     assert.equal(JSON.parse(await fs.readFile(path.join(root, '.secrets/auth.json'), 'utf8')).hash, AUTH_CONFIG.hash);
 
     const second = await login(base);
     const invalid = createZip([
-        { name: 'data/travel_data.json', data: '[]' },
+        indexEntry(),
         { name: '.secrets/auth.json', data: '{}' }
     ]);
     const response = await fetch(`${base}/api/travel-data`, {
@@ -119,7 +120,7 @@ test('备份认证配置一致时复用会话预校验及导入，无需重传�
     assert.equal(verify.status, 200);
     assert.equal((await verify.json()).verified, true);
     const archive = createZip([
-        { name: 'data/travel_data.json', data: '[]' },
+        indexEntry(),
         { name: '.secrets/auth.json', data: JSON.stringify(AUTH_CONFIG) }
     ]);
     const noToken = await fetch(`${base}/api/travel-data`, {
@@ -138,7 +139,7 @@ test('导入复用当前会话但仍校验不同的备份密码，失败不覆�
     const backupPassword = '590247';
     const backupConfig = await createAuthConfig(backupPassword);
     const archive = createZip([
-        { name: 'data/travel_data.json', data: '[]' },
+        indexEntry(),
         { name: '.secrets/auth.json', data: JSON.stringify(backupConfig) }
     ]);
     const { cookie, token } = await login(base);
@@ -187,7 +188,7 @@ test('备份密码失败 5 次后限速，重新登录不能绕过', async t => 
         await new Promise(resolve => limitedServer.close(resolve));
     });
     const archive = createZip([
-        { name: 'data/travel_data.json', data: '[]' },
+        indexEntry(),
         { name: '.secrets/auth.json', data: JSON.stringify(AUTH_CONFIG) }
     ]);
     for (let attempt = 0; attempt < 6; attempt += 1) {

@@ -1,6 +1,6 @@
 # HTTP 接口
 
-以下路径以 Node.js 站点根目录为准。浏览器使用同源相对 URL，门户模式从外部访问时加上公开前缀，网关转发时剥离前缀。请求正文按表格指定为 UTF-8 的 `application/json` 或二进制 `application/zip`。成功响应通常为 JSON，健康检查、文件与 ZIP 下载除外。
+以下路径以 Node.js 站点根目录为准。浏览器使用同源相对 URL，门户模式从外部访问时加上公开前缀，网关转发时剥离前缀。请求正文按表格指定为 UTF-8 的 `application/json` 、`application/zip` 或 `application/vnd.sqlite3`。成功响应通常为 JSON，健康检查、文件与 ZIP 下载除外。
 
 ## 访问边界
 
@@ -21,11 +21,11 @@
 
 | 方法与路径 | 请求与结果 |
 | --- | --- |
-| GET `/api/travel-records` | 探测 `travel-diary-writer-v1`。local 未设密返回 409 和 `AUTH_SETUP_REQUIRED`。未登录通常返回 200、`authenticated: false`、空 `methods` 和 `AUTH_REQUIRED`。登录后读取令牌与功能标志，逐项检查服务能力。 |
+| GET `/api/travel-records` | 探测 `travel-diary-writer-v2`。local 未设密返回 409 和 `AUTH_SETUP_REQUIRED`。未登录通常返回 200、`authenticated: false`、空 `methods` 和 `AUTH_REQUIRED`。登录后读取令牌与功能标志，逐项检查服务能力。 |
 | POST `/api/travel-auth/setup` | 本机首次设密，JSON 含字符串 `password`，6 位数字，成功 201。 |
 | POST / PUT / DELETE `/api/travel-auth` | POST 用 `password` 登录。PUT 用新 `password` 换密，需要有效会话与令牌。DELETE 退出并清除 Cookie。认证 JSON 上限 4 KiB。 |
-| POST `/api/travel-records` | 创建日记，推荐草稿 ZIP，兼容直接提交 JSON 草稿。成功 201，同一份已保存内容重试可返回 200 和 `alreadySaved`。 |
-| PUT `/api/travel-records` | 修改 ZIP 或 JSON 含 `originalDescMd` 和 `draft`。建议传 `expected: { record, markdown }`，分别使用读取时的原始索引项和正文。先核对固定标识或由原路径派生的标识。若目标内容与磁盘已一致且没有上传文件，可按重复保存返回成功。实际变更前核对字段及正文。正文比较允许浏览器去除开头的 UTF-8 BOM。暂存完成并复核授权后，服务再核对实际移走的正文或原地保留的正文。内容变化时返回 409，保留外部版本与草稿，需重新打开后再保存。数据锁只协调本服务的操作，不能阻止其他程序在文件替换瞬间继续写盘。`syncMediaFiles` 默认为 true。 |
+| POST `/api/travel-records` | 创建日记，只接受本版草稿 ZIP。成功 201，同一份已保存内容重试可返回 200 和 `alreadySaved`。 |
+| PUT `/api/travel-records` | 修改请求使用 ZIP，包含 `originalDescMd` 及草稿。建议通过 `createDraftBlob` 传 `expected: { record, markdown }`，分别使用读取时的原始索引项和正文。先核对固定标识。若目标内容与磁盘已一致且没有上传文件，可按重复保存返回成功。实际变更前核对字段及正文。正文比较允许浏览器去除开头的 UTF-8 BOM。暂存完成并复核授权后，服务再核对实际移走的正文或原地保留的正文。内容变化时返回 409，保留外部版本与草稿，需重新打开后再保存。数据锁只协调本服务的操作，不能阻止其他程序在文件替换瞬间继续写盘。`syncMediaFiles` 默认为 true。 |
 | DELETE `/api/travel-records` | JSON 单篇用 `desc_md`，批量用不重复的 `paths`，建议同时传 `expectedRecords`（依请求路径排列的原始索引项数组）。单篇已读到正文时可传字符串 `expectedMarkdown`。快照不符或预期存在的正文已丢失返回 409。旧客户端可省略快照。成功返回 `deleted: true`。 |
 | PUT `/api/travel-profile` | 单次 JSON 只传 `name` 或 `data`。头像使用不带 URL 前缀的 PNG Base64，图片上限 6 MiB，整个请求上限 8 MiB。返回 `saved` 和相对 `path`。 |
 
@@ -40,10 +40,11 @@
 | GET `?mode=inventory` | 返回记录盘点与备份状态，追加 `&scope=changes` 对比上次备份。 |
 | POST `?mode=select` | JSON 的 `paths` 指定日记正文路径，获得当前会话内的 `selection`，最多保留最近 8 份选择。 |
 | HEAD / GET 无参数或 `?selection=…` | 预检或下载完整、部分 ZIP。HEAD 不更新备份状态。GET 在服务端传输完成后按锁内快照更新基准，无法判断浏览器最终是否写盘。同一会话紧接着访问数据时会等待提交和解锁，再次核验会话。 |
-| POST `?mode=backup-complete` | 兼容旧客户端的 JSON `receipt` 确认，仅消费本会话已完成传输的回执一次。若基准还在写入则等待同一次提交完成，不会重写基准。以 GET 的 `X-Travel-Backup-Receipt` 为准。 |
+| POST `?mode=preview&type=full` 或 `type=selection` | `application/vnd.sqlite3`，仅上传 ZIP 内对应的数据库，最多 512 MiB。结构与内容校验成功返回 `records`，不写入站点库。 |
+| POST `?mode=plan` | JSON 对象以所选正文路径为键、当前内容指纹或新增标志 `null` 为值，返回本会话的 `id`。新计划替代上一次选择。 |
 | POST `?mode=verify-backup` | JSON 含备份的 `auth`，上限 4 KiB。返回 `verified`，正式导入仍会验证 ZIP 内配置。 |
-| POST `?mode=merge` | 提交记录 ZIP，合并所选记录，保留当前站点认证配置。 |
-| POST 无参数 | **整站导入**，提交完整 ZIP。含认证配置时恢复备份密码，旧包没有时保留当前密码。成功后原会话失效。 |
+| POST `?mode=merge` | 上传 ZIP，携带 `X-Travel-Merge-Plan` 时按计划复核指纹并合并所选记录，成功后消费计划。直接提交独立记录包可合并包中全部记录。保留当前站点认证和资料。 |
+| POST 无参数 | **整站导入**，提交完整 ZIP。必须包含 `diary.sqlite` 和认证配置，恢复备份密码。成功后原会话失效。 |
 | DELETE 无参数 | **清空站点内容**。操作前先备份并确认范围。 |
 | GET / POST `?mode=recycle-bin` | 读取报告，提交 JSON 的 `revision`、`action` 及目标。支持 `preview`、`restore`、`restore-selected`、`purge`、`purge-selected` 和 `clear`。 |
 | GET `?mode=recycle-file&id=…&path=…` | 按回收项目和文件相对路径预览，参数分别编码。支持单段字节 Range。 |
@@ -57,13 +58,13 @@
 
 导入密码使用请求头 `X-Travel-Current-Password` 和 `X-Travel-Backup-Password`。会话已验证且备份凭据相同时可复用当前认证，若显式提供密码则必须正确。格式与恢复步骤见[备份与恢复](MAINTENANCE.md#备份与恢复)。
 
-## 失败与兼容
+## 失败处理
 
 JSON 失败响应含可显示的 `error`，部分错误另有稳定的 `code`。根据 HTTP 状态处理未识别的错误，避免匹配中文文案。
 
 | 状态 | 调用方处理 |
 | --- | --- |
-| 400 / 405 | 检查请求和方法。未知或重复的 `mode` 不会退回整站操作。全量 POST、DELETE 不接受任何查询参数。下载仅接受单个 `selection` 和兼容参数 `backupReceipt`，建议省略后者。 |
+| 400 / 405 | 检查请求和方法。未知或重复的 `mode` 不会退回整站操作。全量 POST、DELETE 不接受任何查询参数。下载仅接受单个 `selection`。 |
 | 401 / 403 | 重新探测会话、检查来源与令牌。导入时区分 `CURRENT_PASSWORD_INVALID` 和 `BACKUP_PASSWORD_INVALID`。 |
 | 409 | 先检查具体代码。快照、文件或回收版本冲突时保留草稿，重新获取最新内容并由用户核对。达到记录上限时返回 `RECORD_LIMIT_REACHED`。 |
 | 413 / 415 / 416 | 减小请求、核对媒体类型或纠正 Range。 |

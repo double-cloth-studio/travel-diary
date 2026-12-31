@@ -35,12 +35,65 @@ async function dataFiles(root, directory = 'data') {
     return files;
 }
 
-async function discardRecycle(root, id) {
-    if (!/^[a-f0-9]{32}$/.test(id)) throw failure('回收项目无效。');
-    let directory;
-    try { directory = await ordinaryPath(root, `${BASE}/${id}`, true); }
-    catch (error) { if (error.code === 'ENOENT') return; throw error; }
-    await fs.rm(directory, { recursive: true });
+function insertBatch(db, item) {
+    db.prepare('INSERT INTO recycle_batch VALUES(?,?,?,?)').run(item.id, item.kind, item.title, item.createdAt);
+    const insert = db.prepare('INSERT INTO recycle_file VALUES(?,?,?,?)');
+    item.files.forEach((file, i) => insert.run(item.id, i, safeDataPath(file.path), file.size));
+    const save = database.recordWriter(db, { history: true });
+    for (const role of ['records', 'mediaReferences', 'displayRecords']) {
+        item[role]?.forEach((record, i) => save(record, i, item.id, role));
+    }
+}
+
+function readBatches(db, id) {
+    const args = id ? [id] : [];
+    const batches = new Map();
+    for (const row of db.prepare('SELECT * FROM recycle_batch ' + (id ? 'WHERE id=? ' : '') + 'ORDER BY created_at DESC,id').iterate(...args)) {
+        batches.set(row.id, { id: row.id, kind: row.kind, title: row.title, createdAt: row.created_at,
+            records: [], mediaReferences: [], files: [], ...(row.kind === 'snapshot' ? { displayRecords: [] } : {}) });
+    }
+    const where = id ? 'WHERE batch=?' : '';
+    for (const file of db.prepare(`SELECT * FROM recycle_file ${where} ORDER BY batch,ordinal`).iterate(...args)) {
+        batches.get(file.batch).files.push({ path: safeDataPath(file.path), size: file.size });
+    }
+    for (const { batch, role, record } of database.queryRecords(db, where, args, { history: true })) {
+        (batches.get(batch)[role] ??= []).push(record);
+    }
+    return [...batches.values()];
+}
+
+// 文件移动先写日志，批次变更只确认本组移动，不能提前提交外层正在编辑的正文。
+async function publishBatches(root, moves, change) {
+    const moved = [];
+    try {
+        for (const [from, to] of moves) {
+            const seq = await journal.move(root, from, to);
+            moved.push({ from, to, seq });
+        }
+        database.withDatabase(root, db => database.transaction(db, () => {
+            change(db);
+            const done = db.prepare('DELETE FROM file_operation WHERE seq=?');
+            for (const { seq } of moved) done.run(seq);
+        }));
+    } catch (error) {
+        for (const { from, to } of moved.reverse()) await fs.rename(to, from);
+        throw error;
+    }
+}
+
+async function discardRecycle(root, ids) {
+    if (!Array.isArray(ids)) ids = [ids];
+    const moves = [];
+    for (const id of ids) {
+        if (!/^[a-f0-9]{32}$/.test(id)) throw failure('回收项目无效。');
+        const from = await ordinaryPath(root, `${BASE}/${id}`, true);
+        moves.push([from, path.join(root, '.cache/.purge-' + id)]);
+    }
+    await publishBatches(root, moves, db => {
+        const drop = db.prepare('DELETE FROM recycle_batch WHERE id=?');
+        for (const id of ids) if (!drop.run(id).changes) throw failure('回收项目不存在。');
+    });
+    for (const [, directory] of moves) await fs.rm(directory, { recursive: true });
 }
 
 // 调用方持有数据锁，先完整留存，再提交删除；失败时可以丢弃本次留存。
@@ -50,13 +103,13 @@ async function captureRecycle(root, { title, kind = 'files', records = [], media
         displayRecords = database.loadRecords(root);
     }
     const id = randomBytes(16).toString('hex');
-    // 清单和内容完全落盘后再发布，崩溃留下的未完成批次不会阻塞回收站。
+    // 先暂存文件，再移动并提交批次。未发布的目录不会作为回收项目读取。
     await checkedDirectory(root, BASE, true);
     const prefix = `.cache/.recycle-${id}`;
     const manifest = { id, kind, title, records, mediaReferences, createdAt: new Date().toISOString(), files: [] };
     if (displayRecords.length || kind === 'snapshot') manifest.displayRecords = displayRecords;
     try {
-        await ensureParent(root, `${prefix}/manifest.json`);
+        await fs.mkdir(path.join(root, prefix), { mode: 0o700 });
         for (const file of files || []) {
             safeDataPath(file.path);
             let source;
@@ -70,8 +123,7 @@ async function captureRecycle(root, { title, kind = 'files', records = [], media
             await fs.copyFile(source, path.join(root, target), fs.constants.COPYFILE_EXCL);
             manifest.files.push({ path: file.path, size: Number(stat.size) });
         }
-        await fs.writeFile(path.join(root, prefix, 'manifest.json'), JSON.stringify(manifest), { flag: 'wx' });
-        await fs.rename(path.join(root, prefix), path.join(root, BASE, id));
+        await publishBatches(root, [[path.join(root, prefix), path.join(root, BASE, id)]], db => insertBatch(db, manifest));
         return id;
     } catch (error) {
         await fs.rm(path.join(root, prefix), { recursive: true, force: true });
@@ -80,20 +132,15 @@ async function captureRecycle(root, { title, kind = 'files', records = [], media
 }
 
 async function readRecycleBin(root) {
-    let directory;
-    try { directory = await ordinaryPath(root, BASE, true); }
-    catch (error) { if (error.code === 'ENOENT') return { revision: '', items: [], totalBytes: 0 }; throw error; }
-    const items = [];
-    for (const id of await fs.readdir(directory)) {
-        if (!/^[a-f0-9]{32}$/.test(id)) throw failure('回收站存在未知目录，请先检查。');
-        let value;
-        try { value = JSON.parse(await fs.readFile(await ordinaryPath(root, `${BASE}/${id}/manifest.json`), 'utf8')); }
-        catch (error) { if (error.status === 403) throw error; throw failure('回收站清单缺失或损坏，请保留文件并检查。'); }
-        if (!value || !Array.isArray(value.files) || value.files.some(file => !file || typeof file.path !== 'string')
-            || value.files.length > 50000 || new Set(value.files.map(file => file.path.toLowerCase())).size !== value.files.length
-            || (value.kind && !['files', 'record', 'snapshot', 'version'].includes(value.kind)) || (value.records && !Array.isArray(value.records))
-            || (value.mediaReferences && (!Array.isArray(value.mediaReferences) || value.mediaReferences.some(record => !record || typeof record.desc_md !== 'string')))
-            || (value.displayRecords && (!Array.isArray(value.displayRecords) || value.displayRecords.some(record => !record || typeof record.desc_md !== 'string')))) throw failure('回收站清单无效。');
+    const items = database.withDatabase(root, db => database.transaction(db, () => readBatches(db), false), { readOnly: true });
+    let names = [];
+    try { names = await fs.readdir(await ordinaryPath(root, BASE, true)); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    const ids = new Set(items.map(item => item.id));
+    for (const name of names) await ordinaryPath(root, `${BASE}/${name}`, true);
+    if (ids.size !== names.length || names.some(name => !ids.has(name))) throw failure('回收站目录与数据库清单不一致，请保留文件并检查。');
+    for (const value of items) {
+        const { id } = value;
         for (const file of value.files) {
             safeDataPath(file.path);
             let source;
@@ -103,13 +150,11 @@ async function readRecycleBin(root) {
             file.size = stat.size;
             file.modified = stat.mtimeMs;
         }
-        items.push({ ...value, id, kind: value.kind || 'files', title: value.title || '清理的媒体', records: value.records || [] });
     }
-    items.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-    // 历史元数据随不可变回收清单保存。索引选择项仅用于界面，不是磁盘文件。
+    // 目录是可单独选择的逻辑项目，没有对应的磁盘文件。
     for (const item of items) {
-        if ((item.kind === 'snapshot' || item.hasIndex) && item.displayRecords) {
-            item.files.push({ path: '@diary.json', size: Buffer.byteLength(JSON.stringify(item.displayRecords)) });
+        if (item.kind === 'snapshot') {
+            item.files.push({ path: '@diary', size: 0 });
         }
     }
     return { items, currentRecords: await readRecords(root), totalBytes: items.flatMap(item => item.files).reduce((sum, file) => sum + file.size, 0),
@@ -139,8 +184,8 @@ async function fileDigest(file) {
 async function recycleFile(root, id, name) {
     if (!/^[a-f0-9]{32}$/.test(id || '')) throw failure('回收项目无效。');
     safeDataPath(name);
-    const manifest = JSON.parse(await fs.readFile(await ordinaryPath(root, `${BASE}/${id}/manifest.json`), 'utf8'));
-    if (!Array.isArray(manifest.files) || !manifest.files.some(file => file.path === name)) throw failure('该文件不属于这个回收项目。');
+    const found = database.withDatabase(root, db => db.prepare('SELECT 1 FROM recycle_file WHERE batch=? AND path=?').get(id, name), { readOnly: true });
+    if (!found) throw failure('该文件不属于这个回收项目。');
     return ordinaryPath(root, `${BASE}/${id}/${name}`);
 }
 
@@ -157,7 +202,7 @@ async function restoredRecords(root, item, targetDescMd, replace = false, record
     const next = current.map(record => ({ ...record }));
     const files = item.files.map(file => ({ ...file, sourcePath: file.sourcePath || file.path }));
     let references = item.mediaReferences || [];
-    // 旧回收项目没有关联信息，由用户明确指定日记，避免猜测或替换整份索引。
+    // 独立文件没有关联信息，由用户明确指定日记，避免猜测或替换整份索引。
     if (targetDescMd) {
         if (item.kind !== 'files' || references.length) throw failure('这个项目无需指定恢复日记。');
         const target = next.find(record => record.desc_md === targetDescMd);
@@ -174,12 +219,14 @@ async function restoredRecords(root, item, targetDescMd, replace = false, record
         }
         references = [saved];
     } else if (item.kind === 'files' && !references.length && item.title === '编辑日记时移除的媒体') {
-        throw failure('这份旧媒体没有保存日记关联，请先选择恢复到哪篇日记。');
+        throw failure('这份媒体没有关联日记，请先选择恢复到哪篇日记。');
     }
+    const { mergeAttachmentOrder, restoreMediaOrder } = await import('./recycle-tree.mjs');
     const paths = new Set(files.map(file => file.path));
     for (const saved of references) {
         const target = matchRecord(saved, next);
         if (!target) throw failure('关联日记已删除，请先恢复日记，再恢复附件。');
+        const before = { ...target };
         for (const [folder, list] of [['photo_folder', 'photos'], ['video_folder', 'videos']]) {
             const restored = (saved[list] || []).filter(name => paths.has(`${saved[folder]}/${name}`));
             if (!restored.length) continue;
@@ -190,13 +237,11 @@ async function restoredRecords(root, item, targetDescMd, replace = false, record
             if (destination !== saved[folder]) throw failure('媒体目录已改变，请先将日记的媒体目录改回原位置再恢复。');
             restored.forEach(name => safeDataPath(`${saved[folder]}/${name}`));
             const existing = target[list] || [];
-            const merged = [...existing];
-            restored.forEach(name => {
-                if (!merged.includes(name)) merged.splice(Math.min((saved[list] || []).indexOf(name), merged.length), 0, name);
-            });
             target[folder] = destination;
-            target[list] = merged;
+            target[list] = mergeAttachmentOrder(existing, saved[list] || [],
+                [...existing, ...restored.filter(name => !existing.includes(name))]);
         }
+        restoreMediaOrder(target, before, saved);
     }
     for (const record of item.records) {
         const previous = matchRecord(record, next);
@@ -250,7 +295,7 @@ async function restoreFiles(root, item, targetDescMd, authorize) {
 
 async function restoreVersion(root, item, { records, sources = new Map(), removedPaths = [], authorize } = {}) {
     // 将附件与索引放在同一回滚范围，任何一步失败都还原当前文件。
-    const incoming = item.files.filter(file => file.path !== '@diary.json');
+    const incoming = item.files.filter(file => file.path !== '@diary');
     if (incoming.length !== item.files.length) {
         if (records) throw failure('附件恢复不能替换整份日记目录。');
         records = item.displayRecords;
@@ -287,12 +332,11 @@ async function restoreVersion(root, item, { records, sources = new Map(), remove
 }
 
 async function restoreSnapshot(root, item, authorize, selection, revision) {
-    if (!item.files.some(file => file.path === '@diary.json')) throw failure('这份整站数据缺少日记目录，无法恢复。');
+    if (!item.files.some(file => file.path === '@diary')) throw failure('这份整站数据缺少日记目录，无法恢复。');
     const id = randomBytes(16).toString('hex');
     const stage = `.travel-recycle-${id}`;
-    const manifest = `${BASE}/${item.id}/manifest.json`;
-    const manifestVersion = await fileVersion(await ordinaryPath(root, manifest));
-    // 旧调用没有预览令牌，至少保护从开始暂存到提交之间的修改。
+    const batchVersion = () => database.withDatabase(root, db => readBatches(db, item.id), { readOnly: true });
+    const manifestVersion = batchVersion();
     const expected = selection.previewToken ? selection : {
         ...selection, previewToken: await currentRestoreToken(root, item, selection, revision)
     };
@@ -301,7 +345,7 @@ async function restoreSnapshot(root, item, authorize, selection, revision) {
     try {
         await fs.mkdir(path.join(root, stage, 'data'), { recursive: true });
         for (const file of item.files) {
-            if (file.path === '@diary.json') continue;
+            if (file.path === '@diary') continue;
             const target = `${stage}/${file.path}`;
             await ensureParent(root, target);
             await fs.copyFile(await ordinaryPath(root, `${BASE}/${item.id}/${file.path}`), path.join(root, target), fs.constants.COPYFILE_EXCL);
@@ -312,7 +356,7 @@ async function restoreSnapshot(root, item, authorize, selection, revision) {
             await ordinaryPath(root, 'data', true);
             // 整站替换也会移除新出现的文件。复制完成后复查两侧清单，只读文件版本。
             await checkedRestoreToken(root, item, expected, revision);
-            if (await fileVersion(await ordinaryPath(root, manifest)) !== manifestVersion) {
+            if (!require('node:util').isDeepStrictEqual(batchVersion(), manifestVersion)) {
                 throw failure('回收站清单已变化，请刷新后重新预览。');
             }
             await authorize?.();
@@ -344,7 +388,7 @@ async function profileRemovalPaths(root, item, parts, files) {
 async function collectVersions(root, files, prefix = '') {
     const versions = new Map();
     for (const file of [...files].sort((a, b) => a.path.localeCompare(b.path))) {
-        if (file.path === '@diary.json') continue;
+        if (file.path === '@diary') continue;
         const source = await ordinaryPath(root, prefix + file.path);
         versions.set(file.path, await fileVersion(source));
     }
@@ -396,9 +440,9 @@ async function previewRestore(root, item, targetDescMd, revision, parts) {
     const text = async source => source ? new TextDecoder('utf-8', { fatal: true }).decode(await readSourceText(sourceOf(source))) : '';
     let next;
     if (item.kind !== 'snapshot' && item.kind !== 'version') ({ next, files } = await restoredRecords(root, item, targetDescMd, true));
-    for (const file of files) if (file.path !== '@diary.json') after.set(file.path, await fileSource(await ordinaryPath(root, `${BASE}/${item.id}/${file.sourcePath}`)));
+    for (const file of files) if (file.path !== '@diary') after.set(file.path, await fileSource(await ordinaryPath(root, `${BASE}/${item.id}/${file.sourcePath}`)));
     if (item.kind === 'snapshot' || item.kind === 'version') {
-        const snapshot = files.some(file => file.path === '@diary.json');
+        const snapshot = files.some(file => file.path === '@diary');
         if (item.kind === 'snapshot' && !snapshot) throw failure('这份数据缺少日记目录，无法恢复。');
         next = snapshot ? identifyRecords(item.displayRecords) : current;
         await checkRestoreCapacity(next);
@@ -457,11 +501,12 @@ async function previewRestore(root, item, targetDescMd, revision, parts) {
             previousMediaPaths: recordFilePaths([record]), incomingMediaPaths: new Set()
         } });
     }
-    // 只有索引顺序或格式变化时，仍提供可核对的文本差异。
+    // 只有顺序变化时，逐行展示日期、地点和正文路径。
     if (indexSelection && !changes.some(change => change.comparison.fields.length)) {
-        const currentMarkdown = JSON.stringify(current, null, 2);
-        const markdown = JSON.stringify(next, null, 2);
-        if (currentMarkdown !== markdown) changes.push({ record: { desc_md: '@diary.json' }, comparison: {
+        const list = records => records.map(record => [record.date, record.locality, record.desc_md].join(' · ')).join('\n');
+        const currentMarkdown = list(current);
+        const markdown = list(next);
+        if (currentMarkdown !== markdown) changes.push({ record: { desc_md: '@diary' }, comparison: {
             status: 'changed', fields: [], currentMarkdown, markdown, markdownChanged: true,
             media: [], previousMediaPaths: new Set(), incomingMediaPaths: new Set()
         } });
@@ -469,7 +514,7 @@ async function previewRestore(root, item, targetDescMd, revision, parts) {
     // 个人资料、无引用文件及旧版本文件，同样使用共享的文本和附件差异视图。
     const covered = new Set(changes.flatMap(({ record, comparison }) => [record.desc_md, comparison.previous?.desc_md, ...comparison.media]));
     for (const name of new Set([...before.keys(), ...after.keys()])) {
-        if (name === '@diary.json' || covered.has(name)) continue;
+        if (name === '@diary' || covered.has(name)) continue;
         const left = before.get(name);
         const right = after.get(name);
         if (left === right || (left && right && beforeSignatures[name] === afterSignatures[name])) continue;
@@ -518,7 +563,7 @@ async function restoreSelected(root, report, selections, authorize) {
         if (item.kind === 'snapshot') await restoreSnapshot(root, item, authorize, selections[0], report.revision);
         else await restoreVersion(root, item, { removedPaths: plans[0].removedPaths, authorize });
     } else {
-        if (plans.some(({ item }) => item.kind === 'snapshot' || item.files.some(file => file.path === '@diary.json'))) throw failure('整站数据或包含日记目录的旧版本需要单独恢复，请调整选择。');
+        if (plans.some(({ item }) => item.kind === 'snapshot' || item.files.some(file => file.path === '@diary'))) throw failure('整站数据或包含日记目录的旧版本需要单独恢复，请调整选择。');
         const { matchRecord } = await import('./record-identity.mjs');
         const current = await readRecords(root);
         let next = current;
@@ -555,7 +600,7 @@ async function restoreSelected(root, report, selections, authorize) {
         });
     }
     // 部分恢复保留完整原批次，继续恢复其余内容时仍有原始信息和共用附件。
-    for (const { item, partial } of plans) if (!partial) await discardRecycle(root, item.id);
+    await discardRecycle(root, plans.filter(plan => !plan.partial).map(plan => plan.item.id));
     return readRecycleBin(root);
 }
 
@@ -581,7 +626,7 @@ async function applyRecycleAction(root, report, payload, authorize) {
             catch (error) { if (error.code === 'ENOENT') throw failure('回收站文件现在被记录引用，请先恢复，未永久删除。'); throw error; }
         }
         await authorize?.();
-        for (const item of items) await discardRecycle(root, item.id);
+        await discardRecycle(root, items.map(item => item.id));
         return readRecycleBin(root);
     }
     const item = report.items.find(item => item.id === payload.id);
@@ -613,4 +658,4 @@ async function manageRecycleBin(root, payload, authorize) {
     } finally { await release(); }
 }
 
-module.exports = { captureRecycle, discardRecycle, readRecycleBin, manageRecycleBin, applyRecycleAction, recycleFile };
+module.exports = { insertBatch, readBatches, captureRecycle, discardRecycle, readRecycleBin, manageRecycleBin, applyRecycleAction, recycleFile };

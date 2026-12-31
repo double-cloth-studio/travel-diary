@@ -1,12 +1,53 @@
-import { DRAFT_FORMAT, readDraft } from './record-input.mjs?v=3.0.0';
-import { mediaBytes, readUploads } from './photo-uploads.mjs?v=3.0.0';
-import { pinyinSlug } from './slug.mjs?v=3.0.0';
-import { MAXIMUM_RECORD_ARCHIVE_BYTES } from './file-limits.mjs?v=3.0.0';
+import { DRAFT_FORMAT, readDraft } from './record-input.mjs?v=4.0.0';
+import { mediaBytes, readUploads } from './photo-uploads.mjs?v=4.0.0';
+import { pinyinSlug } from './slug.mjs?v=4.0.0';
+import { MAXIMUM_RECORD_ARCHIVE_BYTES } from './file-limits.mjs?v=4.0.0';
 
 import { ByteSource, createZipBlob, readZipSource, readSourceText } from './zip-stream.mjs';
 
-const DRAFT_ARCHIVE_FORMAT = 'travel-diary-draft-archive-v2';
 const decoder = new TextDecoder('utf-8', { fatal: true });
+
+// 未提交的编辑器表单可离线打包。正文用独立的 Markdown，附件保留原始字节。
+function formFields(metadata) {
+    const form = new URLSearchParams();
+    const append = (key, value) => {
+        if (value === undefined) return;
+        if (Array.isArray(value)) {
+            form.set(key, 'a');
+            value.forEach((item, index) => append(key + '.' + index, item));
+        } else if (value !== null && typeof value === 'object') {
+            form.set(key, 'o');
+            for (const [name, item] of Object.entries(value)) append(key + '.' + name, item);
+        } else if (typeof value === 'string') form.set(key, 's' + value);
+        else if (typeof value === 'number') form.set(key, 'n' + value);
+        else if (typeof value === 'boolean') form.set(key, value ? 't' : 'f');
+        else throw new Error('草稿字段格式无效。');
+    };
+    append('draft', metadata);
+    return form;
+}
+
+export function readDraftFields(text) {
+    const values = new Map();
+    for (const [path, data] of new URLSearchParams(text)) {
+        const keys = path.split('.');
+        const name = keys.pop();
+        const parent = values.get(keys.join('.'));
+        if (keys.length > 5 || values.has(path) || !/^[a-z_0-9]+$/i.test(name)
+            || (path !== 'draft' && (!parent || typeof parent !== 'object'))
+            || (Array.isArray(parent) && name !== String(parent.length))) throw new Error('草稿字段层级无效。');
+        let value;
+        if (data === 'a') value = [];
+        else if (data === 'o') value = Object.create(null);
+        else if (data === 't' || data === 'f') value = data === 't';
+        else if (data[0] === 's') value = data.slice(1);
+        else if (/^n\d{1,6}$/.test(data)) value = Number(data.slice(1));
+        else throw new Error('草稿字段值无效。');
+        if (parent) parent[name] = value;
+        values.set(path, value);
+    }
+    return values.get('draft');
+}
 
 function draftEntries(value, editContext = {}) {
     const draft = readDraft(value);
@@ -19,18 +60,19 @@ function draftEntries(value, editContext = {}) {
         return { id: media.id, name: media.name, kind: media.kind, file };
     });
     const metadata = {
-        format: DRAFT_ARCHIVE_FORMAT,
+        format: DRAFT_FORMAT,
         requestId: draft.requestId,
-        input: draft.input,
+        input: { ...draft.input, body: undefined },
         ...(draft.mediaOrder ? { mediaOrder: draft.mediaOrder } : {}),
         uploads: packageUploads,
         ...(editContext.originalDescMd ? {
             originalDescMd: editContext.originalDescMd,
-            expected: editContext.expected,
+            expected: editContext.expected && { record: editContext.expected.record },
             syncMediaFiles: editContext.syncMediaFiles
         } : {})
     };
-    return [{ name: 'draft.json', data: JSON.stringify(metadata, null, 2) + '\n' }, ...entries];
+    if (editContext.expected?.markdown !== undefined) entries.push({ name: 'expected.md', data: editContext.expected.markdown });
+    return [{ name: 'draft.form', data: formFields(metadata).toString() }, { name: 'draft.md', data: draft.input.body }, ...entries];
 }
 
 export function createDraftBlob(value, editContext = {}, onProgress) {
@@ -41,7 +83,7 @@ export async function readRecordSource(value, { verifyMedia = false, onProgress 
     if ((value.size ?? value.byteLength) > MAXIMUM_RECORD_ARCHIVE_BYTES) throw new Error('草稿 ZIP 超过大小上限。');
     const entries = await readZipSource(value);
     for (const entry of entries) {
-        if (entry.name === 'draft.json') entry.data = await readSourceText(entry.data);
+        if (['draft.form', 'draft.md', 'expected.md'].includes(entry.name)) entry.data = await readSourceText(entry.data);
         else entry.data.head = await entry.data.read(0, Math.min(16386, entry.data.size));
     }
     const result = recordFromEntries(entries);
@@ -61,18 +103,21 @@ export async function readRecordSource(value, { verifyMedia = false, onProgress 
 
 function recordFromEntries(entries) {
     const files = new Map(entries.map(entry => [entry.name, entry.data]));
-    const metadataBytes = files.get('draft.json');
-    if (!metadataBytes) throw new Error('草稿压缩包缺少 draft.json。');
-    let metadata;
-    try { metadata = JSON.parse(decoder.decode(metadataBytes)); }
-    catch { throw new Error('draft.json 不是有效的 JSON 文件。'); }
-    if (!metadata || ![DRAFT_ARCHIVE_FORMAT, 'travel-diary-draft-archive-v1'].includes(metadata.format) || !Array.isArray(metadata.uploads)) {
+    if (!files.has('draft.form') || !files.has('draft.md')) throw new Error('缺少草稿表单或正文。');
+    const metadata = readDraftFields(decoder.decode(files.get('draft.form')));
+    if (metadata?.format !== DRAFT_FORMAT || !metadata.input || !Array.isArray(metadata.uploads)) {
         throw new Error('请选择由本应用导出的 ZIP 草稿。');
     }
-    const usedFiles = new Set(['draft.json']);
+    const usedFiles = new Set(['draft.form','draft.md']);
+    const body = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+    metadata.input.body = body.decode(files.get('draft.md'));
+    if (metadata.expected && files.has('expected.md')) {
+        metadata.expected.markdown = body.decode(files.get('expected.md'));
+        usedFiles.add('expected.md');
+    }
     const uploads = metadata.uploads.map(media => {
         if (!media || typeof media.id !== 'string' || typeof media.name !== 'string' || typeof media.file !== 'string'
-            || !/^(?:photos|media)\/[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(media.file) || usedFiles.has(media.file)) {
+            || !/^media\/[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(media.file) || usedFiles.has(media.file)) {
             throw new Error('草稿中的媒体清单无效。');
         }
         const data = files.get(media.file);
@@ -84,7 +129,7 @@ function recordFromEntries(entries) {
     return {
         draft: readDraft({ format: DRAFT_FORMAT, requestId: metadata.requestId, input: metadata.input, uploads, mediaOrder: metadata.mediaOrder }),
         originalDescMd: metadata.originalDescMd,
-        expected: metadata.expected,
+        expected: metadata.expected && { ...metadata.expected },
         syncMediaFiles: metadata.syncMediaFiles
     };
 }

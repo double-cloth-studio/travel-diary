@@ -23,7 +23,7 @@ Travel Diary 的个人站点由一个 Node.js 进程提供页面、静态资源�
 | `index.html`、`css/`、`js/` | 页面入口、分层样式、浏览器模块及服务代码 |
 | `assets/` | 公共字体、纹理、插画、目录数据和 WASM |
 | `example/` | 仅用于示例手账的头像、明信片和短片 |
-| `.diary/diary.sqlite`、`data/travel-diary/` | 日期索引、日记元数据和 Markdown 正文 |
+| `.diary/diary.sqlite`、`data/travel-diary/` | 站点数据库和独立 Markdown 正文。运行库还维护媒体、引用、回收版本、增量基准、文件签名和操作日志 |
 | `data/` 下的媒体与 `data/profile/` | 原附件、署名和头像，随数据备份 |
 | `.secrets/` | 认证配置，由写入服务及授权备份管理 |
 | `.cache/recycle-bin/` | 可恢复的个人内容，随部署备份迁移 |
@@ -113,10 +113,10 @@ Travel Diary 的个人站点由一个 Node.js 进程提供页面、静态资源�
 | 边界 | 实现 |
 | --- | --- |
 | 写入能力 | `writer-protocol.mjs` 声明协议。`writer-capability.js`、`record-password.js` 探测能力并显示设密、登录及换密窗口。`writer-auth.js` 和 `auth.js` 管理站点会话、限速及认证配置 |
-| 编辑与草稿 | `record-editor.js`、`markdown-editor.js`、`record-suggestions.mjs` 管理编辑、预览与地点补全。`draft-archive.mjs` 支持草稿 ZIP 及兼容格式 |
+| 编辑与草稿 | `record-editor.js`、`markdown-editor.js`、`record-suggestions.mjs` 管理编辑、预览与地点补全。`draft-archive.mjs` 封装离线草稿及保存请求 |
 | 输入与媒体 | `record-input.mjs`、`photo-uploads.mjs`、`file-limits.mjs` 和 `slug.mjs` 共用输入、路径与容量约束。`media-time.mjs` 按需读取媒体时间 |
 | 写入事务 | `record-store.js` 处理请求，`record-write.js` 实施记录与资料变更。`data-path.js`、`data-lock.js` 和 `data-error.js` 统一路径、锁和错误处理 |
-| 数据管理 | `data-api.js` 按方法和模式分派请求。`data-archive.js`、`record-backup.mjs`、`record-diff.mjs` 负责整站归档、部分备份和差异检查 |
+| 数据管理 | `data-api.js` 分派请求，`data-archive.js` 编排流式归档与文件操作，`archive-database.js` 创建、校验和安装数据库。`record-backup.mjs` 和 `record-diff.mjs` 处理选择与比对 |
 | 文件与归档 | `file-stream.js` 提供 Node 文件字节源和请求暂存。`zip-stream.mjs` 处理随机读取、分块 CRC32、ZIP 和 ZIP64 |
 | 媒体及回收 | `media-health.js` 检查引用，`recycle-bin.js` 保存并恢复记录、附件及整站内容。管理页面由 `media-manager.js` 和 `recycle-manager.js` 提供 |
 
@@ -124,7 +124,7 @@ Travel Diary 的个人站点由一个 Node.js 进程提供页面、静态资源�
 
 写入请求先做来源、权限和输入检查。涉及共享内容的提交在数据锁内重新检查授权、路径与目标版本，暂存新文件并复核引用，提交失败按事务记录回滚。上传、归档和恢复按块处理。遇到回滚失败或上传结束后连接中断，按[写入故障恢复](MAINTENANCE.md#写入故障恢复)核对磁盘状态。
 
-`operation-progress.js` 负责上传进度、下载预检与浏览器下载交接。传输回执、提交确认和登录会话有独立生命周期。完整导入、部分合并、草稿与回收站的兼容范围见[内容维护指南](CONTENT_GUIDE.md)。请求字段、状态码和兼容约定见 [HTTP 接口](API.md)。
+`operation-progress.js` 负责上传、预检与浏览器下载交接。服务端下载完成后更新所选记录基准。网页与运维包的边界见[SQLite 存储与恢复](SQLITE.md)，会话及导入计划见 [HTTP 接口](API.md)。
 
 ## 资源服务与样式
 

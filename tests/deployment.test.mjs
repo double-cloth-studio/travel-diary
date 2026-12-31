@@ -1,3 +1,4 @@
+import { captureRecycle, discardRecycle, readRecycleBin } from '../js/recycle-bin.js';
 import { snapshot } from './helpers/database.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -115,8 +116,8 @@ test('停止等待连接关闭后尚未完成的提交，超时明确报错', as
 
 test('运维备份恢复包含媒体、密码、回收站，保留恢复前备份和回退目录', async t => {
     const { root, base } = await fixture(t);
-    await fs.mkdir(path.join(root, '.cache/recycle-bin/example'), { recursive: true });
-    await fs.writeFile(path.join(root, '.cache/recycle-bin/example/item.json'), '{"test":true}');
+    await fs.writeFile(path.join(root, 'data/profile/owner-name.txt'), '回收的署名');
+    const id = await captureRecycle(root, { title: '署名', kind: 'version', files: [{ path: 'data/profile/owner-name.txt' }] });
     await fs.writeFile(path.join(root, 'data/profile/owner-name.txt'), '虚拟测试用户');
     const directory = path.join(base, 'backup');
     await backupBundle(root, directory);
@@ -129,10 +130,11 @@ test('运维备份恢复包含媒体、密码、回收站，保留恢复前备�
     await assert.rejects(backupBundle(root, path.join(root, 'data/backup')), /运行目录之外/);
     await assert.rejects(restoreBundle(root, directory), /显式确认/);
     await fs.writeFile(path.join(root, 'data/profile/owner-name.txt'), '恢复前用户');
-    await fs.rm(path.join(root, '.cache/recycle-bin'), { recursive: true });
+    await discardRecycle(root, id);
     const result = await restoreBundle(root, directory, { confirm: true, backupDirectory: path.join(base, 'before-restore') });
     assert.equal(await fs.readFile(path.join(root, 'data/profile/owner-name.txt'), 'utf8'), '虚拟测试用户');
-    assert.equal(await fs.readFile(path.join(root, '.cache/recycle-bin/example/item.json'), 'utf8'), '{"test":true}');
+    assert.equal((await readRecycleBin(root)).items[0].id, id);
+    assert.equal(await fs.readFile(path.join(root, '.cache/recycle-bin', id, 'data/profile/owner-name.txt'), 'utf8'), '回收的署名');
     assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, '.secrets/auth.json'))), AUTH_CONFIG);
     assert.equal(await fs.readFile(path.join(result.rollback, 'data/profile/owner-name.txt'), 'utf8'), '恢复前用户');
     await verifyBundle(path.join(base, 'before-restore'));
@@ -141,7 +143,7 @@ test('运维备份恢复包含媒体、密码、回收站，保留恢复前备�
 test('归档在落盘后发生变化时不发布完成清单，并释放数据锁供重试', async t => {
     const { root, base } = await fixture(t);
     const directory = path.join(base, 'incomplete');
-    const archiveFile = path.join(directory, 'recycle-bin.zip');
+    const archiveFile = path.join(directory, 'data.zip');
     const lstat = fs.lstat;
     const damaged = t.mock.method(fs, 'lstat', async (file, ...args) => {
         if (file === archiveFile) {
@@ -153,7 +155,7 @@ test('归档在落盘后发生变化时不发布完成清单，并释放数据�
     });
     await assert.rejects(backupBundle(root, directory), /完整性校验失败/);
     damaged.mock.restore();
-    await assert.rejects(fs.stat(path.join(directory, 'manifest.json')), { code: 'ENOENT' });
+    await assert.rejects(fs.stat(path.join(directory, 'SHA256SUMS')), { code: 'ENOENT' });
     await assert.rejects(fs.stat(path.join(root, '.travel-data.lock')), { code: 'ENOENT' });
     await verifyBundle(await backupBundle(root, path.join(base, 'retry')));
 });
@@ -173,10 +175,8 @@ test('损坏备份、链接和路径穿越在恢复当前数据前拒绝', async
     for (let offset = zip.indexOf('/xx/xx/'); offset !== -1; offset = zip.indexOf('/xx/xx/', offset + 7)) {
         zip.write('/../../', offset);
     }
-    await fs.writeFile(path.join(malicious, 'recycle-bin.zip'), zip);
-    const manifest = JSON.parse(await fs.readFile(path.join(malicious, 'manifest.json')));
-    manifest.files['recycle-bin.zip'] = { bytes: zip.length, sha256: createHash('sha256').update(zip).digest('hex') };
-    await fs.writeFile(path.join(malicious, 'manifest.json'), JSON.stringify(manifest));
+    await fs.writeFile(path.join(malicious, 'data.zip'), zip);
+    await fs.writeFile(path.join(malicious, 'SHA256SUMS'), createHash('sha256').update(zip).digest('hex') + '  data.zip\n');
     await assert.rejects(restoreBundle(root, malicious, { confirm: true, backupDirectory: path.join(base, 'before-malicious') }), /路径/);
     assert.equal(snapshot(root), '[]');
 });
@@ -200,4 +200,19 @@ test('恢复安装中途失败时回退已经替换的数据目录', async t => 
     assert.equal(await fs.readFile(path.join(root, 'data/profile/owner-name.txt'), 'utf8'), '当前数据');
     assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, '.secrets/auth.json'))), AUTH_CONFIG);
     assert.equal((await fs.readdir(root)).includes('.travel-data.lock'), false);
+});
+
+test('运维快照拒绝回收站未登记文件与长度变化，不发布校验清单', async t => {
+    const { root, base } = await fixture(t);
+    const name = 'data/profile/profile-picture.png';
+    const id = await captureRecycle(root, { title: '头像', kind: 'version', files: [{ path: name }] });
+    const folder = path.join(root, '.cache/recycle-bin', id);
+    await fs.writeFile(path.join(folder, 'extra'), '不可漏存');
+    await assert.rejects(backupBundle(root, path.join(base, 'extra')), /路径无效/);
+    await fs.unlink(path.join(folder, 'extra'));
+    await fs.appendFile(path.join(folder, name), '变化');
+    await assert.rejects(backupBundle(root, path.join(base, 'size')), /长度无效/);
+    for (const output of ['extra','size']) {
+        await assert.rejects(fs.stat(path.join(base, output, 'SHA256SUMS')), { code: 'ENOENT' });
+    }
 });

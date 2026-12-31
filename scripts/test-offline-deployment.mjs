@@ -43,6 +43,7 @@ if (!inside) {
     const script = path.resolve('scripts/test-offline-deployment.mjs');
     try {
         await docker(['run', '-d', '--pull', 'never', '--privileged', '--network', 'none', '--name', testName,
+            '--mount', `type=bind,source=${path.resolve('js')},target=/client,readonly`,
             '--mount', `type=bind,source=${path.dirname(archive)},target=/bundles,readonly`,
             '--mount', `type=bind,source=${script},target=/test.mjs,readonly`, 'travel-diary:offline-test-tools']);
         for (let attempt = 0; ; attempt++) {
@@ -77,7 +78,7 @@ const setConfig = async (key, value) => {
     const file = path.join(root, '.env');
     await fs.writeFile(file, (await fs.readFile(file, 'utf8')).replace(new RegExp(`^${key}=.*$`, 'm'), `${key}=${value}`), { mode: 0o600 });
 };
-const record = { format: 'travel-diary-draft-v1', requestId: 'a'.repeat(32), uploads: [], input: {
+const record = { format: 'travel-diary-draft-v4', requestId: 'a'.repeat(32), uploads: [], input: {
     date: '2026-01-01', country_code: 'CN', country: '', admin_area: '江苏省', admin_area_type: '',
     locality: '虚拟地点', locality_type: '', trip_id: '', title: '断网测试', body: '离线日记正文', desc_md: '', photo_folder: '', photos: []
 } };
@@ -89,7 +90,7 @@ async function request(route, { method = 'GET', body, headers = {}, https = true
             ${https ? "ca:fs.readFileSync('/tmp/travel-test-ca.crt')," : ''}
             headers:${JSON.stringify({ Host: 'diary.test', ...headers })}},response=>{
                 let body='';response.on('data',b=>body+=b);response.on('end',()=>console.log(JSON.stringify({status:response.statusCode,headers:response.headers,body})));
-            });request.on('error',e=>{console.error(e);process.exit(1)});request.end(${JSON.stringify(body ? JSON.stringify(body) : '')});
+            });request.on('error',e=>{console.error(e);process.exit(1)});request.end(Buffer.from(${JSON.stringify((Buffer.isBuffer(body) ? body : Buffer.from(body ? JSON.stringify(body) : '')).toString('base64'))},'base64'));
     `;
     for (let attempt = 0; ; attempt++) {
         try { return JSON.parse((await execute('node', ['-e', program])).output); }
@@ -154,9 +155,12 @@ try {
     const login = await request('/api/travel-auth', { method: 'POST', headers: { Origin: 'https://diary.test', 'Content-Type': 'application/json' }, body: { password: '483920' } });
     assert.equal(login.status, 200, login.body);
     const headers = { Origin: 'https://diary.test', 'Content-Type': 'application/json', Cookie: login.headers['set-cookie'][0].split(';')[0], 'X-Travel-Token': JSON.parse(login.body).token };
-    const created = await request('/api/travel-records', { method: 'POST', headers, body: record });
+    const { createDraftBlob } = await import('/client/draft-archive.mjs');
+    const draftBytes = async (value, context) => Buffer.from(await (await createDraftBlob(value, context)).arrayBuffer());
+    const zipHeaders = { ...headers, 'Content-Type': 'application/zip' };
+    const created = await request('/api/travel-records', { method: 'POST', headers: zipHeaders, body: await draftBytes(record) });
     assert.equal(created.status, 201, created.body);
-    const edited = await request('/api/travel-records', { method: 'PUT', headers, body: { originalDescMd: JSON.parse(created.body).record.desc_md, draft: { ...record, requestId: 'b'.repeat(32), input: { ...record.input, title: '离线编辑成功' } } } });
+    const edited = await request('/api/travel-records', { method: 'PUT', headers: zipHeaders, body: await draftBytes({ ...record, requestId: 'b'.repeat(32), input: { ...record.input, title: '离线编辑成功' } }, { originalDescMd: JSON.parse(created.body).record.desc_md }) });
     assert.equal(edited.status, 200, edited.body);
     await checkData();
     await deploy(['doctor']);

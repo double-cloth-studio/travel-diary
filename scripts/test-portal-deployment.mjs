@@ -36,6 +36,7 @@ if (!inside) {
     assert.equal((await fs.readFile(`${archive}.sha256`, 'utf8')).trim(), `${await digest(archive)}  ${path.basename(archive)}`);
     try {
         await docker(['run', '-d', '--pull', 'never', '--privileged', '--network', 'none', '--name', project,
+            '--mount', `type=bind,source=${path.resolve('js')},target=/client,readonly`,
             '--mount', `type=bind,source=${path.dirname(archive)},target=/bundles,readonly`,
             '--mount', `type=bind,source=${path.resolve('scripts/test-portal-deployment.mjs')},target=/test.mjs,readonly`,
             'travel-diary:offline-test-tools']);
@@ -198,7 +199,7 @@ networks:
         }
     }
     const gatewayIds = (await gateway(['ps', '-q'])).output.trim();
-    console.log('旧卷迁移、非 root 安全配置、共享网络和独立四容器网关通过');
+    console.log('门户接管现有卷、非 root 安全配置、共享网络和独立四容器网关通过');
 
     const canonical = await request('/diary?x=a%26b');
     assert.equal(canonical.status, 308);
@@ -236,14 +237,17 @@ networks:
     assert.match(authenticated.headers['set-cookie'][0], /Path=\/diary\/api; HttpOnly; SameSite=Strict.*; Secure/);
     const headers = { ...origin, Cookie: authenticated.headers['set-cookie'][0].split(';')[0], 'X-Travel-Token': json(authenticated).token };
     const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5uoAAAAASUVORK5CYII=';
-    const draft = { format: 'travel-diary-draft-v1', requestId: 'a'.repeat(32),
+    const draft = { format: 'travel-diary-draft-v4', requestId: 'a'.repeat(32),
         uploads: [{ id: 'c'.repeat(32), name: 'river.png', data: png }], input: {
         date: '2026-01-01', country_code: 'CN', country: '', admin_area: '江苏省', admin_area_type: '',
         locality: '虚拟地点', locality_type: '', trip_id: '', title: '门户测试', body: '门户日记正文', desc_md: '', photo_folder: '', photos: []
     } };
     assert.equal((await request('/diary/api/travel-records', { method: 'POST', headers: origin, body: JSON.stringify(draft) })).status, 401);
     assert.equal((await request('/diary/api/travel-records', { method: 'POST', headers: { ...headers, 'X-Travel-Token': '' }, body: JSON.stringify(draft) })).status, 403);
-    const created = await request('/diary/api/travel-records', { method: 'POST', headers, body: JSON.stringify(draft) });
+    const { createDraftBlob } = await import('/client/draft-archive.mjs');
+    const draftBytes = async (value, context) => Buffer.from(await (await createDraftBlob(value, context)).arrayBuffer());
+    const zipHeaders = { ...headers, 'Content-Type': 'application/zip' };
+    const created = await request('/diary/api/travel-records', { method: 'POST', headers: zipHeaders, body: await draftBytes(draft) });
     assert.equal(created.status, 201, created.body.toString());
     const record = json(created).record;
     assert.equal((await request(`/diary/${record.desc_md}`)).status, 200);
@@ -251,9 +255,9 @@ networks:
     assert.equal(photo.status, 200);
     assert.deepEqual(photo.body, Buffer.from(png, 'base64'));
     assert.equal((await request(`/diary/.cache/media-previews/photos/${record.photo_folder.slice('data/photos/'.length)}/${record.photos[0]}.jpg`)).status, 200);
-    const edited = await request('/diary/api/travel-records', { method: 'PUT', headers,
-        body: JSON.stringify({ originalDescMd: record.desc_md, draft: { ...draft, uploads: [], requestId: 'b'.repeat(32),
-            input: { ...draft.input, photo_folder: record.photo_folder, photos: record.photos, title: '修改后的门户日记' } } }) });
+    const edited = await request('/diary/api/travel-records', { method: 'PUT', headers: zipHeaders,
+        body: await draftBytes({ ...draft, uploads: [], requestId: 'b'.repeat(32),
+            input: { ...draft.input, photo_folder: record.photo_folder, photos: record.photos, title: '修改后的门户日记' } }, { originalDescMd: record.desc_md }) });
     assert.equal(edited.status, 200, edited.body.toString());
     assert.equal((await request('/diary/api/travel-profile', { method: 'PUT', headers, body: JSON.stringify({ name: '门户虚拟用户' }) })).status, 200);
     assert.equal((await request('/diary/api/travel-profile', { method: 'PUT', headers, body: JSON.stringify({ data: png }) })).status, 200);

@@ -67,7 +67,9 @@ const api = async code => dc(['exec', '-T', 'app', 'node', '-'], `
                 {status:response.statusCode,headers:response.headers})));
             response.on('error',reject);
         });
-        request.on('error',reject); request.end(options.body);
+        request.on('error',reject);
+        if (options.body instanceof Blob) options.body.arrayBuffer().then(data=>request.end(Buffer.from(data)),reject);
+        else request.end(options.body);
     });
     (async()=>{${code}})().catch(error=>{console.error(error);process.exit(1)});
 `);
@@ -120,7 +122,7 @@ try {
         assert.equal(preview.status,200,'后端默认自动生成头像缩略图');
         assert.equal(preview.headers.get('content-type'),'image/jpeg');
         assert.ok((await preview.arrayBuffer()).byteLength>0);
-        for(const file of ['/.secrets/auth.json','/travel-diary.config.json','/.env','/.cache/recycle-bin/item.json']) {
+        for(const file of ['/.secrets/auth.json','/travel-diary.config.json','/.env','/.cache/recycle-bin/item', '/.diary/diary.sqlite','/.diary/diary.sqlite-wal','/data/a.sqlite-shm']) {
             assert.equal((await fetch(url+file,{headers})).status,403,file);
         }
         assert.equal((await fetch(url+'/api/travel-auth',{method:'POST',headers:{...headers,Origin:'https://evil.test','Content-Type':'application/json'},body:'{}'})).status,403);
@@ -129,11 +131,13 @@ try {
         assert.equal(login.status,200); assert.match(login.headers.get('set-cookie'),/Secure/);
         const cookie=login.headers.get('set-cookie').split(';')[0], session=await login.json();
         const authenticated={...headers,Cookie:cookie,'X-Travel-Token':session.token,'Content-Type':'application/json'};
-        const draft={format:'travel-diary-draft-v1',requestId:'a'.repeat(32),uploads:[],input:{date:'2026-09-13',country_code:'CN',country:'',admin_area:'江苏省',admin_area_type:'',locality:'虚拟地点',locality_type:'',trip_id:'',title:'部署测试',body:'容器中的虚拟测试日记',desc_md:'',photo_folder:'',photos:[]}};
-        const created=await fetch(url+'/api/travel-records',{method:'POST',headers:authenticated,body:JSON.stringify(draft)});
+        const {createDraftBlob}=await import('/opt/travel-diary/js/draft-archive.mjs');
+        const zipHeaders={...authenticated,'Content-Type':'application/zip'};
+        const draft={format:'travel-diary-draft-v4',requestId:'a'.repeat(32),uploads:[],input:{date:'2026-09-13',country_code:'CN',country:'',admin_area:'江苏省',admin_area_type:'',locality:'虚拟地点',locality_type:'',trip_id:'',title:'部署测试',body:'容器中的虚拟测试日记',desc_md:'',photo_folder:'',photos:[]}};
+        const created=await fetch(url+'/api/travel-records',{method:'POST',headers:zipHeaders,body:await createDraftBlob(draft)});
         assert.equal(created.status,201,await created.clone().text());
         const record=(await created.json()).record;
-        const edited=await fetch(url+'/api/travel-records',{method:'PUT',headers:authenticated,body:JSON.stringify({originalDescMd:record.desc_md,draft:{...draft,requestId:'b'.repeat(32),input:{...draft.input,title:'编辑后的部署测试'}}})});
+        const edited=await fetch(url+'/api/travel-records',{method:'PUT',headers:zipHeaders,body:await createDraftBlob({...draft,requestId:'b'.repeat(32),input:{...draft.input,title:'编辑后的部署测试'}},{originalDescMd:record.desc_md})});
         assert.equal(edited.status,200,await edited.clone().text());
         const png=await fs.readFile(root+'/data/profile/profile-picture.png');
         const profile=await fetch(url+'/api/travel-profile',{method:'PUT',headers:authenticated,body:JSON.stringify({data:png.toString('base64')})});
@@ -141,8 +145,8 @@ try {
         for(const suffix of ['', '.json']) {
             await fs.rm(root+'/.cache/media-previews/profile/profile-picture.png.jpg'+suffix,{force:true});
         }
-        await fs.mkdir(root+'/.cache/recycle-bin/synthetic',{recursive:true});
-        await fs.writeFile(root+'/.cache/recycle-bin/synthetic/fixture.txt','virtual recycle data');
+        const history=await require('/opt/travel-diary/js/recycle-bin.js').readRecycleBin(root);
+        assert.ok(history.items.some(item=>item.kind==='version'));
         console.log('代理、字体、认证、编辑和媒体上传通过');
     `);
     const previewCommand = ['exec', '-T', '-w', '/var/lib/travel-diary', 'app', 'npm', 'run', 'media:previews'];
@@ -158,7 +162,7 @@ try {
     await dc(['up', '-d', '--no-build', '--force-recreate', '--wait', '--wait-timeout', '120', 'app']);
     await api(`
         assert.equal((await (await fetch(url+'/api/diary',{headers})).json()).length,1);
-        assert.equal(await fs.readFile(root+'/.cache/recycle-bin/synthetic/fixture.txt','utf8'),'virtual recycle data');
+        assert.ok((await require('/opt/travel-diary/js/recycle-bin.js').readRecycleBin(root)).items.some(item=>item.kind==='version'));
         assert.deepEqual(JSON.parse(await fs.readFile(root+'/.secrets/auth.json')),${JSON.stringify(AUTH_CONFIG)});
         assert.equal((await fetch(url+'/.cache/media-previews/profile/profile-picture.png.jpg',{headers})).status,200);
         assert.ok((await fs.stat(root+'/.cache/fonts/LXGWWenKaiMono-Regular.woff2')).size>0);
@@ -176,7 +180,7 @@ try {
     await dc(['up', '-d', '--no-build', '--wait', '--wait-timeout', '120']);
     await api(`
         assert.equal((await (await fetch(url+'/api/diary',{headers})).json()).length,1);
-        assert.equal(await fs.readFile(root+'/.cache/recycle-bin/synthetic/fixture.txt','utf8'),'virtual recycle data');
+        assert.ok((await require('/opt/travel-diary/js/recycle-bin.js').readRecycleBin(root)).items.some(item=>item.kind==='version'));
         assert.equal((await fs.stat(root+'/.secrets/auth.json')).mode&511,384);
         await assert.rejects(fs.access(root+'/data/profile/owner-name.txt'));
         assert.equal((await fs.stat('/var/lib/travel-diary')).uid,1000);
@@ -195,7 +199,7 @@ try {
         for (const tag of rolledBack.output.match(/travel-diary:rollback-\d{8}T\d{6}Z-\d+/g) || []) rollbackTags.add(tag);
         await api(`
             assert.equal((await (await fetch(url+'/api/diary',{headers})).json()).length,1);
-            assert.equal(await fs.readFile(root+'/.cache/recycle-bin/synthetic/fixture.txt','utf8'),'virtual recycle data');
+            assert.ok((await require('/opt/travel-diary/js/recycle-bin.js').readRecycleBin(root)).items.some(item=>item.kind==='version'));
             assert.deepEqual(JSON.parse(await fs.readFile(root+'/.secrets/auth.json')),${JSON.stringify(AUTH_CONFIG)});
         `);
         const originalOverride = await fs.readFile(override, 'utf8');
@@ -242,7 +246,7 @@ try {
         for (const tag of previous.output.match(/travel-diary:rollback-\d{8}T\d{6}Z-\d+/g) || []) rollbackTags.add(tag);
         await api(`
             assert.equal((await (await fetch(url+'/api/diary',{headers})).json()).length,1);
-            assert.equal(await fs.readFile(root+'/.cache/recycle-bin/synthetic/fixture.txt','utf8'),'virtual recycle data');
+            assert.ok((await require('/opt/travel-diary/js/recycle-bin.js').readRecycleBin(root)).items.some(item=>item.kind==='version'));
             assert.deepEqual(JSON.parse(await fs.readFile(root+'/.secrets/auth.json')),${JSON.stringify(AUTH_CONFIG)});
         `);
         console.log('无源码目录的镜像拉取更新、下载失败保持服务及离线回滚通过');

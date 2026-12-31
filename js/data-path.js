@@ -7,6 +7,15 @@ function isWithinRoot(rootDir, targetPath) {
     return relativePath !== '..' && !relativePath.startsWith(`..${path.sep}`) && !path.isAbsolute(relativePath);
 }
 
+function safeArchivePath(name) {
+    if (/\.(?:json|html?|svg|m?js|css|(?:sqlite3?|db)(?:-.*)?)$/i.test(name)) return false;
+    if (!name.startsWith('data/') || /[\u0000-\u001f\u007f:<>"|?*]/.test(name) || name.includes('\\')) return false;
+    const parts = name.split('/');
+    return parts.length > 1 && parts.every(part => part && part !== '.' && part !== '..'
+        && !/[. ]$/.test(part)
+        && !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(part));
+}
+
 function fileKey(file) {
     return process.platform === 'win32' ? file.toLowerCase() : file;
 }
@@ -43,4 +52,4 @@ function checkedDirectory(root, name, create = false) {
     return checkedPath(root, name, true, create);
 }
 
-module.exports = { isWithinRoot, ordinaryPath, checkedDirectory, fileKey };
+module.exports = { safeArchivePath, isWithinRoot, ordinaryPath, checkedDirectory, fileKey };

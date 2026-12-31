@@ -74,7 +74,7 @@ async function receiveArchive(root, request, maximumBytes, { idleTimeout = 2 * 6
         const input = Readable.from(request.iterator({ destroyOnReturn: false }));
         await pipeline(input, limiter, handle.createWriteStream());
         await handle.close();
-        return { source: await fileSource(file), cleanup: () => fsp.unlink(file).catch(() => {}) };
+        return { file, source: await fileSource(file), cleanup: () => fsp.unlink(file).catch(() => {}) };
     } catch (error) {
         await handle.close().catch(() => {});
         await fsp.unlink(file).catch(() => {});

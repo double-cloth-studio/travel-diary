@@ -9,22 +9,23 @@ import { createHash } from 'node:crypto';
 import { loadRecords, withDatabase, changeRecords, replaceRecords, revision, checkDatabase } from '../js/database.js';
 import { ensureDataStructure, listenWithRetries, stopServer } from '../js/server.js';
 import { acquireDataLock } from '../js/data-lock.js';
-import { snapshot, compare } from '../scripts/migration-files.js';
-import { migrate } from '../scripts/migrate-sqlite.js';
+import { captureRecycle, readRecycleBin } from '../js/recycle-bin.js';
+import { exportDataArchive, importDataArchive } from '../js/data-archive.js';
+import { createZipBlob, readZipSource } from '../js/zip-stream.mjs';
+import { authEntry, indexEntry, readBackupRecords } from './helpers/backup.mjs';
 import { readBackupState } from '../js/record-inventory.js';
 import { backupBundle, restoreBundle } from '../scripts/deployment-backup.js';
 import { installAuth } from './helpers/auth.mjs';
 
 const run = promisify(execFile);
-const command = (...args) => run(process.execPath, ['scripts/migrate-sqlite.js', ...args]);
 const records = ['b', 'a'].map(letter => ({
     record_id: 'r-' + letter.repeat(32), date: '2026-05-06', trip_id: 'trip', country: '中国', country_code: 'CN',
     locality: '苏州', desc_md: `data/travel-diary/2026/2026-05-06-${letter}.md`,
     photo_folder: 'data/photos/lake', photos: ['1.jpg', '2.jpg'],
     video_folder: 'data/videos/lake', videos: ['1.mp4'],
-    media_order: ['photo:2.jpg', 'video:1.mp4', 'photo:1.jpg'], custom: { key: letter }
+    media_order: ['photo:2.jpg', 'video:1.mp4', 'photo:1.jpg'], admin_area: letter
 }));
-const baseline = { confirmedAt: '2026-05-06', records: { [records[0].record_id]: 'f'.repeat(64) } };
+const baseline = { confirmedAt: '2026-05-06T00:00:00.000Z', records: { [records[0].record_id]: 'f'.repeat(64) } };
 
 async function fixture(t) {
     const base = await fs.mkdtemp(path.join(tmpdir(), 'travel-sqlite-'));
@@ -39,79 +40,75 @@ async function fixture(t) {
     return { base, root, put };
 }
 
-async function legacySite(t) {
+async function sampleSite(t) {
     const site = await fixture(t);
     const { root, put } = site;
+    await ensureDataStructure(root);
     await installAuth(root);
-    await put('data/travel_data.json', JSON.stringify(records));
-    await put('.cache/media-index.json', '{"version":1,"files":[]}');
-    await put('.cache/backup-state.json', JSON.stringify(baseline));
-    await put('.cache/record-signatures.json', '{"version":1,"files":[]}');
-    await put('data/profile/owner-name.txt', '测试');
+    replaceRecords(root, records);
     for (const record of records) await put(record.desc_md, '\uFEFF# 正文\r\n\r\n旅途\r\n');
-    for (const name of ['photos/lake/1.jpg', 'photos/lake/2.jpg', 'videos/lake/1.mp4']) {
-        await put('data/' + name, Buffer.from([0, 255, 128, 1]));
-    }
-    const batch = '.cache/recycle-bin/' + 'a'.repeat(32);
-    await put(batch + '/manifest.json', JSON.stringify({ kind: 'snapshot', files: [{ path: 'data/travel_data.json' }] }));
-    await put(batch + '/data/travel_data.json', JSON.stringify(records));
+    const bytes = Buffer.from([0, 255, 128, 1]);
+    for (const name of ['photos/lake/1.jpg', 'photos/lake/2.jpg', 'videos/lake/1.mp4']) await put('data/' + name, bytes);
+    withDatabase(root, db => {
+        db.prepare("UPDATE media SET size=4,version='1:1:4:0:0:0',sha256=?").run(createHash('sha256').update(bytes).digest('hex'));
+        db.prepare('INSERT INTO backed_up VALUES(?,?)').run(records[0].record_id, 'f'.repeat(64));
+        db.prepare('UPDATE state SET confirmed_at=?').run(baseline.confirmedAt);
+    });
+    await captureRecycle(root, { kind: 'snapshot', title: '不应进入网页包的秘密历史' });
     return site;
 }
 
-test('迁移先验副本，完整保留同日顺序、混排、共享文件、备份状态与回收快照，重复执行无副作用', async t => {
-    const { root, base } = await legacySite(t);
-    const backup = path.join(base, 'backup');
-    const before = await snapshot(root);
-    await assert.rejects(ensureDataStructure(root), /旧日记索引/);
-    await command('--dir', root, backup);
-    await command('--dir', root, backup);
-    await command('--dir', backup, '--verify');
-    const copy = path.join(base, 'restored');
-    await command('--dir', backup, '--restore-copy', copy);
-    compare(before, await snapshot(copy));
-    assert.deepEqual(loadRecords(root), records);
+test('网页全量及增量只含白名单，保留同日、混排和共享关系，独立库无删除残留与备份状态', async t => {
+    const { root, put } = await sampleSite(t);
+    await put('data/photos/lake/private.jpg', '未引用');
+    await put('data/profile/private.txt', '私密资料');
+    await put('data/travel-diary/old.md', '已删除');
+    for (const paths of [null, [records[1].desc_md]]) {
+        const archive = await exportDataArchive(root, paths);
+        const parts = [];
+        try { for await (const part of archive.stream) parts.push(part); } finally { await archive.release(); }
+        const bytes = Buffer.concat(parts);
+        const entries = await readZipSource(bytes);
+        assert.deepEqual(await readBackupRecords(entries), paths ? records.slice(1) : records);
+        assert.equal(entries.filter(entry => entry.name.endsWith('1.jpg')).length, 1);
+        assert.equal(entries.some(entry => /private|old\.md|\.cache/.test(entry.name)), false);
+        for (const key of ['不应进入网页包的秘密历史','recycle_batch','file_operation','backed_up','signature','f'.repeat(64)]) {
+            assert.equal(bytes.includes(key), false);
+        }
+    }
     assert.deepEqual(await readBackupState(root), baseline);
-    assert.equal(checkDatabase(root), 2);
     withDatabase(root, db => {
         assert.equal(db.prepare('SELECT count(*) AS n FROM attachment').get().n, 6);
         assert.equal(db.prepare('SELECT count(*) AS n FROM media').get().n, 3);
-        assert.equal(db.prepare('SELECT sha256 FROM media LIMIT 1').get().sha256,
-            createHash('sha256').update(Buffer.from([0, 255, 128, 1])).digest('hex'));
         assert.throws(() => db.exec('DELETE FROM media'), /FOREIGN KEY/);
     });
-    const { readRecycleBin } = await import('../js/recycle-bin.js');
+});
+
+test('拒绝篡改版本、触发器、视图、无效外键、错位关联与旧索引，保留站点和原文件', async t => {
+    const { root } = await sampleSite(t);
+    const original = await fs.readFile(path.join(root, records[0].desc_md));
+    for (const sql of ['PRAGMA user_version=999','PRAGMA application_id=0',
+        'CREATE TRIGGER hidden AFTER INSERT ON diary BEGIN DELETE FROM diary; END',
+        'CREATE VIEW hidden AS SELECT * FROM diary',
+        'PRAGMA foreign_keys=OFF; DELETE FROM media',
+        "UPDATE diary SET photo_folder='data/photos/other'", 'UPDATE attachment SET position=22 WHERE position=0',
+        "UPDATE diary SET field_names='date,desc_md,record_id,__proto__'"]) {
+        const index = indexEntry(records, 'full', db => db.exec(sql));
+        await assert.rejects(importDataArchive(root, await createZipBlob([index, authEntry])), { status: 400 });
+    }
+    await assert.rejects(importDataArchive(root, await createZipBlob([{ name: 'data/travel_data.json', data: '[]' }])), /SQLite/);
+    assert.deepEqual(loadRecords(root), records);
+    assert.deepEqual(await fs.readFile(path.join(root, records[0].desc_md)), original);
     assert.deepEqual((await readRecycleBin(root)).items[0].displayRecords, records);
-    assert.deepEqual((await fs.readdir(root, { recursive: true })).filter(name => /travel_data|media-index|backup-state|record-signatures/.test(name)), []);
-    await fs.appendFile(path.join(backup, 'original', records[0].desc_md), '损坏');
-    await assert.rejects(command('--dir', backup, '--verify'));
+    assert.equal((await fs.readdir(root)).some(name => name.startsWith('.travel-')), false);
 });
 
-test('迁移拒绝缺件和损坏源，移出旧索引途中失败还原全部文件', async t => {
-    const { root, base } = await legacySite(t);
-    const directory = path.join(base, 'backup');
-    await fs.mkdir(directory);
-    const manifest = await snapshot(root, path.join(directory, 'original'));
-    const rename = fs.rename;
-    const fault = t.mock.method(fs, 'rename', async (from, to) => {
-        if (from === path.join(root, '.cache/media-index.json')) throw new Error('模拟迁移中断');
-        return rename(from, to);
-    });
-    await assert.rejects(migrate(root, directory, manifest), /模拟迁移中断/);
-    fault.mock.restore();
-    compare(manifest, await snapshot(root));
-    await assert.rejects(fs.stat(path.join(root, '.diary')), { code: 'ENOENT' });
-    await fs.unlink(path.join(root, records[1].desc_md));
-    await assert.rejects(migrate(root, directory, manifest), /不一致/);
-    await assert.rejects(migrate(root, directory, await snapshot(root)), /缺少正文/);
-    await assert.rejects(fs.stat(path.join(root, '.diary')), { code: 'ENOENT' });
-});
-
-test('写锁阻止并发迁移，版本冲突与外键或唯一路径错误保持原事务', async t => {
+test('写锁阻止并发运维备份，版本冲突与外键或唯一路径错误保持原事务', async t => {
     const { root, base } = await fixture(t);
     await ensureDataStructure(root);
     const release = await acquireDataLock(root);
     try {
-        await assert.rejects(command('--dir', root, path.join(base, 'backup')));
+        await assert.rejects(backupBundle(root, path.join(base, 'backup')), { status: 409 });
         await assert.rejects(ensureDataStructure(root), { status: 409 });
     } finally { await release(); }
     const old = revision(root);
@@ -226,9 +223,8 @@ test('公开只读接口保留阅读功能，索引和数据库辅助文件、�
     assert.equal((await fetch(url + '/readyz')).status, 200);
 });
 
-test('运维包重建记录、关联及比较基准，数据库文件不进入 ZIP', async t => {
-    const { root, base } = await legacySite(t);
-    await command('--dir', root, path.join(base, 'offline'));
+test('运维包使用原生数据库快照，恢复记录、关联、回收站与比较基准', async t => {
+    const { root, base } = await sampleSite(t);
     const backup = await backupBundle(root, path.join(base, 'bundle'));
     replaceRecords(root, []);
     const { rollback } = await restoreBundle(root, backup, { confirm: true, backupDirectory: path.join(base, 'previous') });
@@ -237,5 +233,8 @@ test('运维包重建记录、关联及比较基准，数据库文件不进入 Z
     assert.deepEqual(loadRecords(root), records);
     assert.deepEqual(await readBackupState(root), baseline);
     assert.equal(checkDatabase(root), 2);
+    assert.deepEqual((await readRecycleBin(root)).items[0].displayRecords, records);
+    assert.equal(withDatabase(root, db => db.prepare('SELECT sha256 FROM media LIMIT 1').get().sha256),
+        createHash('sha256').update(Buffer.from([0, 255, 128, 1])).digest('hex'));
     assert.equal((await fs.readdir(path.join(root, 'data'))).includes('travel_data.json'), false);
 });

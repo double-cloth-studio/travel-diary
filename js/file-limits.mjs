@@ -7,7 +7,5 @@ export const MAXIMUM_RECORD_MEDIA_ITEMS = 1000;
 export const MAXIMUM_MEDIA_BATCH_BYTES = 100 * 1024 * 1024 * 1024;
 // ZIP 中的媒体使用原始字节，另为表单、文件名和目录预留空间。
 export const MAXIMUM_RECORD_ARCHIVE_BYTES = MAXIMUM_MEDIA_BATCH_BYTES + 16 * 1024 * 1024;
-// 旧 JSON 草稿需要整段字符串，保持在常见运行时的字符串长度上限以内。
-export const MAXIMUM_JSON_DRAFT_BYTES = 511 * 1024 * 1024;
 export const MAXIMUM_ARCHIVE_BYTES = 100 * 1024 * 1024 * 1024;
 export const MAXIMUM_PROFILE_SOURCE_BYTES = 96 * 1024 * 1024;

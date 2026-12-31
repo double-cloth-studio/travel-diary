@@ -1,3 +1,4 @@
+import { authEntry, indexEntry } from './helpers/backup.mjs';
 import { seed, snapshot } from './helpers/database.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -202,12 +203,12 @@ test('ZIP64 拒绝不安全数值、损坏定位、本地头和描述符，文�
 test('流式导入拒绝损坏 CRC，保持原数据和认证并清理暂存目录', async t => {
     const root = await fixture(t);
     const archive = await collect(createZipStream([
-        { name: 'data/travel_data.json', data: '[]' },
-        { name: 'data/videos/video.mp4', data: Uint8Array.of(1, 2, 3, 4) }
+        indexEntry(), authEntry,
+        { name: 'data/profile/profile-picture.png', data: Uint8Array.of(1, 2, 3, 4) }
     ]));
-    const second = archive.indexOf(Buffer.from('data/videos/video.mp4'));
-    archive[second + 'data/videos/video.mp4'.length + 20] ^= 255;
-    await assert.rejects(importDataArchive(root, archive), /校验失败/);
+    const second = archive.indexOf(Buffer.from('data/profile/profile-picture.png'));
+    archive[second + 'data/profile/profile-picture.png'.length + 20] ^= 255;
+    await assert.rejects(importDataArchive(root, archive, { authenticatedAuthConfig: JSON.parse(authEntry.data) }), /校验失败/);
     assert.equal(snapshot(root), '[]');
     assert.deepEqual((await fs.readdir(root)).sort(), ['.diary', '.secrets', 'data']);
 });
@@ -288,7 +289,13 @@ test('HTTP 上传连接半开或主动断开时清理临时文件，保留数据
 
 test('导出持有数据锁直至完成或取消，HEAD 准备不读取媒体内容', async t => {
     const root = await fixture(t);
-    const handle = await fs.open(path.join(root, 'data/large.mp4'), 'w');
+    const record = { date: '2026-09-11', country: '中国', country_code: 'CN', locality: '苏州',
+        desc_md: 'data/travel-diary/2026/2026-09-11-large.md', video_folder: 'data/videos/trip', videos: ['large.mp4'] };
+    seed(root, [record]);
+    await fs.mkdir(path.join(root, record.video_folder), { recursive: true });
+    await fs.mkdir(path.dirname(path.join(root, record.desc_md)), { recursive: true });
+    await fs.writeFile(path.join(root, record.desc_md), '# 视频');
+    const handle = await fs.open(path.join(root, 'data/videos/trip/large.mp4'), 'w');
     await handle.truncate(5 * 1024 ** 3);
     await handle.close();
     const archive = await exportDataArchive(root);
@@ -297,7 +304,7 @@ test('导出持有数据锁直至完成或取消，HEAD 准备不读取媒体内
     await archive.release();
     const next = await exportDataArchive(root);
     await next.release();
-    assert.equal((await fileSource(path.join(root, 'data/large.mp4'))).size, 5 * 1024 ** 3);
+    assert.equal((await fileSource(path.join(root, 'data/videos/trip/large.mp4'))).size, 5 * 1024 ** 3);
 });
 
 test('草稿 Blob 保留媒体源、修改快照与进度，导入分块校验 CRC', async () => {

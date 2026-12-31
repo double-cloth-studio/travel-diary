@@ -75,7 +75,7 @@ test('前端数据、认证和缩略图 URL 保留部署前缀，页面查询与
             return { ok: true, status: 200, json: async () => url.pathname.endsWith('countries.json')
                 ? { countries: [{ code: 'CN', name_zh: '中国' }] }
                 : url.pathname.endsWith('api/diary') ? []
-                    : { service: 'travel-diary-writer-v1', authenticated: true, token: 'test-token' } };
+                    : { service: 'travel-diary-writer-v2', authenticated: true, token: 'test-token' } };
         };
         await loadTravelData('a&b');
         await probeWriterService();

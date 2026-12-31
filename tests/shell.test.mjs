@@ -536,7 +536,7 @@ test('全部数据导入使用站内确认对话框而不是浏览器 confirm', 
     assert.match(dataTransferJs, /网站访问密码将恢复为备份时的密码/);
     assert.match(dataTransferJs, /data-import-cancel/);
     assert.match(dataTransferJs, /data-import-confirm/);
-    assert.match(dataTransferJs, /await confirmImport\(file, hasBackupPassword\)/);
+    assert.match(dataTransferJs, /await confirmImport\(file\)/);
     assert.match(journalCss, /dialog\.data-import-confirm\.entry-sheet/);
     assert.match(journalCss, /\.data-import-confirm-actions\s*{/);
 });
@@ -1251,7 +1251,7 @@ test('视频共用媒体入口并提供完整播放控制与键盘操作', () =>
     assert.match(recordEditorJs, /添加图片或视频/);
     assert.match(recordEditorJs, /accept="\.mp4,\.m4v,\.mov,\.webm,\.ogv,\.ogg,[^"]*video\/quicktime/);
     assert.match(recordEditorJs, /timeout: 8 \* 60 \* 60 \* 1000/);
-    assert.match(recordStoreJs, /const MAXIMUM_RECORD_BYTES = 768 \* 1024 \* 1024/);
+    assert.match(recordStoreJs, /receiveArchive\(root, req, MAXIMUM_RECORD_ARCHIVE_BYTES\)/);
     assert.match(recordEditorJs, /loadThumbnail: \(\) => ensurePhotoPreviewUrl\(photo\)/);
     assert.match(appJs, /data-video-action="toggle-play"/);
     assert.match(appJs, /data-video-action="rewind"/);

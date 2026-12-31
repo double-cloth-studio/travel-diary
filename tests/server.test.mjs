@@ -8,7 +8,7 @@ import { mkdtemp, mkdir, stat, writeFile, symlink, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createHandler, ensureDataStructure, parseArgs, safeJoin, listenWithRetries } from '../js/server.js';
-import { isValidHostHeader, isWriterRequestAllowed } from '../js/record-store.js';
+import { isValidHostHeader, isWriterRequestAllowed } from '../js/writer-auth.js';
 
 let fixture;
 let root;
@@ -77,9 +77,9 @@ test('缺少 data 时创建可用的最小目录结构且不覆盖已有索引',
     for (const directory of ['travel-diary', 'photos', 'videos', 'profile']) {
         assert.equal((await stat(path.join(emptyRoot, 'data', directory))).isDirectory(), true);
     }
-    seed(emptyRoot, [{"date":"2026-11-13","kept":true,"desc_md":"data/travel-diary/2026/2026-11-13-a.md"}]);
+    seed(emptyRoot, [{"date":"2026-11-13","desc_md":"data/travel-diary/2026/2026-11-13-a.md","kept":true}]);
     assert.deepEqual(await ensureDataStructure(emptyRoot), { authConfigured: false, secretsCreated: false });
-    assert.equal(snapshot(emptyRoot), '[{"date":"2026-11-13","kept":true,"desc_md":"data/travel-diary/2026/2026-11-13-a.md"}]');
+    assert.equal(snapshot(emptyRoot), '[{"date":"2026-11-13","desc_md":"data/travel-diary/2026/2026-11-13-a.md","kept":true}]');
 });
 
 test('监听复用本次初始化状态，remote 模式在监听前检查认证配置', async () => {

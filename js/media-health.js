@@ -1,4 +1,4 @@
-const { replaceRecords } = require('./database.js');
+const { mergeRecords } = require('./database.js');
 const journal = require('./file-journal.js');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -74,7 +74,8 @@ async function manageMedia(root, payload, authorize) {
             const missing = new Set(report.missing.map(file => file.path));
             if (payload.paths.some(name => !missing.has(name))) throw failure('所选文件已存在或不再被引用，未删除引用。');
             const removed = new Set(payload.paths);
-            const records = await readRecords(root);
+            const records = recycled.currentRecords;
+            const dates = new Set();
             for (const record of records) {
                 const removedOrderKeys = new Set();
                 for (const [folder, list] of [['photo_folder', 'photos'], ['video_folder', 'videos']]) {
@@ -85,10 +86,12 @@ async function manageMedia(root, payload, authorize) {
                         return false;
                     });
                 }
+                if (!removedOrderKeys.size) continue;
+                dates.add(record.date);
                 if (Array.isArray(record.media_order)) record.media_order = record.media_order.filter(key => !removedOrderKeys.has(key));
             }
             await authorize?.();
-            replaceRecords(root, records);
+            mergeRecords(root, records, dates);
             return await scanMedia(root);
         }
         if (payload.action !== 'trash' || !Array.isArray(payload.paths) || !payload.paths.length || new Set(payload.paths).size !== payload.paths.length) throw failure('请选择未引用的媒体文件。');

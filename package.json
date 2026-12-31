@@ -1,6 +1,6 @@
 {
   "name": "travel-diary",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "private": true,
   "description": "Personal travel diary with a local Node.js service.",
   "type": "commonjs",
@@ -11,7 +11,6 @@
     "config:check": "node scripts/check-runtime-config.js",
     "china-locations": "node scripts/update-china-locations.mjs",
     "countries": "node scripts/update-countries.mjs",
-    "data:migrate": "node scripts/migrate-sqlite.js",
     "data:archive": "node scripts/build-data-backup.js",
     "data:sort": "node scripts/sort-travel-data.js",
     "media:previews": "node scripts/build-media-previews.js",
