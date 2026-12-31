@@ -9,6 +9,7 @@ const { failure } = require('./data-error.js');
 const path = require('node:path');
 
 const MAX_DATABASE_BYTES = 512 * 1024 * 1024;
+const MAX_DATABASE_ROWS = 500000;
 const templates = new Map();
 
 function schema(db) {
@@ -106,7 +107,7 @@ function inspectDatabase(file, type) {
         }
         for (const table of type === 'site' ? ['diary','recycle_record','attachment','recycle_attachment','media','recycle_file','recycle_batch','state','backed_up','signature','diary_attribute'] : ['diary','attachment','media']) {
             // 先在 SQLite 中限制行数和字段大小，避免把畸形大对象展开到 JS 堆。
-            assertValid(db.prepare(`SELECT count(*) AS n FROM ${table}`).get().n <= 500000);
+            assertValid(db.prepare(`SELECT count(*) AS n FROM ${table}`).get().n <= MAX_DATABASE_ROWS);
             const checks = db.prepare(`PRAGMA table_info(${table})`).all().filter(row => row.type === 'TEXT')
                 .map(({ name }) => `(length(CAST(${name} AS BLOB))>4096 OR instr(${name},char(0))>0)`);
             assertValid(!db.prepare(`SELECT 1 FROM ${table} WHERE ${checks.join(' OR ')} LIMIT 1`).get());
@@ -148,4 +149,4 @@ function installDatabase(root, file, { site = false, revision } = {}) {
     });
 }
 
-module.exports = { exportDatabase, inspectDatabase, installDatabase, MAX_DATABASE_BYTES };
+module.exports = { exportDatabase, inspectDatabase, installDatabase, MAX_DATABASE_BYTES, MAX_DATABASE_ROWS };

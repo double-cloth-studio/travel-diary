@@ -1,7 +1,7 @@
 const database = require('./database.js');
 const journal = require('./file-journal.js');
 const { defaultProfilePicture } = require('./data-init.js');
-const { exportDatabase, inspectDatabase, installDatabase, MAX_DATABASE_BYTES } = require('./archive-database.js');
+const { exportDatabase, inspectDatabase, installDatabase, MAX_DATABASE_BYTES, MAX_DATABASE_ROWS } = require('./archive-database.js');
 const { failure, archiveFailure } = require('./data-error.js');
 const { acquireDataLock } = require('./data-lock.js');
 const { captureRecycle, discardRecycle } = require('./recycle-bin.js');
@@ -17,6 +17,7 @@ const { AUTH_RELATIVE_PATH, validateAuthConfig, verifyBackupAccess } = require('
 const { FULL_DATABASE, SELECTION_DATABASE, backupDatabase, selectBackupRecords, recordFilePaths } = require('./record-backup.mjs');
 
 const MAXIMUM_RECORD_FIELD_LENGTH = 200;
+const STAT_BATCH_SIZE = 16;
 
 function validatePortablePaths(entries, status, message) {
     const paths = new Map();
@@ -61,23 +62,43 @@ function validateTextField(record, recordNumber, field, { required = false } = {
 
 async function visitFiles(directory, visit, signal, selected, prefix = 'data') {
     signal?.throwIfAborted();
+    const files = [];
+    // 只并发读取同层文件属性。下钻目录前收齐这一批，按枚举顺序处理结果和错误。
+    async function flush() {
+        const stats = await Promise.allSettled(files.map(item => fs.lstat(item.file, { bigint: true })));
+        for (const [index, result] of stats.entries()) {
+            signal?.throwIfAborted();
+            if (result.status === 'rejected') throw result.reason;
+            const { file, name } = files[index];
+            const stat = result.value;
+            if (stat.isSymbolicLink()) throw failure(403, `数据目录包含链接，无法继续：${name}`);
+            if (!stat.isFile() || stat.nlink !== 1n) throw failure(400, `数据目录包含不支持的文件类型：${name}`);
+            await visit(name, file, stat);
+        }
+        files.length = 0;
+    }
     for (const item of await fs.readdir(directory, { withFileTypes: true })) {
         signal?.throwIfAborted();
         const archivePath = `${prefix}/${item.name}`;
         if (selected && !selected.has(archivePath)) continue;
         const filePath = path.join(directory, item.name);
-        const stat = await fs.lstat(filePath, { bigint: true });
-        if (stat.isSymbolicLink()) throw failure(403, `数据目录包含链接，无法继续：${archivePath}`);
-        if (stat.isDirectory()) await visitFiles(filePath, visit, signal, selected, archivePath);
-        else if (stat.isFile() && stat.nlink === 1n) await visit(archivePath, filePath, stat);
-        else throw failure(400, `数据目录包含不支持的文件类型：${archivePath}`);
+        if (item.isDirectory()) {
+            if (files.length) await flush();
+            const stat = await fs.lstat(filePath);
+            if (stat.isSymbolicLink() || !stat.isDirectory()) throw failure(403, `数据目录无效或包含链接：${archivePath}`);
+            await visitFiles(filePath, visit, signal, selected, archivePath);
+        } else {
+            files.push({ file: filePath, name: archivePath });
+            if (files.length === STAT_BATCH_SIZE) await flush();
+        }
     }
+    if (files.length) await flush();
 }
 
 async function collectFiles(directory, signal, selected, prefix) {
     const entries = [];
     await visitFiles(directory, async (name, file, stat) => {
-        entries.push({ name, data: await fileSource(file, stat) });
+        entries.push({ name, data: await fileSource(file, stat, { verifyVersion: true }) });
     }, signal, selected, prefix);
     return entries;
 }
@@ -155,7 +176,11 @@ async function exportDataArchive(root, selectedPaths = null, { signal } = {}) {
             try { selectBackupRecords(records, selectedPaths); }
             catch (error) { throw archiveFailure(error); }
         }
+        // 共用媒体只打包一次，但每条引用都占数据库一行。避免生成无法通过导入校验的备份。
+        const links = records.reduce((total, record) => total + (record.photos?.length || 0) + (record.videos?.length || 0), 0);
+        if (links > MAX_DATABASE_ROWS) throw failure(413, '附件引用过多，请分批导出日记。');
         const entries = await collectSelectedFiles(root, records, full, signal);
+        validatePortablePaths(entries, 409, '备份文件存在大小写或文件目录路径冲突，请先调整名称。');
         await validateImportedRecords(records, entries, signal);
         signal?.throwIfAborted();
         temporary = await fs.mkdtemp(path.join(root, '.travel-archive-'));

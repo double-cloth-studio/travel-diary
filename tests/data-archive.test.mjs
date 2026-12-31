@@ -84,6 +84,42 @@ test('准备备份时取消会停止枚举目录项并释放锁', async t => {
     await assert.rejects(fs.stat(path.join(root, '.travel-data.lock')), { code: 'ENOENT' });
 });
 
+test('共享附件的引用总数超过导入库单表上限时导出预检明确拒绝并释放锁', async t => {
+    const root = await fixture(t);
+    const photos = Array(1000).fill('a.jpg');
+    const records = Array.from({ length: 500 }, () => ({ photos }));
+    records.push({ videos: ['b.mp4'] });
+    t.mock.method(require('../js/record-inventory.js'), 'readRecords', async () => records);
+    await assert.rejects(exportStream(root), { status: 413, message: /附件引用过多/ });
+    await assert.rejects(fs.stat(path.join(root, '.travel-data.lock')), { code: 'ENOENT' });
+});
+
+test('归档分批读取同目录文件属性，按枚举顺序返回，失败前等待在途检查结束', async t => {
+    const { collectFiles } = require('../js/data-archive.js');
+    const directory = path.join(await fixture(t), 'data');
+    for (let i = 0; i < 33; i++) await fs.writeFile(path.join(directory, i + '.txt'), String(i));
+    const names = await fs.readdir(directory);
+    const lstat = fs.lstat;
+    let active = 0, peak = 0, fail = false, calls = 0;
+    t.mock.method(fs, 'lstat', async (file, options) => {
+        calls++;
+        peak = Math.max(peak, ++active);
+        try {
+            if (fail && path.basename(file) === names[0]) throw new Error('模拟属性读取失败');
+            await new Promise(resolve => setImmediate(resolve));
+            return await lstat(file, options);
+        } finally { active--; }
+    });
+    const entries = await collectFiles(directory);
+    assert.deepEqual(entries.map(entry => entry.name), names.map(name => 'data/' + name));
+    assert.ok(peak > 1 && peak <= 16);
+    fail = true;
+    calls = 0;
+    await assert.rejects(collectFiles(directory), /模拟属性读取失败/);
+    assert.equal(active, 0);
+    assert.ok(calls <= 16);
+});
+
 test('完整 ZIP 包含 data 与认证配置，并可恢复访问密码', async t => {
     const root = await fixture(t);
     await fs.mkdir(path.join(root, 'data/travel-diary/2026'), { recursive: true });

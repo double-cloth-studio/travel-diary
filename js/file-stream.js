@@ -4,13 +4,14 @@ const path = require('node:path');
 const { randomBytes } = require('node:crypto');
 const { Transform, Readable } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
+const { ByteSource, ZIP_CHUNK_BYTES, updateCrc, sourceOf } = require('./zip-stream.mjs');
+const { failure } = require('./data-error.js');
 
 function fileVersion(stat) {
     return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs, stat.birthtimeNs].join(':');
 }
 
-async function fileSource(file, knownStat) {
-    const { ByteSource, ZIP_CHUNK_BYTES, updateCrc } = await import('./zip-stream.mjs');
+async function fileSource(file, knownStat, { verifyVersion = false } = {}) {
     const stat = knownStat ?? await fsp.stat(file, { bigint: true });
     const size = Number(stat.size);
     const source = new ByteSource(size, async (offset, length) => {
@@ -32,10 +33,11 @@ async function fileSource(file, knownStat) {
         part.chunks = () => chunks(part, offset);
         return part;
     };
-    async function* chunks(part, offset) {
+    async function* chunks(part, offset, fd) {
         let crc = 0xffffffff;
         if (part.size) {
-            const stream = fs.createReadStream(file, { start: offset, end: offset + part.size - 1, highWaterMark: ZIP_CHUNK_BYTES });
+            const stream = fs.createReadStream(file, { fd, autoClose: !fd,
+                start: offset, end: offset + part.size - 1, highWaterMark: ZIP_CHUNK_BYTES });
             let bytesRead = 0;
             for await (const bytes of stream) {
                 bytesRead += bytes.length;
@@ -46,12 +48,25 @@ async function fileSource(file, knownStat) {
         }
         if (part.checksum !== undefined && ((crc ^ 0xffffffff) >>> 0) !== part.checksum) throw Object.assign(new Error('ZIP 文件校验失败。'), { status: 400 });
     }
-    source.chunks = () => chunks(source, 0);
+    // 归档可能在预检很久之后才传到此项。读前、读后都从实际传输的句柄核对版本。
+    async function* verifiedChunks() {
+        const check = current => {
+            if (!current.isFile() || current.nlink !== 1n || fileVersion(current) !== source.fileVersion) {
+                throw failure(409, '归档期间文件已变化，请重新备份。');
+            }
+        };
+        const handle = await fsp.open(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
+        try {
+            check(await handle.stat({ bigint: true }));
+            yield* chunks(source, 0, handle);
+            check(await handle.stat({ bigint: true }));
+        } finally { await handle.close(); }
+    }
+    source.chunks = verifyVersion ? verifiedChunks : () => chunks(source, 0);
     return source;
 }
 
 async function writeSource(file, source) {
-    const { sourceOf } = await import('./zip-stream.mjs');
     source = sourceOf(source);
     await pipeline(Readable.from(source.chunks()), fs.createWriteStream(file, { flags: 'wx' }));
 }

@@ -230,6 +230,37 @@ test('完整及部分备份准备不扫描附件，单次读取生成相同指�
     }
 });
 
+test('备份预检后或流式读取中更换附件时中止导出，不产生增量基准', async t => {
+    const root = await fixture(t);
+    const file = path.join(root, 'data/photos/trip/shared.png');
+    for (const change of ['读取前替换', '读取中替换', '读取中改写']) {
+        await fs.writeFile(file, 'shared');
+        const archive = await exportDataArchive(root, [first.desc_md]);
+        const replace = async () => {
+            if (change === '读取中改写') return fs.writeFile(file, 'change');
+            await fs.writeFile(file + '.tmp', 'change');
+            // Windows 不允许直接覆盖打开中的文件，先移开原件再换入同长度文件。
+            if (change === '读取中替换') await fs.rename(file, file + '.original');
+            await fs.rename(file + '.tmp', file);
+        };
+        try {
+            if (change === '读取前替换') await replace();
+            let started = false;
+            await assert.rejects(async () => {
+                for await (const part of archive.stream) {
+                    if (Buffer.from(part).toString() !== 'shared') continue;
+                    started = true;
+                    await replace();
+                }
+            }, { status: 409 });
+            assert.equal(started, change !== '读取前替换');
+            assert.deepEqual(archive.snapshot, {});
+        } finally { await archive.release(); }
+        assert.deepEqual(await readBackupState(root), { records: {} });
+        assert.equal(await fs.readFile(file, 'utf8'), 'change');
+    }
+});
+
 test('导出流读取媒体失败不生成快照，释放数据锁后可重新导出', async t => {
     const root = await fixture(t);
     const nativeFs = require('node:fs');
