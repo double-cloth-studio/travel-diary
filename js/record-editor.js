@@ -1,8 +1,8 @@
-import { example } from './example.mjs?v=4.0.10';
-import { createMediaPreview, saveMediaPreview } from './media-preview.mjs?v=4.0.10';
-import { escapeHtml, getMediaFileUrl } from './utils.js?v=4.0.10';
-import { createMediaFileLink, mediaOrderIcon } from './media-file-link.js?v=4.0.10';
-import { markdownHighlightChange, splitMarkdown, previewHtml, previewToMarkdown } from './markdown-editor.js?v=4.0.10';
+import { example } from './example.mjs?v=4.0.11';
+import { createMediaPreview, saveMediaPreview } from './media-preview.mjs?v=4.0.11';
+import { escapeHtml, getMediaFileUrl } from './utils.js?v=4.0.11';
+import { createMediaFileLink, mediaOrderIcon } from './media-file-link.js?v=4.0.11';
+import { markdownHighlightChange, splitMarkdown, previewHtml, previewToMarkdown } from './markdown-editor.js?v=4.0.11';
 import {
     MAXIMUM_IMAGE_FILE_BYTES,
     MAXIMUM_MEDIA_BATCH_BYTES,
@@ -11,19 +11,19 @@ import {
     mediaBytes,
     readUploads,
     sameMediaContent
-} from './photo-uploads.mjs?v=4.0.10';
-import { DRAFT_FORMAT, RECORD_FIELDS, buildMarkdown, defaultMarkdownPath, prepareRecord, recordSlug } from './record-input.mjs?v=4.0.10';
-import { getRecordAutofill, getRecordOptions, suggestedMarkdownPath, suggestedTripId } from './record-suggestions.mjs?v=4.0.10';
-import { createDraftBlob, readRecordSource } from './draft-archive.mjs?v=4.0.10';
-import { fetchMediaTime, readMediaTime, sortMediaByTime } from './media-time.mjs?v=4.0.10';
-import { orderMedia } from './media-order.mjs?v=4.0.10';
-import { detectWriterCapability } from './writer-capability.js?v=4.0.10';
-import { createPasswordGate } from './record-password.js?v=4.0.10';
-import { enhanceCustomSelects, updateCustomSelectPlacement } from './custom-select.js?v=4.0.10';
-import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=4.0.10';
+} from './photo-uploads.mjs?v=4.0.11';
+import { DRAFT_FORMAT, RECORD_FIELDS, buildMarkdown, defaultMarkdownPath, prepareRecord, recordSlug } from './record-input.mjs?v=4.0.11';
+import { getRecordAutofill, getRecordOptions, suggestedMarkdownPath, suggestedTripId } from './record-suggestions.mjs?v=4.0.11';
+import { createDraftBlob, readRecordSource } from './draft-archive.mjs?v=4.0.11';
+import { fetchMediaTime, readMediaTime, sortMediaByTime } from './media-time.mjs?v=4.0.11';
+import { orderMedia } from './media-order.mjs?v=4.0.11';
+import { detectWriterCapability } from './writer-capability.js?v=4.0.11';
+import { createPasswordGate } from './record-password.js?v=4.0.11';
+import { enhanceCustomSelects, updateCustomSelectPlacement } from './custom-select.js?v=4.0.11';
+import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=4.0.11';
 import { ByteSource, sourceOf } from './zip-stream.mjs';
-import { MAXIMUM_RECORD_ARCHIVE_BYTES, MAXIMUM_RECORD_MEDIA_ITEMS } from './file-limits.mjs?v=4.0.10';
-import { createOperationProgress, saveBlobDownload, uploadWithProgress } from './operation-progress.js?v=4.0.10';
+import { MAXIMUM_RECORD_ARCHIVE_BYTES, MAXIMUM_RECORD_MEDIA_ITEMS } from './file-limits.mjs?v=4.0.11';
+import { createOperationProgress, saveBlobDownload, uploadWithProgress } from './operation-progress.js?v=4.0.11';
 
 const POINTER_MOVE_TOLERANCE = 8;
 const PHOTO_PREVIEW_WIDTH = 320;
@@ -292,7 +292,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
     let dirty = false;
     let saved = false;
     let initialized = false;
-    let opening = false;
+    let opening;
     let editingRecord = null;
     let originalDerivedLocation = null;
     let derivedPathsActivated = false;
@@ -2105,22 +2105,26 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
 
     const openEditor = async (record = null, writerAccess = null, discardConfirmed = false) => {
         if (dialog.open || opening) return;
-        opening = true;
+        const controller = new AbortController();
+        opening = controller;
         try {
             if (!discardConfirmed && !await confirmDiscard(record)) return;
+            if (controller.signal.aborted) return;
             if (record?.descLoadFailed) throw new Error('这篇日记的正文加载失败，暂时不能安全修改。请修复正文文件后重试。');
             trigger = document.activeElement;
             const shouldRender = !initialized || saved || !sameEditorTarget(editingRecord, record)
                 || (!dirty && editingRecord !== record);
             if (shouldRender) {
                 if (!countries.length) {
+                    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]);
                     const [countryResponse, chinaLocationResponse] = await Promise.all([
-                        fetch(new URL('assets/catalogs/countries.json', window.location.href), { signal: AbortSignal.timeout(20000) }),
-                        fetch(new URL('assets/catalogs/china-locations.json', window.location.href), { signal: AbortSignal.timeout(20000) })
+                        fetch(new URL('assets/catalogs/countries.json', window.location.href), { signal }),
+                        fetch(new URL('assets/catalogs/china-locations.json', window.location.href), { signal })
                     ]);
-                    if (!countryResponse.ok || !chinaLocationResponse.ok) throw new Error('地点目录加载失败，请刷新后重试。');
+                    if (!countryResponse.ok || !chinaLocationResponse.ok) throw new Error('地点目录加载失败，请检查网络后重试。');
                     const countryCatalog = await countryResponse.json();
                     const locationCatalog = await chinaLocationResponse.json();
+                    if (controller.signal.aborted) return;
                     if (!Array.isArray(countryCatalog?.countries) || !countryCatalog.countries.length
                         || !Array.isArray(locationCatalog?.provinces)) {
                         throw new Error('地点目录格式无效，请检查目录文件后重试。');
@@ -2138,9 +2142,17 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
                 suspendedMediaScroll = undefined;
             }
             await detectWriter(writerAccess);
+        } catch (error) {
+            if (!controller.signal.aborted) throw error;
         } finally {
-            opening = false;
+            if (opening === controller) opening = null;
         }
+    };
+    // 切页只取消尚未打开的窗口，保留已打开的草稿和正在提交的写入。
+    openEditor.suspend = () => {
+        if (dialog.open) return;
+        opening?.abort();
+        opening = null;
     };
     openEditor.beforePrompt = record => {
         if (dialog.open || opening) return Promise.resolve(false);

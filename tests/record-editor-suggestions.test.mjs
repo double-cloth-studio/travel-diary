@@ -152,8 +152,7 @@ test('关闭编辑器时优先返回原入口，纸页重建后定位可见的�
     assert.deepEqual(focused, ['原入口', '新入口', '管理', '新增', 'journalStage']);
 });
 
-function installEditor(t) {
-    const handlers = [];
+function createTestEditor(t, handlers = []) {
     const previous = { document: globalThis.document, window: globalThis.window, ResizeObserver: globalThis.ResizeObserver };
     t.after(() => Object.assign(globalThis, previous));
     const dialog = {
@@ -162,9 +161,42 @@ function installEditor(t) {
         querySelectorAll() { return []; }
     };
     globalThis.document = Object.assign(new EventTarget(), { createElement: () => dialog, body: { append() {} } });
-    globalThis.window = { addEventListener() {} };
+    globalThis.window = { addEventListener() {}, location: { href: 'http://localhost/#preface' } };
     globalThis.ResizeObserver = class { constructor() {} };
-    createRecordEditor(() => {});
+    return createRecordEditor(() => {});
+}
+
+test('离页取消地点目录，两次打开互不干扰，迟到的响应不能初始化编辑器', async t => {
+    const open = createTestEditor(t);
+    const previous = globalThis.fetch;
+    t.after(() => { globalThis.fetch = previous; });
+    const requests = [];
+    globalThis.fetch = (url, { signal }) => new Promise(resolve => requests.push({ url, signal, resolve }));
+    const first = open(null, null, true);
+    assert.equal(requests.length, 2);
+    open.suspend();
+    assert.ok(requests.every(request => request.signal.aborted));
+    const second = open(null, null, true);
+    assert.equal(requests.length, 4);
+    requests[0].resolve(Response.json({ countries: [{ code: 'CN' }] }));
+    requests[1].resolve(Response.json({ provinces: [] }));
+    await first;
+    assert.equal(await open.beforePrompt(), false);
+    assert.ok(requests.slice(2).every(request => !request.signal.aborted));
+    requests[2].resolve(new Response(null, { status: 503 }));
+    requests[3].resolve(Response.json({ provinces: [] }));
+    await assert.rejects(second, /地点目录加载失败/);
+    assert.equal(await open.beforePrompt(), true);
+    const retry = open(null, null, true);
+    assert.equal(requests.length, 6);
+    open.suspend();
+    requests.slice(4).forEach(request => request.resolve(new Response(null, { status: 503 })));
+    await retry;
+});
+
+function installEditor(t) {
+    const handlers = [];
+    createTestEditor(t, handlers);
     return (input, options = {}) => {
         const event = {
             key: 'Tab', defaultPrevented: false,

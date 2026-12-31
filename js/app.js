@@ -1,41 +1,41 @@
-import { example } from './example.mjs?v=4.0.10';
-import { buildMediaGallery, getRecordMedia } from './media-gallery.js?v=4.0.10';
-import { deriveTravelModel, formatDateRange, getTodayDate } from './travel-model.js?v=4.0.10';
-import { loadTravelData, loadTravelRecords, recordBodyHtml } from './data.js?v=4.0.10';
-import { createPasswordChangeDialog, createPasswordGate } from './record-password.js?v=4.0.10';
-import { detectWriterCapability } from './writer-capability.js?v=4.0.10';
-import { createRecordDeleteDialog } from './record-delete-dialog.js?v=4.0.10';
-import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=4.0.10';
-import { prepareProfilePicture, uploadProfilePicture } from './profile-picture.js?v=4.0.10';
-import { DEFAULT_OWNER_NAME, loadOwnerName, saveOwnerName } from './profile-owner.js?v=4.0.10';
-import { createOwnerNameDialog } from './profile-owner-dialog.js?v=4.0.10';
-import { createOperationProgress, downloadWithProgress, saveBlobDownload } from './operation-progress.js?v=4.0.10';
-import { compareLedgerRecords, resolveLedgerLocations, resolvePlace } from './ledger-index.mjs?v=4.0.10';
-import { buildRecordSetSnapshot } from './analytics.mjs?v=4.0.10';
-import { buildFallbackTitle, escapeHtml } from './utils.js?v=4.0.10';
-import { createMediaPreview, getMediaPreviewUrl, loadMediaPreview, releaseMediaPreview, saveMediaPreview, clearMediaPreviewCache, observeMediaVisibility, isMediaPreviewVisible, prefetchMediaPreview, useLocalPreviews } from './media-preview.mjs?v=4.0.10';
-import { loadOriginalImage, releaseOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=4.0.10';
-import { BOOK, bookPosition, sampleCover } from './book-model.mjs?v=4.0.10';
-import { createCoverMotion, createCoverScene, createCoverView, holdCover, installBookDimensions, liftClasp, mountCoverPages, setBookSection } from './book-cover.mjs?v=4.0.10';
-import { createBookmarkPress, prepareChapterTabs, updateChapterTabs } from './bookmarks.mjs?v=4.0.10';
-import { createBookDrag, completesSwipe } from './book-drag.mjs?v=4.0.10';
+import { example } from './example.mjs?v=4.0.11';
+import { buildMediaGallery, getRecordMedia } from './media-gallery.js?v=4.0.11';
+import { deriveTravelModel, formatDateRange, getTodayDate } from './travel-model.js?v=4.0.11';
+import { loadTravelData, loadTravelRecords, recordBodyHtml } from './data.js?v=4.0.11';
+import { createPasswordChangeDialog, createPasswordGate } from './record-password.js?v=4.0.11';
+import { detectWriterCapability } from './writer-capability.js?v=4.0.11';
+import { createRecordDeleteDialog } from './record-delete-dialog.js?v=4.0.11';
+import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=4.0.11';
+import { prepareProfilePicture, uploadProfilePicture } from './profile-picture.js?v=4.0.11';
+import { DEFAULT_OWNER_NAME, loadOwnerName, saveOwnerName } from './profile-owner.js?v=4.0.11';
+import { createOwnerNameDialog } from './profile-owner-dialog.js?v=4.0.11';
+import { createOperationProgress, downloadWithProgress, saveBlobDownload } from './operation-progress.js?v=4.0.11';
+import { compareLedgerRecords, resolveLedgerLocations, resolvePlace } from './ledger-index.mjs?v=4.0.11';
+import { buildRecordSetSnapshot } from './analytics.mjs?v=4.0.11';
+import { buildFallbackTitle, escapeHtml } from './utils.js?v=4.0.11';
+import { createMediaPreview, getMediaPreviewUrl, loadMediaPreview, releaseMediaPreview, saveMediaPreview, clearMediaPreviewCache, observeMediaVisibility, isMediaPreviewVisible, prefetchMediaPreview, useLocalPreviews } from './media-preview.mjs?v=4.0.11';
+import { loadOriginalImage, releaseOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=4.0.11';
+import { BOOK, bookPosition, sampleCover } from './book-model.mjs?v=4.0.11';
+import { createCoverMotion, createCoverScene, createCoverView, holdCover, installBookDimensions, liftClasp, mountCoverPages, setBookSection } from './book-cover.mjs?v=4.0.11';
+import { createBookmarkPress, prepareChapterTabs, updateChapterTabs } from './bookmarks.mjs?v=4.0.11';
+import { createBookDrag, completesSwipe } from './book-drag.mjs?v=4.0.11';
 import {
     createTransitionBook, findStackBoundary, prepareTransitionClone, restoreYearBookmarks, waitForVisibleAssets
-} from './book-snapshot.mjs?v=4.0.10';
-import { createPageBudget, createTurnPlayback } from './book-motion.mjs?v=4.0.10';
-import { bindRibbon } from './book-ribbon.mjs?v=4.0.10';
-import { supportsPaperMesh } from './book-mesh.mjs?v=4.0.10';
-import { mountDesktopTurn, mountMobileTurn } from './book-pages.mjs?v=4.0.10';
-import { createPageTurn } from './page-turn.mjs?v=4.0.10';
-import { createPaper } from './paper-model.mjs?v=4.0.10';
-import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=4.0.10';
-import { enhanceCustomSelects } from './custom-select.js?v=4.0.10';
-import { countDistinctVisits, getVisitKey } from './visits.mjs?v=4.0.10';
+} from './book-snapshot.mjs?v=4.0.11';
+import { createPageBudget, createTurnPlayback } from './book-motion.mjs?v=4.0.11';
+import { bindRibbon } from './book-ribbon.mjs?v=4.0.11';
+import { supportsPaperMesh } from './book-mesh.mjs?v=4.0.11';
+import { mountDesktopTurn, mountMobileTurn } from './book-pages.mjs?v=4.0.11';
+import { createPageTurn } from './page-turn.mjs?v=4.0.11';
+import { createPaper } from './paper-model.mjs?v=4.0.11';
+import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=4.0.11';
+import { enhanceCustomSelects } from './custom-select.js?v=4.0.11';
+import { countDistinctVisits, getVisitKey } from './visits.mjs?v=4.0.11';
 import {
     formatLocationText,
     getAdminAreaFilterLabel,
     isDomesticLocation
-} from './location.mjs?v=4.0.10';
+} from './location.mjs?v=4.0.11';
 import {
     constrainPhotoViewerTranslate,
     getInitialPhotoScale as calculateInitialPhotoScale,
@@ -44,7 +44,7 @@ import {
     getPhotoViewerBounds as calculatePhotoViewerBounds,
     getPhotoViewerRenderMetrics,
     getPhotoViewerZoomTranslate
-} from './photo-viewer-transform.mjs?v=4.0.10';
+} from './photo-viewer-transform.mjs?v=4.0.11';
 
 const DEFAULT_LEDGER_SORT = 'desc';
 const LEDGER_VIEW_STORAGE_KEY = 'travel-diary-ledger-view';
@@ -79,6 +79,7 @@ const VIDEO_PAUSE_ICON_PATH = 'M7 5h4v14H7zm6 0h4v14h-4z';
 const refs = {};
 let openRecordEditor;
 let openEditRecord;
+let suspendEditorOpening;
 let openDeleteRecord;
 let openDataExport;
 let openDataClear;
@@ -212,7 +213,7 @@ function loadJournalFonts(href) {
 }
 
 async function initApp() {
-    loadJournalFonts(new URL('../.cache/fonts/diary-kai-core.css?v=4.0.10', import.meta.url));
+    loadJournalFonts(new URL('../.cache/fonts/diary-kai-core.css?v=4.0.11', import.meta.url));
     cacheRefs();
     resizeBinding = installBookDimensions(document.documentElement, refs.spread?.parentElement, refs.spine,
         deriveTravelModel([]).book.fitted);
@@ -225,25 +226,29 @@ async function initApp() {
     const recordDeleteDialog = createRecordDeleteDialog();
     const getRecords = () => travelModel?.records || [];
     // 阅读无需下载 Markdown 工具、草稿解析器和拼音字典。首次写作才建立两份独立草稿。
-    let loadingEditor = false;
+    let loadingEditorRoute;
     async function prepareEditor(record) {
-        if (loadingEditor) return;
-        loadingEditor = true;
         const route = activeRoute;
+        if (loadingEditorRoute === route) return;
+        loadingEditorRoute = route;
         const trigger = document.activeElement;
         trigger?.setAttribute('aria-busy', 'true');
-        refs.status.textContent = '正在打开日记编辑器…';
+        const message = '正在打开日记编辑器…';
+        refs.status.textContent = message;
         try {
-            const editor = await import('./record-editor.js?v=4.0.10');
+            const editor = await import('./record-editor.js?v=4.0.11');
+            if (route !== activeRoute) return;
             initializeEditors(editor);
         } catch (error) {
+            if (route !== activeRoute) return;
             throw new Error('日记编辑器加载失败，请检查网络后重试。', { cause: error });
         } finally {
-            loadingEditor = false;
             trigger?.removeAttribute('aria-busy');
-            refs.status.textContent = '';
+            if (loadingEditorRoute === route) {
+                loadingEditorRoute = null;
+                if (refs.status.textContent === message) refs.status.textContent = '';
+            }
         }
-        if (route !== activeRoute) return;
         return record ? openEditRecord(record) : openRecordEditor();
     }
     openRecordEditor = openEditRecord = prepareEditor;
@@ -282,6 +287,12 @@ async function initApp() {
             beforePrompt: record => openUpdateEditor.beforePrompt(record),
         });
         openEditRecord = requestEditAuthorization;
+        suspendEditorOpening = () => {
+            requestCreateAuthorization.suspend();
+            requestEditAuthorization.suspend();
+            openCreateEditor.suspend();
+            openUpdateEditor.suspend();
+        };
     }
 
     const requestDeleteAuthorization = createPasswordGate(async (capability, record) => {
@@ -360,9 +371,9 @@ async function initApp() {
 
 // 读取日记无需下载归档、差异预览和回收站代码。只在实际请求的工具上建立窗口。
 const storageImports = {
-    transfer: suffix => import('./data-transfer.js?v=4.0.10' + suffix),
-    media: suffix => import('./media-manager.js?v=4.0.10' + suffix),
-    recycle: suffix => import('./recycle-manager.js?v=4.0.10' + suffix)
+    transfer: suffix => import('./data-transfer.js?v=4.0.11' + suffix),
+    media: suffix => import('./media-manager.js?v=4.0.11' + suffix),
+    recycle: suffix => import('./recycle-manager.js?v=4.0.11' + suffix)
 };
 const storageLoads = new Map();
 let pendingStorageAction;
@@ -507,7 +518,7 @@ function enableDesktopBookView() {
             button.setAttribute('aria-busy', 'true');
             try {
                 // 浏览器会记住加载失败的模块地址，手动重试时才换一个请求地址。
-                const source = './book-view.mjs?v=4.0.10';
+                const source = './book-view.mjs?v=4.0.11';
                 const { createBookView } = await import(retries ? `${source}&retry=${retries}` : source);
                 bookView = createBookView(refs, button, prefersReducedMotion);
                 if (retries) {
@@ -1099,6 +1110,7 @@ function showSurface(route, position) {
 function renderRoute(route, options = {}) {
     bookView?.reset();
     cancelTouchPress?.();
+    suspendEditorOpening?.();
     pendingEntryRetry?.abort();
     pendingEntryRetry = null;
     if (photoViewerState) closePhotoViewerDialog();

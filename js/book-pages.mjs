@@ -1,11 +1,11 @@
 import { captureMobilePage, cloneTurningPage, createPaperSampler, isolateTransitionIds,
-    prepareTransitionClone, restoreYearBookmarks } from './book-snapshot.mjs?v=4.0.10';
+    prepareTransitionClone, restoreYearBookmarks } from './book-snapshot.mjs?v=4.0.11';
 import { createClipFrames, createMobilePageCurlFrames, createPageCurlFrames, createStackFrames, createTabFrames,
-    getCurlDimensions, mobileStripCuts, paperGrip, turnDepth, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=4.0.10';
-import { advancePaper, paperState, releasedPaper } from './paper-model.mjs?v=4.0.10';
-import { completesSwipe, fallsOpen, followHand } from './book-drag.mjs?v=4.0.10';
-import { canTryDesktopMesh, createPaperMesh, meshLayout, reservePaperBuffer, supportsPaperMesh } from './book-mesh.mjs?v=4.0.10';
-import { mountTab, tabFace } from './bookmarks.mjs?v=4.0.10';
+    getCurlDimensions, mobileStripCuts, paperGrip, turnDepth, MOBILE_PAGE_PERSPECTIVE } from './page-curl.mjs?v=4.0.11';
+import { advancePaper, paperState, releasedPaper } from './paper-model.mjs?v=4.0.11';
+import { completesSwipe, fallsOpen, followHand } from './book-drag.mjs?v=4.0.11';
+import { canTryDesktopMesh, createPaperMesh, meshLayout, reservePaperBuffer, supportsPaperMesh } from './book-mesh.mjs?v=4.0.11';
+import { mountTab, tabFace } from './bookmarks.mjs?v=4.0.11';
 
 // 手持时沿同一分界线只投影当前姿态。松手交给同一组纸带继续播放，正文不随指针重排。
 export function holdPaper(surface, paper, hand, playback, { chapters, ribbon, release, abort }) {
