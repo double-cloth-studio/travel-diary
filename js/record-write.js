@@ -8,18 +8,10 @@ const { acquireDataLock } = require('./data-lock.js');
 const { digestSource, readMediaIndex } = require('./media-index.js');
 const { fileSource, fileVersion } = require('./file-stream.js');
 const { captureRecycle, discardRecycle } = require('./recycle-bin.js');
-const { ordinaryPath, checkedDirectory, fileKey } = require('./data-path.js');
+const { ordinaryPath, checkedDirectory, checkedFile, fileKey } = require('./data-path.js');
 
 const MAXIMUM_PROFILE_IMAGE_BYTES = 6 * 1024 * 1024;
 const MAXIMUM_OWNER_NAME_LENGTH = 24;
-
-async function checkedFile(file, sourceVersions) {
-    const stat = await fs.lstat(file, { bigint: true });
-    if (stat.isSymbolicLink() || !stat.isFile()) throw failure(403, '数据文件必须是普通文件，不能是链接。');
-    if (sourceVersions && sourceVersions.get(fileKey(file)) !== fileVersion(stat)) {
-        throw failure(409, '日记正文或附件在移入回收站期间已变化，请刷新后重新核对。');
-    }
-}
 
 async function writeSynced(root, file, content) {
     const handle = await fs.open(file, 'wx');
@@ -94,20 +86,29 @@ async function writeProfileFile(root, fileName, content, authorize) {
         await authorize?.();
         const profileDirectory = await checkedDirectory(root, 'data/profile', true);
         const targetFile = path.join(profileDirectory, fileName);
-        try { await checkedFile(targetFile); }
+        const versions = new Map();
+        try { versions.set(fileKey(targetFile), fileVersion(await checkedFile(targetFile))); }
         catch (error) { if (error.code !== 'ENOENT') throw error; }
-        try { profileRecycleId = await captureRecycle(root, { kind: 'version', title: fileName === 'profile-picture.png' ? '更换前的头像' : '修改前的署名', files: [{ path: `data/profile/${fileName}` }] }); }
-        catch (error) { if (error.code !== 'ENOENT') throw error; }
+        if (versions.size) profileRecycleId = await captureRecycle(root, {
+            kind: 'version', title: fileName === 'profile-picture.png' ? '更换前的头像' : '修改前的署名',
+            files: [{ path: `data/profile/${fileName}` }]
+        });
         temporaryFile = path.join(profileDirectory, `.${fileName}-${suffix}.tmp`);
         await writeSynced(root, temporaryFile, content);
+        // 授权和版本都确认后才移开原件。首次写入也要防止覆盖刚出现的文件。
+        await authorize?.();
+        await checkedDirectory(root, 'data/profile');
         const backup = path.join(profileDirectory, `.${fileName}-${suffix}.bak`);
         try {
+            await checkedFile(targetFile, versions);
             await journal.move(root, targetFile, backup);
             backupFile = backup;
-        } catch (error) { if (error.code !== 'ENOENT') throw error; }
+        } catch (error) {
+            if (error.code !== 'ENOENT') throw error;
+            if (versions.size) throw failure(409, '个人资料文件已不存在，请刷新后重新核对。');
+        }
         let installed = false;
         try {
-            await authorize?.();
             await journal.move(root, temporaryFile, targetFile);
             installed = true;
             journal.commitFiles(root);

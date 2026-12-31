@@ -27,7 +27,7 @@
 | POST `/api/travel-records` | 创建日记，只接受本版草稿 ZIP。成功 201，同一份已保存内容重试可返回 200 和 `alreadySaved`。 |
 | PUT `/api/travel-records` | 修改请求使用 ZIP，包含 `originalDescMd` 及草稿。建议通过 `createDraftBlob` 传 `expected: { record, markdown }`，分别使用读取时的原始索引项和正文。先核对固定标识。若目标内容与磁盘已一致且没有上传文件，可按重复保存返回成功。实际变更前核对字段及正文。正文比较允许浏览器去除开头的 UTF-8 BOM。暂存完成并复核授权后，服务再核对实际移走的正文或原地保留的正文。内容变化时返回 409，保留外部版本与草稿，需重新打开后再保存。数据锁只协调本服务的操作，不能阻止其他程序在文件替换瞬间继续写盘。`syncMediaFiles` 默认为 true。 |
 | DELETE `/api/travel-records` | JSON 单篇用 `desc_md`，批量用不重复的 `paths`，建议同时传 `expectedRecords`（依请求路径排列的原始索引项数组）。单篇已读到正文时可传字符串 `expectedMarkdown`。快照不符或预期存在的正文已丢失返回 409。旧客户端可省略快照。成功返回 `deleted: true`。 |
-| PUT `/api/travel-profile` | 单次 JSON 只传 `name` 或 `data`。头像使用不带 URL 前缀的 PNG Base64，图片上限 6 MiB，整个请求上限 8 MiB。返回 `saved` 和相对 `path`。 |
+| PUT `/api/travel-profile` | 单次 JSON 只传 `name` 或 `data`。头像使用不带 URL 前缀的 PNG Base64，图片上限 6 MiB，整个请求上限 8 MiB。返回 `saved` 和相对 `path`。暂存期间目标文件出现、消失或版本改变时返回 409。 |
 
 草稿与附件封装见 [draft-archive.mjs](../js/draft-archive.mjs)，字段、文件与回收规则见[内容维护指南](CONTENT_GUIDE.md)。跨记录重复媒体可能返回 409、`MEDIA_DUPLICATE_WARNING`、`duplicates` 和 `confirmation`。经用户确认后才可用同一请求携带 `X-Travel-Media-Confirmation` 重试。其他冲突不能用该字段解除。
 

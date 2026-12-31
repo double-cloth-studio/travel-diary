@@ -1,6 +1,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { failure } = require('./data-error.js');
+const { fileVersion } = require('./file-stream.js');
 
 function isWithinRoot(rootDir, targetPath) {
     const relativePath = path.relative(rootDir, targetPath);
@@ -18,6 +19,15 @@ function safeArchivePath(name) {
 
 function fileKey(file) {
     return process.platform === 'win32' ? file.toLowerCase() : file;
+}
+
+async function checkedFile(file, sourceVersions) {
+    const stat = await fs.lstat(file, { bigint: true });
+    if (stat.isSymbolicLink() || !stat.isFile()) throw failure(403, '数据文件必须是普通文件，不能是链接。');
+    if (sourceVersions && sourceVersions.get(fileKey(file)) !== fileVersion(stat)) {
+        throw failure(409, '文件在移入回收站期间已变化，请刷新后重新核对。');
+    }
+    return stat;
 }
 
 // 路径使用索引和回收清单里的斜杠格式。逐层检查，避免递归建目录时穿过链接或 junction。
@@ -52,4 +62,4 @@ function checkedDirectory(root, name, create = false) {
     return checkedPath(root, name, true, create);
 }
 
-module.exports = { safeArchivePath, isWithinRoot, ordinaryPath, checkedDirectory, fileKey };
+module.exports = { safeArchivePath, isWithinRoot, ordinaryPath, checkedDirectory, checkedFile, fileKey };

@@ -353,6 +353,64 @@ test('共用路径校验拒绝在链接目录下建子目录，媒体体检按�
     assert.equal(report.missing.length, process.platform === 'win32' ? 0 : 1);
 });
 
+test('媒体留存期间第二份原件被改写时撤回整批清理，重新检查后可重试', async t => {
+    const root = await fixture(t);
+    const paths = ['data/photos/unused.png', 'data/photos/another.png'];
+    const file = path.join(root, paths[1]);
+    await fs.writeFile(file, 'before');
+    const { revision } = await scanMedia(root);
+    const copy = fs.copyFile;
+    const fault = t.mock.method(fs, 'copyFile', async (source, ...args) => {
+        await copy(source, ...args);
+        if (source === file) await fs.writeFile(file, 'after!');
+    });
+    await assert.rejects(manageMedia(root, { action: 'trash', revision, paths }), { status: 409 });
+    fault.mock.restore();
+    assert.equal(await fs.readFile(path.join(root, paths[0]), 'utf8'), 'unused');
+    assert.equal(await fs.readFile(file, 'utf8'), 'after!');
+    const current = await scanMedia(root);
+    assert.equal(current.trash.length, 0);
+    const result = await manageMedia(root, { action: 'trash', revision: current.revision, paths });
+    assert.equal(result.trash.length, 1);
+    await manageMedia(root, { action: 'restore', revision: result.revision, id: result.trash[0].id });
+    assert.equal(await fs.readFile(file, 'utf8'), 'after!');
+});
+
+test('个人资料在暂存期间被新建、改写或移除时保留外部结果', async t => {
+    const root = await fixture(t);
+    const { saveProfile } = require('../js/record-write.js');
+    const { readRecycleBin } = require('../js/recycle-bin.js');
+    const file = path.join(root, 'data/profile/owner-name.txt');
+    for (const value of ['新增署名', '外部改写', null]) {
+        let checks = 0;
+        await assert.rejects(saveProfile(root, { name: '编辑器署名' }, async () => {
+            if (++checks !== 2) return;
+            if (value === null) await fs.unlink(file);
+            else await fs.writeFile(file, value);
+        }), { status: 409 });
+        if (value === null) await assert.rejects(fs.stat(file), { code: 'ENOENT' });
+        else assert.equal(await fs.readFile(file, 'utf8'), value);
+        assert.equal((await readRecycleBin(root)).items.length, 0);
+    }
+    await saveProfile(root, { name: '重新确认' });
+    assert.equal(await fs.readFile(file, 'utf8'), '重新确认');
+});
+
+test('移除缺失引用前原件重新出现时保留引用和混排顺序', async t => {
+    const root = await fixture(t);
+    const file = 'data/photos/trip/reappeared.png';
+    seed(root, [{ ...first, photos: ['shared.png', 'reappeared.png'],
+        media_order: ['photo:reappeared.png', 'photo:shared.png'] }, second]);
+    const before = snapshot(root);
+    const { revision } = await scanMedia(root);
+    let checks = 0;
+    await assert.rejects(manageMedia(root, { action: 'remove-missing', paths: [file], revision }, async () => {
+        if (++checks === 2) await fs.writeFile(path.join(root, file), 'reappeared');
+    }), { status: 409 });
+    assert.equal(snapshot(root), before);
+    assert.equal((await scanMedia(root)).missing.length, 0);
+});
+
 test('媒体清理提交时会话失效会恢复原文件，旧媒体接口不能删除正文留存', async t => {
     const root = await fixture(t);
     const { captureRecycle, readRecycleBin } = require('../js/recycle-bin.js');

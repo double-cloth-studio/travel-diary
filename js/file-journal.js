@@ -34,8 +34,8 @@ async function created(root, target) {
     log(root, null, target, await identity(target));
 }
 
-function commitFiles(root) {
-    commitChanges(root, () => {});
+function commitFiles(root, expected) {
+    commitChanges(root, () => {}, expected);
 }
 
 // NTFS 可能让替换文件继承同名原件的创建时间。设备和文件编号仍须一致，
