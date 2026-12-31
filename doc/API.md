@@ -43,7 +43,7 @@
 | POST `?mode=preview&type=full` 或 `type=selection` | `application/vnd.sqlite3`，仅上传 ZIP 内对应的数据库，最多 512 MiB。结构与内容校验成功返回 `records`，不写入站点库。 |
 | POST `?mode=plan` | JSON 对象以所选正文路径为键、当前内容指纹或新增标志 `null` 为值，返回本会话的 `id`。新计划替代上一次选择。 |
 | POST `?mode=verify-backup` | JSON 含备份的 `auth`，上限 4 KiB。返回 `verified`，正式导入仍会验证 ZIP 内配置。 |
-| POST `?mode=merge` | 上传 ZIP，携带 `X-Travel-Merge-Plan` 时按计划复核指纹并合并所选记录，成功后消费计划。直接提交独立记录包可合并包中全部记录。保留当前站点认证和资料。 |
+| POST `?mode=merge` | 上传 ZIP，携带 `X-Travel-Merge-Plan` 时按计划复核指纹并合并所选记录，成功后消费计划。空标识、跨会话、已用或提交前被替换的计划返回 409。省略该请求头可合并独立记录包中的全部记录。保留当前站点认证和资料。 |
 | POST 无参数 | **整站导入**，提交完整 ZIP。必须包含 `diary.sqlite` 和认证配置，恢复备份密码。成功后原会话失效。 |
 | DELETE 无参数 | **清空站点内容**。操作前先备份并确认范围。 |
 | GET / POST `?mode=recycle-bin` | 读取报告，提交 JSON 的 `revision`、`action` 及目标。支持 `preview`、`restore`、`restore-selected`、`purge`、`purge-selected` 和 `clear`。 |
@@ -54,7 +54,7 @@
 
 回收站批量恢复先对各项执行 `preview`，再向 `restore-selected` 提交 `selections`。每项含 `id`、`previewToken`，指定目标或部分恢复时附上与预览一致的 `targetDescMd`、`parts`。部分恢复保留原批次。`purge-selected` 接收整项 `ids`，不可撤销。选择范围及覆盖规则见[回收站](CONTENT_GUIDE.md#回收站)。
 
-部分导入、整站导入和清空会替换 `data/` 目录。暂存和回收留存完成后，服务逐项检查路径、文件身份、大小和时间戳。期间新增、删除或修改文件时返回 409 并保留当前数据。外部程序不参与服务的数据锁，导入与清空时仍应避免同时编辑目录。
+部分导入只安装所选记录涉及的文件，改名时移除原正文，未引用的旧媒体留给媒体整理。整站导入和清空会替换 `data/` 目录。三种操作在暂存和回收留存后都检查路径、文件身份、大小和时间戳。检测到新增、删除或修改时返回 409 并保留当前数据。外部程序不参与服务的数据锁，导入与清空时仍应避免同时编辑目录。
 
 导入密码使用请求头 `X-Travel-Current-Password` 和 `X-Travel-Backup-Password`。会话已验证且备份凭据相同时可复用当前认证，若显式提供密码则必须正确。格式与恢复步骤见[备份与恢复](MAINTENANCE.md#备份与恢复)。
 

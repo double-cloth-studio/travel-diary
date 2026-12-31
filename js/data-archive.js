@@ -479,7 +479,7 @@ async function importDataArchive(root, archive, options = {}) {
         await checkDataVersions(root, versions);
         await options.authorize?.();
         if (mergeResult) {
-            await installSelection(root, stageRoot, mergeResult, revision);
+            await installSelection(root, stageRoot, mergeResult, revision, options.authorize);
         } else {
             await installDirectories([{ current: currentData, backup: backupData, stage: stageData },
                 { current: currentSecrets, backup: backupSecrets, stage: stageSecrets }],
@@ -501,7 +501,7 @@ async function importDataArchive(root, archive, options = {}) {
 }
 
 // 合并只移动本次选择涉及的文件。未选中的媒体即使很大，也不复制、不重算内容。
-async function installSelection(root, stage, result, revision) {
+async function installSelection(root, stage, result, revision, authorize) {
     const moved = [];
     try {
         for (const name of result.changed) {
@@ -519,6 +519,8 @@ async function installSelection(root, stage, result, revision) {
                 moved.push([file, incoming]);
             }
         }
+        // 逐个安装附件期间，同一会话可能在另一页重新选择了导入范围。
+        await authorize?.();
         database.mergeRecords(root, result.records, result.dates, revision);
     } catch (error) {
         const failures = [];

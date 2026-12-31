@@ -151,8 +151,13 @@ async function handleDataRequest(root, req, res, requestUrl, send, access) {
                 return;
             }
             const id = req.headers['x-travel-merge-plan'];
-            if (id && (mode !== 'merge' || session.mergePlan?.id !== id)) throw failure(409, '导入选择已过期，请重新预览。');
-            const plan = id ? session.mergePlan.plan : undefined;
+            const checkPlan = () => {
+                if (id !== undefined && (mode !== 'merge' || session.mergePlan?.id !== id)) {
+                    throw failure(409, '导入选择已过期，请重新预览。');
+                }
+            };
+            checkPlan();
+            const plan = id === undefined ? undefined : session.mergePlan.plan;
             const archive = await receiveArchive(root, req, MAXIMUM_ARCHIVE_BYTES);
             let result;
             try {
@@ -161,7 +166,10 @@ async function handleDataRequest(root, req, res, requestUrl, send, access) {
                     backupPassword: req.headers['x-travel-backup-password'],
                     authenticatedAuthConfig: authConfig,
                     mergeRecords: mode === 'merge', plan,
-                    authorize
+                    async authorize() {
+                        await authorize();
+                        checkPlan();
+                    }
                 });
             } finally { await archive.cleanup(); }
             if (id && session.mergePlan?.id === id) delete session.mergePlan;

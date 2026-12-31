@@ -452,6 +452,47 @@ test('预校验与正式导入共享失败限速，重新登录或提供自选�
     assert.equal(upload.status, 429);
 });
 
+test('部分导入拒绝空计划标识，安装期间改选会撤回文件并保留新计划', async t => {
+    const root = await fixture(t);
+    const server = http.createServer(createHandler(root));
+    const base = await listenOnFetchSafePort(server);
+    t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
+    const session = await login(base);
+    const headers = { Cookie: session.cookie, Origin: base, 'X-Travel-Token': session.token };
+    const { fingerprints } = await require('../js/record-inventory.js').inventory(root);
+    const select = async record => {
+        const response = await fetch(base + '/api/travel-data?mode=plan', {
+            method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ [record.desc_md]: fingerprints[identifyRecords([record])[0].record_id] })
+        });
+        assert.equal(response.status, 200);
+        return (await response.json()).id;
+    };
+    const merge = async (record, id) => fetch(base + '/api/travel-data?mode=merge', {
+        method: 'POST', body: await selectedArchive([record]),
+        headers: { ...headers, 'Content-Type': 'application/zip', 'X-Travel-Merge-Plan': id }
+    });
+    const initial = snapshot(root);
+    const old = await select(first);
+    assert.equal((await merge(first, '')).status, 409);
+    const file = path.join(root, first.desc_md);
+    const rename = fs.rename;
+    let next;
+    t.mock.method(fs, 'rename', async (from, to) => {
+        await rename(from, to);
+        if (to === file && !next) next = await select(second);
+    });
+    const response = await merge(first, old);
+    assert.equal(response.status, 409);
+    assert.match((await response.json()).error, /导入选择已过期/);
+    assert.equal(snapshot(root), initial);
+    assert.equal(await fs.readFile(file, 'utf8'), '# first\n正文');
+    assert.equal((await readRecycleBin(root)).items.length, 0);
+    assert.ok(next);
+    assert.equal((await merge(second, next)).status, 200);
+    assert.equal(await fs.readFile(path.join(root, second.desc_md), 'utf8'), '# 更新 second');
+});
+
 test('整包数据库预览与按篇合并绑定当前会话，拒绝并发修改和计划重放', async t => {
     const root = await fixture(t);
     const server = http.createServer(createHandler(root));
