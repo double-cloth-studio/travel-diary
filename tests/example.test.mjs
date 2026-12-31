@@ -164,7 +164,10 @@ test('静态入口只含公共前端与示例，拒绝真实内容、缓存、�
     const avatar = await fetch(url + createExample().picture);
     assert.equal(avatar.status, 200);
     assert.equal(avatar.headers.get('Content-Type'), 'image/webp');
-    assert.deepEqual(Buffer.from(await avatar.arrayBuffer()), await readFile(new URL('../example/traveler.webp', import.meta.url)));
+    const avatarBytes = Buffer.from(await avatar.arrayBuffer());
+    assert.equal(avatarBytes.toString('latin1', 0, 4), 'RIFF');
+    assert.equal(avatarBytes.toString('latin1', 8, 12), 'WEBP');
+    assert.deepEqual(avatarBytes, await readFile(new URL('../example/traveler.webp', import.meta.url)));
     const video = await fetch(url + 'example/sunrise.webm', { headers: { Range: 'bytes=0-3' } });
     assert.equal(video.status, 206);
     assert.equal(Buffer.from(await video.arrayBuffer()).toString('hex'), '1a45dfa3');
