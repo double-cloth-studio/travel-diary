@@ -366,6 +366,9 @@
     gap: 0;
 }
 
+/* 离屏分段保留上次测量的高度，换向时其旧宽度不能撑开当前纸面。 */
+.timeline-list { grid-template-columns: minmax(0, 1fr); }
+
 .archive-country-list {
     display: grid;
     gap: 12px;

@@ -58,6 +58,12 @@ export function stubReadingOrder(records, pages) {
         records: travelModel.records,
         areas: travelModel.countries.flatMap(country => country.areas),
         ledger: getLedgerRecords,
+        renderDirectory(params) {
+            const original = setPages;
+            setPages = () => {};
+            try { renderLedger(params, { updateLedgerList: true }); }
+            finally { setPages = original; }
+        },
         read(record, hash) {
             activeRoute = { name: 'entry', params: { id: record.id } };
             lastReadingHash = hash;
@@ -3855,6 +3861,49 @@ test('合书后重开保留筛选、详情与附件位置，且不覆盖详情�
     scenario.position(0, 0, 0);
     scenario.render('#ledger?q=other');
     assert.deepEqual(scenario.getPosition(), [0, 0, 0], '打开其他页面不套用合书位置');
+});
+
+test('连续搜索保留相同的目录和统计节点，标签、排序或结果变化时同步更新', t => {
+    const previous = globalThis.document;
+    globalThis.document = { hidden: true };
+    t.after(() => { globalThis.document = previous; });
+    for (const view of ['notes', 'trips']) {
+        const lists = [], dashboards = [];
+        const controls = {
+            '.ledger-view-switch': { dataset: { view } },
+            '#ledgerList': { set innerHTML(value) { lists.push(value); } },
+            '#ledgerFilterButton': { setAttribute() {}, querySelector: () => ({}) },
+            '#ledgerSearch': { value: '' },
+            '.index-dashboard': { set outerHTML(value) { dashboards.push(value); } }
+        };
+        const page = { querySelector: selector => controls[selector] || {}, querySelectorAll: () => [] };
+        const status = {};
+        const reader = app.stubReadingOrder(['海边', '海岛'].map((title, index) => normalizeTravelLocation({
+            date: '2026-04-0' + (index + 1), country_code: 'CN', locality: '泉州', admin_area: '福建',
+            desc_md: 'data/' + index + '.md', descTitle: title, searchText: title + '日记'
+        })), { leftPage: page, rightPage: page, status });
+        try {
+            const search = (q, sort) => reader.renderDirectory({ view, q, sort });
+            search('');
+            search('海');
+            assert.match(dashboards[0], view === 'notes' ? /筛选结果 · 全部 2 条/ : /匹配行程 · 2 次/);
+            assert.equal(lists.length, 0);
+            search('海边');
+            search('海边日');
+            assert.equal(dashboards.length, 2);
+            assert.equal(lists.length, 1);
+            assert.match(status.textContent, view === 'notes' ? /全部 1 条/ : /匹配行程 · 1 次/);
+            search('海岛');
+            assert.equal(lists.length, 2);
+            assert.notEqual(lists[0], lists[1]);
+            search('海岛', 'title');
+            assert.equal(lists.length, 3);
+            search('无匹配');
+            search('无匹配日记');
+            assert.equal(lists.length, 4);
+            assert.match(lists.at(-1), /查看全部日记/);
+        } finally { reader.restore(); }
+    }
 });
 
 test('长目录先按逻辑分组，再分段排版，保留分隔线、全部链接和组内下标', () => {

@@ -1,41 +1,41 @@
-import { example } from './example.mjs?v=4.1.5';
-import { buildMediaGallery, getRecordMedia } from './media-gallery.js?v=4.1.5';
-import { deriveTravelModel, formatDateRange, getTodayDate } from './travel-model.js?v=4.1.5';
-import { loadTravelData, loadTravelRecords, recordBodyHtml } from './data.js?v=4.1.5';
-import { createPasswordChangeDialog, createPasswordGate } from './record-password.js?v=4.1.5';
-import { detectWriterCapability } from './writer-capability.js?v=4.1.5';
-import { createRecordDeleteDialog } from './record-delete-dialog.js?v=4.1.5';
-import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=4.1.5';
-import { prepareProfilePicture, uploadProfilePicture } from './profile-picture.js?v=4.1.5';
-import { DEFAULT_OWNER_NAME, loadOwnerName, saveOwnerName } from './profile-owner.js?v=4.1.5';
-import { createOwnerNameDialog } from './profile-owner-dialog.js?v=4.1.5';
-import { createOperationProgress, downloadWithProgress, saveBlobDownload } from './operation-progress.js?v=4.1.5';
-import { compareLedgerRecords, resolveLedgerLocations, resolvePlace } from './ledger-index.mjs?v=4.1.5';
-import { buildRecordSetSnapshot } from './analytics.mjs?v=4.1.5';
-import { buildFallbackTitle, escapeHtml } from './utils.js?v=4.1.5';
-import { createMediaPreview, getMediaPreviewUrl, loadMediaPreview, releaseMediaPreview, saveMediaPreview, clearMediaPreviewCache, observeMediaVisibility, isMediaPreviewVisible, prefetchMediaPreview, useLocalPreviews } from './media-preview.mjs?v=4.1.5';
-import { loadOriginalImage, releaseOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=4.1.5';
-import { BOOK, bookPosition, sampleCover } from './book-model.mjs?v=4.1.5';
-import { createCoverMotion, createCoverScene, createCoverView, holdCover, installBookDimensions, liftClasp, mountCoverPages, setBookSection } from './book-cover.mjs?v=4.1.5';
-import { createBookmarkPress, prepareChapterTabs, updateChapterTabs } from './bookmarks.mjs?v=4.1.5';
-import { createBookDrag, completesSwipe } from './book-drag.mjs?v=4.1.5';
+import { example } from './example.mjs?v=4.1.6';
+import { buildMediaGallery, getRecordMedia } from './media-gallery.js?v=4.1.6';
+import { deriveTravelModel, formatDateRange, getTodayDate } from './travel-model.js?v=4.1.6';
+import { loadTravelData, loadTravelRecords, recordBodyHtml } from './data.js?v=4.1.6';
+import { createPasswordChangeDialog, createPasswordGate } from './record-password.js?v=4.1.6';
+import { detectWriterCapability } from './writer-capability.js?v=4.1.6';
+import { createRecordDeleteDialog } from './record-delete-dialog.js?v=4.1.6';
+import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=4.1.6';
+import { prepareProfilePicture, uploadProfilePicture } from './profile-picture.js?v=4.1.6';
+import { DEFAULT_OWNER_NAME, loadOwnerName, saveOwnerName } from './profile-owner.js?v=4.1.6';
+import { createOwnerNameDialog } from './profile-owner-dialog.js?v=4.1.6';
+import { createOperationProgress, downloadWithProgress, saveBlobDownload } from './operation-progress.js?v=4.1.6';
+import { compareLedgerRecords, resolveLedgerLocations, resolvePlace } from './ledger-index.mjs?v=4.1.6';
+import { buildRecordSetSnapshot } from './analytics.mjs?v=4.1.6';
+import { buildFallbackTitle, escapeHtml } from './utils.js?v=4.1.6';
+import { createMediaPreview, getMediaPreviewUrl, loadMediaPreview, releaseMediaPreview, saveMediaPreview, clearMediaPreviewCache, observeMediaVisibility, isMediaPreviewVisible, prefetchMediaPreview, useLocalPreviews } from './media-preview.mjs?v=4.1.6';
+import { loadOriginalImage, releaseOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=4.1.6';
+import { BOOK, bookPosition, sampleCover } from './book-model.mjs?v=4.1.6';
+import { createCoverMotion, createCoverScene, createCoverView, holdCover, installBookDimensions, liftClasp, mountCoverPages, setBookSection } from './book-cover.mjs?v=4.1.6';
+import { createBookmarkPress, prepareChapterTabs, updateChapterTabs } from './bookmarks.mjs?v=4.1.6';
+import { createBookDrag, completesSwipe } from './book-drag.mjs?v=4.1.6';
 import {
     createTransitionBook, findStackBoundary, prepareTransitionClone, restoreYearBookmarks, waitForVisibleAssets
-} from './book-snapshot.mjs?v=4.1.5';
-import { createPageBudget, createTurnPlayback } from './book-motion.mjs?v=4.1.5';
-import { bindRibbon } from './book-ribbon.mjs?v=4.1.5';
-import { supportsPaperMesh } from './book-mesh.mjs?v=4.1.5';
-import { mountDesktopTurn, mountMobileTurn } from './book-pages.mjs?v=4.1.5';
-import { createPageTurn } from './page-turn.mjs?v=4.1.5';
-import { createPaper } from './paper-model.mjs?v=4.1.5';
-import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=4.1.5';
-import { enhanceCustomSelects } from './custom-select.js?v=4.1.5';
-import { countDistinctVisits, getVisitKey } from './visits.mjs?v=4.1.5';
+} from './book-snapshot.mjs?v=4.1.6';
+import { createPageBudget, createTurnPlayback } from './book-motion.mjs?v=4.1.6';
+import { bindRibbon } from './book-ribbon.mjs?v=4.1.6';
+import { supportsPaperMesh } from './book-mesh.mjs?v=4.1.6';
+import { mountDesktopTurn, mountMobileTurn } from './book-pages.mjs?v=4.1.6';
+import { createPageTurn } from './page-turn.mjs?v=4.1.6';
+import { createPaper } from './paper-model.mjs?v=4.1.6';
+import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=4.1.6';
+import { enhanceCustomSelects } from './custom-select.js?v=4.1.6';
+import { countDistinctVisits, getVisitKey } from './visits.mjs?v=4.1.6';
 import {
     formatLocationText,
     getAdminAreaFilterLabel,
     isDomesticLocation
-} from './location.mjs?v=4.1.5';
+} from './location.mjs?v=4.1.6';
 import {
     constrainPhotoViewerTranslate,
     getInitialPhotoScale as calculateInitialPhotoScale,
@@ -44,7 +44,7 @@ import {
     getPhotoViewerBounds as calculatePhotoViewerBounds,
     getPhotoViewerRenderMetrics,
     getPhotoViewerZoomTranslate
-} from './photo-viewer-transform.mjs?v=4.1.5';
+} from './photo-viewer-transform.mjs?v=4.1.6';
 
 const DEFAULT_LEDGER_SORT = 'desc';
 const LEDGER_VIEW_STORAGE_KEY = 'travel-diary-ledger-view';
@@ -67,6 +67,7 @@ const MOBILE_BOOK_COVER_CLOSE_MS = 920;
 const SEARCH_UPDATE_DELAY_MS = 180;
 const LEDGER_BLOCK_SIZE = 64;
 const ledgerRowsByList = new WeakMap();
+const recordPlaceHashes = new WeakMap();
 const ledgerOrders = new WeakMap();
 const readingOrders = new WeakMap();
 const ENTRY_PHOTO_PREVIEW_ROWS = 3;
@@ -213,7 +214,7 @@ function loadJournalFonts(href) {
 }
 
 async function initApp() {
-    loadJournalFonts(new URL('../.cache/fonts/diary-kai-core.css?v=4.1.5', import.meta.url));
+    loadJournalFonts(new URL('../.cache/fonts/diary-kai-core.css?v=4.1.6', import.meta.url));
     cacheRefs();
     resizeBinding = installBookDimensions(document.documentElement, refs.spread?.parentElement, refs.spine,
         deriveTravelModel([]).book.fitted);
@@ -236,7 +237,7 @@ async function initApp() {
         const message = '正在打开日记编辑器…';
         refs.status.textContent = message;
         try {
-            const editor = await import('./record-editor.js?v=4.1.5');
+            const editor = await import('./record-editor.js?v=4.1.6');
             if (route !== activeRoute) return;
             initializeEditors(editor);
         } catch (error) {
@@ -371,9 +372,9 @@ async function initApp() {
 
 // 读取日记无需下载归档、差异预览和回收站代码。只在实际请求的工具上建立窗口。
 const storageImports = {
-    transfer: suffix => import('./data-transfer.js?v=4.1.5' + suffix),
-    media: suffix => import('./media-manager.js?v=4.1.5' + suffix),
-    recycle: suffix => import('./recycle-manager.js?v=4.1.5' + suffix)
+    transfer: suffix => import('./data-transfer.js?v=4.1.6' + suffix),
+    media: suffix => import('./media-manager.js?v=4.1.6' + suffix),
+    recycle: suffix => import('./recycle-manager.js?v=4.1.6' + suffix)
 };
 const storageLoads = new Map();
 let pendingStorageAction;
@@ -518,7 +519,7 @@ function enableDesktopBookView() {
             button.setAttribute('aria-busy', 'true');
             try {
                 // 浏览器会记住加载失败的模块地址，手动重试时才换一个请求地址。
-                const source = './book-view.mjs?v=4.1.5';
+                const source = './book-view.mjs?v=4.1.6';
                 const { createBookView } = await import(retries ? `${source}&retry=${retries}` : source);
                 bookView = createBookView(refs, button, prefersReducedMotion);
                 if (retries) {
@@ -1510,34 +1511,39 @@ function renderLedger(params = {}, options = {}) {
     const viewSwitch = refs.leftPage?.querySelector('.ledger-view-switch');
     const previousView = viewSwitch?.dataset.view;
     const yearBookmarksScrollLeft = getYearBookmarksScrollLeft();
-    const filtered = getLedgerRecords(ledgerParams);
-    const trips = ledgerParams.view === 'trips' ? getLedgerTrips(filtered) : [];
+    const filtered = selectLedgerRecords(ledgerParams);
+    const list = options.updateLedgerList && refs.leftPage?.querySelector('#ledgerList');
+    const previous = list && viewSwitch && ledgerRowsByList.get(list);
+    // 分组标题随排序方式变化。筛选后的记录和顺序不变时，保留已测量的行及其统计。
+    const sameRows = previous && previousView === ledgerParams.view && previous.sort === ledgerParams.sort
+        && previous.rows.length === filtered.length && filtered.every((record, index) => record === previous.rows[index]);
+    const trips = !sameRows && ledgerParams.view === 'trips' ? getLedgerTrips(filtered) : [];
+    const tripCount = sameRows ? previous.tripCount : trips.length;
     const resultLabel = ledgerParams.view === 'trips'
-        ? `${hasActiveLedgerFilter(ledgerParams) ? '匹配行程' : '全部行程'} · ${trips.length} 次`
+        ? `${hasActiveLedgerFilter(ledgerParams) ? '匹配行程' : '全部行程'} · ${tripCount} 次`
         : createLedgerResultLabel(filtered.length, ledgerParams);
-    const snapshot = filtered.length === travelModel.records.length ? travelModel.snapshot
+    const snapshot = sameRows ? previous.snapshot
+        : filtered.length === travelModel.records.length ? travelModel.snapshot
         : buildRecordSetSnapshot(ledgerParams.view === 'trips' ? trips.flatMap(trip => trip.tripRecords) : filtered);
 
     const renderList = () => filtered.length
         ? (ledgerParams.view === 'trips' ? renderLedgerGroups(trips, ledgerParams, renderLedgerTripEntry, '次') : renderLedgerGroups(filtered, ledgerParams))
         : (travelModel.records.length ? renderNoResultsState('ledger') : renderEmptyArchiveState());
-    const list = options.updateLedgerList && refs.leftPage?.querySelector('#ledgerList');
-    const previous = list && ledgerRowsByList.get(list);
-    if (previous && viewSwitch) {
-        // 排序还会改变分组标题。其余条件若命中相同的有序记录，保留原有链接和浏览器已量过的行高。
-        if (previousView !== ledgerParams.view || previous.sort !== ledgerParams.sort
-            || previous.rows.length !== filtered.length || filtered.some((record, index) => record !== previous.rows[index])) {
-            list.innerHTML = renderList();
+    if (previous) {
+        if (!sameRows) list.innerHTML = renderList();
+        if (previousView !== ledgerParams.view) {
+            viewSwitch.dataset.view = ledgerParams.view;
+            viewSwitch.querySelectorAll('[data-ledger-view]').forEach(button => {
+                button.setAttribute('aria-pressed', String(button.dataset.ledgerView === ledgerParams.view));
+            });
         }
-        viewSwitch.dataset.view = ledgerParams.view;
-        viewSwitch.querySelectorAll('[data-ledger-view]').forEach(button => {
-            button.setAttribute('aria-pressed', String(button.dataset.ledgerView === ledgerParams.view));
-        });
         syncLedgerFilterState(ledgerParams);
         const search = refs.leftPage.querySelector('#ledgerSearch');
         if (search !== document.activeElement && search.value.trim() !== ledgerParams.q) search.value = ledgerParams.q;
         refs.leftPage.querySelector('.search-clear').hidden = !search.value;
-        refs.rightPage.querySelector('.index-dashboard').outerHTML = renderLedgerSnapshot(snapshot, resultLabel).trim();
+        if (!sameRows || previous.resultLabel !== resultLabel) {
+            refs.rightPage.querySelector('.index-dashboard').outerHTML = renderLedgerSnapshot(snapshot, resultLabel).trim();
+        }
         refs.rightPage.querySelector('.index-reset').disabled = !hasActiveLedgerFilter(ledgerParams) && ledgerParams.sort === DEFAULT_LEDGER_SORT;
     } else {
         setPages(`
@@ -1575,9 +1581,9 @@ function renderLedger(params = {}, options = {}) {
             keepContextPanelOpen: options.keepContextPanelOpen
         });
     }
-    if (refs.status) refs.status.textContent = resultLabel;
+    if (refs.status && refs.status.textContent !== resultLabel) refs.status.textContent = resultLabel;
     const renderedList = refs.leftPage?.querySelector('#ledgerList');
-    if (renderedList) ledgerRowsByList.set(renderedList, { rows: filtered, sort: ledgerParams.sort });
+    if (renderedList) ledgerRowsByList.set(renderedList, { rows: filtered, sort: ledgerParams.sort, snapshot, resultLabel, tripCount });
 
     if (previousView && previousView !== ledgerParams.view && !prefersReducedMotion()) {
         refs.leftPage.querySelector('.ledger-view-thumb')?.animate?.([
@@ -5543,7 +5549,10 @@ function mountPhotoSleeves() {
 }
 
 function getLedgerRecords(params) {
-    const normalized = normalizeLedgerParams(params);
+    return selectLedgerRecords(normalizeLedgerParams(params));
+}
+
+function selectLedgerRecords(normalized) {
     const query = normalized.q.toLowerCase();
     // 对排好序的全集做筛选与先筛选再稳定排序等价。只复用最近一次完整排序，不缓存搜索词。
     const cached = ledgerOrders.get(travelModel);
@@ -5704,16 +5713,15 @@ function getLedgerGroupAriaLabel(label, sort) {
 function renderLedgerEntry(record) {
     const id = escapeHtml(record.id);
     const date = record.date || '';
-    const media = [
-        record.photos?.length && `${record.photos.length} 张图片`,
-        record.videos?.length && `${record.videos.length} 段视频`
-    ].filter(Boolean).join(' · ');
+    const dateText = escapeHtml(date);
+    let media = record.photos?.length ? `${record.photos.length} 张图片` : '';
+    if (record.videos?.length) media += `${media ? ' · ' : ''}${record.videos.length} 段视频`;
     // 日期、地点、行程分别使用原生链接。逐行拼接，避免长目录为每条记录再创建十余个缩进文本节点。
     const href = serializeRoute({ name: 'entry', params: { id: record.id } });
     const repeat = record.isRepeated ? '<span class="repeat-stamp">再次到访</span>' : '';
     return `<article class="ledger-entry" id="entry-card-${id}" data-open-entry="${id}">`
-        + `<a class="entry-date-chip" href="${href}" aria-label="打开 ${escapeHtml(record.title)} 日记，${escapeHtml(date)}">`
-        + `<time datetime="${escapeHtml(date)}">${escapeHtml(date.slice(8, 10) || '--')}</time><span>${escapeHtml(date.slice(0, 7))}</span></a>`
+        + `<a class="entry-date-chip" href="${href}" aria-label="打开 ${escapeHtml(record.title)} 日记，${dateText}">`
+        + `<time datetime="${dateText}">${escapeHtml(date.slice(8, 10) || '--')}</time><span>${escapeHtml(date.slice(0, 7))}</span></a>`
         + `<div class="entry-note"><h3>${escapeHtml(record.title)}</h3><span class="entry-location">`
         + `<a class="location-chip" href="${recordPlaceHash(record)}">${escapeHtml(travelModel.locationText(record))}</a></span>`
         + `<div class="entry-tags">${media}${repeat}${renderTripGroupHint(record)}</div></div></article>`;
@@ -5721,12 +5729,14 @@ function renderLedgerEntry(record) {
 
 function getLedgerTrips(filtered) {
     const seen = new Set();
-    return filtered.flatMap(record => {
+    const trips = [];
+    for (const record of filtered) {
         const key = getVisitKey(record);
-        if (seen.has(key)) return [];
+        if (seen.has(key)) continue;
         seen.add(key);
-        return [{ ...record, tripKey: key, tripRecords: getTripRecords(key) }];
-    });
+        trips.push({ ...record, tripKey: key, tripRecords: getTripRecords(key) });
+    }
+    return trips;
 }
 
 function renderLedgerTripEntry(record) {
@@ -6178,10 +6188,14 @@ function getPlaceLabel(params, matching = []) {
 }
 
 function recordPlaceHash(record) {
-    // 记录已经包含规范标识，无需按每张卡片的可见名称再次查找选项。
-    return serializeRoute({ name: 'place', params: {
+    // 地点随记录模型更新，正文重试不改变地点。只保留编码后的地址，不缓存整张卡片。
+    const cached = recordPlaceHashes.get(record);
+    if (cached) return cached;
+    const hash = serializeRoute({ name: 'place', params: {
         country: record.countryKey, area: record.adminAreaKey, locality: record.locationKey
     } });
+    recordPlaceHashes.set(record, hash);
+    return hash;
 }
 
 function areaHash(area) {

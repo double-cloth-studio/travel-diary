@@ -880,6 +880,7 @@ test('日记目录年份方框支持多选并在年份过多时横向滚动', ()
     assert.match(journalCss, /\.year-bookmark-buttons\s*\{[^}]*flex-wrap: wrap;[^}]*max-width: 100%;[^}]*round\(down,[^}]*var\(--year-width\)/);
     assert.match(journalCss, /\.year-bookmark\s*\{[^}]*flex: 0 0 var\(--year-width\);/);
     assert.match(journalCss, /\.year-bookmark-buttons:has\(> \.year-bookmark:nth-child\(10\)\)\s*\{[^}]*flex-wrap: nowrap;[^}]*max-width: none;/);
+    assert.match(journalCss, /\.timeline-list\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\)/);
     assert.match(journalCss, /#ledgerList \.ledger-deferred\s*\{[^}]*content-visibility: auto;[^}]*contain-intrinsic-block-size: auto calc\(var\(--ledger-rows\) \* 109px\)/);
     assert.match(bookSnapshotJs, /yearBookmarks\.scrollLeft = yearBookmarksScrollLeft;/);
     assert.equal(bookPagesJs.match(/restoreYearBookmarks\(leaf, yearScroll\);/g).length, 2);
