@@ -60,6 +60,25 @@ async function sampleSite(t) {
     return site;
 }
 
+test('连续同字段日记单独保留扩展属性、空列表和重复引用，逐篇校验缺失字段和混排空位', async t => {
+    const { root } = await fixture(t);
+    await ensureDataStructure(root);
+    const repeated = records.map((record, index) => ({
+        ...record, photos: ['1.jpg', '1.jpg'], videos: [], media_order: ['photo:1.jpg', 'photo:1.jpg'],
+        checked: index === 0, rating: index, comment: index ? null : '湖畔'
+    }));
+    replaceRecords(root, repeated);
+    assert.equal(JSON.stringify(loadRecords(root)), JSON.stringify(repeated));
+    assert.deepEqual(loadRecords(root, 'WHERE record_id=?', [repeated[1].record_id]), repeated.slice(1));
+    withDatabase(root, db => db.prepare('UPDATE diary SET locality_type=? WHERE record_id=?').run('市', repeated[1].record_id));
+    assert.throws(() => loadRecords(root), /日记字段或附件顺序无效/);
+    withDatabase(root, db => {
+        db.exec('UPDATE diary SET locality_type=NULL');
+        db.prepare('UPDATE attachment SET mixed=2 WHERE record_id=? AND mixed=1').run(repeated[1].record_id);
+    });
+    assert.throws(() => loadRecords(root), /日记字段或附件顺序无效/);
+});
+
 test('网页全量及增量只含白名单，保留同日、混排和共享关系，独立库无删除残留与备份状态', async t => {
     const { root, put } = await sampleSite(t);
     await put('data/photos/lake/private.jpg', '未引用');

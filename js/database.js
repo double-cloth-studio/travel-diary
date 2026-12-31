@@ -189,18 +189,25 @@ function queryRecords(db, where = '', parameters = [], { history = false, portab
     const records = new Map();
     const extras = new Map();
     for (const row of rows) {
-        records.set(row[key], { ...row, photos: [], videos: [], media_order: [] });
+        row.photos = [];
+        row.videos = [];
+        row.media_order = [];
+        records.set(row[key], row);
     }
     const owner = history ? 'owner' : 'record_id';
     const selected = where ? ` WHERE ${owner} IN (SELECT ${key} FROM ${table} ${where})` : '';
-    const links = db.prepare(`SELECT * FROM ${history ? 'recycle_attachment' : 'attachment'}${selected}`);
-    for (const link of links.iterate(...parameters)) {
-        const record = records.get(link[owner]);
-        const folder = record[link.kind + '_folder'] + '/';
-        if (!link.path.startsWith(folder)) throw new Error('附件目录与日记不一致。');
-        const name = link.path.slice(folder.length);
-        record[link.kind + 's'][link.position] = name;
-        if (link.mixed !== null) record.media_order[link.mixed] = link.kind + ':' + name;
+    const links = db.prepare(`SELECT ${owner}, path, kind, position, mixed
+        FROM ${history ? 'recycle_attachment' : 'attachment'}${selected}`);
+    links.setReturnArrays(true);
+    for (const [id, file, kind, position, mixed] of links.iterate(...parameters)) {
+        const record = records.get(id);
+        if (!record || (kind !== 'photo' && kind !== 'video')) throw new Error('附件关联无效。');
+        const folder = (kind === 'photo' ? record.photo_folder : record.video_folder) + '/';
+        if (!file.startsWith(folder)) throw new Error('附件目录与日记不一致。');
+        const name = file.slice(folder.length);
+        const items = kind === 'photo' ? record.photos : record.videos;
+        items[position] = name;
+        if (mixed !== null) record.media_order[mixed] = kind + ':' + name;
     }
     if (!history && !portable) {
         for (const row of db.prepare('SELECT * FROM diary_attribute' + selected).iterate(...parameters)) {
@@ -208,16 +215,27 @@ function queryRecords(db, where = '', parameters = [], { history = false, portab
             extras.get(row.record_id).push([row.name, row.boolean ? !!row.value : row.value]);
         }
     }
+    // 相邻日记常用相同的字段顺序。只复用清单解析结果，缺失字段和附件空位仍逐篇核对。
+    let previous, names, omitted;
     return rows.map(row => {
-        const values = records.get(row[key]);
-        const names = row.field_names.split(',');
-        if (new Set(names).size !== names.length || names.some(name => !keys.includes(name))
-            || fields.some(name => !names.includes(name) && values[name] !== null)
-            || lists.some(name => (!names.includes(name) && values[name].length) || values[name].includes(undefined))) {
+        if (previous !== row.field_names) {
+            previous = row.field_names;
+            names = previous.split(',');
+            const present = new Set(names);
+            if (present.size !== names.length || names.some(name => !keys.includes(name))) {
+                throw new Error('日记字段或附件顺序无效。');
+            }
+            omitted = fields.filter(name => !present.has(name));
+        }
+        if (omitted.some(name => row[name] !== null)
+            || lists.some(name => (!names.includes(name) && row[name].length) || row[name].includes(undefined))) {
             throw new Error('日记字段或附件顺序无效。');
         }
-        const record = Object.fromEntries([...names.map(name => [name, values[name]]), ...extras.get(row.record_id) || []]);
-        return history ? { batch: row.batch, role: row.role, record } : record;
+        const record = {};
+        for (const name of names) record[name] = row[name];
+        if (history) return { batch: row.batch, role: row.role, record };
+        const attributes = extras.get(row.record_id);
+        return attributes ? { ...record, ...Object.fromEntries(attributes) } : record;
     });
 }
 
