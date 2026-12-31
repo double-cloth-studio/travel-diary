@@ -514,6 +514,20 @@ test('Markdown 源码高亮层与输入层使用相同字形和滚动槽', () =>
     assert.match(journalCss, /@media \(forced-colors: active\)\s*\{\s*\.record-editor-source-layer pre \{ visibility: hidden; \}/);
 });
 
+test('记录选择和差异展开始终为选中竖线和键盘焦点留出空间', () => {
+    assert.match(journalCss, /\[data-record-transfer-list\] > li > :is\(label, \.record-transfer-entry-row, \.record-diff\) \{ padding-inline: 12px 8px;/);
+    const selected = journalCss.match(/\[data-record-transfer-list\] > li:has\([^{]+\{([^}]+)\}/)[1];
+    assert.match(selected, /inset 3px 0 var\(--stamp\)/);
+    assert.doesNotMatch(selected, /padding|margin|border/);
+});
+
+test('回收站目录线和展开的文件预览按同一深度缩进', () => {
+    assert.match(journalCss, /\.recycle-tree \{ --recycle-indent: calc\(var\(--recycle-depth\) \* 16px\)/);
+    assert.match(journalCss, /@media \(max-width: 480px\) \{[^@]*\.recycle-tree \{ --recycle-indent: calc\(var\(--recycle-depth\) \* 12px\)/);
+    assert.match(journalCss, /li::before \{[^}]*inset-inline-start: calc\(var\(--recycle-indent\) - 2px\)/);
+    assert.match(journalCss, /\.recycle-file > \.content-file-preview > \.content-file-body \{ margin-inline-start: max\(26px, calc\(var\(--recycle-indent\) \+ 10px\)\)/);
+});
+
 test('全部数据和记录备份导出仅通过认证 API', () => {
     assert.match(appJs, /<button[^>]*type="button"[^>]*data-action="export-all-data"/);
     assert.match(appJs, /const requestDataExportAuthorization = createPasswordGate/);

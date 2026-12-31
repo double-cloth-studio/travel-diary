@@ -2003,6 +2003,8 @@ a.media-file-link:hover .media-file-name { text-decoration: underline; text-unde
 .record-transfer-list label > span { display: grid; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
 .record-transfer-list strong { color: var(--ink); font-size: 16px; }
 .record-transfer-list small { color: var(--ink-soft); font-size: 13px; line-height: 1.6; }
+/* 选中标记画在行内。勾选前后共用留白，避免折叠箭头、正文和焦点框压住标记。 */
+[data-record-transfer-list] > li > :is(label, .record-transfer-entry-row, .record-diff) { padding-inline: 12px 8px; }
 .record-transfer-entry-row { display: flex; align-items: center; gap: 5px; cursor: pointer; }
 .record-transfer-entry-row > label { flex: 0 0 44px; justify-content: center; }
 .record-transfer-entry-row > label:has(:focus-visible) { outline: 2px solid var(--stamp); outline-offset: -3px; }
@@ -2159,13 +2161,13 @@ a.media-file-link:hover .media-file-name { text-decoration: underline; text-unde
 .recycle-list summary small { flex: 0 0 auto; font-size: 12px; line-height: inherit; }
 /* 预览分隔与目录层级线分别承载内容边界和父子关系。 */
 .recycle-list details.content-file-preview > .content-file-body { border-top: 1px dashed var(--hairline); }
-.recycle-tree { list-style: none; margin: 0; padding: 0; min-width: 0; }
+.recycle-tree { --recycle-indent: calc(var(--recycle-depth) * 16px); list-style: none; margin: 0; padding: 0; min-width: 0; }
 .recycle-contents { padding-block: 4px 12px; }
 .recycle-tree > li { position: relative; min-width: 0; }
-.recycle-tree[data-recycle-directory]:not([data-recycle-directory=""]) > li::before { content: ''; position: absolute; inset-block: 0; inset-inline-start: calc(var(--recycle-depth) * 16px - 2px); border-inline-start: 1px solid var(--hairline); pointer-events: none; }
+.recycle-tree[data-recycle-directory]:not([data-recycle-directory=""]) > li::before { content: ''; position: absolute; inset-block: 0; inset-inline-start: calc(var(--recycle-indent) - 2px); border-inline-start: 1px solid var(--hairline); pointer-events: none; }
 .recycle-tree[data-recycle-directory]:not([data-recycle-directory=""]) > li:last-child::before { height: 22px; }
 .recycle-tree > li > .recycle-directory > summary,
-.recycle-tree > .recycle-file > .content-file-preview > summary { display: grid; grid-template-columns: 10px 18px minmax(0, 1fr) auto; gap: 8px; min-height: 44px; padding: 8px 8px 8px calc(var(--recycle-depth) * 16px + 8px); border-radius: 4px; overflow-wrap: anywhere; }
+.recycle-tree > .recycle-file > .content-file-preview > summary { display: grid; grid-template-columns: 10px 18px minmax(0, 1fr) auto; gap: 8px; min-height: 44px; padding: 8px 8px 8px calc(var(--recycle-indent) + 8px); border-radius: 4px; overflow-wrap: anywhere; }
 .recycle-tree > li > .recycle-directory > summary.recycle-diary-summary { grid-template-columns: 10px minmax(0, 1fr) auto; }
 .recycle-tree > li > .recycle-directory > summary.recycle-diary-choice { grid-template-columns: 10px 44px minmax(0, 1fr) auto; padding-block: 4px; }
 .recycle-tree > li > .recycle-directory > summary.recycle-profile-choice { grid-template-columns: 10px 44px 18px minmax(0, 1fr) auto; }
@@ -2191,12 +2193,12 @@ a.media-file-link:hover .media-file-name { text-decoration: underline; text-unde
 .recycle-tree .recycle-directory[open] > summary > .recycle-node-icon { color: inherit; }
 .recycle-tree .recycle-directory > summary:hover,
 .recycle-tree > .recycle-file > .content-file-preview > summary:hover { background: rgba(142, 102, 52, 0.06); }
-.recycle-tree > .recycle-file { padding: 4px 8px 4px calc(var(--recycle-depth) * 16px + 26px); overflow-wrap: anywhere; }
+.recycle-tree > .recycle-file { padding: 4px 8px 4px calc(var(--recycle-indent) + 26px); overflow-wrap: anywhere; }
 .recycle-tree > .recycle-file:has(> .content-file-preview) { padding: 0; }
-.recycle-tree > .recycle-file > .content-file-empty { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 8px; min-height: 44px; padding: 8px 8px 8px calc(var(--recycle-depth) * 16px + 26px); }
+.recycle-tree > .recycle-file > .content-file-empty { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 8px; min-height: 44px; padding: 8px 8px 8px calc(var(--recycle-indent) + 26px); }
 .recycle-tree > .recycle-file > .content-file-preview > summary { color: var(--ink); }
 .recycle-tree > .recycle-file > .content-file-preview > summary > small { font-variant-numeric: tabular-nums; }
-.recycle-tree > .recycle-file > .content-file-preview > .content-file-body { margin-inline-start: min(calc(var(--recycle-depth) * 16px + 26px), 56px); padding-block: 12px; }
+.recycle-tree > .recycle-file > .content-file-preview > .content-file-body { margin-inline-start: max(26px, calc(var(--recycle-indent) + 10px)); padding-block: 12px; }
 .recycle-tree .media-file-link { min-height: 52px; gap: 10px; padding: 4px 8px; }
 .recycle-tree .media-file-thumbnail { flex-basis: 44px; height: 36px; }
 .recycle-tree .media-file-play { width: 20px; height: 20px; }
@@ -2282,6 +2284,7 @@ a.media-file-link:hover .media-file-name { text-decoration: underline; text-unde
     .recycle-history { margin-inline: 4px; padding-left: 12px; }
     .recycle-item-meta time { flex-basis: 100%; margin-left: 0; }
     .recycle-item-body { margin-left: 0; }
+    .recycle-tree { --recycle-indent: calc(var(--recycle-depth) * 12px); }
     .recycle-tree .recycle-directory > summary { grid-template-columns: 10px 18px minmax(0, 1fr); gap: 2px 8px; }
     .recycle-tree > li > .recycle-directory > summary.recycle-diary-summary { grid-template-columns: 10px minmax(0, 1fr); }
     .recycle-tree > li > .recycle-directory > summary.recycle-diary-summary > small { grid-column: 2; }

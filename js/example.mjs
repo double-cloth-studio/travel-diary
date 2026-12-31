@@ -8,7 +8,7 @@ export function createExample() {
     let ready;
 
     async function initialize() {
-        const { createExampleDiary } = await import('./example-diary.mjs?v=4.0.0');
+        const { createExampleDiary } = await import('./example-diary.mjs?v=4.0.1');
         for (const note of createExampleDiary()) {
             notes.set(note.record.desc_md, note);
             for (const path of references(note.record)) media.set(path, 'example/' + path.split('/').at(-1));
