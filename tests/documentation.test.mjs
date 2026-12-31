@@ -4,6 +4,11 @@ import { existsSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DATABASE, VERSION } from '../js/database.js';
+import { AUTH_RELATIVE_PATH } from '../js/auth.js';
+import { FULL_DATABASE, SELECTION_DATABASE } from '../js/record-backup.mjs';
+import { DRAFT_FORMAT } from '../js/record-input.mjs';
+import { WRITER_SERVICE } from '../js/writer-protocol.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 
@@ -77,6 +82,25 @@ test('项目文档中的相对链接及本地标题锚点有效', async () => {
         }
     }
     assert.deepEqual(errors, []);
+});
+
+test('文档区分运行卷、运维快照、两种网页备份和草稿格式', async () => {
+    const [deployment, storage, content, api] = await Promise.all(
+        ['DEPLOYMENT', 'SQLITE', 'CONTENT_GUIDE', 'API'].map(name => readFile(path.join(root, 'doc', name + '.md'), 'utf8')));
+    const volume = deployment.split(/\r?\n/).find(line => line.startsWith('| `runtime`'));
+    assert.ok(volume?.includes('/var/lib/travel-diary'));
+    for (const directory of [path.posix.dirname(DATABASE), path.posix.dirname(AUTH_RELATIVE_PATH), 'data', '.cache']) {
+        assert.ok(volume.includes('`' + directory + '/`'), '运行卷缺少 ' + directory);
+    }
+    assert.ok(storage.includes('PRAGMA user_version=' + VERSION));
+    const rows = storage.split(/\r?\n/).filter(line => line.startsWith('| '));
+    for (const [label, file] of [['网页完整', FULL_DATABASE], ['网页部分', SELECTION_DATABASE], ['Docker', DATABASE]]) {
+        const row = rows.find(line => line.startsWith('| ' + label));
+        assert.ok(row?.includes('`' + file + '`') && row.includes(AUTH_RELATIVE_PATH), label + '的数据库或认证路径有误');
+        assert.equal(row.includes('.cache/recycle-bin/'), file === DATABASE, label + '的回收站范围有误');
+    }
+    assert.ok(content.includes('`' + DRAFT_FORMAT + '`'));
+    assert.ok(api.includes('`' + WRITER_SERVICE + '`'));
 });
 
 test('设计规范列出的基础色与页面实际使用的 CSS 变量一致', async () => {

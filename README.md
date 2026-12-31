@@ -181,7 +181,7 @@ node scripts/deployment-backup.js backup "/path/to/site" "/secure/travel-diary-m
 node scripts/deployment-backup.js verify "/secure/travel-diary-migration"
 ```
 
-恢复到本机前停止服务。最后一个目录用于保存恢复前的站点状态。`--confirm` 会执行替换，请先核对三个路径。迁入 Docker 的操作见[迁移已有日记](doc/DEPLOYMENT.md#迁移已有日记)。
+恢复目标须为已初始化并设密的同格式站点。恢复到本机前停止服务，最后一个目录用于保存恢复前的站点状态。`--confirm` 会执行替换，请先核对三个路径。迁入 Docker 的操作见[迁移已有日记](doc/DEPLOYMENT.md#迁移已有日记)。
 
 ```bash
 node scripts/deployment-backup.js restore "/path/to/site" "/secure/travel-diary-migration" "/secure/before-restore" --confirm

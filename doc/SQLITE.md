@@ -8,7 +8,7 @@ Travel Diary 4.0 使用 Node.js 24 内置的 `node:sqlite`。个人站点只有�
 | --- | --- |
 | `diary`、`diary_attribute` | 固定标识、唯一正文路径、日期与同日序号、行程和地点、媒体目录。`field_names` 保留已知字段的存在性与原顺序。站点独有的扩展标量按列名独立保存 |
 | `media`、`attachment` | 一份原件对应一个路径。按记录、类型和位置保存每次引用，`mixed` 保存跨类型顺序。同一原件可重复引用或由多篇共享。文件大小、版本与 SHA-256 用于判重 |
-| `signature`、`backed_up`、`state` | 文件身份与长度/CRC32、每篇最近完成下载时的内容指纹、确认时间和写入修订号 |
+| `signature`、`backed_up`、`state` | 文件身份与长度/CRC32、每篇最近完成网页导出时的内容指纹、确认时间和写入修订号 |
 | `recycle_batch`、`recycle_file`、`recycle_record`、`recycle_attachment` | 批次、相对路径、字节数、被移除记录、关联日记、整站快照与各版本的附件顺序。恢复界面中的目录项由表数据生成 |
 | `file_operation` | 文件移动或新建的相对路径、文件身份及提交状态 |
 | `data/`、`.cache/recycle-bin/` | Markdown、图片、视频、头像与署名的独立文件，以及按批次隔离的历史文件 |
@@ -18,7 +18,7 @@ Travel Diary 4.0 使用 Node.js 24 内置的 `node:sqlite`。个人站点只有�
 
 ## 一致性与版本
 
-- `PRAGMA user_version=2`。`application_id` 分别标记运行库、完整网页库和部分网页库。表定义由 `createSchema` 统一生成。版本、类型不匹配时停止，禁止修改版本号强行打开。未来变更结构须先用独立备份在隔离目录演练，校验完成再切换。
+- `PRAGMA user_version=2`。`application_id` 分别标记运行库、完整网页库和部分网页库。表定义由 `createSchema` 统一生成。版本、类型不匹配时停止，禁止修改版本号强行打开。升级前在隔离目录用备份验证目标版本的兼容性，校验完成再切换。
 - `.travel-data.lock` 串行化站点写入、导入、归档和维护操作。短连接启用外键和忙等待。读事务保证记录与附件来自同一快照，写事务使用 `BEGIN IMMEDIATE` 和同步落盘。长时间的文件操作在事务外执行，提交前复核授权、修订号及文件版本。
 - 文件操作日志（`js/file-journal.js`）先记录再移动，提交标记和业务变更同事务生效。回滚未完成时保留待撤回步骤并阻止后续写入。启动时逐步逆序还原未提交的移动，将未提交的新文件隔离到 `.diary/recovered-*/`。已提交的变更保留，无法确认文件身份时停止恢复。参见[恢复与回退](DEPLOYMENT.md#恢复与回退)。
 - `npm run data:sort -- --check` 检查完整性和外键。日常读取无需手动排序。`npm run data:sort` 可重新建立查询索引。
@@ -27,9 +27,9 @@ Travel Diary 4.0 使用 Node.js 24 内置的 `node:sqlite`。个人站点只有�
 
 | 用途 | ZIP / ZIP64 内容 | 恢复效果 |
 | --- | --- | --- |
-| 网页完整、`npm run data:archive` | `diary.sqlite`、引用的正文与媒体、现有头像与署名、认证配置 | 替换当前日记与资料，恢复备份密码，清空增量基准，保留本机回收站并留存导入前快照 |
-| 网页部分、行程或增量 | `selection.sqlite`、所选记录引用的文件、用于验证的认证配置 | 合并所选日记，保留站点密码和资料。也可从网页完整包选取 |
-| Docker 或命令行运维 | `data.zip` 内含 `.diary/diary.sqlite` 原生快照、整个 `data/`、认证配置、回收站原件。包外 `SHA256SUMS` | 恢复站点、回收站、签名和增量基准。重建派生缓存 |
+| 网页完整、`npm run data:archive` | `diary.sqlite`、引用的正文与可用媒体、现有头像与署名、`.secrets/auth.json` | 替换当前日记与资料，恢复备份密码，清空增量基准，保留本机回收站并留存导入前快照 |
+| 网页部分、行程或增量 | `selection.sqlite`、所选记录的正文与可用媒体、用于验证的 `.secrets/auth.json` | 合并所选日记，保留站点密码、会话、资料和增量基准。也可从网页完整包选取 |
+| Docker 或命令行运维 | `data.zip` 内含 `.diary/diary.sqlite` 原生快照、整个 `data/`、`.secrets/auth.json`、`.cache/recycle-bin/` 原件。包外 `SHA256SUMS` | 恢复站点、回收站、签名和增量基准。重建派生缓存 |
 
 网页导出（`js/archive-database.js`）新建独立库，用参数化查询和 `INSERT … SELECT` 复制白名单列及引用关系。只建日记、媒体路径和关联三张业务表。未引用文件、扩展属性、回收站、文件版本、历史、基准、缓存、会话与文件日志均不分发。不会复制运行库的空闲页。运维命令在锁内使用 `VACUUM INTO` 生成一致性快照，检查没有待处理日志，校验数据库、目录清单、长度、SHA-256 与各条目 CRC 后才发布摘要。两种包不可混用。
 
@@ -40,4 +40,4 @@ Travel Diary 4.0 使用 Node.js 24 内置的 `node:sqlite`。个人站点只有�
 1. 将备份保存在运行目录外并限制权限，另存副本至不同设备。ZIP 没有加密，认证验证不能保护直接解包后的内容。另行保管部署配置、证书和密钥。
 2. 网页包在同版本隔离站点通过工具箱验证并导入。运维包使用 `node scripts/deployment-backup.js verify /secure/backup`。恢复目标应为已初始化并设密的同版本站点，先停服，指定新的恢复前备份目录。
 3. 执行 `node scripts/deployment-backup.js restore /srv/trial /secure/backup /secure/before --confirm` 或[部署恢复](DEPLOYMENT.md#恢复与回退)。核对校验报告、日记与附件顺序、个人资料、回收站、增量基准和登录。确认完整后再对目标站点执行。
-4. 发生异常时保持停服，保留原目录、暂存区和恢复前备份。不要跨版本覆盖文件。使用对应版本的程序和完整备份在空目录恢复并验证。
+4. 发生异常时保持停服，保留原目录、暂存区和恢复前备份。不要跨格式覆盖文件。使用与运维包匹配的程序，在独立目录初始化并设密后再停服恢复。

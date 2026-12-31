@@ -2,7 +2,6 @@
 
 > 4.0 仅使用当前版本的 [SQLite 运行库与运维备份](SQLITE.md)。先核对卷和镜像版本。不同格式请保留原程序和站点副本，不要原地覆盖。
 
-
 离线包适用于无法访问互联网的 Linux 服务器。提前安装 Docker Engine、Docker Compose 插件和常见 Linux 工具：Bash、`flock`、`awk`、`sed`、`grep`、`tar`、`sha256sum`。Compose 需支持 `--wait`、`--pull never`、`pull_policy` 和 `config --format json`。服务器无需 Node.js、npm、Git 或镜像仓库账户。安装、运行、编辑、备份和升级均不访问 Docker Hub、GHCR 或其他外部服务。
 
 使用共享网关时，按[门户部署](PORTAL_DEPLOYMENT.md#全新部署)初始化。管理脚本会同时加载离线和门户配置，只启动应用。独立站点按下列步骤操作。
@@ -111,7 +110,7 @@ bash scripts/deploy.sh doctor
 
 应用升级保持原 Caddy 镜像、证书及入口配置，避免影响已部署的代理。新包同时包含对应 Caddy 镜像；需要更新 Caddy 时，确认兼容性后将现有 `.env` 的 `CADDY_IMAGE` 改为新包 `offline/manifest.env` 中的值，再执行 `up`。需要更新管理脚本时，从已校验新包复制 `scripts/deploy.sh`、`scripts/offline-images.sh`、`compose*.yaml`、`install.sh` 及公共代理模板，保留 `.env`、证书、备份与镜像回滚记录；涉及配置变更时按 Release 说明迁移。
 
-需要回退时，在原部署目录执行 `bash scripts/deploy.sh rollback`。镜像回滚保留当前数据。数据格式不兼容时，需要恢复升级前备份；具体边界及步骤见 [恢复与回退](DEPLOYMENT.md#恢复与回退)。不要清理 `.env.previous-image` 指向的本地镜像，离线环境无法临时从仓库补回。
+需要回退时，在原部署目录执行 `bash scripts/deploy.sh rollback`。镜像回滚保留当前数据。数据格式不兼容时，保留原卷，用对应版本的离线包在[独立环境恢复升级前备份](DEPLOYMENT.md#数据格式不兼容时回退)。不要清理 `.env.previous-image` 指向的本地镜像，离线环境无法临时从仓库补回。
 
 ## 断网演练
 

@@ -1,7 +1,7 @@
-import { DRAFT_FORMAT, readDraft } from './record-input.mjs?v=4.0.11';
-import { mediaBytes, readUploads } from './photo-uploads.mjs?v=4.0.11';
-import { pinyinSlug } from './slug.mjs?v=4.0.11';
-import { MAXIMUM_RECORD_ARCHIVE_BYTES } from './file-limits.mjs?v=4.0.11';
+import { DRAFT_FORMAT, readDraft } from './record-input.mjs?v=4.0.12';
+import { mediaBytes, readUploads } from './photo-uploads.mjs?v=4.0.12';
+import { pinyinSlug } from './slug.mjs?v=4.0.12';
+import { MAXIMUM_RECORD_ARCHIVE_BYTES } from './file-limits.mjs?v=4.0.12';
 
 import { ByteSource, createZipBlob, readZipSource, readSourceText } from './zip-stream.mjs';
 

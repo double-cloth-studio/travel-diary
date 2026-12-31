@@ -1,6 +1,6 @@
 # HTTP 接口
 
-以下路径以 Node.js 站点根目录为准。浏览器使用同源相对 URL，门户模式从外部访问时加上公开前缀，网关转发时剥离前缀。请求正文按表格指定为 UTF-8 的 `application/json` 、`application/zip` 或 `application/vnd.sqlite3`。成功响应通常为 JSON，健康检查、文件与 ZIP 下载除外。
+以下路径以 Node.js 站点根目录为准。浏览器使用同源相对 URL，门户模式从外部访问时加上公开前缀，网关转发时剥离前缀。请求正文按下表使用 UTF-8 编码的 `application/json` 或二进制的 `application/zip`、`application/vnd.sqlite3`。成功响应通常为 JSON，健康检查、文件与 ZIP 下载除外。
 
 ## 访问边界
 
@@ -15,7 +15,7 @@
 
 ## 阅读
 
-`GET /api/diary` 公开返回同一数据库读事务内的记录数组，按 `date, ordinal` 升序，保留同日顺序和附件混排。`HEAD` 返回同样的长度，无正文。响应设置 `Cache-Control: no-store`。空站返回 `[]`，数据库缺失或损坏返回 503，其他方法返回 405。旧索引 URL 不再提供内容。数据库目录、辅助文件、链接别名和旧索引均禁止静态访问。静态示例不调用此接口。
+`GET /api/diary` 公开返回同一数据库读事务内的记录数组，按 `date, ordinal` 升序，保留同日顺序和附件混排。`HEAD` 返回同样的长度，无正文。响应设置 `Cache-Control: no-store`。空站返回 `[]`，数据库缺失或损坏返回 503，其他方法返回 405。数据库目录、辅助文件、链接别名和旧索引均禁止静态访问。静态示例不调用此接口。
 
 ## 会话、记录与个人资料
 
@@ -33,7 +33,7 @@
 
 ## 数据管理
 
-下表均相对 `/api/travel-data`。仅 GET 盘点允许在已配置认证且来源合法时不带会话。所有 ZIP 操作使用未压缩存储格式，完整导出包含认证配置，文件须保密。
+下表均相对 `/api/travel-data`。仅 GET 盘点允许在已配置认证且来源合法时不带会话。所有 ZIP 操作使用未压缩存储格式。
 
 | 方法与查询 | 用途 |
 | --- | --- |
@@ -43,14 +43,14 @@
 | POST `?mode=preview&type=full` 或 `type=selection` | `application/vnd.sqlite3`，仅上传 ZIP 内对应的数据库，最多 512 MiB。结构与内容校验成功返回 `records`，不写入站点库。 |
 | POST `?mode=plan` | JSON 对象以所选正文路径为键、当前内容指纹或新增标志 `null` 为值，返回本会话的 `id`。新计划替代上一次选择。 |
 | POST `?mode=verify-backup` | JSON 含备份的 `auth`，上限 4 KiB。返回 `verified`，正式导入仍会验证 ZIP 内配置。 |
-| POST `?mode=merge` | 上传 ZIP，携带 `X-Travel-Merge-Plan` 时按计划复核指纹并合并所选记录，成功后消费计划。空标识、跨会话、已用或提交前被替换的计划返回 409。省略该请求头可合并独立记录包中的全部记录。保留当前站点认证和资料。 |
+| POST `?mode=merge` | 上传 ZIP，携带 `X-Travel-Merge-Plan` 时按计划复核指纹并合并所选记录，成功后消费计划。空标识、跨会话、已用或提交前被替换的计划返回 409。省略该请求头可合并独立记录包中的全部记录。保留当前站点认证、会话和资料。 |
 | POST 无参数 | **整站导入**，提交完整 ZIP。必须包含 `diary.sqlite` 和认证配置，恢复备份密码。成功后原会话失效。 |
-| DELETE 无参数 | **清空站点内容**。操作前先备份并确认范围。 |
+| DELETE 无参数 | **清空日记与个人资料**。保留访问密码，清空前的内容留在回收站。操作前先备份并确认范围。 |
 | GET / POST `?mode=recycle-bin` | 读取报告，提交 JSON 的 `revision`、`action` 及目标。支持 `preview`、`restore`、`restore-selected`、`purge`、`purge-selected` 和 `clear`。 |
-| GET `?mode=recycle-file&id=…&path=…` | 按回收项目和文件相对路径预览，参数分别编码。支持单段字节 Range。 |
+| GET `?mode=recycle-file&id=…&path=…` | 按回收项目和文件相对路径预览，参数分别编码。支持 `.md`、`.txt`、图片和视频，允许单段字节 Range。 |
 | GET / POST `?mode=media-health` | 读取媒体报告，提交 `revision` 与 `action`。用 `paths` 执行 `trash` 或 `remove-missing`，用 `id` 执行 `restore` 或 `purge`。 |
 
-完整与部分记录 ZIP 都包含密码哈希，下载文件按敏感数据保管。部分导入保留认证和会话，整站导入成功后须重新登录。
+完整与部分记录 ZIP 均须包含有效的 `.secrets/auth.json`，其中有密码哈希。限制下载文件的读取权限。
 
 回收站批量恢复先对各项执行 `preview`，再向 `restore-selected` 提交 `selections`。每项含 `id`、`previewToken`，指定目标或部分恢复时附上与预览一致的 `targetDescMd`、`parts`。部分恢复保留原批次。`purge-selected` 接收整项 `ids`，不可撤销。选择范围及覆盖规则见[回收站](CONTENT_GUIDE.md#回收站)。
 

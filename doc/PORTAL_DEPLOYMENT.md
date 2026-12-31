@@ -2,8 +2,7 @@
 
 > 4.0 仅使用当前版本的 [SQLite 运行库与运维备份](SQLITE.md)。先核对卷和镜像版本。不同格式请保留原程序和站点副本，不要原地覆盖。
 
-
-Travel Diary 继续独立保存数据、认证和备份。共享 Caddy 与 Portal 由单独的 Compose 项目管理，应用启动无需 Portal 管理后端。以下示例使用 `https://example.com:63445/diary/`，SakuraFrp 终止公网 TLS，转发 HTTP 到共享 Caddy。
+Travel Diary 独立保存数据、认证和备份。共享 Caddy 与 Portal 由单独的 Compose 项目管理，应用启动无需 Portal 管理后端。以下示例使用 `https://example.com:63445/diary/`，SakuraFrp 终止公网 TLS，转发 HTTP 到共享 Caddy。
 
 容器内运维使用 `bash scripts/deploy.sh exec npm run <脚本>`，与 `up`、`doctor` 共用 `.env` 和门户覆盖文件。例如 `bash scripts/deploy.sh exec npm run config:check` 会检查实际运行卷，避免原生 Compose 命令遗漏共享网络配置。
 
@@ -65,7 +64,7 @@ docker compose -f compose.yaml -f compose.portal.yaml ps
 
 ## 共享 Caddy
 
-复制仓库的 `deploy/Caddyfile.portal.example` 到共享网关目录。此模板使用 `handle_path` 剥离应用前缀，应用内部继续接收 `/api/...`、`/data/...` 和资源路径。模板的默认规则可直接用于 `/diary`，可通过网关环境变量更换路径和服务别名。[Caddy 官方前缀处理说明](https://caddyserver.com/docs/caddyfile/directives/handle_path)
+将 `deploy/Caddyfile.portal.example` 复制为共享网关目录的 `Caddyfile`。已有网关请合并路由，保留其他应用的配置。此模板使用 `handle_path` 剥离应用前缀，应用内部继续接收 `/api/...`、`/data/...` 和资源路径。模板的默认规则可直接用于 `/diary`，可通过网关环境变量更换路径和服务别名。[Caddy 官方前缀处理说明](https://caddyserver.com/docs/caddyfile/directives/handle_path)
 
 共享网关的 Compose 示例保存到单独目录，Portal 文件放在该目录的 `portal/` 中。
 
@@ -106,7 +105,7 @@ SakuraFrp 的目标为 `127.0.0.1:8080`。如果隧道客户端位于其他容�
 
 模板的连接超时为 10 秒，等待响应头上限为 300 秒，流式正文沿用默认流转发。Node 上传请求最长 8 小时，停止等待最多 120 秒。隧道与前置代理需允许实际上传下载时长和大小，避免额外的短时限或缓冲限制。图片、视频 Range、字体和缩略图缓存直接经同一路由转发。
 
-同域不同路径共享 Origin，Cookie Path 仅控制浏览器附带 Cookie 的范围。同源其他应用仍能向日记发送请求，必须信任同源应用。登录继续要求现有密码、会话、写入令牌与 HTTPS 来源校验。改变路径或重建容器后重新登录，旧会话失效。
+同域不同路径共享 Origin，Cookie Path 仅控制浏览器附带 Cookie 的范围。同源其他应用仍能向日记发送请求，必须信任同源应用。远程登录校验访问密码、Host 和 HTTPS 来源。登录后修改日记还需有效会话和写入令牌。改变路径或重建容器后重新登录，旧会话失效。
 
 ## PageHub 受管模式
 
@@ -220,7 +219,7 @@ bash scripts/deploy.sh up
 bash scripts/deploy.sh doctor
 ```
 
-若还需要恢复迁移前数据，使用已验证的备份执行 `restore`。禁止对生产环境执行 `down -v`。镜像回退与数据恢复是两项独立操作，恢复前当前数据还会备份。
+若还需要恢复迁移前数据，使用已验证的备份执行 `restore`。禁止对生产环境执行 `down -v`。镜像回退保留当前数据，恢复前会先备份现状。格式不兼容时按[隔离回退步骤](DEPLOYMENT.md#数据格式不兼容时回退)操作。
 
 ## 排查
 
