@@ -301,17 +301,23 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
         invalidateLayout();
     }
 
+    function mediaButton(index) {
+        if (disposed || !sleeve.isConnected || !rows.length
+            || !Number.isInteger(index) || index < 0 || index >= media.length) return null;
+        const node = mountRow(findMediaRow(index));
+        flushMedia();
+        return node.querySelector(`[data-media-index="${index}"]`);
+    }
+
     function handleKeydown(event) {
         if (event.key !== 'Tab' || event.ctrlKey || event.altKey || event.metaKey) return;
         const button = event.target.closest('.photo-sleeve-button');
         if (!button) return;
         const next = Number(button.dataset.mediaIndex) + (event.shiftKey ? -1 : 1);
-        if (next < 0 || next >= media.length) return;
-        const rowIndex = findMediaRow(next);
-        const node = mountRow(rowIndex);
-        flushMedia();
+        const target = mediaButton(next);
+        if (!target) return;
         event.preventDefault();
-        node.querySelector(`[data-media-index="${next}"]`).focus();
+        target.focus();
         scheduleUpdate();
     }
 
@@ -342,5 +348,5 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
         cancelAnimationFrame(frame);
         update();
     }
-    return { refresh, dispose };
+    return { media, mediaButton, refresh, dispose };
 }

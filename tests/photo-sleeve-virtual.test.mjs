@@ -286,6 +286,33 @@ test('长时间掠过相册，首次显示的等待随旧行释放，不累积�
     assert.equal(pending.size, 0);
 });
 
+test('查看器占用焦点期间换列，按原序号重新挂载入口，销毁后不再创建行', t => {
+    const { sleeve, page, listeners, tick } = virtualSleeveFixture(t);
+    const media = Array.from({ length: 90 }, (_, index) => ({ recordId: Math.floor(index / 3) }));
+    const album = mountVirtualPhotoSleeve(sleeve, {
+        media, grouped: true, renderHeading: () => '<h2>分组</h2>',
+        renderItem: (_item, index) => `<img data-index="${index}">`,
+        mountMedia() {}, releaseMedia() {}
+    });
+    assert.equal(album.media, media);
+    const original = album.mediaButton(45);
+    assert.equal(original.index, 45);
+    assert.equal(album.mediaButton(45), original);
+    page.mobile = true;
+    sleeve.clientWidth = 210;
+    listeners.get('resize')();
+    tick();
+    assert.equal(sleeve.contains(original), false);
+    const restored = album.mediaButton(45);
+    assert.equal(restored.index, 45);
+    assert.ok(sleeve.contains(restored));
+    assert.equal(document.activeElement, null, '获取按钮不应主动抢走查看器焦点');
+    for (const index of [-1, NaN, 1.5, media.length]) assert.equal(album.mediaButton(index), null);
+    album.dispose();
+    assert.equal(album.mediaButton(45), null);
+    assert.equal(sleeve.contains(restored), false);
+});
+
 test('虚拟相册跨滚动容器换列时跟随可见焦点，滚离后保留阅读行及行内偏移', t => {
     const { sleeve, page, listeners, tick } = virtualSleeveFixture(t);
     const { dispose } = mountVirtualPhotoSleeve(sleeve, {
