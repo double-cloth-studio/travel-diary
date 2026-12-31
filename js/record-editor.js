@@ -1,8 +1,8 @@
-import { example } from './example.mjs?v=4.1.4';
-import { createMediaPreview, saveMediaPreview } from './media-preview.mjs?v=4.1.4';
-import { escapeHtml, getMediaFileUrl } from './utils.js?v=4.1.4';
-import { createMediaFileLink, mediaOrderIcon } from './media-file-link.js?v=4.1.4';
-import { markdownHighlightChange, splitMarkdown, previewHtml, previewToMarkdown } from './markdown-editor.js?v=4.1.4';
+import { example } from './example.mjs?v=4.1.5';
+import { createMediaPreview, saveMediaPreview } from './media-preview.mjs?v=4.1.5';
+import { escapeHtml, getMediaFileUrl } from './utils.js?v=4.1.5';
+import { createMediaFileLink, mediaOrderIcon } from './media-file-link.js?v=4.1.5';
+import { markdownHighlightChange, splitMarkdown, previewHtml, previewToMarkdown } from './markdown-editor.js?v=4.1.5';
 import {
     MAXIMUM_IMAGE_FILE_BYTES,
     MAXIMUM_MEDIA_BATCH_BYTES,
@@ -11,19 +11,19 @@ import {
     mediaBytes,
     readUploads,
     sameMediaContent
-} from './photo-uploads.mjs?v=4.1.4';
-import { DRAFT_FORMAT, RECORD_FIELDS, buildMarkdown, defaultMarkdownPath, prepareRecord, recordSlug } from './record-input.mjs?v=4.1.4';
-import { getRecordAutofill, getRecordOptions, suggestedMarkdownPath, suggestedTripId } from './record-suggestions.mjs?v=4.1.4';
-import { createDraftBlob, readRecordSource } from './draft-archive.mjs?v=4.1.4';
-import { fetchMediaTime, readMediaTime, sortMediaByTime } from './media-time.mjs?v=4.1.4';
-import { orderMedia } from './media-order.mjs?v=4.1.4';
-import { detectWriterCapability } from './writer-capability.js?v=4.1.4';
-import { createPasswordGate } from './record-password.js?v=4.1.4';
-import { enhanceCustomSelects, updateCustomSelectPlacement } from './custom-select.js?v=4.1.4';
-import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=4.1.4';
+} from './photo-uploads.mjs?v=4.1.5';
+import { DRAFT_FORMAT, RECORD_FIELDS, buildMarkdown, defaultMarkdownPath, prepareRecord, recordSlug } from './record-input.mjs?v=4.1.5';
+import { getRecordAutofill, getRecordOptions, suggestedMarkdownPath, suggestedTripId } from './record-suggestions.mjs?v=4.1.5';
+import { createDraftBlob, readRecordSource } from './draft-archive.mjs?v=4.1.5';
+import { fetchMediaTime, readMediaTime, sortMediaByTime } from './media-time.mjs?v=4.1.5';
+import { orderMedia } from './media-order.mjs?v=4.1.5';
+import { detectWriterCapability } from './writer-capability.js?v=4.1.5';
+import { createPasswordGate } from './record-password.js?v=4.1.5';
+import { enhanceCustomSelects, updateCustomSelectPlacement } from './custom-select.js?v=4.1.5';
+import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=4.1.5';
 import { ByteSource, sourceOf } from './zip-stream.mjs';
-import { MAXIMUM_RECORD_ARCHIVE_BYTES, MAXIMUM_RECORD_MEDIA_ITEMS } from './file-limits.mjs?v=4.1.4';
-import { createOperationProgress, saveBlobDownload, uploadWithProgress } from './operation-progress.js?v=4.1.4';
+import { MAXIMUM_RECORD_ARCHIVE_BYTES, MAXIMUM_RECORD_MEDIA_ITEMS } from './file-limits.mjs?v=4.1.5';
+import { createOperationProgress, saveBlobDownload, uploadWithProgress } from './operation-progress.js?v=4.1.5';
 
 const POINTER_MOVE_TOLERANCE = 8;
 const PHOTO_PREVIEW_WIDTH = 320;
@@ -158,6 +158,26 @@ function mediaScrollStep(y, bounds, elapsed) {
     return Math.sign(distance) * Math.max(1, Math.round(step));
 }
 
+// 保留原位的控件和缩略图，避免一次重排中断整列的焦点与可见性观察。
+function syncMediaRows(list, rows, observer) {
+    const retained = new Set(rows);
+    for (const row of [...list.children]) {
+        if (retained.has(row)) continue;
+        observer.unobserve(row);
+        row.remove();
+    }
+    if (!list.children.length) {
+        list.replaceChildren(...rows);
+        rows.forEach(row => observer.observe(row));
+        return;
+    }
+    rows.forEach((row, index) => {
+        if (list.children[index] === row) return;
+        if (row.parentNode !== list) observer.observe(row);
+        list.insertBefore(row, list.children[index] || null);
+    });
+}
+
 function mediaDragIcon() {
     return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg>';
 }
@@ -281,6 +301,16 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
     dialog.setAttribute('aria-labelledby', editorId('Title'));
     document.body.append(dialog);
     const mediaHandleObserver = new ResizeObserver(updateMediaHandleSizes);
+    const mediaRowTemplate = document.createElement('template');
+    mediaRowTemplate.innerHTML = `<li>
+        <label class="media-file-selection"><input type="checkbox"></label>
+        <div class="media-file-actions">
+            <button type="button" class="media-file-remove" data-media-action="remove">移除</button>
+            <button type="button" data-media-action="previous" title="前移">${mediaOrderIcon(-1)}</button>
+            <button type="button" data-media-action="next" title="后移">${mediaOrderIcon(1)}</button>
+            <button type="button" class="media-file-drag" data-media-drag>${mediaDragIcon()}</button>
+        </div>
+    </li>`;
     let countries = [];
     let chinaLocations = {};
     let token = '';
@@ -414,6 +444,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
     }
 
     function render(record = null) {
+        mediaHandleObserver.disconnect();
         releasePhotoPreviews();
         editingRecord = record;
         requestId = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
@@ -605,7 +636,6 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         }
         enhanceCustomSelects(dialog);
         updateCountry(!editing);
-        updatePathHint();
         updateAutofill();
         updateBodyView(bodyView);
         const original = record?.sourceRecord || record;
@@ -613,11 +643,18 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         renderExistingMedia();
     }
 
-    function existingMediaPath(type, name) {
-        const original = editingRecord?.sourceRecord || editingRecord;
-        const folder = !saved && (example || field('syncMediaFiles')?.checked) && original?.[`${type}s`]?.includes(name)
-            ? original[`${type}_folder`] : field(`${type}_folder`).value.trim();
-        return `${folder}/${name}`;
+    function mediaPathResolver() {
+        const original = !saved && (example || field('syncMediaFiles')?.checked)
+            ? editingRecord?.sourceRecord || editingRecord : null;
+        const names = {
+            photo: new Set(Array.isArray(original?.photos) ? original.photos : []),
+            video: new Set(Array.isArray(original?.videos) ? original.videos : [])
+        };
+        const folders = { photo: field('photo_folder').value.trim(), video: field('video_folder').value.trim() };
+        return (type, name) => {
+            const folder = names[type].has(name) ? original[`${type}_folder`] : folders[type];
+            return `${folder}/${name}`;
+        };
     }
 
     function mediaNames(type) {
@@ -673,6 +710,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
     function syncAdvancedMediaOrder(type) {
         const previousKeys = new Set(existingMediaEntries[type].map(item => item.key));
         if (!mediaReferenceEdits.has(type)) {
+            const existingMediaPath = mediaPathResolver();
             mediaReferenceEdits.set(type, existingMediaEntries[type].map(item => ({ ...item,
                 path: existingMediaPath(type, item.name) })));
         }
@@ -703,70 +741,77 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         if (lastSlot === -1) mediaOrder.unshift(...keys);
     }
 
+    function createMediaRow(item) {
+        const row = mediaRowTemplate.content.firstElementChild.cloneNode(true);
+        row.dataset.mediaKey = item.key;
+        const checkbox = row.querySelector('input');
+        checkbox.dataset.mediaSelect = item.key;
+        checkbox.setAttribute('aria-label', `选择 ${item.name}`);
+        row.querySelector('[data-media-action="remove"]').setAttribute('aria-label', `移除 ${item.name}`);
+        row.querySelector('[data-media-action="previous"]').setAttribute('aria-label', `前移 ${item.name}`);
+        row.querySelector('[data-media-action="next"]').setAttribute('aria-label', `后移 ${item.name}`);
+        return row;
+    }
+
     function renderExistingMedia() {
         if (mediaDrag) finishMediaDrag();
-        let mediaIndex = 0;
         const list = dialog.querySelector('[data-editor-existing-media]');
         const items = orderedMedia();
         const existing = new Map([...list.children].map(row => [row.dataset.mediaKey, row]));
+        const rows = items.map((item, index) => {
+            const row = existing.get(item.key) || createMediaRow(item);
+            row.querySelector('[data-media-action="remove"]').disabled = saved;
+            row.querySelector('[data-media-action="previous"]').disabled = saved || index === 0;
+            row.querySelector('[data-media-action="next"]').disabled = saved || index === items.length - 1;
+            return row;
+        });
+        updateMediaLinks(items, rows);
+        syncMediaRows(list, rows, mediaHandleObserver);
+        updateMediaSelection(items);
+        renderRemovedMedia();
+    }
+
+    function updateMediaLinks(items = orderedMedia(), rows = [...dialog.querySelector('[data-editor-existing-media]').children]) {
+        if (!items.length) return;
+        const existingMediaPath = mediaPathResolver();
         const folders = {};
         for (const type of ['photo', 'video']) {
             folders[type] = uploads.some(upload => upload.kind === (type === 'photo' ? 'image' : 'video'))
                 ? 'data/' + type + 's/' + recordSlug(field('locality').value || '目的地') : field(type + '_folder').value.trim();
         }
-        const rows = items.map((item, index) => {
+        let mediaIndex = 0;
+        items.forEach((item, index) => {
+            const row = rows[index];
             const type = item.type;
             const targetFolder = folders[type];
             const path = item.upload ? '' : existingMediaPath(type, item.name);
-            let row = existing.get(item.key);
-            if (row?.dataset.mediaPath !== path) row = null;
-            if (!row) {
-                row = document.createElement('li');
-                row.dataset.mediaKey = item.key;
+            let link = row.querySelector('.media-file-link');
+            if (row.dataset.mediaPath !== path) {
                 row.dataset.mediaPath = path;
-                const selection = document.createElement('label');
-                selection.className = 'media-file-selection';
-                const checkbox = document.createElement('input');
-                checkbox.type = 'checkbox';
-                checkbox.dataset.mediaSelect = item.key;
-                checkbox.setAttribute('aria-label', `选择 ${item.name}`);
-                selection.append(checkbox);
-                row.append(selection, item.upload ? uploadMediaLink(item.upload, mediaIndex)
-                    : createMediaFileLink({ path, name: item.name, kind: type === 'video' ? 'video' : 'image' }),
-                document.createElement('div'));
+                link?.remove();
+                link = item.upload ? uploadMediaLink(item.upload, mediaIndex)
+                    : createMediaFileLink({ path, name: item.name, kind: type === 'video' ? 'video' : 'image' });
+                row.lastElementChild.before(link);
             }
-            const link = row.querySelector('.media-file-link');
-            link.dataset.mediaIndex = String(mediaIndex);
-            if (link.matches('a')) {
-                mediaIndex++;
-                const destination = `${targetFolder}/${item.name}`;
-                const note = item.upload ? saved ? '已保存' : `保存到 ${targetFolder}/`
-                    : !getMediaFileUrl(example ? path : destination) ? '路径无效，请检查高级设置'
-                    : destination !== path ? `保存到 ${destination} · 预览原文件` : `引用 ${destination}`;
-                const detail = link.querySelector('.media-file-detail');
-                detail.textContent = `${type === 'photo' ? '图片' : '视频'} · ${index + 1} / ${items.length} · ${note}`;
-                if (item.upload && !saved) {
-                    const badge = document.createElement('span');
-                    badge.className = 'record-editor-upload-pending';
-                    badge.textContent = '待上传';
-                    detail.prepend(badge, ' · ');
-                }
+            if (!link.matches('a')) return;
+            const position = String(mediaIndex++);
+            if (link.dataset.mediaIndex !== position) link.dataset.mediaIndex = position;
+            const destination = `${targetFolder}/${item.name}`;
+            const note = item.upload ? saved ? '已保存' : `保存到 ${targetFolder}/`
+                : !example && destination !== path && !getMediaFileUrl(destination) ? '路径无效，请检查高级设置'
+                : destination !== path ? `保存到 ${destination} · 预览原文件` : `引用 ${destination}`;
+            const detail = link.querySelector('.media-file-detail');
+            const description = `${type === 'photo' ? '图片' : '视频'} · ${index + 1} / ${items.length} · ${note}`;
+            const pending = item.upload && !saved;
+            if (detail.textContent === (pending ? '待上传 · ' : '') + description) return;
+            detail.textContent = description;
+            if (pending) {
+                const badge = document.createElement('span');
+                badge.className = 'record-editor-upload-pending';
+                badge.textContent = '待上传';
+                detail.prepend(badge, ' · ');
             }
-            const actions = row.lastElementChild;
-            actions.className = 'media-file-actions';
-            const label = escapeHtml(item.name);
-            actions.innerHTML = `
-                <button type="button" class="media-file-remove" data-media-action="remove" aria-label="移除 ${label}"${saved ? ' disabled' : ''}>移除</button>
-                <button type="button" data-media-action="previous" aria-label="前移 ${label}" title="前移"${saved || index === 0 ? ' disabled' : ''}>${mediaOrderIcon(-1)}</button>
-                <button type="button" data-media-action="next" aria-label="后移 ${label}" title="后移"${saved || index === items.length - 1 ? ' disabled' : ''}>${mediaOrderIcon(1)}</button>
-                <button type="button" class="media-file-drag" data-media-drag aria-label="拖动 ${label} 排序" title="上下拖动排序；也可用方向键调整"${saved || items.length < 2 ? ' disabled' : ''}>${mediaDragIcon()}</button>`;
-            return row;
         });
-        list.replaceChildren(...rows);
-        mediaHandleObserver.disconnect();
-        rows.forEach(row => mediaHandleObserver.observe(row));
-        updateMediaSelection(items);
-        renderRemovedMedia();
     }
 
     function updateMediaSelection(items = orderedMedia()) {
@@ -950,6 +995,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
     async function sortMediaTime() {
         finishMediaDrag();
         const items = orderedMedia();
+        const existingMediaPath = mediaPathResolver();
         const times = new Map();
         let unreadable = 0;
         busy = true;
@@ -988,6 +1034,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
     function operateMedia(keys, action) {
         const items = orderedMedia();
         if (action === 'remove') {
+            const existingMediaPath = mediaPathResolver();
             for (const item of items) {
                 if (!keys.has(item.key)) continue;
                 removedMedia.push({ ...item, path: item.upload ? '' : existingMediaPath(item.type, item.name) });
@@ -1015,6 +1062,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
 
     function renderRemovedMedia() {
         const list = dialog.querySelector('[data-editor-removed-list]');
+        const sync = field('syncMediaFiles')?.checked;
         let mediaIndex = 0;
         list.replaceChildren(...removedMedia.map(item => {
             const row = document.createElement('li');
@@ -1027,7 +1075,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             selection.append(checkbox);
             const link = item.upload ? uploadMediaLink(item.upload, mediaIndex) : createMediaFileLink({
                 path: item.path, name: item.name, kind: item.type === 'video' ? 'video' : 'image', index: mediaIndex,
-                detail: field('syncMediaFiles')?.checked ? '保存时删除原文件（其他日记仍引用时保留）' : '仅移除引用，原文件保留'
+                detail: sync ? '保存时删除原文件（其他日记仍引用时保留）' : '仅移除引用，原文件保留'
             });
             if (link.matches('a')) mediaIndex++;
             if (item.upload) link.querySelector('.media-file-detail').textContent = '已取消上传';
@@ -1103,21 +1151,28 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         if (fillName) field('country').value = country?.name_zh || '';
     }
 
-    function updatePathHint() {
-        const locality = field('locality').value || '目的地';
-        const markdownPath = defaultMarkdownPath(field('date').value || 'YYYY-MM-DD', locality);
+    function locationInput() {
+        return {
+            date: field('date').value, country_code: field('country_code').value,
+            admin_area: field('admin_area').value, locality: field('locality').value
+        };
+    }
+
+    function updatePathHint(input) {
+        const locality = input.locality || '目的地';
+        const markdownPath = defaultMarkdownPath(input.date || 'YYYY-MM-DD', locality);
         const photoPath = `data/photos/${recordSlug(locality)}`;
         const videoPath = `data/videos/${recordSlug(locality)}`;
         field('desc_md').placeholder = markdownPath;
         field('photo_folder').placeholder = photoPath;
         field('video_folder').placeholder = videoPath;
-        const hasLocality = Boolean(field('locality').value.trim());
-        field('desc_md').dataset.editorSuggestion = hasLocality ? suggestedMarkdownPath(getDraft().input) : '';
+        const hasLocality = Boolean(input.locality.trim());
+        field('desc_md').dataset.editorSuggestion = hasLocality ? suggestedMarkdownPath(input) : '';
         field('photo_folder').dataset.editorSuggestion = hasLocality ? photoPath : '';
         field('video_folder').dataset.editorSuggestion = hasLocality ? videoPath : '';
         dialog.querySelector('[data-editor-photo-path-preview]').textContent = photoPath;
         dialog.querySelector('[data-editor-video-path-preview]').textContent = videoPath;
-        const tripId = suggestedTripId(getDraft().input);
+        const tripId = suggestedTripId(input);
         field('trip_id').placeholder = tripId || '自动生成';
         field('trip_id').dataset.editorSuggestion = tripId;
     }
@@ -1130,7 +1185,7 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
 
     function regenerateDerivedPaths() {
         if (!derivedPathsActivated) return;
-        const input = getDraft().input;
+        const input = locationInput();
         const slug = recordSlug(input.locality);
         const markdownPath = suggestedMarkdownPath(input);
         if (markdownPath && !userEditedPaths.has('desc_md')) {
@@ -1141,13 +1196,13 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         if (slug && !userEditedPaths.has('photo_folder')) {
             field('photo_folder').value = `data/photos/${slug}`;
         }
-        if (slug && input.videos.length && !userEditedPaths.has('video_folder')) {
+        if (slug && field('videos').value.trim() && !userEditedPaths.has('video_folder')) {
             field('video_folder').value = `data/videos/${slug}`;
         }
     }
 
     function updateAutofill() {
-        const input = getDraft().input;
+        const input = locationInput();
         const records = getRecords() || [];
         let values = getRecordAutofill(input, countries, records, chinaLocations);
         const filled = [];
@@ -1177,8 +1232,9 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         });
         if (derivedLocationChanged()) derivedPathsActivated = true;
         regenerateDerivedPaths();
-        updatePathHint();
-        autocompleteValues = getRecordOptions(getDraft().input, countries, records, chinaLocations);
+        const updated = locationInput();
+        updatePathHint(updated);
+        autocompleteValues = getRecordOptions(updated, countries, records, chinaLocations);
         const hint = dialog.querySelector('[data-editor-autofill]');
         hint.textContent = filled.length
             ? `已补全：${filled.join('、')}。如有需要可直接修改。`
@@ -1400,7 +1456,6 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
         dirty = false;
         dialog.querySelector('.record-editor-files').open = false;
         updateCountry();
-        updatePathHint();
         updateAutofill();
         renderPhotos();
         status('编辑器已清空，可以重新填写内容。');
@@ -1598,7 +1653,10 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
     });
     dialog.addEventListener('compositionend', event => {
         if (!event.target.matches('[data-editor-autocomplete]') || document.activeElement !== event.target) return;
-        if (['admin_area', 'locality'].includes(event.target.name)) updateAutofill();
+        if (['admin_area', 'locality'].includes(event.target.name)) {
+            updateAutofill();
+            updateMediaLinks();
+        }
         showAutocomplete(event.target);
     });
     dialog.addEventListener('input', event => {
@@ -1620,7 +1678,9 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             const type = event.target.name === 'photos' ? 'photo' : 'video';
             syncAdvancedMediaOrder(type);
         }
-        if (['photo_folder', 'photos', 'video_folder', 'videos', 'date', 'locality', 'syncMediaFiles'].includes(event.target.name)) renderExistingMedia();
+        if (['photos', 'videos', 'syncMediaFiles'].includes(event.target.name)) renderExistingMedia();
+        else if (['photo_folder', 'video_folder'].includes(event.target.name)
+            || (!event.isComposing && ['date', 'locality', 'admin_area'].includes(event.target.name))) updateMediaLinks();
     });
     dialog.addEventListener('scroll', event => {
         if (event.target === mediaDrag?.scroll) scheduleMediaDrag();
@@ -1898,6 +1958,9 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             // 程序赋值后同步原生选择框的增强显示。
             field('country_code').dispatchEvent(new Event('change'));
             requestId = draft.requestId;
+            // 不同的草稿可复用上传编号，不能沿用上一个文件的链接和预览。
+            mediaHandleObserver.disconnect();
+            dialog.querySelector('[data-editor-existing-media]').replaceChildren();
             uploads = readUploads(draft.uploads);
             for (const upload of uploads) upload.sequence = ++mediaKeySequence;
             removedMedia = [];
@@ -1911,7 +1974,8 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
                 return [type, (draft.mediaOrder?.[`${type}s`] || items.map((_, index) => index)).map(index => items[index].key)];
             }));
             const sequence = draft.mediaOrder?.sequence || ['photo', 'video'].flatMap(type => groups[type].map(() => type));
-            mediaOrder = sequence.map(type => groups[type].shift());
+            const positions = { photo: 0, video: 0 };
+            mediaOrder = sequence.map(type => groups[type][positions[type]++]);
             dirty = true;
             userEditedAutofillFields.clear();
             autoFilledValues.clear();
@@ -1921,7 +1985,6 @@ export function createRecordEditor(onSaved, getRecords = () => []) {
             }
             for (const name of ['desc_md', 'photo_folder', 'video_folder']) userEditedPaths.add(name);
             updateCountry();
-            updatePathHint();
             updateAutofill();
             updateBodyView(bodyView);
             dialog.querySelector('.record-editor-files').open = false;

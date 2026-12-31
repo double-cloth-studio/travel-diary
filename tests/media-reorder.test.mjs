@@ -2,10 +2,46 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadBrowserModule } from './helpers/browser-modules.mjs';
 
-const { moveMediaGroup, selectedMediaGroups, mediaDragKeys, mediaDropTarget, mediaScrollStep, restoreMediaItems, sameEditorTarget } = await loadBrowserModule(
+const { moveMediaGroup, selectedMediaGroups, mediaDragKeys, mediaDropTarget, mediaScrollStep, restoreMediaItems, sameEditorTarget, syncMediaRows } = await loadBrowserModule(
     new URL('../js/record-editor.js', import.meta.url),
-    '\nexport { moveMediaGroup, selectedMediaGroups, mediaDragKeys, mediaDropTarget, mediaScrollStep, restoreMediaItems, sameEditorTarget };'
+    '\nexport { moveMediaGroup, selectedMediaGroups, mediaDragKeys, mediaDropTarget, mediaScrollStep, restoreMediaItems, sameEditorTarget, syncMediaRows };'
 );
+
+test('附件列表仅移动顺序变化的行，仅增减对应行的尺寸观察', () => {
+    const changes = [];
+    const list = {
+        children: [],
+        replaceChildren(...rows) {
+            changes.push('替换');
+            this.children = rows;
+            for (const row of rows) row.parentNode = this;
+        },
+        insertBefore(row, before) {
+            changes.push('插入' + row.id);
+            if (row.parentNode) row.remove();
+            row.parentNode = this;
+            this.children.splice(before ? this.children.indexOf(before) : this.children.length, 0, row);
+        }
+    };
+    const observer = {
+        observe(row) { changes.push('观察' + row.id); },
+        unobserve(row) { changes.push('取消' + row.id); }
+    };
+    const [a, b, c, d] = ['a', 'b', 'c', 'd'].map(id => ({
+        id, remove() { this.parentNode.children.splice(this.parentNode.children.indexOf(this), 1); this.parentNode = null; }
+    }));
+    syncMediaRows(list, [a, b, c], observer);
+    assert.deepEqual(changes, ['替换', '观察a', '观察b', '观察c']);
+    changes.length = 0;
+    syncMediaRows(list, [a, b, c], observer);
+    assert.deepEqual(changes, []);
+    syncMediaRows(list, [c, b, d], observer);
+    assert.deepEqual(list.children, [c, b, d]);
+    assert.deepEqual(changes, ['取消a', '插入c', '观察d', '插入d']);
+    changes.length = 0;
+    syncMediaRows(list, [], observer);
+    assert.deepEqual(changes, ['取消c', '取消b', '取消d', '替换']);
+});
 
 test('只有固定标识和路径都相同的日记可以沿用编辑窗口里的草稿', () => {
     const record = { desc_md: 'data/travel-diary/2026/a.md', record_id: 'r-' + 'a'.repeat(32) };
