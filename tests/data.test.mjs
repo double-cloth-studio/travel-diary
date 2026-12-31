@@ -83,6 +83,34 @@ test('数据入口拒绝损坏的记录与无效日期，并过滤异常照片�
     assert.deepEqual(await loadTravelData(), []);
 });
 
+test('索引或国家目录出错时立即终止另一路请求，并保留原始错误供重试', async t => {
+    let respond;
+    mockRequests(t, (url, { signal }) => respond(url.endsWith('countries.json'), signal));
+    for (const [catalog, failure, expected] of [
+        [true, () => new Response('', { status: 503 }), /国家和地区目录（HTTP 503）/],
+        [true, () => new Response('{'), { name: 'SyntaxError' }],
+        [false, () => new Response('', { status: 404 }), /旅行索引（HTTP 404）/],
+        [false, () => Response.json({}), /旅行索引必须是数组/]
+    ]) {
+        const pending = Promise.withResolvers();
+        let sibling;
+        respond = (isCatalog, signal) => {
+            if (isCatalog === catalog) return failure();
+            sibling = signal;
+            signal.addEventListener('abort', () => pending.reject(signal.reason), { once: true });
+            return pending.promise;
+        };
+        const failed = assert.rejects(loadTravelData(), expected);
+        await new Promise(resolve => setImmediate(resolve));
+        const cancelled = sibling.aborted;
+        pending.resolve(Response.json(catalog ? [] : { countries: [] }));
+        await failed;
+        assert.equal(cancelled, true, '另一路请求不应等到超时');
+    }
+    respond = isCatalog => Response.json(isCatalog ? { countries: [] } : []);
+    assert.deepEqual(await loadTravelData(), []);
+});
+
 test('首次使用读取空档案，接口不存在时报告错误', async (t) => {
     let available = true;
     mockRequests(t, async url => url.includes('countries.json')

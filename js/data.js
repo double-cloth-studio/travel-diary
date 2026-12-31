@@ -1,12 +1,12 @@
-import { buildFallbackTitle, escapeHtml, getMarkdownFileUrl } from './utils.js?v=4.1.8';
-import { isValidDateString } from './analytics.mjs?v=4.1.8';
-import { recordIdentity, validRecordIdentity } from './record-identity.mjs?v=4.1.8';
-import { example } from './example.mjs?v=4.1.8';
+import { buildFallbackTitle, escapeHtml, getMarkdownFileUrl } from './utils.js?v=4.1.9';
+import { isValidDateString } from './analytics.mjs?v=4.1.9';
+import { recordIdentity, validRecordIdentity } from './record-identity.mjs?v=4.1.9';
+import { example } from './example.mjs?v=4.1.9';
 import {
     configureCountryCatalog,
     getLocationSearchValues,
     normalizeTravelLocation
-} from './location.mjs?v=4.1.8';
+} from './location.mjs?v=4.1.9';
 
 const LOAD_TIMEOUT_MS = 20000;
 const MARKDOWN_CONCURRENCY = 8;
@@ -18,32 +18,39 @@ function fetchContent(url, signal) {
 }
 
 async function loadIndex(cacheKey, signal) {
-    if (example) return example.records();
-    const dataUrl = new URL('api/diary', window.location.href);
-    if (cacheKey) dataUrl.searchParams.set('refresh', cacheKey);
-    const response = await fetchContent(dataUrl.href, signal);
-    if (!response.ok) throw new Error(`无法读取旅行索引（HTTP ${response.status}）。`);
+    let data;
+    if (example) data = await example.records();
+    else {
+        const dataUrl = new URL('api/diary', window.location.href);
+        if (cacheKey) dataUrl.searchParams.set('refresh', cacheKey);
+        const response = await fetchContent(dataUrl.href, signal);
+        if (!response.ok) throw new Error(`无法读取旅行索引（HTTP ${response.status}）。`);
+        data = await response.json();
+    }
+    if (!Array.isArray(data)) throw new Error('旅行索引必须是数组。');
+    return data;
+}
+
+async function loadCountryCatalog(signal) {
+    const path = new URL('assets/catalogs/countries.json', window.location.href);
+    const response = await fetchContent(path.href, signal);
+    if (!response.ok) throw new Error(`无法读取国家和地区目录（HTTP ${response.status}）。`);
     return response.json();
 }
 
 export async function loadTravelData(cacheKey = '', signal) {
     signal?.throwIfAborted();
-    const countryCatalogPath = new URL('assets/catalogs/countries.json', window.location.href).href;
-    const [data, countryCatalogResponse] = await Promise.all([
-        loadIndex(cacheKey, signal),
-        fetchContent(countryCatalogPath, signal)
-    ]);
-
-    if (!countryCatalogResponse.ok) {
-        throw new Error(`无法读取国家和地区目录（HTTP ${countryCatalogResponse.status}）。`);
-    }
-    const countryCatalog = await countryCatalogResponse.json();
+    const controller = new AbortController();
+    const batch = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+    const [data, countryCatalog] = await Promise.all([
+        loadIndex(cacheKey, batch),
+        loadCountryCatalog(batch)
+    ]).catch(error => {
+        controller.abort();
+        throw error;
+    });
     signal?.throwIfAborted();
     configureCountryCatalog(countryCatalog);
-
-    if (!Array.isArray(data)) {
-        throw new Error('旅行索引必须是数组。');
-    }
 
     const recordIds = new Set();
     return data.map((record, index) => {
