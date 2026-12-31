@@ -82,8 +82,8 @@ async function collectFiles(directory, signal, selected, prefix) {
     return entries;
 }
 
-async function visitVersions(root, visit) {
-    await visitFiles(await ordinaryPath(root, 'data', true), (name, file, stat) => visit(name, fileVersion(stat)));
+async function visitVersions(root, visit, directory = 'data') {
+    await visitFiles(await ordinaryPath(root, directory, true), (name, file, stat) => visit(name, fileVersion(stat)));
 }
 
 async function dataVersions(root) {
@@ -93,14 +93,14 @@ async function dataVersions(root) {
 }
 
 // 目录替换也会移除未选中的新文件。核对所有路径与文件身份，不再次解码或读取大媒体。
-async function checkDataVersions(root, expected) {
+async function checkDataVersions(root, expected, directory) {
     const conflict = () => failure(409, '准备期间数据目录已变化，未替换当前数据。请刷新后重新核对。');
     let count = 0;
     try {
         await visitVersions(root, (name, version) => {
             if (expected.get(name) !== version) throw conflict();
             count++;
-        });
+        }, directory);
     } catch (error) {
         if (error.code === 'ENOENT') throw conflict();
         throw error;
@@ -479,9 +479,9 @@ async function importDataArchive(root, archive, options = {}) {
         await checkDataVersions(root, versions);
         await options.authorize?.();
         if (mergeResult) {
-            await installSelection(root, stageRoot, mergeResult, revision, options.authorize);
+            await installSelection(root, stageRoot, mergeResult, versions, revision, options.authorize);
         } else {
-            await installDirectories([{ current: currentData, backup: backupData, stage: stageData },
+            await installDirectories([{ current: currentData, backup: backupData, stage: stageData, versions, authorize: options.authorize },
                 { current: currentSecrets, backup: backupSecrets, stage: stageSecrets }],
             () => installDatabase(root, file, { revision }));
         }
@@ -501,17 +501,19 @@ async function importDataArchive(root, archive, options = {}) {
 }
 
 // 合并只移动本次选择涉及的文件。未选中的媒体即使很大，也不复制、不重算内容。
-async function installSelection(root, stage, result, revision, authorize) {
+async function installSelection(root, stage, result, versions, revision, authorize) {
     const moved = [];
     try {
         for (const name of result.changed) {
             const file = path.join(root, name);
             await checkedDirectory(root, path.posix.dirname(name), true);
             const previous = path.join(stage, 'previous', name);
-            if (await exists(file)) {
+            if (versions.has(name)) {
                 await fs.mkdir(path.dirname(previous), { recursive: true });
-                await journal.move(root, file, previous);
+                await journal.move(root, file, previous, versions.get(name));
                 moved.push([previous, file]);
+            } else if (await exists(file)) {
+                throw failure(409, '准备期间出现同名文件，请刷新后重新核对。');
             }
             const incoming = path.join(stage, name);
             if (await exists(incoming)) {
@@ -556,8 +558,9 @@ async function collectMovableEntries(directory, relativePath = '') {
     return { directories, leaves };
 }
 
-async function moveDirectoryContents(sourceRoot, targetRoot, rollback = false) {
+async function moveDirectoryContents(sourceRoot, targetRoot, rollback = false, versions) {
     const { directories, leaves } = await collectMovableEntries(sourceRoot);
+    if (versions && leaves.length !== versions.size) throw failure(409, '准备期间数据目录已变化，请刷新后重新核对。');
     const movedLeaves = [];
     await fs.mkdir(targetRoot, { recursive: true });
     try {
@@ -568,7 +571,11 @@ async function moveDirectoryContents(sourceRoot, targetRoot, rollback = false) {
             const source = path.join(sourceRoot, leaf);
             const target = path.join(targetRoot, leaf);
             if (rollback) await restoreMove(source, target);
-            else await journal.move(path.dirname(targetRoot), source, target);
+            else {
+                const name = 'data/' + leaf.split(path.sep).join('/');
+                if (versions && !versions.has(name)) throw failure(409, '准备期间文件已变化，请刷新后重新核对。');
+                await journal.move(path.dirname(targetRoot), source, target, versions?.get(name));
+            }
             movedLeaves.push(leaf);
         }
         for (const directory of [...directories].sort((a, b) => b.length - a.length)) {
@@ -612,13 +619,13 @@ async function restoreMove(source, target) {
 async function installDirectories(directories, finalize) {
     const moved = [];
     try {
-        for (const { current, backup, stage, allowFiles } of directories) {
+        for (const { current, backup, stage, allowFiles, versions, authorize } of directories) {
             let byFile = false;
             try { await journal.move(path.dirname(current), current, backup); }
             catch (error) {
                 if (!allowFiles || !isWindowsRenameContention(error)) throw error;
                 // Windows 读取媒体时可能拒绝移动父目录，清空操作可回退到逐文件搬移。
-                await moveDirectoryContents(current, backup);
+                await moveDirectoryContents(current, backup, false, versions);
                 byFile = true;
             }
             const entry = { current, backup, stage, byFile, installed: false };
@@ -626,6 +633,9 @@ async function installDirectories(directories, finalize) {
             if (byFile) await moveDirectoryContents(stage, current);
             else await journal.move(path.dirname(current), stage, current);
             entry.installed = true;
+            // 目录改名不改变内部文件版本。核对实际移走的原件，再切换认证或提交索引。
+            if (versions && !byFile) await checkDataVersions(path.dirname(current), versions, path.basename(backup));
+            await authorize?.();
         }
         await finalize?.();
     } catch (error) {
@@ -679,7 +689,7 @@ async function clearTravelData(root, authorize) {
         recycleId = await captureRecycle(root, { kind: 'snapshot', title: '清空前的全部数据' });
         await checkDataVersions(root, versions);
         await authorize?.();
-        await installDirectories([{ current: currentData, backup: backupData, stage: stageData, allowFiles: true }],
+        await installDirectories([{ current: currentData, backup: backupData, stage: stageData, allowFiles: true, versions, authorize }],
             () => database.replaceRecords(root, [], revision));
         await fs.rm(backupData, { recursive: true, force: true }).catch(() => {});
         return { authPreserved: true };

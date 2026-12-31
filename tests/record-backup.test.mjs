@@ -225,6 +225,32 @@ test('部分导入暂存后未选日记或独立文件发生变化，拒绝用�
     await assert.rejects(fs.stat(orphan), { code: 'ENOENT' });
 });
 
+test('部分导入逐篇安装时拒绝覆盖后来新增或改写的正文，已安装的日记回滚', async t => {
+    for (const existing of [true, false]) {
+        const root = await fixture(t, existing ? [first, second] : [first]);
+        const archive = await selectedArchive([first, second]);
+        const previous = snapshot(root);
+        const firstFile = path.join(root, first.desc_md);
+        const secondFile = path.join(root, second.desc_md);
+        const rename = fs.rename;
+        const edit = t.mock.method(fs, 'rename', async (from, to) => {
+            await rename(from, to);
+            if (to === firstFile && !from.includes(path.sep + 'previous' + path.sep)) {
+                await fs.writeFile(secondFile, '外部版本');
+            }
+        });
+        await assert.rejects(importDataArchive(root, archive, {
+            mergeRecords: true, authenticatedAuthConfig: AUTH_CONFIG
+        }), { status: 409 });
+        edit.mock.restore();
+        assert.equal(snapshot(root), previous);
+        assert.equal(await fs.readFile(firstFile, 'utf8'), '# first\n正文');
+        assert.equal(await fs.readFile(secondFile, 'utf8'), '外部版本');
+        assert.deepEqual((await readRecycleBin(root)).items, []);
+        assert.equal((await fs.readdir(root)).some(name => name.startsWith('.travel-')), false);
+    }
+});
+
 test('部分导入只留存被覆盖日记，恢复时保留之后修改的其他日记和新增记录', async t => {
     const root = await fixture(t);
     const third = record('third');

@@ -3,13 +3,17 @@ const path = require('node:path');
 const { withDatabase, commitChanges } = require('./database.js');
 const { checkedDirectory } = require('./data-path.js');
 const { failure } = require('./data-error.js');
+const { fileVersion } = require('./file-stream.js');
 
 const active = new Set();
 
-async function identity(file) {
+async function identity(file, expectedVersion) {
     try {
         const stat = await fs.lstat(file, { bigint: true });
         if (stat.isSymbolicLink()) throw new Error('事务文件不能是链接。');
+        if (expectedVersion !== undefined && (!stat.isFile() || stat.nlink !== 1n || fileVersion(stat) !== expectedVersion)) {
+            throw failure(409, '准备期间文件已变化，请刷新后重新核对。');
+        }
         return [stat.dev, stat.ino, stat.birthtimeNs].join(':');
     } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
 }
@@ -23,9 +27,13 @@ function log(root, source, target, id) {
 }
 
 // 先持久化原件身份再移动。新文件在独占创建后、写入内容前登记。
-async function move(root, source, target) {
-    const id = await identity(source);
-    const seq = id && log(root, source, target, id);
+async function move(root, source, target, expectedVersion) {
+    const id = await identity(source, expectedVersion);
+    if (!id) {
+        if (expectedVersion !== undefined) throw failure(409, '准备期间文件已移除，请刷新后重新核对。');
+        throw Object.assign(new Error('待移动的文件不存在。'), { code: 'ENOENT' });
+    }
+    const seq = log(root, source, target, id);
     await fs.rename(source, target);
     return seq;
 }

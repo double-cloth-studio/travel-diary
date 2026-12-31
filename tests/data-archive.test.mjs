@@ -266,6 +266,27 @@ test('整站清空和导入留存期间文件被改动，保留外部内容并�
     }
 });
 
+test('整站清空和导入切换目录时原件被改写，撤回替换并保留外部版本', async t => {
+    const root = await fixture(t);
+    const current = path.join(root, 'data');
+    const source = path.join(current, 'note.txt');
+    const archive = createZip([indexEntry(), authEntry]);
+    const rename = fs.rename;
+    t.mock.method(fs, 'rename', async (from, to) => {
+        if (from === current && path.basename(to).startsWith('.travel-data-backup-')) {
+            await fs.writeFile(source, '刚写入的新内容');
+        }
+        return rename(from, to);
+    });
+    for (const operation of [() => clearTravelData(root), () => importDataArchive(root, archive, { authenticatedAuthConfig: AUTH_CONFIG })]) {
+        await fs.writeFile(source, '原件');
+        await assert.rejects(operation(), { status: 409 });
+        assert.equal(await fs.readFile(source, 'utf8'), '刚写入的新内容');
+        assert.deepEqual(await fs.readdir(path.join(root, '.cache/recycle-bin')), []);
+        assert.equal((await fs.readdir(root)).some(name => name.startsWith('.travel-')), false);
+    }
+});
+
 test('整站留存期间授权失效会中止清空或导入，保留原站且撤销本次留存', async t => {
     const root = await fixture(t);
     const source = path.join(root, 'data/note.txt');
