@@ -5,15 +5,16 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { loadRuntimeConfig } from '../js/runtime-config.js';
-import { normalizeBasePath, normalizePublicOrigin } from '../js/deployment-config.js';
-import { createHandler, ensureDataStructure, parseArgs } from '../js/server.js';
+import { normalizeBasePath, normalizePublicOrigin } from '../js/public-url.js';
+import { createHandler, ensureDataStructure } from '../js/server.js';
+import { resolveServerOptions } from '../js/server-options.js';
 import { AUTH_PASSWORD, installAuth } from './helpers/auth.mjs';
 import { listenOnFetchSafePort } from './helpers/http.mjs';
 import { loadBrowserModule } from './helpers/browser-modules.mjs';
 import { getMediaPreviewUrl } from '../js/media-preview.mjs';
 
 async function fixture(t, basePath = '/') {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'travel-portal-test-'));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'travel-base-path-'));
     t.after(() => fs.rm(root, { recursive: true, force: true }));
     await ensureDataStructure(root);
     await installAuth(root);
@@ -65,7 +66,7 @@ test('前端数据、认证和缩略图 URL 保留部署前缀，页面查询与
     t.after(() => Object.assign(globalThis, previous));
     const { loadTravelData } = await loadBrowserModule(new URL('../js/data.js', import.meta.url));
     const { probeWriterService, authenticateWriter } = await loadBrowserModule(new URL('../js/writer-capability.js', import.meta.url));
-    for (const basePath of ['/', '/diary/', '/travel/']) {
+    for (const basePath of ['/', '/diary/', '/travel/', '/apps/travel/']) {
         const href = `https://diary.example:63445${basePath}?view=book#ledger?year=2026`;
         globalThis.window = { location: { href } };
         const requests = [];
@@ -95,20 +96,20 @@ test('公开配置在环境变量、JSON 与 CLI 中使用同一校验和优先�
     const config = loadRuntimeConfig(root, { TRAVEL_BASE_PATH: '/travel/', TRAVEL_PUBLIC_ORIGIN: 'https://new.example:443' });
     assert.equal(config.server.basePath, '/travel');
     assert.deepEqual(config.server.allowedOrigins, ['https://new.example']);
-    assert.deepEqual(parseArgs(['--dir', root, '--allowed-origin=https://override.example']).allowedOrigins, ['https://override.example']);
+    assert.deepEqual(resolveServerOptions(['--dir', root, '--allowed-origin=https://override.example']).config.server.allowedOrigins, ['https://override.example']);
     for (const environment of [{ TRAVEL_BASE_PATH: '/..' }, { TRAVEL_PUBLIC_ORIGIN: 'https://a/path' }]) {
         assert.throws(() => loadRuntimeConfig(root, environment), /环境变量 TRAVEL_/);
     }
     await fs.writeFile(path.join(root, 'travel-diary.config.json'), JSON.stringify({
         server: { publicOrigin: 'https://diary.example:63445', writeMode: 'local' }
     }));
-    assert.deepEqual(parseArgs(['--dir', root, '--write-mode=remote']).allowedOrigins, ['https://diary.example:63445']);
+    assert.deepEqual(resolveServerOptions(['--dir', root, '--write-mode=remote']).config.server.allowedOrigins, ['https://diary.example:63445']);
     assert.doesNotThrow(() => createHandler(root, { writeMode: 'remote', generateMediaPreviews: false }));
     await fs.writeFile(path.join(root, 'travel-diary.config.json'), '{"server":{"basePath":"/../"}}');
     assert.throws(() => loadRuntimeConfig(root, {}), /配置文件.*无效/);
 });
 
-for (const basePath of ['/', '/diary/', '/travel/log']) {
+for (const basePath of ['/', '/diary/', '/travel/log', '/apps/travel/']) {
     test(`${basePath} 登录、刷新、换密、会话失效与注销使用固定 Cookie Path`, async t => {
         const { request, login } = await fixture(t, basePath);
         const cookiePath = `${basePath === '/' ? '' : basePath.replace(/\/$/, '')}/api`;

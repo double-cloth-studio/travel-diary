@@ -1,311 +1,172 @@
-# Linux 服务器部署
+# 运行、部署与迁移
 
-> 4.0 仅使用当前版本的 [SQLite 运行库与运维备份](SQLITE.md)。先核对卷和镜像版本。不同格式请保留原程序和站点副本，不要原地覆盖。
+本机写日记请从 [npm start](../README.md#快速开始) 开始。服务器可运行同一个 Node.js 24 进程，或用 Docker 从源码构建。应用只提供 HTTP。域名、TLS、访问控制、容器网络、日志、监控、版本切换和备份调度由管理员或外部平台负责。
 
-默认 `TRAVEL_DEPLOYMENT_MODE=standalone`，保持自带 Caddy、根路径和自动 HTTPS。通过单一隧道及共享网关部署到 `/diary/` 时，按门户指南启用可选覆盖文件，沿用原数据卷与 Compose 项目名。[门户部署、迁移与网关配置](PORTAL_DEPLOYMENT.md)
+## 独立容器
 
-## 支持环境
-
-标准方案使用 Docker Engine、Docker Compose 插件（支持 `--wait`、`--pull never`、`config --format json` 和 `pull_policy`）、Bash、`flock`、`awk`、`curl`、`tar`、`sha256sum` 和 Caddy。服务器直接拉取公共镜像 `ghcr.io/double-cloth-studio/travel-diary`，支持 AMD64 与 ARM64，由 Docker 自动选择架构。部署文件来自 Release 附件，服务器无需安装 Node.js、npm、Git 或克隆源代码。镜像基于官方 Node.js 运行环境，应用进程为 UID/GID 1000。代理使用官方 Caddy 镜像。具体镜像由仓库配置和发布包固定。
-
-部署前准备域名及 DNS，将 A/AAAA 指向服务器可达的公网入口。开放 TCP 80/443，HTTP/3 可额外开放 UDP 443。服务器应能访问镜像仓库和证书机构。确认磁盘足够容纳现有数据、备份和恢复暂存。
-
-没有公网 IP 的内网设备需要端口映射、可达的隧道入口或 VPN。私网设备可以使用原生 Node.js 本地模式或 VPN 内访问。已有反向代理时，可以只启动 `app`，让代理通过 Docker 内部网络连接 `app:9000`，或在同机原生运行 Node.js 并绑定 `127.0.0.1`。已有代理负责 TLS，并原样传递外部 Host 和 Origin。根据实际入口配置域名和 HTTPS 来源，确认全部路径都交给 Node.js。
-
-离线服务器使用包含完整镜像的架构专用附件，无需访问镜像仓库或公网证书机构，详见 [离线部署指南](OFFLINE_DEPLOYMENT.md)。在线部署仍按以下步骤操作。
-
-## 首次部署
+在可信的源码根目录执行以下命令。先检查当前目录及上级环境是否带入旧的 Compose 工程名、文件列表、端口或写入配置。已有站点请先看[迁移已有日记](#迁移已有日记)。
 
 ```bash
-version='目标 Release Tag'
-mkdir -p /srv/travel-diary
-cd /srv/travel-diary || exit 1
-curl -fLO "https://github.com/double-cloth-studio/travel-diary/releases/download/$version/travel-diary-deploy-$version.tar.gz"
-curl -fLO "https://github.com/double-cloth-studio/travel-diary/releases/download/$version/travel-diary-deploy-$version.tar.gz.sha256"
-sha256sum -c "travel-diary-deploy-$version.tar.gz.sha256" || exit 1
-tar -xzf "travel-diary-deploy-$version.tar.gz" || exit 1
-bash scripts/deploy.sh init diary.example.com
+docker compose config --quiet
+docker compose up -d --build --wait
+docker compose ps
+curl -fsS http://127.0.0.1:9000/healthz
+curl -fsS http://127.0.0.1:9000/readyz
 ```
 
-选择已有 Release Tag 并将示例域名替换为自己的域名，部署账户需有目录写入权限及 Docker 使用权限。在线部署包包含三个 Compose 文件、`.env.example`、`install.sh`、管理与镜像脚本、代理模板、证书目录、三份部署说明、[SQLite 存储与恢复](SQLITE.md)、`IMAGE.txt` 和 `SHA256SUMS`。`IMAGE.txt` 记录打包时指定的镜像来源，正式发布使用摘要，本地验证也可使用标签。`init` 仅在 `.env` 不存在时创建它，拉取对应版本镜像和 Caddy、初始化空站点，并在交互终端中输入两次六位数字密码。输入过程只显示星号。已有数据和认证配置会保留。再次运行 `init` 会复用配置和密码。
+`compose.yaml` 仅有 `app` 一个服务。默认只向宿主机 `127.0.0.1` 发布 9000，远程管理可用受控隧道访问。端口占用时显式修改 `TRAVEL_PORT`，例如在 Compose 项目本地的 `.env` 写 `TRAVEL_PORT=9100`，容器内外和探针同步变更。容器端口不会自动顺延。
 
-初始 `.env` 使用 `TRAVEL_WRITE_MODE=local`，远程浏览可用。需要远程编辑时，先完成设密，再将该值改为 `remote`。
+也可独立构建和启动。以下示例用一个新卷，请勿同时启动占用相同端口的服务。
 
 ```bash
-bash scripts/deploy.sh up
-bash scripts/deploy.sh status
-bash scripts/deploy.sh doctor
+docker build -t diary:local .
+docker run -d --init --stop-timeout 130 --cap-drop ALL --security-opt no-new-privileges \
+  -p 127.0.0.1:9000:9000 -v diary-data:/var/lib/travel-diary --name diary-local diary:local
 ```
 
-浏览 `https://你的域名/`，检查页面、字体、个人资料与附件。`doctor` 检查生效配置、DNS、运行目录权限、容器状态、就绪接口和外部 HTTPS。DNS 结果仍需与服务器实际公网入口核对，防火墙和公网入站可达性需从外部网络验证。域名或证书尚未就绪时 HTTPS 检查会失败，可查看 Caddy 日志定位。
+| 位置 | 职责 |
+| --- | --- |
+| 镜像 `/opt/travel-diary` | 程序、命令和公共资产，更新镜像时替换 |
+| `runtime` | 具名卷挂在 `/var/lib/travel-diary`，包含 `.diary/`、`.secrets/`、`data/`、`.cache/` 和可选运行配置 |
+| 卷外受限目录 | 原生备份、配置副本及恢复前备份，另做异地加密保存 |
 
-也可手动操作。
+进程使用 `node` 用户（UID/GID 1000），新具名卷继承空目录的所有者。确认现有目标可由该用户读写。只运行一个实例，使用支持 SQLite 锁和原子重命名的本地文件系统。请勿分别挂载数据库、附件、回收站或暂存区。`.cache/recycle-bin/` 保存原件，禁止直接清空 `.cache/`。
 
-```bash
-cp .env.example .env
-# 编辑 .env 中的 SITE_DOMAIN，初次保持 local
-docker compose pull app caddy
-docker compose run --rm --no-deps app node /opt/travel-diary/scripts/set-auth-password.js --dir /var/lib/travel-diary
-# 如需编辑，此时将 .env 的 TRAVEL_WRITE_MODE 改为 remote
-docker compose up -d --no-build --wait
-```
-
-密码由交互命令直接写入卷中的 `.secrets/auth.json`。明文密码应仅通过交互终端输入。更换密码优先使用网页「访问安全」，强制重置可重复运行上面的设密命令。
-
-## 统一运维入口
-
-Standalone、Portal、在线与离线部署均通过同一 `scripts/deploy.sh` 管理。容器内运行命令也使用该入口，避免原生 `docker compose exec` 遗漏模式覆盖文件：
-
-```bash
-bash scripts/deploy.sh exec npm run config:check
-bash scripts/deploy.sh exec npm run fonts:core
-bash scripts/deploy.sh exec npm run media:previews
-```
-
-`exec` 要求 `app` 已启动，自动设置工作目录为运行卷 `/var/lib/travel-diary`，命令参数按原样传递；非交互脚本使用 `deploy.sh exec -T <命令>`。直接使用 Compose 时，调用方须自行保持相同的环境文件与覆盖文件组合。源码构建仅负责镜像来源，后续运行及维护仍走相同入口。
+构建需要基础镜像和 Debian 软件源。运行时页面、字体、WASM、目录和图片均来自本地，浏览器需要连接服务。容器内 Chromium 用于生成预览，使用容器隔离且禁用浏览器自身沙箱。保持非特权、最小权限和及时更新，限制不受信任的上传。无需自动生成时可禁用预览生成。
 
 ## 配置
 
-| `.env` 变量 | 默认值 | 用途 |
+服务和维护工具按 `--dir`、`TRAVEL_RUNTIME_DIR`、程序根目录选择运行目录。指定目录须事先创建。服务按内置值、运行目录的 `travel-diary.config.json`、`travel-diary.config.local.json`、环境变量、命令行逐层覆盖。每层均校验，数组整体替换。Node 不自动读取 `.env`。Compose 只向容器传递文件中声明的变量，修改后执行 `docker compose up -d --wait` 重新创建服务。
+
+| 环境变量 | JSON / 参数 | 默认和约束 |
 | --- | --- | --- |
-| `SITE_DOMAIN` | 需修改示例 | 小写完整域名，省略协议、端口及路径。 |
-| `TRAVEL_WRITE_MODE` | `local` | 远程只读浏览，改为 `remote` 后允许白名单站点认证与写入。 |
-| `TRAVEL_MEDIA_PREVIEWS_ENABLED` | `true` | 后端按需自动生成媒体缩略图，设为 `false` 可关闭。 |
-| `TRAVEL_IMAGE` | `ghcr.io/double-cloth-studio/travel-diary:latest` | 仓库示例默认跟踪稳定版，Release 部署包固定对应 Tag。也可填写 `ghcr.io/double-cloth-studio/travel-diary@sha256:...` 固定摘要。 |
-| `TRAVEL_OFFLINE` | `0` | 设为 `1` 自动启用离线覆盖配置，禁止拉取及构建；安装器自动设置。 |
-| `SITE_SCHEME` | `https` | 入口协议，HTTP 仅支持只读浏览。 |
-| `CADDY_IMAGE` | 官方 Caddy 镜像 | 离线包固定架构专用本地标签。 |
-| `CADDY_CONFIG` | `./deploy/Caddyfile` | 在线自动 HTTPS；离线模板及证书设置见离线指南。 |
-| `BACKUP_DIR` | `./backups` | 专用宿主机备份目录，建议设为项目外绝对路径。 |
+| `TRAVEL_LOCAL` | `server.local`、`--local` / `--network` | `true` 监听 `127.0.0.1`，`false` 监听 `0.0.0.0`。镜像为 `false`。不读取通用 `HOST`，避免环境意外扩大监听范围 |
+| `TRAVEL_PORT` | `server.port`、`--port` | 1–65535，默认 9000。未定义时可用 `PORT`。镜像预设 `PORT=9000`，容器内更改端口请用环境变量，确保探针与监听端口一致 |
+| `TRAVEL_MAX_PORT_RETRIES` | `server.maxPortRetries` | 含首个端口，原生默认 1000，镜像 1 |
+| `TRAVEL_WRITE_MODE` | `server.writeMode`、`--write-mode` | `local` 仅允许回环客户端通过本机地址管理。`remote` 要求已设密及明确的 HTTPS 来源 |
+| `TRAVEL_PUBLIC_ORIGIN` | `server.publicOrigin` | 默认空。HTTPS 来源仅含协议、主机和可选端口 |
+| `TRAVEL_ALLOWED_ORIGINS` | `server.allowedOrigins`、`--allowed-origin` | 默认 `[]`，环境值为 JSON 数组。每项是完整规范的 HTTPS Origin，省略默认端口和末尾斜线 |
+| `TRAVEL_BASE_PATH` | `server.basePath` | 默认 `/`，未定义时可用 `BASE_PATH`。支持多段字母、数字、短横线及下划线，最多 256 字符 |
+| `TRAVEL_MEDIA_PREVIEWS_ENABLED` | `mediaPreviews.enabled` | 默认 `true`，设为 `false` 关闭服务端按需生成 |
+| `TRAVEL_BROWSER_PATH` | `mediaPreviews.browserPath`、批量命令 `--browser` | 按参数、环境、配置、自动发现选择，容器预设 `/usr/bin/chromium` |
+| — | `mediaPreviews.progressTimeoutMs` | 默认 70000 毫秒 |
 
-Compose 仅发布 Caddy 端口。应用固定监听内部 `0.0.0.0:9000`，端口被占用时直接报错。remote 模式使用 `TRAVEL_PUBLIC_ORIGIN` 指定的 HTTPS 来源，留空时按 `SITE_DOMAIN` 生成 `https://<域名>`。local 模式使用空来源数组。应用会在监听前核对 remote 所需的密码配置。应用内的 Host、Origin、会话、令牌与路径校验继续执行。
+`PORT` 和 `BASE_PATH` 供直接注入环境变量的运行器使用。仓库的 Compose 显式使用 `TRAVEL_PORT` 和 `TRAVEL_BASE_PATH`。布尔值只接受 `true` 或 `false`。运行 `npm run config:check` 或 `docker compose exec app npm run config:check` 核对生效配置，输出只在本机查看。
 
-原生 Node.js 的服务配置优先级依次为 CLI、环境变量、本机 JSON、共享 JSON、内置默认值。每层配置的类型错误都会报错。
+## 反向代理与写入
 
-| Node.js 环境变量 | 格式 | 对应字段 |
-| --- | --- | --- |
-| `TRAVEL_RUNTIME_DIR` | 完整站点目录路径 | 所有运行命令的默认目录；显式 `--dir` 优先。Docker 镜像固定为 `/var/lib/travel-diary`。 |
-| `TRAVEL_BASE_PATH` | `/` 或合法子路径 | `server.basePath`，由网关剥离公开前缀 |
-| `TRAVEL_PUBLIC_ORIGIN` | 完整 HTTPS Origin，可含端口 | `server.publicOrigin`，remote 模式的默认来源 |
-| `TRAVEL_LOCAL` | `true` / `false` | `server.local` |
-| `TRAVEL_PORT` | 1～65535 的整数 | `server.port` |
-| `TRAVEL_MAX_PORT_RETRIES` | 1～65535 的整数 | `server.maxPortRetries` |
-| `TRAVEL_WRITE_MODE` | `local` / `remote` | `server.writeMode` |
-| `TRAVEL_ALLOWED_ORIGINS` | JSON 字符串数组，如 `["https://diary.example.com"]` | `server.allowedOrigins` |
-| `TRAVEL_MEDIA_PREVIEWS_ENABLED` | `true` / `false` | `mediaPreviews.enabled` |
-| `TRAVEL_BROWSER_PATH` | 浏览器可执行文件或目录 | 沿用现有预览生成器的路径覆盖规则 |
+1. **先保护阅读入口。** 日记、静态附件和预览可直接读取。用 VPN、访问网关或身份认证保护整站，并限制到上游端口的网络访问。共享同一 Origin 的其他页面也须可信，路径不能隔离恶意同源脚本。
+2. 保持默认 `local` 启动。容器网桥下宿主浏览器能阅读，无法借助回环端口获得本机写权限。在交互终端执行 `docker compose exec app npm run auth:set`，按提示设置密码。独立容器可用 `docker exec -it diary-local npm run auth:set`。已有密码无需重设。禁止将密码放进镜像、参数、日志或环境变量。
+3. 如需从浏览器管理，配置 HTTPS 网关并填写下表的公开来源和路径。设置 `TRAVEL_WRITE_MODE=remote`，重新创建容器。原生服务可用 `npm start -- --local --write-mode remote --allowed-origin https://example.com`，网关在同机转发。未设密会拒绝远程模式启动。
+4. 单站点使用 `TRAVEL_PUBLIC_ORIGIN`，远程模式以它作为唯一允许来源。多个来源时留空并填写 `TRAVEL_ALLOWED_ORIGINS`，例如 `["https://one.example.com","https://two.example.com:8443"]`。显式的 `--allowed-origin` 可重复并替换整个来源列表。切回 `local` 时清空白名单。
 
-修改 `.env` 后执行 `bash scripts/deploy.sh up` 重新创建受影响的服务。原生部署可用 `npm run config:check` 核对配置。
+| 对外地址 | 公开来源 | 路径 | 转发至上游 |
+| --- | --- | --- | --- |
+| `https://example.com/` | `https://example.com` | `/` | 保留完整路径 |
+| `https://example.com/diary/` | `https://example.com` | `/diary/` | 只剥离 `/diary` |
+| `https://example.com:8443/apps/travel/` | `https://example.com:8443` | `/apps/travel/` | 只剥离 `/apps/travel` |
 
-## 持久化与初始化
+网关将不带末尾斜线的入口重定向到带斜线的目录，保留查询串。按完整路径段匹配，保留原始 Host（含非默认端口）、Origin、Cookie、Range、If-Match、写入令牌和请求体。不要伪造来源或二次改写响应 Location 和 Set-Cookie。上游不信任 `X-Forwarded-*`。例如 `/diary/api/diary` 应转为 `/api/diary`，远程 Cookie 带 `Path=/diary/api`、`Secure`、`HttpOnly`、`SameSite=Strict`。
 
-| 卷 | 容器目录 | 内容 |
-| --- | --- | --- |
-| `runtime` | `/var/lib/travel-diary` | `.diary/`、`data/`、`.secrets/`、`.cache/`、数据锁、导入暂存、恢复回退目录及运行代码副本。 |
-| `caddy_data` | Caddy 的 `/data` | TLS 证书和账户状态。 |
-| `caddy_config` | Caddy 的 `/config` | Caddy 配置状态。 |
+所有请求交给 Node，包括字体和预览。保持流式传输，按实际备份规模调整网关请求体、缓冲、空闲超时和临时磁盘空间。网页导入上限 100 GiB。检查登录、上传下载、视频拖动、目录跳转和刷新后导航。`GET /healthz` 检查存活，`GET /readyz` 另查数据库和目录权限。探针访问未加前缀的上游，正常返回 200，未就绪返回 503。
 
-应用镜像在 `/opt/travel-diary` 保存程序与公共资产，构建上下文通过白名单排除真实日记、认证、缓存、备份和个人配置。服务启动时向运行卷同步程序与公共资产，随后复用现有初始化逻辑补齐缺失的数据结构。升级保留运行数据。
+## 通用平台接入
 
-将整个 `/var/lib/travel-diary` 挂到同一卷。整站导入和运维恢复要在同一文件系统内重命名目录，数据库、文件日志、数据锁和暂存文件也须一起保留。不要拆分挂载各子目录。
+平台若支持标准 Compose，复制[唯一的 Compose 文件](../compose.yaml)和构建上下文到独立目录，**删除 `ports: [...]` 这一行**。只通过平台网络转发给 `app` 的容器端口。保留 `runtime` 具名卷、非 root 用户和停止宽限期，无需额外网络、入口脚本或宿主端口。使用 `/readyz` 探测。按平台实际能力提供配置和交互终端。
 
-命名卷首次创建时继承镜像中 UID/GID 1000 的目录属主。手动改用宿主机绑定目录时，先准备好可由 1000 写入的普通目录。固定 Compose 项目名与目录位置，迁移项目目录时可显式指定 `COMPOSE_PROJECT_NAME`，核对将继续使用原有卷。
+### PageHub 示例
 
-日常停止使用 `bash scripts/deploy.sh down`，再次启动使用 `bash scripts/deploy.sh up`。保留卷是数据持久化的前提。`docker compose down -v` 会删除数据卷与证书卷，仅可用于已确认可销毁的隔离测试项目。
-
-## 迁移已有日记
-
-在原机器停止全部服务，在项目目录中执行以下命令，输出路径应位于项目之外。
+通用应用包要求根目录有一份 `app.yaml`。以下为 Linux 上使用源码构建的示例。可自选未占用的应用 ID 和路径。先从已审核的提交导出公共文件，在临时目录修改，勿打包整个工作区。
 
 ```bash
-node scripts/deployment-backup.js backup "/path/to/old/travel-diary" "/secure/travel-diary-migration"
-node scripts/deployment-backup.js verify "/secure/travel-diary-migration"
+pkg=$(mktemp -d)
+git archive HEAD Dockerfile .dockerignore LICENSE package.json index.html js css assets scripts compose.yaml | tar -x -C "$pkg"
+sed -i '/^    ports:/d' "$pkg/compose.yaml"
 ```
 
-此命令需要已有有效密码。迁移包同时包含数据、认证与回收站。通过安全渠道把整个 `travel-diary-migration` 目录复制到新机器 `.env` 的 `BACKUP_DIR` 下。在新站点完成 `init` 后执行以下命令。
+在 `$pkg/compose.yaml` 的 `environment` 中直接填入 `TRAVEL_PORT: "9000"`、`TRAVEL_BASE_PATH: /diary/`、`TRAVEL_PUBLIC_ORIGIN: "https://example.com:8443"` 和 `TRAVEL_WRITE_MODE: local`。将来源换成实际地址。不要依赖平台生成变量。创建 `$pkg/app.yaml`，内容如下。
+
+```yaml
+schema_version: 1
+id: my-journal
+name: 旅行手账
+version: 4.1.0
+kind: compose
+path: /diary/
+startup: always
+visibility: private
+route_mode: strip_prefix
+source:
+  compose_file: compose.yaml
+  web_service: app
+  container_port: 9000
+health:
+  path: /readyz
+  interval_seconds: 15
+  timeout_seconds: 5
+lifecycle:
+  allow: [start, stop, restart]
+backup:
+  mode: volume
+```
+
+`private` 会使网关入口返回 403，适合先隔离初始化，不能用它向用户开放阅读。若要从网关访问，须先在外层保护整个站点，确认 Host 与端口转发，再用 `visibility: public` 打包。应用路径不得与现有路由嵌套。平台管理应用网络和工程，只有 Web 服务接入入口网络。不得声明宿主端口、外部卷或网络、特权、额外能力或自定义入口。构建上下文和 Dockerfile 必须在包内。若使用预构建镜像，以固定摘要的 `image` 替换 `build`，使用仓库引用加 `@sha256:` 或本地 `sha256:` 加 64 位小写十六进制摘要，此时只需打包两份 YAML。
 
 ```bash
-bash scripts/deploy.sh verify travel-diary-migration
-bash scripts/deploy.sh restore travel-diary-migration
+docker compose --project-directory "$pkg" -f "$pkg/compose.yaml" config --quiet
+tar -C "$pkg" -czf my-journal.tar.gz app.yaml compose.yaml Dockerfile .dockerignore LICENSE package.json index.html js css assets scripts
+sudo pagehub add-app "$PWD/my-journal.tar.gz" --dry-run
+sudo pagehub add-app "$PWD/my-journal.tar.gz"
 ```
 
-恢复会要求两次交互确认，并为新站点当前状态创建备份。恢复后使用原站点密码重新登录。仓库中的个人日记需要主动采用上述流程迁移。
+检查预检计划后再正式导入。归档最大 64 MiB，展开最多 256 MiB、10000 项，路径最多 20 个分隔符，压缩比上限 200。不得包含链接、特殊文件、认证、个人数据、`.git`、`.env`、密钥或平台保留文件。预检不会启动应用。
 
-## 备份与校验
+从平台登记和 Docker 标签确认该应用的唯一 `app` 容器、镜像与卷，执行 `docker exec -it 容器ID npm run auth:set`。若没有交互终端，需要宿主管理员执行这一步。首次启用远程写入和后续更新都使用新版本的包，保留相同 ID、路径、服务和卷名。按需更改公开性和 `TRAVEL_WRITE_MODE`，平台会冻结解析后的配置，单纯重启无法更新配置。
+
+更新前禁止写入，先用 `sudo pagehub stop my-journal` 停服，确认没有其他写者。用相同版本的应用镜像和已核实的卷生成原生备份并做恢复演练，再按平台协议执行卷备份。将下列 `backup_dir` 设为备份命令输出的实际目录。
 
 ```bash
-bash scripts/deploy.sh backup
-# 填写终端输出的备份目录名
-backup_name='实际备份目录名'
-bash scripts/deploy.sh verify "$backup_name"
+sudo pagehub backup my-journal
+sudo pagehub backup verify my-journal "$backup_dir"
 ```
 
-管理命令先停止应用，完成备份后恢复原先运行状态。备份失败时保持停机并保留产物供诊断，查看错误、磁盘和权限后再手动启动。Caddy 在停机窗口可能返回 502。备份目录使用独占创建，已有同名目录会报错。
+`sudo pagehub restore my-journal "$backup_dir" --dry-run` 也会执行同一隔离演练。按平台规范另存受限维护收据，填写 `id`、当前登记的 `digest`、指向本次 `receipt.json` 的 `backup`、`restore_verified: true` 和有效期 `expires_at`。平台还核对同目录的 `verification.json` 和归档摘要。执行 `sudo pagehub update my-journal /srv/uploads/new.tar.gz --maintenance-receipt /srv/approved/maintenance.json`，确认运行状态、就绪、登录和附件。回滚也须按当前登记重新准备维护收据。平台的卷校验无法验证日记引用或写入认证，仍须单独做业务恢复演练。
 
-每个备份包含以下文件。
+## 备份与更新
 
-- `data.zip` 保存 `.diary/diary.sqlite` 原生快照、`data/`、`.secrets/auth.json` 和 `.cache/recycle-bin/` 的历史文件。回收清单、备份基准及签名由数据库保存。
-- `SHA256SUMS` 保存 `data.zip` 的 SHA-256。验证通过后才能发布该文件。
+先结束写入和长传输，使用 `docker compose stop app`。服务收到 SIGTERM 后最多等待 120 秒，Compose 预留 130 秒。确认进程已退出。准备卷外、仅管理员及容器用户可访问的备份目录，下例为 UID 1000 可写的 `/secure/diary`，各次备份使用新子目录。
 
-停服后在统一数据锁内通过 `VACUUM INTO` 创建一致性快照。归档完成后复核文件长度、SHA-256、ZIP CRC、数据库结构、完整性、外键、正文路径、回收站和认证配置。缺少校验文件的目录不可用于恢复。此包仅供运维使用，网页备份只包含当前内容。
-
-备份目录属主为 UID/GID 1000、权限为 700，归档与清单权限为 600。工具会为专用 `BACKUP_DIR` 调整顶层属主和权限，运行备份及恢复的进程继续使用 UID 1000。需要宿主机管理员或对应 UID 访问该目录。备份含认证哈希和私人内容，应定期复制到离机或异地受保护存储。校验和用于检测损坏，导入来源应可信。
-
-定时备份可由部署账户的 cron 执行，示例每天 03:15 备份。路径应替换为实际绝对路径，任务运行结果可在系统邮件或日志中检查。
-
-```cron
-15 3 * * * cd /srv/travel-diary && /usr/bin/bash scripts/deploy.sh backup
+```bash
+docker compose run --rm -T -v /secure/diary:/backup app node scripts/deployment-backup.js backup /var/lib/travel-diary /backup/site-v1
+docker compose run --rm -T -v /secure/diary:/backup:ro app node scripts/deployment-backup.js verify /backup/site-v1
 ```
 
-管理脚本通过 `flock` 串行化会修改服务状态的命令，遇到并行维护直接报错。工具保留全部历史备份，磁盘容量由操作者管理。
+备份包含 `data.zip` 和 `SHA256SUMS`。请同时保留密封的异地副本、原版本源码或镜像和单独保存的配置。通用整卷冷备需在停机时导出完整卷，保留权限和隐藏目录，再还原到独立新卷验证。不要在线复制单个 SQLite 文件。不同备份范围见[存储说明](SQLITE.md)。
+
+常规更新前完成下述恢复演练。确认目标版本支持当前数据格式后，在相同工程和配置下使用已审核的新版源码执行 `docker compose up -d --build --wait`。检查卷身份、探针、密码、日记和附件后才开放写入。保持原工程名和卷名稳定，切换源码目录时显式指定相同的 `-p` 参数。首次迁移含旧程序的卷时请走新卷流程。
 
 ## 恢复与回退
 
-```bash
-backup_name='实际备份目录名'
-bash scripts/deploy.sh restore "$backup_name"
-```
-
-先输入完整备份名称，再输入 `RESTORE`。工具校验备份并停服，在独立目录解包复核，创建恢复前备份。准备完成才移动数据、认证和缓存目录，通过数据库事务从已验证快照安装业务表。恢复后使用备份时的密码登录，增量基准和回收站随快照恢复。
-
-替换过程失败时尝试将已移动的目录归位。回退失败会保留暂存和原数据目录并报错，需保持停机按错误路径核对。成功后保留 `.travel-restore-rollback-*` 原目录，同时已有恢复前备份。检查内容、附件、回收站、密码及健康状态后，操作者可自行归档或清理这些特定的回退目录。
-
-恢复后健康检查失败时保持现场，使用终端输出的恢复前备份再次执行 `restore` 回退。首次正式使用前，建议运行下面的虚拟数据容器测试完成演练。
-
-## 升级
+先在独立 Compose 工程、未占用的端口和新卷上以 `local` 启动，进入容器执行 `npm run auth:set` 初始化目标认证，随后停服。确认操作目录、工程和目标卷，恢复会替换站点及密码。以下命令在目标工程执行。
 
 ```bash
-bash scripts/deploy.sh status
-# 目标 Tag 以 Releases 页面实际发布的版本为准
-version='目标 Release Tag'
-bash scripts/deploy.sh update "$version"
-# 也可传完整镜像引用或摘要
-# bash scripts/deploy.sh update ghcr.io/double-cloth-studio/travel-diary@sha256:...
+docker compose stop app
+docker compose run --rm -T -v /secure/diary:/backup app node scripts/deployment-backup.js restore /var/lib/travel-diary /backup/site-v1 /backup/before-trial --confirm
+docker compose run --rm -T app npm run data:sort -- --check
+docker compose up -d --wait
 ```
 
-`update` 先拉取目标镜像，下载失败时当前服务继续运行。随后为当前镜像创建 `travel-diary:rollback-<时间>` 标签、停止应用，使用升级前程序备份数据、认证和回收站，再检查新配置并等待新服务就绪。成功后将目标镜像原子写入 `.env`，把上一镜像标签保存到 `.env.previous-image`，并输出升级前备份名称。省略版本参数时使用当前 `.env` 的 `TRAVEL_IMAGE`，适用于已手动改为固定版本或 `latest` 的配置。
+恢复会先对目标创建 `before-trial`，必须指定新的卷外目录。命令还会在运行目录保留 `.travel-restore-rollback-*`，其中可能有旧正文、附件和认证。按敏感备份保护该目录并预留空间。核对数量、排序、正文、原件字节、回收站、增量基准及原站密码。失败时保持停机，保留现场，按[故障恢复](MAINTENANCE.md#写入故障恢复)处理。需要撤回时用恢复前快照重复验证和恢复，另选新的恢复前目录。版本回退优先切回原镜像与未改动的原卷，禁止让旧程序打开不兼容的新库。切回前单独保存切换后的新增内容。
 
-配置检查、启动或配置保存失败时，工具会自动重新创建旧镜像服务并将 `.env` 设回旧镜像。备份失败时保持停机以便排查。更新前先等待大型导入、导出和写入完成。更新操作保留运行卷和 Caddy 证书卷。
+## 迁移已有日记
 
-回滚到上次更新前的镜像。
+1. 确认原站可正常启动、已设密且数据库符合[当前格式](SQLITE.md)。4.0.12 与 4.1.0 使用相同的 SQLite 版本、Markdown、媒体、认证和备份格式。更早的异构库需先用匹配版本读取并验证兼容性，禁止强行修改版本号。
+2. 停止原服务和写者，保留原卷、原程序与配置。先做完整冷备并还原至隔离副本。在兼容的副本上用 `node scripts/deployment-backup.js backup 运行目录 外部备份目录`，再用 `verify` 校验。容器可将旧卷的**副本**挂为 `/site`，用新镜像执行 `node scripts/deployment-backup.js backup /site /backup/site-v1`，另挂独立备份目录。备份工具需要写锁，副本须可写。
+3. 按[恢复与回退](#恢复与回退)迁到新卷。快照带走完整 `data/`、数据库、认证、回收站和增量基准。程序、预览、字体缓存与运行配置不会导入。只迁移仍需要的配置。旧的 `--dir` 只作为运行目录使用，页面、脚本和字体源始终来自当前程序。
+4. 单独配置外部 HTTPS、网关和端口。不要复用旧编排配置、域名变量或多文件启动命令。确认新站后再切流量，保留旧卷用于回退。原生站点也可按 [README](../README.md#备份与恢复) 使用同样的快照流程。
 
-```bash
-bash scripts/deploy.sh rollback
-# 也可重新拉取某个历史 Release
-version='历史 Release Tag'
-bash scripts/deploy.sh update "$version"
-```
+## 排查
 
-`rollback` 使用本机保留的上一镜像，执行当前状态备份、配置检查和健康检查，再同步 `.env`。回滚本身也记录切换前镜像，可再次切换。保留 `.env.previous-image` 指向的本地标签，清理镜像前核对回滚需求。更新部署管理文件时，将校验通过的 Release 包解压到独立空目录。按发布说明将管理脚本、Compose 文件和代理模板同步到原部署目录，保留 `.env`、`.env.previous-image`、证书、备份及 Compose 项目名，再执行 `update`。
-
-镜像回滚保留当前数据。操作前核对 Release 的存储、认证与回收站格式，健康检查不能证明所有数据均兼容。`restore` 使用同一版本的工具校验运维包并备份目标站点，两者的格式都须兼容。不要让不兼容的旧镜像直接挂载当前卷。
-
-### 数据格式不兼容时回退
-
-1. 停止写入并保留当前卷、配置及备份。自动回退失败时保持停机。升级前的备份不包含其后的更改。
-2. 使用与升级前备份匹配的程序，在独立部署目录用不同的 Compose 项目名和新卷执行 `init` 并设密。隔离访问入口，核对卷名，保留原站点及其证书卷。
-3. 将完整运维备份目录复制到新部署的 `BACKUP_DIR`，按[恢复与回退](#恢复与回退)校验并恢复。核对日记和附件顺序、密码、回收站、增量基准与健康状态后再切换访问入口。
-
-### 从源码构建
-
-开发者在已有源码的机器上可显式启用构建覆盖文件。
-
-```bash
-export COMPOSE_FILE=compose.yaml:compose.build.yaml
-export TRAVEL_BUILD=1
-export TRAVEL_IMAGE=travel-diary:local
-bash scripts/deploy.sh init diary.example.com
-bash scripts/deploy.sh up
-# 检出目标代码后重新构建并更新
-bash scripts/deploy.sh update
-```
-
-运行 `rollback` 后应退出这些临时环境变量，后续使用 `.env` 已保存的镜像。日常服务器部署仅使用 `compose.yaml`。
-
-## Release 与 GHCR 发布
-
-维护者先提交并推送全部修改到 GitHub，确认 `package.json` 版本，创建同名 Release Tag，可带 `v` 前缀。将发布说明写入本地文件，说明功能变化和数据格式兼容性，再执行以下命令。
-
-```bash
-version="v$(node -p "require('./package.json').version")"
-gh release create "$version" --target main --title "$version" --notes-file release-notes.md
-gh run list --workflow release.yml
-run_id='上一步中对应版本的运行编号'
-gh run watch "$run_id" --exit-status
-```
-
-`.github/workflows/release.yml` 监听 `release.published`，草稿正式发布和预发布均会触发。它复用现有测试工作流，在原生 AMD64、ARM64 runner 上执行字体准备、全部 Node.js 测试、镜像构建和虚拟数据容器演练。任一测试失败，发布作业不会运行。发布作业用 `GITHUB_TOKEN` 及 `packages: write` 登录 GHCR，构建两个平台并在构建成功后推送完整版本清单。构建失败可能留下无版本标签的中间层，版本标签只指向完整的多架构清单。
-
-镜像标签与 Release Tag 完全一致。正式稳定版本通过清单检查后同时更新 `latest`，预发布保持独立版本标签。Release 附加 `travel-diary-deploy-<Tag>.tar.gz` 及 SHA-256 校验文件，包内 `.env.example` 固定该 Tag，`IMAGE.txt` 记录镜像摘要。此外发布 `travel-diary-offline-linux-amd64-<Tag>.tar.gz`、`travel-diary-offline-linux-arm64-<Tag>.tar.gz` 及各自校验文件，包含对应平台应用与 Caddy 的完整镜像。两个原生 runner 从发布摘要导出镜像，并在无外网的独立 Docker Engine 中验证实际附件后上传。包内清单记录镜像 ID 和架构，避免目标机器重新解析可变标签。工作流发布所需权限为 `contents: write` 和 `packages: write`，无需添加长期凭据。
-
-### 首次公开包设置
-
-GitHub 首次创建 GHCR 包时默认设为 Private，公开仓库的包也需要单独设置可见性。首次成功发布后，维护者打开包设置，将 Visibility 改为 Public，并确认仓库 `double-cloth-studio/travel-diary` 有 Actions 写入权限。该操作只需执行一次。随后在未登录 GHCR 的环境验证拉取与平台清单。
-
-```bash
-docker pull "ghcr.io/double-cloth-studio/travel-diary:$version"
-docker buildx imagetools inspect "ghcr.io/double-cloth-studio/travel-diary:$version"
-```
-
-清单应包含 `linux/amd64` 和 `linux/arm64`。工作流还会生成证明清单，可能显示额外的 `unknown/unknown` 条目。包设置和认证行为见 [GitHub GHCR 文档](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)。
-
-### 发布失败与重试
-
-通过 `gh run view "$run_id" --log-failed` 定位失败。临时网络或 runner 故障可使用 `gh run rerun "$run_id" --failed` 重试。若需修改代码，应修复、更新版本并创建新 Release，确保 Tag 对应代码与包版本一致。发布完整版本后保持该 Tag 指向的代码固定。在线附件上传失败可以重跑发布作业；离线导出、测试或上传失败可重跑对应架构的离线作业。离线作业按发布作业输出的镜像摘要生成附件。发布完成以 Actions 成功、附件齐全、双架构清单及匿名拉取均通过为准。
-
-## 健康状态与停止
-
-`GET /healthz` 返回进程存活状态，`GET /readyz` 检查基本数据入口和写权限，失败返回 503。响应只包含简短文本并禁止缓存。服务完成初始化和 remote 认证配置检查后才开始监听。就绪接口用于基础探测，完整内容和磁盘余量仍需运维检查。
-
-SIGINT 和 SIGTERM 共用停止流程。收到信号后停止接受新连接，等待现有连接及异步提交、清理和回滚，最长 120 秒。Compose 给出 130 秒停止窗口。超过上限会明确报错并以失败状态退出，未完成的大型任务可能需要恢复。重启前先确认所有写入端已停止，保留运行卷副本、数据锁和暂存目录。若出现 `DATA_ROLLBACK_INCOMPLETE`，核对同批次的 `.travel-data-backup-*`、`.travel-secrets-backup-*` 和 `.cache/recycle-bin/`。数据与认证不一致时保持停机，按[恢复与回退](#恢复与回退)使用已校验的备份。
-
-Compose 的 `unless-stopped` 策略可在进程异常退出和 Docker 重启后恢复服务。健康检查失败会标记 unhealthy，操作者可根据日志定位后重启。
-
-## 容量、预览与常见故障
-
-Caddy 将全部业务路径转发给 Node.js，保留 Host 和 Origin。代理使用流式传输，后端传输超时为 8 小时。配置中省略请求体容量限制，应用限制上传大小和连接空闲时间。若前面还有其他代理或 CDN，应允许完整备份 100 GiB、记录 ZIP 100 GiB + 16 MiB，以及相应的长时间传输。
-
-网页导入时，除现有数据和回收站外，还要为上传 ZIP、解包目录和被替换内容的回收站副本留出空间。导入 60 GiB 未压缩备份时，仅 ZIP 与解包内容就约占 120 GiB。部分合并暂存所选记录的文件，安装时保留被替换的原件用于回滚。运维恢复会创建恢复前备份并保留旧目录，规划容量时也要计入这些副本和文件系统余量。
-
-镜像内置 Chromium，默认开启后端按需生成图片、视频和头像缩略图，字体通过内置 WASM 按需自动生成。两类缓存保存在运行卷的 `.cache/` 中，已有有效缓存自动复用。后端生成失败时，前端继续通过 Canvas 生成并回传缓存。容器中的 Chromium 使用 `--no-sandbox` 适配 `no-new-privileges` 与容器权限限制，使用 `--disable-dev-shm-usage` 避免依赖默认大小的共享内存。进程沿用非 root 用户及 Compose 的容器隔离设置。
-
-导入后需要提前生成缓存时，在部署目录执行以下命令。脚本按[统一运维入口](#统一运维入口)读取离线和门户配置。
-
-```bash
-bash scripts/deploy.sh exec npm run media:previews
-bash scripts/deploy.sh exec npm run fonts
-```
-
-| 现象 | 排查 |
-| --- | --- |
-| Caddy 无法获得证书 | 核对 A/AAAA、TCP 80/443、公网入口、防火墙和 Caddy 日志。 |
-| 认证或写入返回 403 | 核对 `remote`、实际 HTTPS 域名、Host/Origin 原样传递、会话与令牌。 |
-| remote 启动失败 | 用交互命令初始化密码，检查来源及配置错误。 |
-| 卷写入 EACCES | 核对 `/var/lib/travel-diary` 属主为 UID 1000，手工绑定目录权限应匹配。 |
-| 端口占用 | 用 `docker compose ps` 及宿主机监听检查定位 80/443 冲突，复用已有代理时调整入口配置。 |
-| 大型上传中断或磁盘不足 | 检查全部代理的上限、超时、应用日志及可用空间，先核对数据是否已提交。 |
-| 备份后服务保持停止 | 修复备份报错后执行 `bash scripts/deploy.sh up`，保留不完整产物供核对。 |
-
-```bash
-docker compose logs --tail 100 app caddy
-bash scripts/deploy.sh exec -T node -e "fetch('http://127.0.0.1:9000/readyz').then(r=>console.log(r.status))"
-```
-
-六位数字密码仅保护写入。公开域名下的日记与媒体默认可读，阅读访问控制可在部署层使用独立认证、VPN 或 Zero Trust。镜像及代码发布前核对真实数据、凭据和备份的隔离。
-
-## 本地验证
-
-```bash
-npm test
-revision="$(git rev-parse HEAD)"
-docker build --build-arg "VCS_REF=$revision" -t travel-diary:verification .
-TRAVEL_TEST_REVISION="$revision" npm run test:deployment
-bash -n scripts/deploy.sh
-sh -n deploy/entrypoint.sh
-SITE_DOMAIN=diary.example.com docker compose config --quiet
-git diff --check
-```
-
-容器测试使用唯一 Compose 项目、虚拟密码及日记、本地 HTTP Caddy 入口和含空格的临时备份路径，覆盖镜像隔离、非 root 权限、未设密拒绝 remote、Host/Origin、认证、编辑、头像上传、字体、SIGTERM、重建持久化和备份恢复。在 Linux 上还通过 Bash 管理入口演练双确认恢复、升级及升级失败后的镜像回退，需要 util-linux 中的 `script` 命令提供测试终端。测试结束仅清理自身创建的测试卷与镜像标签。公网 HTTPS 签发与实际公网写入需在真实域名部署后验证。另有双架构断网安装、真实 HTTPS 编辑和升级测试，验证方式见 [离线部署指南](OFFLINE_DEPLOYMENT.md#断网演练)。
-
-镜像标签及代理配置依据 [Node 官方镜像](https://hub.docker.com/_/node)、[Caddy reverse_proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy) 和 [自动 HTTPS 文档](https://caddyserver.com/docs/automatic-https)。
+- 启动失败时检查端口、卷权限、可用空间、认证及 `docker compose logs --tail 50 app`。若服务为空，先核实挂载的卷和工程名。
+- 遇到 403 时分别核对入口可见性、来源、主机端口和写入模式。路径跳转异常时检查前缀是否只剥离了一次。
+- 预览失败时检查原件、浏览器和资源限制。容量需同时容纳原件、回收站、缓存、恢复暂存和外部备份。长期保留策略由使用者决定。

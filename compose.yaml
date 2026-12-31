@@ -1,72 +1,24 @@
 services:
   app:
-    image: ${TRAVEL_IMAGE:-ghcr.io/double-cloth-studio/travel-diary:latest}
+    build:
+      context: .
+      args:
+        VCS_REF: ${VCS_REF:-unknown}
     init: true
     restart: unless-stopped
     stop_grace_period: 130s
+    ports: ["127.0.0.1:${TRAVEL_PORT:-9000}:${TRAVEL_PORT:-9000}"]
     environment:
-      TRAVEL_LOCAL: "false"
-      TRAVEL_PORT: "9000"
-      TRAVEL_MAX_PORT_RETRIES: "1"
+      TRAVEL_PORT: "${TRAVEL_PORT:-9000}"
       TRAVEL_WRITE_MODE: ${TRAVEL_WRITE_MODE:-local}
-      TRAVEL_BASE_PATH: ${TRAVEL_BASE_PATH:-/}
       TRAVEL_PUBLIC_ORIGIN: ${TRAVEL_PUBLIC_ORIGIN:-}
-      SITE_DOMAIN: ${SITE_DOMAIN:?请在 .env 中设置 SITE_DOMAIN}
-      SITE_SCHEME: ${SITE_SCHEME:-https}
-      TRAVEL_MEDIA_PREVIEWS_ENABLED: ${TRAVEL_MEDIA_PREVIEWS_ENABLED:-true}
+      TRAVEL_BASE_PATH: ${TRAVEL_BASE_PATH:-/}
+      TRAVEL_ALLOWED_ORIGINS: '${TRAVEL_ALLOWED_ORIGINS:-[]}'
+      TRAVEL_MEDIA_PREVIEWS_ENABLED: "${TRAVEL_MEDIA_PREVIEWS_ENABLED:-true}"
     volumes:
       - runtime:/var/lib/travel-diary
-    expose:
-      - "9000"
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:9000/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
-      interval: 30s
-      timeout: 5s
-      start_period: 30s
-      retries: 3
     security_opt:
       - no-new-privileges:true
-    cap_drop:
-      - ALL
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-  caddy:
-    image: ${CADDY_IMAGE:-caddy:2-alpine}
-    restart: unless-stopped
-    depends_on:
-      app:
-        condition: service_healthy
-    environment:
-      SITE_DOMAIN: ${SITE_DOMAIN:?请在 .env 中设置 SITE_DOMAIN}
-    ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
-    volumes:
-      - ${CADDY_CONFIG:-./deploy/Caddyfile}:/etc/caddy/Caddyfile:ro
-      - ./deploy/proxy.conf:/etc/caddy/proxy.conf:ro
-      - ./deploy/certs:/etc/caddy/certs:ro
-      - caddy_data:/data
-      - caddy_config:/config
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-  maintenance:
-    extends:
-      service: app
-    profiles: [maintenance]
-    restart: "no"
-    healthcheck:
-      disable: true
-    volumes:
-      - runtime:/var/lib/travel-diary
-      - ${BACKUP_DIR:-./backups}:/backups
+    cap_drop: [ALL]
 volumes:
   runtime:
-  caddy_data:
-  caddy_config:

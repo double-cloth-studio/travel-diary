@@ -6,7 +6,7 @@ const { findBrowser } = require('../js/browser-path.js');
 
 async function checkRuntimeConfig(argv = []) {
     const { root, config } = resolveServerOptions(argv);
-    if (!(await fs.stat(root)).isDirectory()) throw new Error(`项目目录无效：${root}`);
+    if (!(await fs.stat(root)).isDirectory()) throw new Error(`运行目录无效：${root}`);
     const files = [];
     for (const name of [CONFIG_FILENAME, LOCAL_CONFIG_FILENAME]) {
         try {
@@ -41,7 +41,7 @@ async function checkRuntimeConfig(argv = []) {
 async function main() {
     const argv = process.argv.slice(2);
     if (argv.length === 1 && ['--help', '-h'].includes(argv[0])) {
-        console.log('用法 npm run config:check -- [--dir 项目目录] [服务启动参数]\n检查共享和本机配置、显示最终生效值并查找浏览器。显式浏览器路径无效时退出码为 1。');
+        console.log('用法 npm run config:check -- [--dir 运行目录] [服务启动参数]\n检查共享和本机配置、显示最终生效值并查找浏览器。显式浏览器路径无效时退出码为 1。');
         return;
     }
     const result = await checkRuntimeConfig(argv);

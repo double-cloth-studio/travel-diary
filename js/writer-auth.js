@@ -1,5 +1,5 @@
 const { randomBytes, timingSafeEqual } = require('node:crypto');
-const { normalizeBasePath, normalizeAllowedOrigins } = require('./deployment-config.js');
+const { normalizeBasePath, normalizeAllowedOrigins } = require('./public-url.js');
 const { initializeAuthConfig, readAuthConfig, replaceAuthConfig, verifyPassword } = require('./auth.js');
 const { hasMediaType, readJsonBody } = require('./http-body.js');
 const { acquireDataLock } = require('./data-lock.js');

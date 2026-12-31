@@ -1,6 +1,6 @@
 # HTTP 接口
 
-以下路径以 Node.js 站点根目录为准。浏览器使用同源相对 URL，门户模式从外部访问时加上公开前缀，网关转发时剥离前缀。请求正文按下表使用 UTF-8 编码的 `application/json` 或二进制的 `application/zip`、`application/vnd.sqlite3`。成功响应通常为 JSON，健康检查、文件与 ZIP 下载除外。
+以下路径以 Node.js 站点根目录为准。浏览器使用同源相对 URL，子路径部署时外部地址加上[公开前缀](DEPLOYMENT.md#反向代理与写入)，网关转发时剥离一次前缀。请求正文按下表使用 UTF-8 编码的 `application/json` 或二进制的 `application/zip`、`application/vnd.sqlite3`。成功响应通常为 JSON，健康检查、文件与 ZIP 下载除外。
 
 ## 访问边界
 

@@ -47,9 +47,10 @@ function sendCachedFile(req, res, type, data, etag) {
 }
 
 // 主站和回环缩略图服务复用资源读取。只有主站注入后端生成器，避免递归启动浏览器。
-function createAssetHandler(rootDir, { basePath = '/', generateMediaPreview = null } = {}) {
+function createAssetHandler(rootDir, { appRoot, basePath = '/', generateMediaPreview = null } = {}) {
   // 使用与目标文件 realpath 相同的原生解析，统一 Windows 短路径和目录别名。
   rootDir = fs.realpathSync.native(rootDir);
+  const program = appRoot && fs.realpathSync.native(appRoot);
   const mediaPreviews = createMediaPreviewStore(rootDir);
   const compressedAsset = createCompressionCache();
   let fontCache;
@@ -92,7 +93,8 @@ function createAssetHandler(rootDir, { basePath = '/', generateMediaPreview = nu
 
     if (pathname.startsWith('/.cache/fonts/')) {
       try {
-        fontCache ??= import('../scripts/build-fonts.mjs').then(({ createFontCache }) => createFontCache(rootDir, { background: true }))
+        fontCache ??= import('../scripts/build-fonts.mjs').then(({ createFontCache }) =>
+          createFontCache(rootDir, { appRoot: program, background: true }))
           .catch(error => { fontCache = undefined; throw error; });
         const { data, etag } = await (await fontCache).getAsset(pathname.slice('/.cache/fonts/'.length));
         sendCachedFile(req, res, guessContentType(pathname), data, etag);
@@ -144,8 +146,18 @@ function createAssetHandler(rootDir, { basePath = '/', generateMediaPreview = nu
   };
 
   async function serveStatic(req, res, requestUrl, pathname, retry = true) {
-    const filePath = isPrivateStaticPath(pathname) ? null : safeJoin(rootDir, pathname);
-    if (!filePath) {
+    // 个人站点只从运行目录提供 data，旧卷中的程序副本不能覆盖镜像。
+    const data = /^\/data(?:\/|$)/.test(pathname);
+    const root = data || !program ? rootDir : program;
+    const allowed = file => {
+      const relative = path.relative(root, file);
+      if (!isWithinRoot(root, file) || isPrivateStaticPath(relative)) return false;
+      if (!program) return true;
+      if (data) return relative.split(path.sep)[0] === 'data';
+      return relative === 'index.html' || isPublicAsset(root, file);
+    };
+    const filePath = isPrivateStaticPath(pathname) ? null : safeJoin(root, pathname);
+    if (!filePath || !allowed(filePath)) {
       res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Forbidden');
       return;
@@ -153,7 +165,7 @@ function createAssetHandler(rootDir, { basePath = '/', generateMediaPreview = nu
 
     try {
       let targetPath = await fs.promises.realpath(filePath);
-      if (!isWithinRoot(rootDir, targetPath) || isPrivateStaticPath(path.relative(rootDir, targetPath))) {
+      if (!allowed(targetPath)) {
         res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
         res.end('Forbidden');
         return;
@@ -168,7 +180,7 @@ function createAssetHandler(rootDir, { basePath = '/', generateMediaPreview = nu
         targetPath = await fs.promises.realpath(path.join(targetPath, 'index.html'));
         stats = await fs.promises.stat(targetPath);
       }
-      if (!isWithinRoot(rootDir, targetPath) || isPrivateStaticPath(path.relative(rootDir, targetPath))) {
+      if (!allowed(targetPath)) {
         res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
         res.end('Forbidden');
         return;
@@ -189,7 +201,7 @@ function createAssetHandler(rootDir, { basePath = '/', generateMediaPreview = nu
       const requestedRange = req.headers['if-range'] ? undefined : req.headers.range;
       let compressed;
       // 公共资源允许重新验证。入口和真实文件同时检查，个人内容继续使用原缓存策略。
-      if (isPublicAsset(rootDir, filePath) && isPublicAsset(rootDir, targetPath)) {
+      if (isPublicAsset(root, filePath) && isPublicAsset(root, targetPath)) {
         const version = [targetPath, stats.dev, stats.ino, stats.size, stats.mtimeMs, stats.ctimeMs].join(':');
         const etag = `W/"${createHash('sha256').update(version).digest('base64url')}"`;
         const canCompress = compressible(targetPath, stats.size);

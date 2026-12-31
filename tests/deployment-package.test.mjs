@@ -1,57 +1,45 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
-import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { readFile, readdir } from 'node:fs/promises';
 
-test('源码构建支持可选的完整提交 SHA，并以 unknown 保持旧构建兼容', async () => {
-    const dockerfile = await fs.readFile('Dockerfile', 'utf8');
-    const composeBuild = await fs.readFile('compose.build.yaml', 'utf8');
+test('源码构建支持可选的完整提交 SHA，独立及托管共用一个服务和具名卷', async () => {
+    const dockerfile = await readFile('Dockerfile', 'utf8');
+    const compose = await readFile('compose.yaml', 'utf8');
     assert.match(dockerfile, /^ARG VCS_REF=unknown$/m);
     assert.match(dockerfile, /org\.opencontainers\.image\.revision="\$\{VCS_REF\}"/);
-    assert.match(composeBuild, /^\s+VCS_REF: \$\{VCS_REF:-unknown\}$/m);
+    assert.match(compose, /^\s+VCS_REF: \$\{VCS_REF:-unknown\}$/m);
+    assert.deepEqual((await readdir('.')).filter(name => /^compose.*\.ya?ml$/.test(name)), ['compose.yaml']);
+    assert.match(compose, /^services:\s+app:\s+build:\s+context: \.$/m);
+    assert.match(compose, /^    ports: \["127\.0\.0\.1:\$\{TRAVEL_PORT:-9000\}:\$\{TRAVEL_PORT:-9000\}"\]$/m);
+    assert.match(compose, /runtime:\/var\/lib\/travel-diary/);
+    assert.match(compose, /stop_grace_period: 130s/);
+    assert.doesNotMatch(compose, /(?:entrypoint|network_mode|networks|container_name|privileged|profiles|external|image):/);
+    assert.match(dockerfile, /USER node\s+EXPOSE 9000\s+STOPSIGNAL SIGTERM\s+HEALTHCHECK/);
+    assert.match(dockerfile, /\/readyz/);
+    assert.match(dockerfile, /^CMD \["node", "js\/server.js"\]$/m);
 });
 
-test('部署归档校验覆盖全部发布文件，固定镜像且不携带运行数据和证书', async t => {
-    const temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'travel-package-test-'));
-    t.after(() => fs.rm(temporary, { recursive: true, force: true }));
-    execFileSync(process.execPath, ['scripts/package-deployment.mjs', '--tag', 'package-test', '--image', 'example/diary:package-test', '--output', temporary]);
-    const name = 'travel-diary-deploy-package-test.tar.gz';
-    const bytes = await fs.readFile(path.join(temporary, name));
-    assert.equal(await fs.readFile(path.join(temporary, `${name}.sha256`), 'utf8'), `${createHash('sha256').update(bytes).digest('hex')}  ${name}\n`);
-    const extracted = path.join(temporary, 'extracted');
-    await fs.mkdir(extracted);
-    execFileSync('tar', ['-xzf', path.join(temporary, name), '-C', extracted]);
-    const checksums = (await fs.readFile(path.join(extracted, 'SHA256SUMS'), 'utf8')).trim().split('\n');
-    const names = new Set();
-    for (const line of checksums) {
-        const [, expected, file] = /^([a-f0-9]{64})  (.+)$/.exec(line);
-        names.add(file);
-        assert.equal(createHash('sha256').update(await fs.readFile(path.join(extracted, file))).digest('hex'), expected, file);
+test('镜像构建白名单只收录程序与公共资源，排除个人数据、配置、证书和测试', async () => {
+    const rules = (await readFile('.dockerignore', 'utf8')).split(/\r?\n/).filter(line => line && !line.startsWith('#'));
+    assert.equal(rules[0], '**');
+    assert.deepEqual(rules.filter(line => line.startsWith('!') && !line.startsWith('!scripts/')), [
+        '!Dockerfile', '!.dockerignore', '!package.json', '!LICENSE', '!index.html',
+        '!js/', '!js/**', '!css/', '!css/**', '!assets/', '!assets/**'
+    ]);
+    const scripts = rules.filter(line => line.startsWith('!scripts/') && line !== '!scripts/');
+    assert.ok(rules.indexOf('scripts/**') > rules.indexOf('!scripts/'));
+    assert.ok(rules.indexOf('scripts/**') < rules.indexOf(scripts[0]));
+    for (const file of scripts) {
+        assert.match(file, /^!scripts\/[\w-]+\.m?js$/);
+        assert.doesNotMatch(file, /test-|example|update-|sync-/);
+        assert.ok((await readFile(file.slice(1))).length > 0);
     }
-    const walk = async (directory, prefix = '') => {
-        for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
-            const relative = `${prefix}${entry.name}`;
-            if (entry.isDirectory()) await walk(path.join(directory, entry.name), `${relative}/`);
-            else {
-                assert.ok(entry.isFile(), relative);
-                assert.ok(relative === 'SHA256SUMS' || names.has(relative), relative);
-                assert.doesNotMatch(relative, /^(?:data|\.secrets|\.cache|backups|\.git)\/|^\.env$|\.(?:key|crt|pem)$/);
-            }
-        }
-    };
-    await walk(extracted);
-    // 部署包可独立使用，说明中的相对链接不能指向只在源码仓库中存在的文件。
-    for (const file of names) {
-        if (!file.endsWith('.md')) continue;
-        const markdown = await fs.readFile(path.join(extracted, file), 'utf8');
-        for (const [, link] of markdown.matchAll(/\]\((?![a-z][\w+.-]*:)([^#)]+)(?:#[^)]*)?\)/gi)) {
-            const target = path.posix.join(path.posix.dirname(file), decodeURIComponent(link));
-            assert.ok(names.has(target), `${file} 指向部署包之外的文件 ${link}`);
-        }
+    for (const file of ['deployment-backup.js', 'set-auth-password.js', 'media-preview-batch.mjs', 'build-fonts.mjs']) {
+        assert.ok(scripts.includes('!scripts/' + file));
     }
-    assert.match(await fs.readFile(path.join(extracted, '.env.example'), 'utf8'), /^TRAVEL_IMAGE=example\/diary:package-test$/m);
-    for (const name of ['scripts/offline-images.sh', 'scripts/deploy.sh', 'install.sh', 'compose.offline.yaml', 'compose.portal.yaml', 'deploy/Caddyfile.portal.example', 'doc/PORTAL_DEPLOYMENT.md', 'doc/OFFLINE_DEPLOYMENT.md']) assert.ok(names.has(name));
+    for (const suffix of ['.env*', '*.local.json', '*.sqlite*', '*.db*', '*.key', '*.pem', '*.crt', '.secrets', 'auth.json']) {
+        assert.ok(rules.indexOf('**/' + suffix) > rules.indexOf('!assets/**'), suffix);
+    }
+    const dockerfile = await readFile('Dockerfile', 'utf8');
+    assert.doesNotMatch(dockerfile, /\bADD\b|COPY \. |COPY .*\/var\/lib|^ENTRYPOINT |PASSWORD|COPY .*\.env|\.secrets/m);
 });

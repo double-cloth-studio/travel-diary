@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { CONFIG_FILENAME, LOCAL_CONFIG_FILENAME, loadRuntimeConfig } from '../js/runtime-config.js';
-import { createHandler, parseArgs, listenWithRetries } from '../js/server.js';
+import { createHandler, listenWithRetries } from '../js/server.js';
+import { resolveServerOptions } from '../js/server-options.js';
 import { checkRuntimeConfig } from '../scripts/check-runtime-config.js';
 import previewBuilder from '../scripts/build-media-previews.js';
 import { listenOnFetchSafePort } from './helpers/http.mjs';
@@ -83,7 +84,7 @@ test('本机配置按字段覆盖共享配置，数组整体替换且各层错�
         port: 8081, local: false, maxPortRetries: 1000, writeMode: 'remote', allowedOrigins: ['https://local.example'], basePath: '/', publicOrigin: ''
     });
     assert.deepEqual(config.mediaPreviews, { enabled: false, browserPath: path.join(root, 'browser'), progressTimeoutMs: 30000 });
-    assert.equal(parseArgs(['--dir', root, '--port', '8082']).port, 8082);
+    assert.equal(resolveServerOptions(['--dir', root, '--port', '8082']).config.server.port, 8082);
     for (const invalid of ['{', '{"server":null}', '{"server":{"ports":5}}', '{"server":{"port":0}}']) {
         await writeFile(localFile, invalid);
         assert.throws(() => loadRuntimeConfig(root), error => error.message.includes(localFile));
@@ -187,18 +188,21 @@ test('配置 Schema 区分可留空的公开入口与规范的来源白名单', 
 test('服务读取 --dir 指向的配置，命令行覆盖配置且来源数组整体替换', async t => {
     const root = await fixture(t);
     await saveConfig(root, { server: { port: 8080, local: false } });
-    assert.deepEqual(parseArgs(['--dir', root]), {
-        dir: root, port: 8080, local: false, requestLog: false, writeMode: 'local', allowedOrigins: []
+    const result = resolveServerOptions(['--dir', root]);
+    assert.equal(result.root, root);
+    assert.equal(result.requestLog, false);
+    assert.deepEqual(result.config.server, {
+        port: 8080, local: false, maxPortRetries: 1000, basePath: '/', publicOrigin: '', writeMode: 'local', allowedOrigins: []
     });
-    assert.equal(parseArgs([`--dir=${root}`, '--port=9001', '--local']).port, 9001);
-    assert.equal(parseArgs([`--dir=${root}`, '--local']).local, true);
+    assert.equal(resolveServerOptions([`--dir=${root}`, '--port=9001', '--local']).config.server.port, 9001);
+    assert.equal(resolveServerOptions([`--dir=${root}`, '--local']).config.server.local, true);
     await saveConfig(root, { server: { writeMode: 'remote', allowedOrigins: ['https://old.example'] } });
-    assert.deepEqual(parseArgs(['--dir', root]).allowedOrigins, ['https://old.example']);
-    assert.deepEqual(parseArgs(['--dir', root, '--allowed-origin=https://new.example']).allowedOrigins, ['https://new.example']);
+    assert.deepEqual(resolveServerOptions(['--dir', root]).config.server.allowedOrigins, ['https://old.example']);
+    assert.deepEqual(resolveServerOptions(['--dir', root, '--allowed-origin=https://new.example']).config.server.allowedOrigins, ['https://new.example']);
     await saveConfig(root, { server: { writeMode: 'remote', allowedOrigins: ['http://unsafe.example'] } });
-    assert.throws(() => parseArgs(['--dir', root]), /HTTPS Origin/);
+    assert.throws(() => resolveServerOptions(['--dir', root]).config.server, /HTTPS Origin/);
     await saveConfig(root, { server: { writeMode: 'remote' } });
-    assert.throws(() => parseArgs(['--dir', root]), /allowed-origin/);
+    assert.throws(() => resolveServerOptions(['--dir', root]).config.server, /allowed-origin/);
 });
 
 test('各层配置独立校验写入来源，错误值不能被更高优先级配置掩盖', async t => {
@@ -209,8 +213,8 @@ test('各层配置独立校验写入来源，错误值不能被更高优先级�
         assert.throws(() => loadRuntimeConfig(root, { TRAVEL_ALLOWED_ORIGINS: '[]' }), /travel-diary\.config\.json.*HTTPS Origin/);
     }
     await saveConfig(root, {});
-    assert.throws(() => parseArgs(['--dir', root, '--write-mode=remote', '--allowed-origin=https://diary.example:0']), /HTTPS Origin/);
-    assert.deepEqual(parseArgs(['--dir', root, '--write-mode=remote', '--allowed-origin=https://diary.example:8443']).allowedOrigins,
+    assert.throws(() => resolveServerOptions(['--dir', root, '--write-mode=remote', '--allowed-origin=https://diary.example:0']).config.server, /HTTPS Origin/);
+    assert.deepEqual(resolveServerOptions(['--dir', root, '--write-mode=remote', '--allowed-origin=https://diary.example:8443']).config.server.allowedOrigins,
         ['https://diary.example:8443']);
 });
 

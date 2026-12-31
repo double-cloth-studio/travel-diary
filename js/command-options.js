@@ -1,5 +1,7 @@
 const path = require('node:path');
 
+const APP_ROOT = path.resolve(__dirname, '..');
+
 // 所有运行命令共用目录规则，不随调用 Shell 的工作目录改变默认站点。
 function parseDirectoryArgs(argv, environment = process.env) {
     let directory;
@@ -13,11 +15,11 @@ function parseDirectoryArgs(argv, environment = process.env) {
             }
         } else args.push(argument);
     }
-    const selected = directory ?? environment.TRAVEL_RUNTIME_DIR ?? path.resolve(__dirname, '..');
+    const selected = directory ?? environment.TRAVEL_RUNTIME_DIR ?? APP_ROOT;
     if (typeof selected !== 'string' || !selected.trim() || selected.includes('\0')) {
         throw new Error('TRAVEL_RUNTIME_DIR 必须是有效的目录路径。');
     }
     return { root: path.resolve(selected), args };
 }
 
-module.exports = { parseDirectoryArgs };
+module.exports = { APP_ROOT, parseDirectoryArgs };

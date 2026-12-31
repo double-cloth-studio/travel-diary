@@ -122,26 +122,35 @@ test('仓库内 WASM 和加载器符合固定来源的 SHA-256', async () => {
     }
 });
 
+// 在独立运行目录构建，避免读取工作区中的私人日记或覆盖本机缓存。
+const generated = await mkdtemp(join(tmpdir(), 'travel-font-output-'));
+test.after(() => rm(generated, { recursive: true, force: true }));
+let fontBuild;
+function buildTestFonts() {
+    return fontBuild ??= createFontCache(generated, { appRoot: fileURLToPath(root) }).build();
+}
+
 test('生成的首屏缓存与 CSS 字符范围及缓存哈希一致', async () => {
-    await createFontCache(fileURLToPath(root)).build();
-    const css = await readFile(new URL('.cache/fonts/diary-kai-core.css', root), 'utf8');
+    await buildTestFonts();
+    const css = await readFile(join(generated, '.cache/fonts/diary-kai-core.css'), 'utf8');
     const ranges = [...css.matchAll(/unicode-range: ([^;]+);/g)].map(match => match[1]);
     for (const [index, name] of names.filter(name => name.startsWith('LXGW')).entries()) {
-        const font = await readFile(new URL(`.cache/fonts/${name}-core.woff2`, root));
+        const font = await readFile(join(generated, `.cache/fonts/${name}-core.woff2`));
         const codepoints = readCmap(await decompressFont(font));
         assert.equal(ranges[index], unicodeRanges(codepoints));
         const hash = createHash('sha256').update(font).digest('hex').slice(0, 12);
         assert.ok(css.includes(`./${name}-core.woff2?v=${hash}`));
-        const full = new Set(readCmap(await decompressFont(await readFile(new URL(`.cache/fonts/${name}.woff2`, root)))));
+        const full = new Set(readCmap(await decompressFont(await readFile(join(generated, `.cache/fonts/${name}.woff2`)))));
         assert.ok(codepoints.every(codepoint => full.has(codepoint)));
         assert.ok(full.size > codepoints.length, '保留完整字体供未覆盖字符回退');
     }
 });
 
 test('所有完整 WOFF2 保留 TTF 的字符、排版、度量、hinting 和全部字形轮廓', async () => {
+    await buildTestFonts();
     for (const name of names) {
         const original = await readFile(new URL(`assets/fonts/${name}.ttf`, root));
-        const decoded = await decompressFont(await readFile(new URL(`.cache/fonts/${name}.woff2`, root)));
+        const decoded = await decompressFont(await readFile(join(generated, `.cache/fonts/${name}.woff2`)));
         assert.deepEqual(readCmap(decoded), readCmap(original), name);
         const before = tables(original);
         const after = tables(decoded);

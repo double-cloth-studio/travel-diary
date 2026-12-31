@@ -1,272 +1,208 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
-import path from 'node:path';
-import os from 'node:os';
-import { spawn } from 'node:child_process';
-import { AUTH_CONFIG, AUTH_PASSWORD } from '../tests/helpers/auth.mjs';
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { AUTH_PASSWORD } from '../tests/helpers/auth.mjs';
+import { openProxy, origin, verifyDiary } from '../tests/helpers/deployment.mjs';
+import { listenOnFetchSafePort } from '../tests/helpers/http.mjs';
 
-// 仅创建唯一命名的测试项目和虚拟数据，清理范围限于本脚本创建的资源。
-const temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'travel compose test-'));
-const project = `travel-smoke-${process.pid}-${Date.now()}`;
-const sourceImage = process.env.TRAVEL_TEST_IMAGE || 'travel-diary:verification';
-const expectedRevision = process.env.TRAVEL_TEST_REVISION || '';
-const image = `travel-diary:smoke-${process.pid}-${Date.now()}`;
-const rollbackTags = new Set();
-const registryName = `${project}-registry`;
-const override = path.join(temporary, 'compose.smoke.yaml');
-const configFile = path.join(temporary, '.env');
-await fs.copyFile('.env.example', configFile);
-const backupDirectory = path.join(temporary, 'backups').replaceAll('\\', '/');
-await fs.mkdir(path.join(temporary, 'backups'));
-await fs.writeFile(override, `services:
-  app:
-    environment:
-      TRAVEL_WRITE_MODE: remote
-  caddy:
-    environment:
-      SITE_DOMAIN: http://diary.test
-    ports: !reset []
-  maintenance:
-    volumes:
-      - ${JSON.stringify(`${backupDirectory}:/backups`)}
-`);
-const compose = ['compose', '-p', project, '--env-file', configFile, '-f', 'compose.yaml', '-f', 'compose.build.yaml', '-f', override];
-const environment = { ...process.env, SITE_DOMAIN: 'diary.test', TRAVEL_IMAGE: image,
-    COMPOSE_PROJECT_NAME: project, COMPOSE_FILE: [path.resolve('compose.yaml'), path.resolve('compose.build.yaml'), override].join(path.delimiter),
-    TRAVEL_ENV_FILE: configFile, TRAVEL_BUILD: '1' };
-
-function execute(args, input = '', { allowFailure = false, program = 'docker' } = {}) {
-    return new Promise((resolve, reject) => {
-        const child = spawn(program, args, { env: environment, stdio: ['pipe', 'pipe', 'pipe'] });
-        let output = '';
-        let errors = '';
-        child.stdout.on('data', bytes => { output += bytes; });
-        child.stderr.on('data', bytes => { errors += bytes; });
-        child.on('error', reject);
-        child.on('close', code => {
-            if (code && !allowFailure) reject(new Error(`${program} 退出码 ${code}\n${errors}\n${output}`));
-            else resolve({ code, output, errors });
-        });
-        child.stdin.end(input);
-    });
+// 只向构建器提供临时源码副本，不加载工作区的 .env 或已有 Compose 工程。
+const project = 'diary-test-' + randomUUID();
+const cwd = await mkdtemp(join(tmpdir(), 'travel compose-'));
+const image = project + ':standalone';
+const runtime = '/var/lib/travel-diary';
+const volume = project + '_runtime';
+const backup = project + '-backup';
+const restored = project + '-restored';
+const env = { ...process.env };
+for (const key of Object.keys(env)) {
+    if (/^(COMPOSE_|TRAVEL_|BASE_PATH$|PORT$)/.test(key)) delete env[key];
 }
-const dc = (args, input, options) => execute([...compose, ...args], input, options);
-const run = code => dc(['run', '--rm', '--no-deps', '-T', 'app', 'node', '-'], code);
-const api = async code => dc(['exec', '-T', 'app', 'node', '-'], `
-    const assert = require('node:assert/strict');
-    const fs = require('node:fs/promises');
-    const root='/var/lib/travel-diary';
-    const headers={Host:'diary.test',Origin:'https://diary.test'};
-    const url='http://caddy';
-    // 使用原始 HTTP 明确设置 Host，覆盖真实反代的外部主机名匹配策略。
-    const fetch=(address,options={})=>new Promise((resolve,reject)=>{
-        const request=require('node:http').request(address,options,response=>{
-            const chunks=[];
-            response.on('data',bytes=>chunks.push(bytes));
-            response.on('end',()=>resolve(new Response([204,304].includes(response.statusCode)?null:Buffer.concat(chunks),
-                {status:response.statusCode,headers:response.headers})));
-            response.on('error',reject);
-        });
-        request.on('error',reject);
-        if (options.body instanceof Blob) options.body.arrayBuffer().then(data=>request.end(Buffer.from(data)),reject);
-        else request.end(options.body);
-    });
-    (async()=>{${code}})().catch(error=>{console.error(error);process.exit(1)});
-`);
-
+const docker = (args, options) => execFileSync('docker', args, {
+    cwd, env, encoding: 'utf8', stdio: 'pipe', timeout: 300_000, maxBuffer: 128 * 1024 * 1024, ...options
+});
+let file = 'compose.yaml';
+const compose = (...args) => docker(['compose', '-p', project, '-f', file, ...args]);
+const up = (...args) => compose('up', '-d', '--wait', '--wait-timeout', '120', ...args);
+const execute = (...args) => compose('exec', '-T', 'app', ...args);
+const run = (name, ...args) => docker(['run', '--rm', '--network', 'none', '-v', name + ':' + runtime, image, ...args]);
+const operations = (name, ...args) => docker(['run', '--rm', '--network', 'none',
+    '-v', name + ':/site', '-v', backup + ':' + runtime, image, 'node', 'scripts/deployment-backup.js', ...args]);
+const checkData = `
+    const fs = require('node:fs'), assert = require('node:assert/strict');
+    const root = process.env.TRAVEL_RUNTIME_DIR;
+    const records = require('./js/database.js').loadRecords(root);
+    assert.equal(records.length, 1);
+    const [record] = records;
+    assert.match(fs.readFileSync(root + '/' + record.desc_md, 'utf8'), /合成正文/);
+    assert.equal(fs.statSync(root + '/' + record.video_folder + '/' + record.videos[0]).size, 16 * 1024 * 1024);
+    assert.equal(fs.readFileSync(root + '/data/profile/owner-name.txt', 'utf8'), '虚拟用户');
+    assert.equal(fs.statSync(root + '/.secrets/auth.json').mode & 0o777, 0o600);
+    assert.equal(fs.statSync(root).uid, 1000);
+    for (const name of ['index.html', 'js', 'css', 'assets', 'scripts', 'package.json']) assert.ok(!fs.existsSync(root + '/' + name));
+    const digest = require('node:crypto').createHash('sha256').update(fs.readFileSync(root + '/.secrets/auth.json')).digest('hex');
+    assert.ok(digest === process.argv[1], '恢复后认证信息不一致');
+    require('./js/recycle-bin.js').readRecycleBin(root).then(report => assert.ok(report.items.some(item => item.kind === 'version')));
+`;
+let built = false;
+let proxy;
 try {
-    if (expectedRevision) {
-        assert.match(expectedRevision, /^[a-f0-9]{40}$/);
-        const inspectedRevision = (await execute(['image', 'inspect', '--format',
-            '{{index .Config.Labels "org.opencontainers.image.revision"}}', sourceImage])).output.trim();
-        assert.equal(inspectedRevision, expectedRevision);
-        console.log(`镜像源码版本标签通过 ${inspectedRevision}`);
+    for (const name of ['Dockerfile', '.dockerignore', 'compose.yaml', 'LICENSE', 'package.json', 'index.html', 'assets', 'js', 'css', 'scripts']) {
+        await cp(name, join(cwd, name), { recursive: true });
     }
-    await execute(['tag', sourceImage, image]);
-    await dc(['config', '--quiet']);
-    // 镜像静态检查在入口运行前执行，检查镜像默认用户及内容隔离。
-    await execute(['run', '--rm', '--entrypoint', 'node', image, '-e', `
+    for (const dir of ['data', '.secrets', '.diary', '.cache', 'backups']) await mkdir(join(cwd, dir));
+    for (const name of ['.secrets/auth.json', '.diary/diary.sqlite', 'data/private.md', 'assets/test.key', 'js/auth.json', 'travel-diary.config.local.json']) {
+        await writeFile(join(cwd, name), '隔离测试');
+    }
+    const source = await readFile(join(cwd, file), 'utf8');
+    await writeFile(join(cwd, 'hosted.yaml'), source.replace(/^    ports:.*\r?\n/m, ''));
+    const config = () => JSON.parse(compose('config', '--format', 'json'));
+    const local = config();
+    assert.deepEqual(Object.keys(local.services), ['app']);
+    assert.deepEqual(Object.keys(local.volumes), ['runtime']);
+    assert.equal(local.volumes.runtime.name, volume);
+    assert.equal(local.services.app.ports[0].host_ip, '127.0.0.1');
+    assert.equal(local.services.app.ports[0].target, 9000);
+    assert.equal(local.services.app.environment.TRAVEL_MEDIA_PREVIEWS_ENABLED, 'true');
+    docker(['build', '-t', image, '.'], { stdio: 'inherit', timeout: 600_000 });
+    built = true;
+    const revision = ref => docker(['image', 'inspect', '--format', '{{index .Config.Labels "org.opencontainers.image.revision"}}', ref]).trim();
+    assert.equal(revision(image), 'unknown');
+    docker(['run', '--rm', '--network', 'none', image, 'node', '-e', `
         const fs=require('node:fs'),assert=require('node:assert/strict');
-        assert.notEqual(process.getuid(),0);
-        for(const name of ['data','.secrets','.cache','.env','travel-diary.config.local.json','backups','.git','tmp','tests','doc','.github','README.md']) {
-            assert.equal(fs.existsSync('/opt/travel-diary/'+name),false,name);
-        }
-        for(const name of ['deploy.sh','test-deployment.mjs','sync-asset-versions.js','update-countries.mjs']) {
-            assert.equal(fs.existsSync('/opt/travel-diary/scripts/'+name),false,name);
-        }
-        fs.accessSync('/opt/travel-diary/scripts/media-preview-batch.mjs');
+        assert.equal(process.getuid(), 1000);
+        const root = process.env.TRAVEL_RUNTIME_DIR;
+        assert.deepEqual(fs.readdirSync(root), []);
+        // 旧站点的本机端口不得改变容器探针与服务的约定。
+        fs.writeFileSync(root + '/travel-diary.config.local.json', JSON.stringify({ server: { port: 8123 } }));
+        const { resolveServerOptions } = require('./js/server-options.js');
+        assert.equal(resolveServerOptions([]).config.server.port, 9000);
+        assert.equal(resolveServerOptions([], { ...process.env, PORT: '9100' }).config.server.port, 9100);
+        for (const name of ['data','.secrets','.diary','.cache','.env','travel-diary.config.local.json','backups',
+            '.git','tmp','tests','doc','.github','README.md','assets/test.key','js/auth.json','scripts/test-deployment.mjs',
+            'scripts/sync-asset-versions.js','scripts/update-countries.mjs']) assert.equal(fs.existsSync(name), false, name);
+        fs.accessSync('scripts/media-preview-batch.mjs');
         fs.accessSync(process.env.TRAVEL_BROWSER_PATH,fs.constants.X_OK);
-        assert.deepEqual(fs.readdirSync('/var/lib/travel-diary'),[]);
     `]);
-    console.log('镜像用户及私有内容隔离通过');
-    const missingAuth = await dc(['run', '--rm', '--no-deps', '-T', 'app'], '', { allowFailure: true });
-    assert.notEqual(missingAuth.code, 0);
-    assert.match(missingAuth.errors + missingAuth.output, /auth|密码/i);
-    await run(`
-        (async()=>{
-            await require('/opt/travel-diary/js/server.js').ensureDataStructure('/var/lib/travel-diary');
-            await require('/opt/travel-diary/js/auth.js').writeAuthConfig('/var/lib/travel-diary',${JSON.stringify(AUTH_CONFIG)});
-        })().catch(e=>{console.error(e);process.exit(1)});
-    `);
-    await dc(['up', '-d', '--no-build', '--wait', '--wait-timeout', '120']);
-    const config = JSON.parse((await dc(['config', '--format', 'json'])).output);
-    assert.equal(config.services.app.ports, undefined);
-    assert.equal(config.services.app.environment.TRAVEL_MEDIA_PREVIEWS_ENABLED, 'true');
-    assert.ok(!config.services.caddy.ports?.length);
-    await api(`
-        assert.equal((await fetch(url+'/readyz',{headers})).status,200);
-        for(const file of ['/', '/js/app.js','/assets/catalogs/countries.json','/.cache/fonts/diary-kai-core.css']) {
-            const response=await fetch(url+file,{headers}); assert.equal(response.status,200,file); await response.arrayBuffer();
-        }
-        const preview=await fetch(url+'/.cache/media-previews/profile/profile-picture.png.jpg',{headers});
-        assert.equal(preview.status,200,'后端默认自动生成头像缩略图');
-        assert.equal(preview.headers.get('content-type'),'image/jpeg');
-        assert.ok((await preview.arrayBuffer()).byteLength>0);
-        for(const file of ['/.secrets/auth.json','/travel-diary.config.json','/.env','/.cache/recycle-bin/item', '/.diary/diary.sqlite','/.diary/diary.sqlite-wal','/data/a.sqlite-shm']) {
-            assert.equal((await fetch(url+file,{headers})).status,403,file);
-        }
-        assert.equal((await fetch(url+'/api/travel-auth',{method:'POST',headers:{...headers,Origin:'https://evil.test','Content-Type':'application/json'},body:'{}'})).status,403);
-        assert.equal((await fetch('http://app:9000/api/travel-auth',{method:'POST',headers:{Host:'evil.test',Origin:'https://diary.test','X-Forwarded-Host':'diary.test','Content-Type':'application/json'},body:'{}'})).status,403);
-        const login=await fetch(url+'/api/travel-auth',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({password:${JSON.stringify(AUTH_PASSWORD)}})});
-        assert.equal(login.status,200); assert.match(login.headers.get('set-cookie'),/Secure/);
-        const cookie=login.headers.get('set-cookie').split(';')[0], session=await login.json();
-        const authenticated={...headers,Cookie:cookie,'X-Travel-Token':session.token,'Content-Type':'application/json'};
-        const {createDraftBlob}=await import('/opt/travel-diary/js/draft-archive.mjs');
-        const zipHeaders={...authenticated,'Content-Type':'application/zip'};
-        const draft={format:'travel-diary-draft-v4',requestId:'a'.repeat(32),uploads:[],input:{date:'2026-09-13',country_code:'CN',country:'',admin_area:'江苏省',admin_area_type:'',locality:'虚拟地点',locality_type:'',trip_id:'',title:'部署测试',body:'容器中的虚拟测试日记',desc_md:'',photo_folder:'',photos:[]}};
-        const created=await fetch(url+'/api/travel-records',{method:'POST',headers:zipHeaders,body:await createDraftBlob(draft)});
-        assert.equal(created.status,201,await created.clone().text());
-        const record=(await created.json()).record;
-        const edited=await fetch(url+'/api/travel-records',{method:'PUT',headers:zipHeaders,body:await createDraftBlob({...draft,requestId:'b'.repeat(32),input:{...draft.input,title:'编辑后的部署测试'}},{originalDescMd:record.desc_md})});
-        assert.equal(edited.status,200,await edited.clone().text());
-        const png=await fs.readFile(root+'/data/profile/profile-picture.png');
-        const profile=await fetch(url+'/api/travel-profile',{method:'PUT',headers:authenticated,body:JSON.stringify({data:png.toString('base64')})});
-        assert.equal(profile.status,200,await profile.clone().text());
-        for(const suffix of ['', '.json']) {
-            await fs.rm(root+'/.cache/media-previews/profile/profile-picture.png.jpg'+suffix,{force:true});
-        }
-        const history=await require('/opt/travel-diary/js/recycle-bin.js').readRecycleBin(root);
-        assert.ok(history.items.some(item=>item.kind==='version'));
-        console.log('代理、字体、认证、编辑和媒体上传通过');
-    `);
-    const previewCommand = ['exec', '-T', '-w', '/var/lib/travel-diary', 'app', 'npm', 'run', 'media:previews'];
-    const generated = await dc(previewCommand);
-    assert.match(generated.output, /新生成 1 项，缓存有效 0 项，失败 0 项/);
-    const cached = await dc(previewCommand);
-    assert.match(cached.output, /新生成 0 项，缓存有效 1 项，失败 0 项/);
-    const fonts = await dc(['exec', '-T', '-w', '/var/lib/travel-diary', 'app', 'npm', 'run', 'fonts']);
-    assert.match(fonts.output, /字体缓存已生成/);
-    console.log('后端自动缩略图、容器 npm 批量生成及缓存复用通过');
-    await dc(['restart', 'app']);
-    await dc(['up', '-d', '--wait', '--wait-timeout', '120']);
-    await dc(['up', '-d', '--no-build', '--force-recreate', '--wait', '--wait-timeout', '120', 'app']);
-    await api(`
-        assert.equal((await (await fetch(url+'/api/diary',{headers})).json()).length,1);
-        assert.ok((await require('/opt/travel-diary/js/recycle-bin.js').readRecycleBin(root)).items.some(item=>item.kind==='version'));
-        assert.deepEqual(JSON.parse(await fs.readFile(root+'/.secrets/auth.json')),${JSON.stringify(AUTH_CONFIG)});
-        assert.equal((await fetch(url+'/.cache/media-previews/profile/profile-picture.png.jpg',{headers})).status,200);
-        assert.ok((await fs.stat(root+'/.cache/fonts/LXGWWenKaiMono-Regular.woff2')).size>0);
-    `);
-    console.log('SIGTERM、重启和重新创建后的数据持久化通过');
-    await dc(['stop', 'app']);
-    const stopped = JSON.parse((await dc(['ps', '-a', '--format', 'json', 'app'])).output);
-    assert.equal(stopped.ExitCode, 0);
-    await dc(['--profile', 'maintenance', 'run', '--rm', '--no-deps', '-T', '--user', '0:0', '--cap-add', 'CHOWN', '--cap-add', 'FOWNER', '--cap-add', 'DAC_OVERRIDE', '--entrypoint', 'sh', 'maintenance', '-c', 'chown 1000:1000 /backups && chmod 700 /backups']);
-    const ops = (...args) => dc(['--profile', 'maintenance', 'run', '--rm', '--no-deps', '-T', 'maintenance', 'node', '/opt/travel-diary/scripts/deployment-backup.js', ...args]);
-    await ops('backup', '/var/lib/travel-diary', '/backups/travel-diary-original');
-    await run(`require('node:fs').writeFileSync('/var/lib/travel-diary/data/profile/owner-name.txt','changed')`);
-    await ops('restore', '/var/lib/travel-diary', '/backups/travel-diary-original', '/backups/travel-diary-before', '--confirm');
-    await ops('verify', '/backups/travel-diary-original');
-    await dc(['up', '-d', '--no-build', '--wait', '--wait-timeout', '120']);
-    await api(`
-        assert.equal((await (await fetch(url+'/api/diary',{headers})).json()).length,1);
-        assert.ok((await require('/opt/travel-diary/js/recycle-bin.js').readRecycleBin(root)).items.some(item=>item.kind==='version'));
-        assert.equal((await fs.stat(root+'/.secrets/auth.json')).mode&511,384);
-        await assert.rejects(fs.access(root+'/data/profile/owner-name.txt'));
-        assert.equal((await fs.stat('/var/lib/travel-diary')).uid,1000);
-    `);
-    console.log('Linux 持久卷中的备份、恢复、回收站和权限检查通过');
-    if (process.platform === 'linux') {
-        await execute(['scripts/deploy.sh', 'backup'], '', { program: 'bash' });
-        await execute(['scripts/deploy.sh', 'verify', 'travel-diary-original'], '', { program: 'bash' });
-        await execute(['-q', '-e', '-c', 'bash scripts/deploy.sh restore travel-diary-original', '/dev/null'],
-            'travel-diary-original\nRESTORE\n', { program: 'script' });
-        console.log('Bash 管理入口的备份、校验和双确认恢复通过');
-        const updated = await execute(['scripts/deploy.sh', 'update'], '', { program: 'bash' });
-        for (const tag of updated.output.match(/travel-diary:rollback-\d{8}T\d{6}Z-\d+/g) || []) rollbackTags.add(tag);
-        assert.match(await fs.readFile(configFile, 'utf8'), new RegExp(`TRAVEL_IMAGE=${image}`));
-        const rolledBack = await execute(['scripts/deploy.sh', 'rollback'], '', { program: 'bash' });
-        for (const tag of rolledBack.output.match(/travel-diary:rollback-\d{8}T\d{6}Z-\d+/g) || []) rollbackTags.add(tag);
-        await api(`
-            assert.equal((await (await fetch(url+'/api/diary',{headers})).json()).length,1);
-            assert.ok((await require('/opt/travel-diary/js/recycle-bin.js').readRecycleBin(root)).items.some(item=>item.kind==='version'));
-            assert.deepEqual(JSON.parse(await fs.readFile(root+'/.secrets/auth.json')),${JSON.stringify(AUTH_CONFIG)});
-        `);
-        const originalOverride = await fs.readFile(override, 'utf8');
-        const failedDockerfile = path.join(temporary, 'Dockerfile.failed');
-        await fs.writeFile(failedDockerfile, `FROM ${image}\nENTRYPOINT ["node", "-e", "process.exit(42)"]\n`);
-        await fs.writeFile(override, originalOverride.replace('  caddy:',
-            `    build:\n      context: ${JSON.stringify(temporary)}\n      dockerfile: Dockerfile.failed\n  caddy:`));
-        const failed = await execute(['scripts/deploy.sh', 'update'], '', { program: 'bash', allowFailure: true });
-        const failedTags = failed.output.match(/travel-diary:rollback-\d{8}T\d{6}Z-\d+/g) || [];
-        for (const tag of failedTags) rollbackTags.add(tag);
-        assert.equal(failed.code, 1);
-        assert.match(failed.errors, /更新失败/);
-        assert.ok(failedTags.length);
-        await execute(['tag', failedTags[0], image]);
-        await fs.writeFile(override, originalOverride);
-        await api(`assert.equal((await fetch(url+'/readyz',{headers})).status,200);`);
-        console.log('Bash 更新、上一版本回滚及失败后的自动镜像回退通过');
+    assert.throws(() => docker(['run', '--rm', '--network', 'none', '-e', 'TRAVEL_WRITE_MODE=remote',
+        '-e', 'TRAVEL_PUBLIC_ORIGIN=' + origin, image], { timeout: 15000 }),
+        error => error.status === 1 && /auth|密码/i.test(error.stderr));
 
-        // 使用独立本地仓库与仅含部署文件的目录，覆盖服务器拉取路径。
-        await execute(['run', '-d', '--name', registryName, '-p', '127.0.0.1::5000', 'registry:2']);
-        const port = (await execute(['port', registryName, '5000/tcp'])).output.trim().split(':').at(-1);
-        const publishedImage = `localhost:${port}/travel-diary:verified`;
-        rollbackTags.add(publishedImage);
-        await execute(['tag', image, publishedImage]);
-        await execute(['push', publishedImage]);
-        const serverDirectory = path.join(temporary, 'server files');
-        await fs.mkdir(path.join(serverDirectory, 'scripts'), { recursive: true });
-        await fs.mkdir(path.join(serverDirectory, 'deploy'));
-        for (const file of ['compose.yaml', '.env.example', 'scripts/deploy.sh', 'scripts/offline-images.sh', 'deploy/Caddyfile', 'deploy/proxy.conf']) {
-            await fs.copyFile(file, path.join(serverDirectory, file));
+    // 从空卷启动，不把容器网桥当成本机。通过容器内回环接口完成首次设密。
+    const reservation = createServer();
+    const address = await listenOnFetchSafePort(reservation);
+    await new Promise(resolve => reservation.close(resolve));
+    env.TRAVEL_PORT = new URL(address).port;
+    env.VCS_REF = process.env.GITHUB_SHA || 'a'.repeat(40);
+    up('--build');
+    const id = () => compose('ps', '-q', 'app').trim();
+    const initial = id();
+    assert.equal(revision(docker(['inspect', '-f', '{{.Image}}', initial]).trim()), env.VCS_REF);
+    // 构建和批处理会同步阻塞测试进程，跨步骤不复用可能已超时的连接。
+    const get = url => fetch(url, { headers: { Connection: 'close' } });
+    for (const route of ['/', '/healthz', '/readyz']) assert.equal((await get(address + route)).status, 200);
+    assert.equal((await get(address + '/api/travel-records')).status, 403);
+    docker(['compose', '-p', project, '-f', file, 'exec', '-T', 'app', 'node', '--input-type=module', '-'], {
+        input: `
+            import assert from 'node:assert/strict';
+            import fs from 'node:fs';
+            const root = process.env.TRAVEL_RUNTIME_DIR;
+            assert.deepEqual(fs.readdirSync(root).sort(), ['.cache','.diary','.secrets','data']);
+            const url = 'http://127.0.0.1:' + process.env.TRAVEL_PORT;
+            const response = await fetch(url + '/api/travel-auth/setup', {
+                method: 'POST', headers: { Origin: url, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ password: ${JSON.stringify(AUTH_PASSWORD)} })
+            });
+            assert.equal(response.status, 201);
+        `
+    });
+    assert.match(execute('npm', 'run', 'media:previews'), /新生成 1 项，缓存有效 0 项，失败 0 项/);
+    assert.match(execute('npm', 'run', 'media:previews'), /新生成 0 项，缓存有效 1 项，失败 0 项/);
+    assert.match(execute('npm', 'run', 'fonts'), /字体缓存已生成/);
+    const css = await (await get(address + '/.cache/fonts/diary-kai-core.css')).text();
+    const font = /url\("([^"]+\.woff2)"/.exec(css)[1];
+    assert.equal((await get(new URL(font, address + '/.cache/fonts/'))).status, 200);
+    console.log('独立构建、非 root、首次设密、可配置端口、字体和批量预览通过');
+
+    env.TRAVEL_WRITE_MODE = 'remote';
+    env.TRAVEL_PUBLIC_ORIGIN = origin;
+    env.TRAVEL_BASE_PATH = '/diary';
+    up('--no-build');
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=diary.test',
+        '-addext', 'subjectAltName=DNS:diary.test', '-keyout', 'temp.key', '-out', 'temp.crt'], { cwd, stdio: 'pipe' });
+    proxy = await openProxy(address, env.TRAVEL_BASE_PATH, {
+        cert: await readFile(join(cwd, 'temp.crt')), key: await readFile(join(cwd, 'temp.key'))
+    });
+    await verifyDiary(proxy, { automaticPreviews: true });
+    const avatar = await proxy.at('/.cache/media-previews/profile/profile-picture.png.jpg');
+    assert.equal(avatar.status, 200);
+    assert.equal(avatar.headers['content-type'], 'image/jpeg');
+    assert.ok(avatar.body.length > 0);
+    const authDigest = execute('node', '-e', `console.log(require('node:crypto').createHash('sha256')
+        .update(require('node:fs').readFileSync(process.env.TRAVEL_RUNTIME_DIR + '/.secrets/auth.json')).digest('hex'))`).trim();
+    compose('restart', 'app');
+    up('--no-build');
+    assert.equal((await proxy.login()).status, 200);
+    assert.deepEqual((await proxy.at('/.cache/media-previews/profile/profile-picture.png.jpg?cached=1')).body, avatar.body);
+    assert.equal(JSON.parse((await proxy.at('/api/diary')).body).length, 1);
+    execute('node', '-e', checkData, authDigest);
+    console.log('HTTPS 子路径代理、编辑、媒体、回收站、导入导出和重启通过');
+
+    // 更新镜像并改用不发布端口的托管副本，保持同一卷。
+    file = 'hosted.yaml';
+    assert.equal(config().services.app.ports, undefined);
+    await writeFile(join(cwd, 'index.html'), '<h1>更新后的应用</h1>');
+    up('--build', '--force-recreate');
+    const updated = id();
+    assert.notEqual(updated, initial);
+    assert.equal(docker(['port', updated]).trim(), '');
+    assert.equal(docker(['inspect', '-f', '{{(index .Mounts 0).Name}}', updated]).trim(), volume);
+    assert.deepEqual(JSON.parse(docker(['inspect', '-f', '{{json .HostConfig.CapDrop}}', updated])), ['ALL']);
+    // 从同一网络的独立客户端按服务名探测，不能依赖宿主端口或容器回环。
+    docker(['run', '--rm', '--network', project + '_default', image, 'node', '--input-type=module', '-e', `
+        import assert from 'node:assert/strict';
+        const upstream = 'http://app:${env.TRAVEL_PORT}';
+        assert.equal(await (await fetch(upstream)).text(), '<h1>更新后的应用</h1>');
+        assert.equal((await fetch(upstream + '/readyz')).status, 200);
+        assert.equal((await (await fetch(upstream + '/api/diary')).json()).length, 1);
+    `]);
+    execute('node', '-e', checkData, authDigest);
+    execute('node', '-e', `
+        for (const name of ['diary-kai-core.css', 'LXGWWenKaiMono-Regular.woff2']) {
+            const font = process.env.TRAVEL_RUNTIME_DIR + '/.cache/fonts/' + name;
+            require('node:assert/strict').ok(require('node:fs').statSync(font).size > 0);
         }
-        environment.COMPOSE_FILE = [path.join(serverDirectory, 'compose.yaml'), override].join(path.delimiter);
-        environment.TRAVEL_BUILD = '0';
-        const serverScript = path.join(serverDirectory, 'scripts/deploy.sh');
-        const pulled = await execute([serverScript, 'update', publishedImage], '', { program: 'bash' });
-        for (const tag of pulled.output.match(/travel-diary:rollback-\d{8}T\d{6}Z-\d+/g) || []) rollbackTags.add(tag);
-        assert.ok((await fs.readFile(configFile, 'utf8')).includes(`TRAVEL_IMAGE=${publishedImage}`));
-        const container = (await dc(['ps', '-q', 'app'])).output.trim();
-        assert.equal((await execute(['inspect', '--format', '{{.Config.Image}}', container])).output.trim(), publishedImage);
-        const missing = await execute([serverScript, 'update', `localhost:${port}/travel-diary:missing`], '', { program: 'bash', allowFailure: true });
-        assert.notEqual(missing.code, 0);
-        assert.equal((await dc(['ps', '-q', 'app'])).output.trim(), container);
-        const previous = await execute([serverScript, 'rollback'], '', { program: 'bash' });
-        for (const tag of previous.output.match(/travel-diary:rollback-\d{8}T\d{6}Z-\d+/g) || []) rollbackTags.add(tag);
-        await api(`
-            assert.equal((await (await fetch(url+'/api/diary',{headers})).json()).length,1);
-            assert.ok((await require('/opt/travel-diary/js/recycle-bin.js').readRecycleBin(root)).items.some(item=>item.kind==='version'));
-            assert.deepEqual(JSON.parse(await fs.readFile(root+'/.secrets/auth.json')),${JSON.stringify(AUTH_CONFIG)});
-        `);
-        console.log('无源码目录的镜像拉取更新、下载失败保持服务及离线回滚通过');
-    }
-    console.log('容器烟雾测试完成。公网 HTTPS 证书签发需部署到实际域名后验证。');
-} catch (error) {
-    const logs = await dc(['logs', '--tail', '80'], '', { allowFailure: true });
-    console.error(logs.output + logs.errors);
-    throw error;
+    `);
+    compose('stop', 'app');
+    assert.equal(docker(['inspect', '-f', '{{.State.ExitCode}}', updated]).trim(), '0');
+
+    // 停机冷备整卷，恢复到新卷。再用业务快照独立恢复并检查权限、历史文件与认证。
+    const tar = docker(['run', '--rm', '--network', 'none', '-v', volume + ':' + runtime + ':ro',
+        image, 'tar', '-C', runtime, '-czf', '-', '.'], { encoding: 'buffer' });
+    docker(['run', '--rm', '-i', '--network', 'none', '-v', restored + ':' + runtime,
+        image, 'tar', '-C', runtime, '-xzf', '-'], { input: tar });
+    run(restored, 'node', '-e', checkData, authDigest);
+    run(restored, 'npm', 'run', 'data:sort', '--', '--check');
+    const bundle = runtime + '/backup';
+    operations(volume, 'backup', '/site', bundle);
+    operations(volume, 'verify', bundle);
+    run(restored, 'node', '-e', "require('fs').writeFileSync(process.env.TRAVEL_RUNTIME_DIR+'/data/profile/owner-name.txt','恢复前')");
+    operations(restored, 'restore', '/site', bundle, runtime + '/before', '--confirm');
+    operations(restored, 'verify', runtime + '/before');
+    run(restored, 'node', '-e', checkData, authDigest);
+    run(restored, 'npm', 'run', 'data:sort', '--', '--check');
+    console.log('无宿主端口、更新重建、优雅停止、整卷冷备和原生备份恢复通过');
 } finally {
-    // Linux CI 的宿主机 UID 可能不同于应用 UID，交还本次测试备份的属主后再清理。
-    if (process.platform === 'linux') {
-        await dc(['--profile', 'maintenance', 'run', '--rm', '--no-deps', '-T', '--user', '0:0',
-            '--cap-add', 'CHOWN', '--cap-add', 'FOWNER', '--cap-add', 'DAC_OVERRIDE', '--entrypoint', 'sh',
-            'maintenance', '-c', `chown -R ${process.getuid()}:${process.getgid()} /backups`], '', { allowFailure: true });
+    await proxy?.close();
+    if (built) {
+        compose('down', '--volumes', '--rmi', 'local');
+        for (const name of [backup, restored]) {
+            if (docker(['volume', 'ls', '-q', '--filter', 'name=^' + name + '$']).trim() === name) docker(['volume', 'rm', name]);
+        }
+        docker(['image', 'rm', image]);
     }
-    // 此处只删除本脚本创建、名称唯一的虚拟测试卷。
-    await dc(['down', '--volumes', '--remove-orphans'], '', { allowFailure: true });
-    await execute(['rm', '-f', registryName], '', { allowFailure: true });
-    for (const tag of rollbackTags) await execute(['image', 'rm', tag], '', { allowFailure: true });
-    await execute(['image', 'rm', image], '', { allowFailure: true });
-    await fs.rm(temporary, { recursive: true, force: true });
+    await rm(cwd, { recursive: true, force: true });
 }

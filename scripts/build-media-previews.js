@@ -225,7 +225,7 @@ async function buildMediaPreviews(root, options = {}) {
 async function main() {
     const argv = process.argv.slice(2);
     if (argv.length === 1 && ['--help', '-h'].includes(argv[0])) {
-        console.log(`用法：npm run media:previews -- [--dir 项目目录] [--browser 浏览器路径或目录] [--skip-missing]\n依次读取项目目录下的 ${CONFIG_FILENAME} 和 ${LOCAL_CONFIG_FILENAME}，本机配置优先。浏览器优先级为 --browser、TRAVEL_BROWSER_PATH、mediaPreviews.browserPath、自动查找。\n使用已有 Edge / Chrome 批量生成图片、视频和头像缩略图；有效缓存自动跳过。--skip-missing 仅跳过未随项目提供的原文件，解码或写入失败仍报错。`);
+        console.log(`用法：npm run media:previews -- [--dir 运行目录] [--browser 浏览器路径或目录] [--skip-missing]\n依次读取运行目录下的 ${CONFIG_FILENAME} 和 ${LOCAL_CONFIG_FILENAME}，本机配置优先。浏览器优先级为 --browser、TRAVEL_BROWSER_PATH、mediaPreviews.browserPath、自动查找。\n使用已有 Edge / Chrome 批量生成图片、视频和头像缩略图；有效缓存自动跳过。--skip-missing 仅跳过未随项目提供的原文件，解码或写入失败仍报错。`);
         return;
     }
     const { root, args } = parseDirectoryArgs(argv);

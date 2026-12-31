@@ -118,21 +118,25 @@ test('设计规范列出的基础色与页面实际使用的 CSS 变量一致', 
 });
 
 test('首页列出全部 npm 与部署命令，并包含实际可用的示例截图', async () => {
-    const [readme, manifest, deployment] = await Promise.all(['README.md', 'package.json', 'scripts/deploy.sh']
+    const [readme, manifest, deployment] = await Promise.all(['README.md', 'package.json', 'doc/DEPLOYMENT.md']
         .map(file => readFile(path.join(root, file), 'utf8')));
     const commands = new Set(Array.from(readme.matchAll(/\bnpm (?:run )?([a-z:-]+)/g), match => match[1]));
     for (const name of Object.keys(JSON.parse(manifest).scripts)) {
         assert.ok(commands.has(name), '首页缺少 npm 命令 ' + name);
     }
-    const cases = deployment.split('case "$command" in').at(-1);
-    const operations = Array.from(cases.matchAll(/^    ([a-z|]+)\)/gm), match => match[1].split('|')).flat();
-    assert.ok(operations.includes('restore') && operations.includes('rollback'));
-    const listed = new Set(Array.from(readme.matchAll(/bash scripts\/deploy\.sh (?:--offline )?([a-z-]+)/g), match => match[1]));
-    for (const operation of operations) {
-        assert.ok(listed.has(operation), '首页缺少部署命令 ' + operation);
+    for (const command of ['up -d --build', 'ps', 'logs', 'stop app', 'down', 'exec app npm run auth:set']) {
+        assert.ok(readme.includes('docker compose ' + command), '首页缺少 Compose 命令 ' + command);
     }
-    assert.match(readme, /bash scripts\/deploy\.sh --offline update --bundle /);
-    assert.match(readme, /bash install\.sh /);
+    for (const operation of ['backup', 'verify', 'restore']) {
+        const command = 'node scripts/deployment-backup.js ' + operation + ' ';
+        assert.ok(readme.includes(command) && deployment.includes(command), '缺少运维命令 ' + operation);
+    }
+    assert.match(readme, /restore .+ --confirm/);
+    assert.match(deployment, /## 恢复与回退/);
+    assert.match(deployment, /## 迁移已有日记/);
+    assert.match(deployment, /kind: compose[\s\S]+route_mode: strip_prefix[\s\S]+container_port: 9000[\s\S]+path: \/readyz[\s\S]+mode: volume/);
+    assert.match(deployment, /docker build -t .+/);
+    assert.match(deployment, /docker run -d --init/);
     const preview = readme.match(/!\[[^\]]+\]\((doc\/[\w-]+\.jpg)\)/)?.[1];
     assert.ok(preview);
     const image = await readFile(path.join(root, preview));

@@ -28,34 +28,13 @@ function normalizeAllowedOrigins(origins) {
         }
         let parsed;
         try { parsed = new URL(origin); }
-        catch { throw new Error(`remote write mode 的允许来源无效：${origin}`); }
+        catch { throw new Error('remote write mode 的允许来源无效。'); }
         if (parsed.protocol !== 'https:' || parsed.port === '0' || parsed.origin !== origin || parsed.pathname !== '/'
             || parsed.username || parsed.password) {
-            throw new Error(`remote write mode 只允许完整的 HTTPS Origin：${origin}`);
+            throw new Error('remote write mode 只允许完整的 HTTPS Origin。');
         }
         return parsed.origin;
     }))];
 }
 
-function resolveDeploymentOrigin(environment, writeMode) {
-    if (!environment.TRAVEL_PUBLIC_ORIGIN && !environment.SITE_DOMAIN) return '';
-    let origin = normalizePublicOrigin(environment.TRAVEL_PUBLIC_ORIGIN || '');
-    if (!origin) {
-        const domain = environment.SITE_DOMAIN;
-        try {
-            const parsed = new URL(`https://${domain}`);
-            if (parsed.host !== domain || parsed.origin !== `https://${domain}` || parsed.port || parsed.username || parsed.password) throw new Error();
-            origin = parsed.origin;
-        } catch {
-            throw new Error('SITE_DOMAIN 必须是域名，不包含协议、端口或路径。');
-        }
-    }
-    const scheme = environment.SITE_SCHEME || 'https';
-    if (!['http', 'https'].includes(scheme)) throw new Error('SITE_SCHEME 必须是 http 或 https。');
-    if (scheme === 'http' && writeMode === 'remote') {
-        throw new Error('HTTP 仅支持只读浏览；远程编辑请配置已有证书或内部 CA 的 HTTPS。');
-    }
-    return origin;
-}
-
-module.exports = { normalizeBasePath, normalizePublicOrigin, normalizeAllowedOrigins, resolveDeploymentOrigin };
+module.exports = { normalizeBasePath, normalizePublicOrigin, normalizeAllowedOrigins };

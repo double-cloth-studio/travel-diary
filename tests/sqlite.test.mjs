@@ -285,6 +285,36 @@ test('公开只读接口保留阅读功能，索引和数据库辅助文件、�
     assert.equal((await fetch(url + '/readyz')).status, 200);
 });
 
+test('从含旧程序的运行卷迁入空站并用恢复前快照回退，不复制配置、程序或派生缓存', async t => {
+    const { root, base, put } = await sampleSite(t);
+    const files = ['index.html', 'js/app.js', 'assets/catalogs/countries.json', 'scripts/old.js',
+        '.cache/fonts/old.woff2', '.cache/media-previews/old.jpg', 'travel-diary.config.local.json'];
+    for (const name of files) await put(name, '旧卷副本');
+    await put('data/photos/lake/unused.jpg', '未引用原件');
+    const target = path.join(base, 'new');
+    await fs.mkdir(target);
+    await ensureDataStructure(target);
+    await installAuth(target);
+    const bundle = await backupBundle(root, path.join(base, 'transfer'));
+    const previous = path.join(base, 'before-transfer');
+    await restoreBundle(target, bundle, { confirm: true, backupDirectory: previous });
+    await ensureDataStructure(target);
+    for (const name of files) {
+        await assert.rejects(fs.stat(path.join(target, name)), { code: 'ENOENT' });
+        assert.equal(await fs.readFile(path.join(root, name), 'utf8'), '旧卷副本');
+    }
+    assert.deepEqual(loadRecords(target), records);
+    assert.deepEqual(await readBackupState(target), baseline);
+    assert.equal(checkDatabase(target), 2);
+    assert.deepEqual((await readRecycleBin(target)).items[0].displayRecords, records);
+    for (const name of ['data/photos/lake/unused.jpg', 'data/videos/lake/1.mp4', '.secrets/auth.json', records[0].desc_md]) {
+        assert.deepEqual(await fs.readFile(path.join(target, name)), await fs.readFile(path.join(root, name)));
+    }
+    await restoreBundle(target, previous, { confirm: true, backupDirectory: path.join(base, 'before-revert') });
+    assert.equal(checkDatabase(target), 0);
+    assert.equal(checkDatabase(root), 2);
+});
+
 test('运维包使用原生数据库快照，恢复记录、关联、回收站与比较基准', async t => {
     const { root, base } = await sampleSite(t);
     const backup = await backupBundle(root, path.join(base, 'bundle'));

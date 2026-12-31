@@ -512,15 +512,15 @@ async function resolvePlacePaths(root, prepared, input, records, existing) {
     }
 }
 
-async function prepareDraft(root, draft) {
+async function prepareDraft(draft) {
     const { prepareRecord } = await import('./record-input.mjs');
-    const catalog = JSON.parse(await fs.readFile(path.join(root, 'assets/catalogs/countries.json'), 'utf8'));
+    const catalog = JSON.parse(await fs.readFile(path.join(__dirname, '../assets/catalogs/countries.json'), 'utf8'));
     try { return prepareRecord(draft, catalog.countries); }
     catch (error) { throw failure(400, error.message); }
 }
 
 async function saveRecord(root, payload, authorize, confirmation) {
-    const prepared = await prepareDraft(root, payload);
+    const prepared = await prepareDraft(payload);
     const { record, markdown, uploads, sourcePhotos, sourceVideos } = prepared;
     const photoUploads = uploads.filter(upload => upload.kind === 'image');
     const videoUploads = uploads.filter(upload => upload.kind === 'video');
@@ -596,7 +596,7 @@ async function updateRecord(root, payload, authorize, confirmation) {
     }
     const syncMediaFiles = payload.syncMediaFiles !== false;
     const { buildMarkdown, recordMetadataSnapshot } = await import('./record-input.mjs');
-    const prepared = await prepareDraft(root, payload.draft);
+    const prepared = await prepareDraft(payload.draft);
     const { record, markdown, uploads, sourcePhotos, sourceVideos } = prepared;
     const releaseLock = await acquireDataLock(root);
     let mediaStage;

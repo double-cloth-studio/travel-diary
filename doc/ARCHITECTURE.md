@@ -6,17 +6,17 @@ Travel Diary 的个人站点由一个 Node.js 进程提供页面、静态资源�
 
 | 模式 | 入口 | 运行边界 |
 | --- | --- | --- |
-| 本机 | `npm start`、`npm run serve`、`node js/server.js` | 默认回环监听。监听范围与写入授权分别配置 |
-| 独立服务器 | `scripts/deploy.sh`、`compose.yaml` | Caddy 终止 HTTPS，应用在持久卷内运行 |
-| 共享门户 | `compose.portal.yaml` | 应用加入共享网络，网关剥离公开路径前缀 |
-| 离线服务器 | `install.sh`、`compose.offline.yaml` | 导入对应架构的镜像，沿用相同的运行目录和管理命令 |
+| 原生运行 | `npm start` 或 `node js/server.js` | 默认回环监听。监听范围与写入授权分别配置 |
+| 容器运行 | `Dockerfile`、`compose.yaml` | 同一个 HTTP 进程，程序在镜像内，运行目录使用具名卷 |
 | 静态示例 | `scripts/example.mjs` | 只分发前端和示例资源，修改保存在当前页面内存 |
 
 `js/server.js` 和 `scripts/` 是进程入口。HTTP 处理器负责协议和授权，业务模块负责校验、索引与文件操作。浏览器和服务端共用的纯逻辑放在 `.mjs` 中，不能依赖 DOM、Node.js 文件系统或进程入口。`package.json` 使用 CommonJS，浏览器的 `.js` 由原生模块加载器执行。
 
 ### 运行目录
 
-`command-options.js` 解析运行目录。`server-options.js`、`runtime-config.js` 和 `deployment-config.js` 统一解析监听参数、配置文件、公开路径及写入来源。配置检查和实际服务使用相同规则。容器入口 `deploy/entrypoint.sh` 将程序同步到 `/var/lib/travel-diary`，数据和认证留在持久卷。
+`command-options.js` 确定程序根目录和运行目录。`server-options.js`、`runtime-config.js` 与 `public-url.js` 解析监听参数、配置文件、公开路径及写入来源。配置检查和实际服务使用相同规则。网关负责 HTTPS 和剥离前缀，应用负责基于公开路径生成跳转与 Cookie。参见[部署指南](DEPLOYMENT.md)。
+
+程序根目录由代码位置决定，容器内为 `/opt/travel-diary`。页面、模块、样式、字体源和地点目录均从这里加载。运行目录默认与程序同址，容器内为 `/var/lib/travel-diary`。`asset-handler.js` 按公开路径选择根目录，在解析真实路径前后校验边界。业务写入、锁、暂存、回滚和回收站均在同一运行目录中完成，启动时不复制程序。
 
 | 路径 | 内容与生命周期 |
 | --- | --- |

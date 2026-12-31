@@ -5,8 +5,6 @@
 !package.json
 !LICENSE
 !index.html
-!travel-diary.config.json
-!travel-diary.config.schema.json
 !js/
 !js/**
 !css/
@@ -27,11 +25,15 @@ scripts/**
 !scripts/sort-travel-data.js
 **/*.sqlite*
 **/*.db*
-!deploy/
-deploy/**
-!deploy/entrypoint.sh
 # 允许目录中的个人配置与凭据同样排除。
 **/.env*
 **/*.local.json
 **/*.key
 **/*.pem
+**/*.crt
+**/*.p12
+**/*.pfx
+**/.secrets
+**/.diary
+**/.cache
+**/auth.json

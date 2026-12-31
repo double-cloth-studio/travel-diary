@@ -5,7 +5,7 @@ import { extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { compressFont, subsetFont, readCmap, unicodeRanges } from './font-tools.mjs';
-import { parseDirectoryArgs } from '../js/command-options.js';
+import { APP_ROOT, parseDirectoryArgs } from '../js/command-options.js';
 
 const textExtensions = new Set(['.html', '.css', '.js', '.mjs', '.json', '.md']);
 const excludedDirs = new Set(['.git', '.github', '.diary', '.secrets', '.cache', '.codex', '.playwright-cli', 'node_modules', '_site', 'dist', 'build', 'coverage', 'tmp', 'temp', 'output', 'test-results', 'playwright-report', 'logs', 'screenshots']);
@@ -44,32 +44,37 @@ async function readVersionedFile(file, version, read) {
     } finally { await handle.close(); }
 }
 
-async function collectProjectText(root, coreOnly, cache) {
+async function collectProjectText(root, appRoot, coreOnly, cache) {
     const ignored = coreOnly ? new Set([...excludedDirs, 'assets', 'vendor', 'tests', 'doc', 'scripts']) : excludedDirs;
     const files = [];
     const versions = createHash('sha256');
-    async function collect(directory) {
+    async function collect(base, directory = base) {
         const entries = await readdir(directory, { withFileTypes: true });
         for (const entry of entries.sort((first, second) => first.name < second.name ? -1 : first.name > second.name ? 1 : 0)) {
+            // 分目录时只读当前站点的正文，忽略程序旁的其他日记及旧卷中的源码。
+            if (root !== appRoot && directory === base) {
+                if (base === root ? entry.name !== 'data' : !['index.html', 'js', 'css', 'assets'].includes(entry.name)) continue;
+            }
             const fullPath = join(directory, entry.name);
             if (entry.isDirectory()) {
-                if (!ignored.has(entry.name) && !entry.name.startsWith('.travel-')) await collect(fullPath);
+                if (!ignored.has(entry.name) && !entry.name.startsWith('.travel-')) await collect(base, fullPath);
             } else if (entry.isFile() && textExtensions.has(extname(entry.name)) && !entry.name.includes('.test.')) {
                 const stat = await lstat(fullPath, { bigint: true });
                 if (!stat.isFile()) continue;
                 const version = fileVersion(stat);
-                files.push({ fullPath, version });
+                files.push({ base, fullPath, version });
                 versions.update(fullPath).update(`\0${version}\0`);
             }
         }
     }
-    await collect(root);
+    await collect(appRoot);
+    if (root !== appRoot) await collect(root);
     const version = versions.digest('hex');
     const previous = cache.get(coreOnly);
     if (previous?.version === version) return previous.text;
     const characters = new Set(['\n']);
-    for (const { fullPath, version } of files) {
-        for (const character of relative(root, fullPath).replaceAll('\\', '/')) characters.add(character);
+    for (const { base, fullPath, version } of files) {
+        for (const character of relative(base, fullPath).replaceAll('\\', '/')) characters.add(character);
         await readVersionedFile(fullPath, version, async handle => {
             for await (const chunk of handle.createReadStream({ encoding: 'utf8', autoClose: false })) {
                 for (const character of chunk) characters.add(character);
@@ -155,7 +160,7 @@ function buildInBackground(options) {
     });
 }
 
-export function createFontCache(root, { background = false } = {}) {
+export function createFontCache(root, { appRoot = root, background = false } = {}) {
     const pending = new Map();
     const textCache = new Map();
     const pendingText = new Map();
@@ -163,7 +168,7 @@ export function createFontCache(root, { background = false } = {}) {
 
     function scanText(coreOnly) {
         if (!pendingText.has(coreOnly)) {
-            const task = collectProjectText(root, coreOnly, textCache).finally(() => pendingText.delete(coreOnly));
+            const task = collectProjectText(root, appRoot, coreOnly, textCache).finally(() => pendingText.delete(coreOnly));
             pendingText.set(coreOnly, task);
         }
         return pendingText.get(coreOnly);
@@ -184,7 +189,7 @@ export function createFontCache(root, { background = false } = {}) {
             throw Object.assign(new Error('无效的字体缓存路径。'), { status: 404 });
         }
         const sourceName = `assets/fonts/${job.name}.ttf`;
-        const input = await safePath(root, sourceName);
+        const input = await safePath(appRoot, sourceName);
         const known = sourceHashes.get(input.file);
         let source;
         if (known?.version !== fileVersion(input.stat)) source = await readSource(input);
@@ -203,7 +208,7 @@ export function createFontCache(root, { background = false } = {}) {
         }
         if (!source) {
             // 重建时按实际读入的字节生成签名，覆盖校验磁盘缓存期间可能发生的字体替换。
-            source = await readSource(await safePath(root, sourceName));
+            source = await readSource(await safePath(appRoot, sourceName));
             signature = signatureFor(source.digest);
         }
         const options = { source: source.data, text, subset: core || subsetMode, core,
@@ -291,14 +296,14 @@ export function createFontCache(root, { background = false } = {}) {
 async function main() {
     const argv = process.argv.slice(2);
     if (argv.length === 1 && ['--help', '-h'].includes(argv[0])) {
-        console.log('用法 npm run fonts -- [--dir 项目目录] [--core | --subset]');
+        console.log('用法 npm run fonts -- [--dir 运行目录] [--core | --subset]');
         return;
     }
     const { root, args } = parseDirectoryArgs(argv);
     const unknown = args.filter(argument => !['--subset', '--core'].includes(argument));
     if (unknown.length) throw new Error(`未知参数：${unknown.join(', ')}。可用参数为 --subset 或 --core。`);
     if (args.includes('--subset') && args.includes('--core')) throw new Error('--subset 与 --core 不能同时使用。');
-    const cache = createFontCache(await realpath(root));
+    const cache = createFontCache(await realpath(root), { appRoot: APP_ROOT });
     await cache.build({ coreOnly: args.includes('--core'), subsetMode: args.includes('--subset'), log: console.log });
     console.log('字体缓存已生成：.cache/fonts/');
 }

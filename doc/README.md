@@ -1,6 +1,6 @@
 # Travel Diary 文档
 
-[返回项目首页](../README.md) · [本机启动](../README.md#启动服务) · [运维命令](../README.md#服务器运维命令)
+[返回项目首页](../README.md) · [本机启动](../README.md#启动服务) · [Docker 运行](../README.md#docker-运行)
 
 ## 使用与维护
 
@@ -16,9 +16,8 @@
 
 | 环境 | 阅读 |
 | --- | --- |
-| Linux、Docker Compose 和独立域名 | [服务器部署](DEPLOYMENT.md) |
-| 无外网环境、内部 CA 或自备证书 | [离线部署](OFFLINE_DEPLOYMENT.md) |
-| 共享网关、域名子路径或 PageHub | [门户部署](PORTAL_DEPLOYMENT.md) |
+| 自行运行服务、配置探针和持久卷 | [独立容器](DEPLOYMENT.md#独立容器) · [运行配置](DEPLOYMENT.md#配置) |
+| HTTPS、子路径或托管应用 | [反向代理与写入](DEPLOYMENT.md#反向代理与写入) · [通用平台接入](DEPLOYMENT.md#通用平台接入) |
 
 ## 开发
 

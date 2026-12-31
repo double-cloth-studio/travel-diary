@@ -4,7 +4,6 @@ on:
   push:
   pull_request:
   workflow_dispatch:
-  workflow_call:
 
 permissions:
   contents: read
@@ -42,14 +41,8 @@ jobs:
         run: npm test
 
   container:
-    # 需要特权容器的断网演练只在推送、手动验证和发布流程中运行。
-    if: github.event_name != 'pull_request'
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -59,28 +52,5 @@ jobs:
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
-          check-latest: true
-      - name: Check deployment shell syntax
-        run: |
-          for file in scripts/deploy.sh scripts/offline-images.sh install.sh; do bash -n "$file"; done
-          sh -n deploy/entrypoint.sh
-      - name: Build isolated image
-        run: |
-          docker build -t travel-diary:verification-unknown .
-          test "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' travel-diary:verification-unknown)" = unknown
-          docker build --build-arg "VCS_REF=$GITHUB_SHA" -t travel-diary:verification .
-          test "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' travel-diary:verification)" = "$GITHUB_SHA"
-          docker image rm travel-diary:verification-unknown
-      - name: Verify containers with synthetic data
-        env:
-          TRAVEL_TEST_REVISION: ${{ github.sha }}
+      - name: 构建镜像并验证独立容器和数据卷
         run: npm run test:deployment
-      - name: Prepare offline bundle before disconnecting
-        run: |
-          docker pull caddy:2-alpine
-          docker build -f tests/fixtures/Dockerfile.offline -t travel-diary:offline-test-tools .
-          node scripts/package-deployment.mjs --offline --local --tag verification --image travel-diary:verification
-      - name: Verify installation and upgrades without internet
-        run: npm run test:offline -- dist/travel-diary-offline-linux-*-verification.tar.gz
-      - name: Verify shared gateway and Portal lifecycle without internet
-        run: npm run test:portal -- dist/travel-diary-offline-linux-*-verification.tar.gz

@@ -165,7 +165,7 @@ test('字体命令复用按需缓存且保留显式子集模式', () => {
     assert.equal(packageJson.scripts.fonts, 'node scripts/build-fonts.mjs');
     assert.equal(packageJson.scripts['fonts:subset'], 'node scripts/build-fonts.mjs --subset');
     assert.equal(packageJson.scripts.start, 'node js/server.js');
-    assert.equal(packageJson.scripts.serve, 'node js/server.js');
+    assert.deepEqual(Object.keys(packageJson.scripts).filter(key => packageJson.scripts[key] === 'node js/server.js'), ['start']);
     assert.match(fontBuildScript, /export function createFontCache/);
     assert.match(fontBuildScript, /await compressFont\(font\)/);
     assert.match(fontBuildScript, /new Worker\(/);

@@ -7,7 +7,8 @@ import { spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, stat, writeFile, symlink, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { createHandler, ensureDataStructure, parseArgs, safeJoin, listenWithRetries } from '../js/server.js';
+import { createHandler, ensureDataStructure, safeJoin, listenWithRetries } from '../js/server.js';
+import { resolveServerOptions } from '../js/server-options.js';
 import { isValidHostHeader, isWriterRequestAllowed } from '../js/writer-auth.js';
 
 let fixture;
@@ -187,7 +188,7 @@ test('公共资源重验后返回 304，文件更新会使验证器失效，个�
 });
 
 test('端口参数不能越界且被占用时自动尝试后续端口', async () => {
-    const parse = args => parseArgs(['--dir', root, ...args]);
+    const parse = args => resolveServerOptions(['--dir', root, ...args]).config.server;
     for (const port of ['0', '-1', '65536', '1.5', 'NaN', 'Infinity']) {
         assert.throws(() => parse([`--port=${port}`]), /端口/);
     }
@@ -203,7 +204,7 @@ test('端口参数不能越界且被占用时自动尝试后续端口', async ()
 });
 
 test('请求日志默认关闭，可显式开启且最后一个日志参数生效', () => {
-    const parse = args => parseArgs(['--dir', root, ...args]);
+    const parse = args => resolveServerOptions(['--dir', root, ...args]);
     assert.equal(parse([]).requestLog, false);
     assert.equal(parse(['--no-request-log']).requestLog, false);
     assert.equal(parse(['--no-request-log', '--request-log']).requestLog, true);
@@ -265,11 +266,17 @@ test('端口重试遵守配置和端口边界，其他监听错误直接返回',
 });
 
 test('监听范围与写入模式独立，默认及单独 network 均保持 local 写入', () => {
-    const parse = args => parseArgs(['--dir', root, ...args]);
-    assert.deepEqual(parse([]), { dir: root, port: 9000, local: true, requestLog: false, writeMode: 'local', allowedOrigins: [] });
+    const parse = args => {
+        const result = resolveServerOptions(['--dir', root, ...args]);
+        assert.equal(result.root, root);
+        assert.equal(result.requestLog, false);
+        return result.config.server;
+    };
+    const defaults = { port: 9000, local: true, maxPortRetries: 1000, basePath: '/', publicOrigin: '', writeMode: 'local', allowedOrigins: [] };
+    assert.deepEqual(parse([]), defaults);
     assert.equal(parse(['--network']).writeMode, 'local');
     assert.deepEqual(parse(['--local', '--write-mode=remote', '--allowed-origin=https://diary.example']), {
-        dir: root, port: 9000, local: true, requestLog: false, writeMode: 'remote', allowedOrigins: ['https://diary.example']
+        ...defaults, writeMode: 'remote', allowedOrigins: ['https://diary.example']
     });
     assert.throws(() => parse(['--write-mode', 'remote']), /allowed-origin/);
     assert.throws(() => parse(['--write-mode=remote', '--allowed-origin=http://diary.example']), /HTTPS Origin/);

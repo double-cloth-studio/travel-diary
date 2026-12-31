@@ -1,6 +1,6 @@
 # SQLite 存储与恢复
 
-Travel Diary 4.0 使用 Node.js 24 内置的 `node:sqlite`。个人站点只有一个业务库 `.diary/diary.sqlite`。首次启动空站建库，已有站点必须匹配当前格式。不要把其他版本的目录挂给新镜像，也不要只替换数据库或只复制 `data/`。
+Travel Diary 4.1 使用 Node.js 24 内置的 `node:sqlite`。个人站点只有一个业务库 `.diary/diary.sqlite`。首次启动空站建库，已有站点必须匹配当前格式。迁移前先验证格式与恢复能力，不要把未经验证的卷挂给新镜像，也不要只替换数据库或只复制 `data/`。
 
 ## 数据边界
 

@@ -83,9 +83,13 @@ test('显式 --dir 覆盖环境目录，清理仍保留回收站', async t => {
 
 test('直接 Node.js 入口从无关目录启动，使用选定站点并提供页面和健康接口', async t => {
     const { root, cwd } = await fixture(t);
-    await writeFile(path.join(root, 'index.html'), '<h1>启动验证</h1>');
+    await ensureDataStructure(root);
+    await writeFile(path.join(root, 'data/profile/owner-name.txt'), '<h1>启动验证</h1>');
+    await writeFile(path.join(root, 'index.html'), '旧卷中的页面');
+    await mkdir(path.join(root, 'js'));
+    await writeFile(path.join(root, 'js/app.js'), '旧卷中的脚本');
     // 子进程使用系统临时目录，避免 Windows 锁住待清理的测试工作目录。
-    const child = spawn(process.execPath, [path.join(project, 'js/server.js')], {
+    const child = spawn(process.execPath, [path.join(project, 'js/server.js'), '--request-log'], {
         cwd: tmpdir(), windowsHide: true, env: { ...process.env, TRAVEL_RUNTIME_DIR: root,
             TRAVEL_PORT: '30000', TRAVEL_WRITE_MODE: 'local', TRAVEL_ALLOWED_ORIGINS: '[]', TRAVEL_LOCAL: 'true' }
     });
@@ -93,8 +97,8 @@ test('直接 Node.js 入口从无关目录启动，使用选定站点并提供�
         if (child.exitCode !== null || child.signalCode !== null) return;
         await new Promise(resolve => { child.once('close', resolve); child.kill(); });
     });
+    let output = '';
     const address = await new Promise((resolve, reject) => {
-        let output = '';
         let errors = '';
         const timer = setTimeout(() => reject(new Error(`服务启动超时：${output}\n${errors}`)), 10000);
         const finish = (error, value) => {
@@ -110,7 +114,16 @@ test('直接 Node.js 入口从无关目录启动，使用选定站点并提供�
             if (match) finish(null, match[1]);
         });
     });
-    assert.equal(await (await fetch(address)).text(), '<h1>启动验证</h1>');
+    for (const name of ['index.html', 'js/app.js', 'css/journal.css', 'assets/catalogs/countries.json']) {
+        assert.equal(await (await fetch(address + '/' + name)).text(), await readFile(path.join(project, name), 'utf8'));
+    }
+    assert.equal(await (await fetch(address)).text(), await readFile(path.join(project, 'index.html'), 'utf8'));
+    assert.equal(await (await fetch(address + '/data/profile/owner-name.txt')).text(), '<h1>启动验证</h1>');
+    assert.equal((await fetch(address + '/data/private-filename.md?private-query')).status, 404);
+    await t.waitFor(() => assert.match(output, /\[HTTP\] GET \/data 404/));
+    assert.doesNotMatch(output, /private-filename|private-query|owner-name|\.secrets\/auth\.json/);
+    assert.equal(await readFile(path.join(root, 'index.html'), 'utf8'), '旧卷中的页面');
+    for (const name of ['assets', 'css', 'scripts', 'package.json']) await assert.rejects(stat(path.join(root, name)), { code: 'ENOENT' });
     assert.equal((await fetch(`${address}/readyz`)).status, 200);
     await assert.rejects(stat(path.join(cwd, 'data')), { code: 'ENOENT' });
 });

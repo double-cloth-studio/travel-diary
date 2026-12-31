@@ -12,7 +12,7 @@ test('CI 验证字体缓存构建并运行 Node 测试', () => {
     assert.doesNotMatch(workflow, /setup-python|pip install|fonttools|npm install|npm ci|deploy-pages|upload-pages|pages: write/);
 });
 
-test('拉取请求运行多平台前置检查但跳过需要特权的容器任务', () => {
+test('拉取请求运行多平台前置检查和无特权的容器测试', () => {
     assert.match(workflow, /^  pull_request:/m);
     const [checks, container] = workflow.split(/^  container:/m);
     assert.match(checks, /windows-2025/);
@@ -21,7 +21,9 @@ test('拉取请求运行多平台前置检查但跳过需要特权的容器任�
         const position = checks.indexOf('node scripts/' + command);
         assert.ok(position >= 0 && position < checks.indexOf('npm test'), command);
     }
-    assert.match(container, /if: github\.event_name != 'pull_request'/);
+    assert.match(container, /runs-on: ubuntu-24\.04/);
+    assert.match(container, /npm run test:deployment/);
+    assert.doesNotMatch(container, /privileged|packages: write|pull_request|strategy:/);
     assert.equal(workflow.match(/persist-credentials: false/g)?.length, 2);
 });
 

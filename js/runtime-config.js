@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { normalizeBasePath, normalizePublicOrigin, normalizeAllowedOrigins, resolveDeploymentOrigin } = require('./deployment-config.js');
+const { normalizeBasePath, normalizePublicOrigin, normalizeAllowedOrigins } = require('./public-url.js');
 
 const CONFIG_FILENAME = 'travel-diary.config.json';
 const LOCAL_CONFIG_FILENAME = 'travel-diary.config.local.json';
@@ -29,6 +29,7 @@ function readConfigFile(file) {
     try {
         saved = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
     } catch (error) {
+        if (error instanceof SyntaxError) throw new Error(`无法读取配置文件 ${file}：JSON 格式错误。`);
         if (error.code !== 'ENOENT') throw new Error(`无法读取配置文件 ${file}：${error.message}`);
     }
     validateKeys(saved, { ...DEFAULT_CONFIG, $schema: '' }, file);
@@ -41,7 +42,7 @@ function readConfigFile(file) {
     return saved;
 }
 
-function loadRuntimeConfig(root, environment = process.env) {
+function loadRuntimeConfig(root, environment = process.env, overrides = {}) {
     const config = {};
     for (const section of Object.keys(DEFAULT_CONFIG)) {
         config[section] = { ...DEFAULT_CONFIG[section] };
@@ -60,11 +61,11 @@ function loadRuntimeConfig(root, environment = process.env) {
     }
     const environmentFields = [
         ['TRAVEL_LOCAL', 'server', 'local', 'boolean'],
-        ['TRAVEL_PORT', 'server', 'port', 'integer'],
+        [environment.TRAVEL_PORT === undefined ? 'PORT' : 'TRAVEL_PORT', 'server', 'port', 'integer'],
         ['TRAVEL_MAX_PORT_RETRIES', 'server', 'maxPortRetries', 'integer'],
         ['TRAVEL_WRITE_MODE', 'server', 'writeMode', 'string'],
         ['TRAVEL_ALLOWED_ORIGINS', 'server', 'allowedOrigins', 'json'],
-        ['TRAVEL_BASE_PATH', 'server', 'basePath', 'string'],
+        [environment.TRAVEL_BASE_PATH === undefined ? 'BASE_PATH' : 'TRAVEL_BASE_PATH', 'server', 'basePath', 'string'],
         ['TRAVEL_PUBLIC_ORIGIN', 'server', 'publicOrigin', 'string'],
         ['TRAVEL_MEDIA_PREVIEWS_ENABLED', 'mediaPreviews', 'enabled', 'boolean']
     ];
@@ -78,16 +79,18 @@ function loadRuntimeConfig(root, environment = process.env) {
                 : type === 'integer' ? Number(value) : type === 'json' ? JSON.parse(value) : value;
             validateConfig(config);
         } catch (error) {
+            if (error instanceof SyntaxError) throw new Error(`环境变量 ${name} 必须是有效的 JSON 数组。`);
             throw new Error(`环境变量 ${name} 无效：${error.message}`);
         }
     }
     const { server, mediaPreviews } = config;
     server.basePath = normalizeBasePath(server.basePath);
     server.publicOrigin = normalizePublicOrigin(server.publicOrigin);
-    const deploymentOrigin = resolveDeploymentOrigin(environment, server.writeMode);
-    if (deploymentOrigin) server.allowedOrigins = server.writeMode === 'remote' ? [server.publicOrigin || deploymentOrigin] : [];
-    if (server.publicOrigin && server.writeMode === 'remote') server.allowedOrigins = [server.publicOrigin];
-    server.allowedOrigins = [...server.allowedOrigins];
+    Object.assign(server, overrides);
+    validateConfig(config);
+    // 公开来源限定单一站点，显式命令行白名单可以替换它。
+    server.allowedOrigins = server.writeMode === 'remote' && server.publicOrigin && !overrides.allowedOrigins
+        ? [server.publicOrigin] : normalizeAllowedOrigins(server.allowedOrigins);
     if (mediaPreviews.browserPath.trim()) mediaPreviews.browserPath = path.resolve(root, mediaPreviews.browserPath.trim());
     else mediaPreviews.browserPath = '';
     return config;

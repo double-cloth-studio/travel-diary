@@ -11,7 +11,7 @@
     },
     "server": {
       "type": "object",
-      "description": "服务监听和写入权限。支持 TRAVEL_LOCAL、TRAVEL_PORT、TRAVEL_MAX_PORT_RETRIES、TRAVEL_WRITE_MODE、TRAVEL_ALLOWED_ORIGINS、TRAVEL_BASE_PATH、TRAVEL_PUBLIC_ORIGIN 环境变量，命令行参数优先。",
+      "description": "服务监听和写入权限。支持 TRAVEL_LOCAL、TRAVEL_PORT、TRAVEL_MAX_PORT_RETRIES、TRAVEL_WRITE_MODE、TRAVEL_ALLOWED_ORIGINS、TRAVEL_BASE_PATH、TRAVEL_PUBLIC_ORIGIN 环境变量。未指定 TRAVEL_PORT 或 TRAVEL_BASE_PATH 时分别读取 PORT 或 BASE_PATH。命令行参数优先。",
       "additionalProperties": false,
       "properties": {
         "basePath": {

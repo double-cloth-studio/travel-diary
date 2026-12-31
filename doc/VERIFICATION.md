@@ -106,8 +106,10 @@ git diff --check
 
 ## 部署验收
 
-[构建与验证命令](../README.md#构建验证与发布)使用临时项目、独立卷和测试镜像。禁止将生产目录、认证、备份或卷用于演练。
+始终使用临时源码副本、合成日记和独立的新卷。禁止挂载已有站点、认证、备份或生产卷。原生验证在干净副本运行 `npm start` 和 `npm run example`，再验证自选端口和独立 `--dir`。在代理下从根目录、一级和多级前缀打开页面、翻页、刷新并检查模块、字体、图片和视频。
 
-- [独立部署](DEPLOYMENT.md#本地验证)检查启动、非 root 权限、健康探针、读写许可、停服、持久化和备份恢复。
-- [离线部署](OFFLINE_DEPLOYMENT.md#断网演练)在独立环境断网安装、校验证书、升级和回滚。
-- [门户部署](PORTAL_DEPLOYMENT.md#验证命令)核对共享网关、路径前缀、公开来源端口和其他应用的可用性。
+- `npm test` 包含配置优先级、文件边界、前缀代理、写入授权、Range、导入导出与含旧程序目录的快照迁移回退。`tests/helpers/deployment.mjs` 供 HTTP 和容器演练共用。
+- 在有 Docker、Compose 和 OpenSSL 的 Linux 机器执行 `npm run test:deployment`。它在临时目录构建镜像，检查首次初始化、非 root、Chromium 预览、HTTPS 来源、Cookie、上传下载与重启。随后换版重建，检查无宿主端口和同一具名卷，最后停机做整卷冷备和业务快照的独立恢复。
+- 按[通用平台接入](DEPLOYMENT.md#通用平台接入)在副本删除端口映射，校验清单和解析后的 Compose。确认入口可见性、原始 Host、前缀及健康探针。平台导入、切流量与发布须另行授权。
+
+[测试工作流](../.github/workflows/test.yml)使用 Node.js 24 在 Windows、Linux AMD64 和 ARM64 运行项目检查、字体生成和测试，另在 Linux AMD64 验证容器。[Pages 工作流](../.github/workflows/pages.yml)仅发布公开示例。

@@ -9,7 +9,8 @@ import { createHash } from 'node:crypto';
 import { createZip } from './helpers/zip-archive.mjs';
 import { backupBundle, restoreBundle, verifyBundle } from '../scripts/deployment-backup.js';
 import { loadRuntimeConfig } from '../js/runtime-config.js';
-import { ensureDataStructure, listenWithRetries, stopServer, parseArgs } from '../js/server.js';
+import { ensureDataStructure, listenWithRetries, stopServer } from '../js/server.js';
+import { resolveServerOptions } from '../js/server-options.js';
 import { installAuth, AUTH_CONFIG } from './helpers/auth.mjs';
 
 async function fixture(t) {
@@ -36,7 +37,7 @@ test('环境变量覆盖 JSON，CLI 覆盖环境，配置检查与启动使用�
     t.after(() => { for (const name of Object.keys(environment)) {
         if (previous[name] === undefined) delete process.env[name]; else process.env[name] = previous[name];
     } });
-    const args = parseArgs(['--dir', root, '--port', '9030', '--local', '--allowed-origin', 'https://override.example']);
+    const args = resolveServerOptions(['--dir', root, '--port', '9030', '--local', '--allowed-origin', 'https://override.example']).config.server;
     assert.equal(args.port, 9030);
     assert.equal(args.local, true);
     assert.deepEqual(args.allowedOrigins, ['https://override.example']);
@@ -56,25 +57,23 @@ test('环境变量错误值明确报告变量名', async t => {
 
 test('容器启动与 exec 配置检查共用来源推导，不依赖入口临时导出的环境变量', async t => {
     const { root } = await fixture(t);
-    const { resolveServerOptions } = await import('../js/server-options.js');
-    const environment = { SITE_DOMAIN: 'diary.example', SITE_SCHEME: 'https', TRAVEL_WRITE_MODE: 'remote' };
+    const environment = { TRAVEL_PUBLIC_ORIGIN: 'https://diary.example', TRAVEL_WRITE_MODE: 'remote' };
     assert.deepEqual(loadRuntimeConfig(root, environment).server.allowedOrigins, ['https://diary.example']);
     assert.deepEqual(resolveServerOptions(['--dir', root], environment).config.server.allowedOrigins, ['https://diary.example']);
-    assert.deepEqual(loadRuntimeConfig(root, { ...environment, TRAVEL_PUBLIC_ORIGIN: 'https://portal.example:63445' })
-        .server.allowedOrigins, ['https://portal.example:63445']);
+    assert.deepEqual(loadRuntimeConfig(root, { ...environment, TRAVEL_PUBLIC_ORIGIN: 'https://new.example:63445' })
+        .server.allowedOrigins, ['https://new.example:63445']);
     assert.deepEqual(loadRuntimeConfig(root, { ...environment, TRAVEL_WRITE_MODE: 'local' }).server.allowedOrigins, []);
     assert.deepEqual(resolveServerOptions(['--dir', root, '--write-mode=remote'], { ...environment, TRAVEL_WRITE_MODE: 'local' })
         .config.server.allowedOrigins, ['https://diary.example']);
     assert.deepEqual(resolveServerOptions(['--dir', root, '--allowed-origin=https://override.example'], environment)
         .config.server.allowedOrigins, ['https://override.example']);
-    for (const domain of ['https://diary.example', 'diary.example:9000', 'diary.example/path']) {
-        assert.throws(() => loadRuntimeConfig(root, { ...environment, SITE_DOMAIN: domain }), /SITE_DOMAIN/);
+    for (const origin of ['diary.example', 'diary.example:9000', 'https://diary.example/path', 'ftp://diary.example', 'http://diary.example']) {
+        assert.throws(() => loadRuntimeConfig(root, { ...environment, TRAVEL_PUBLIC_ORIGIN: origin }), /TRAVEL_PUBLIC_ORIGIN/);
     }
-    assert.throws(() => loadRuntimeConfig(root, { ...environment, SITE_SCHEME: 'ftp' }), /SITE_SCHEME/);
-    assert.throws(() => loadRuntimeConfig(root, { ...environment, SITE_SCHEME: 'http' }), /HTTP 仅支持只读/);
     assert.throws(() => resolveServerOptions(['--dir', root, '--write-mode=remote'], {
-        ...environment, SITE_SCHEME: 'http', TRAVEL_WRITE_MODE: 'local'
-    }), /HTTP 仅支持只读/);
+        TRAVEL_PUBLIC_ORIGIN: 'http://diary.example', TRAVEL_WRITE_MODE: 'local'
+    }), /HTTPS/);
+    assert.throws(() => resolveServerOptions(['--dir', root, '--write-mode=remote'], {}), /HTTPS/);
 });
 
 test('健康接口不缓存、不泄漏内容，缺少数据返回未就绪，停止可重复调用', async t => {

@@ -10,9 +10,10 @@ const { STATIC_SECURITY_HEADERS, parseByteRange } = require('./http-response.js'
 const { readAuthConfig } = require('./auth.js');
 const { createMediaPreviewGenerator } = require('./media-preview-generator.js');
 const { CONFIG_FILENAME, LOCAL_CONFIG_FILENAME, loadRuntimeConfig } = require('./runtime-config.js');
-const { normalizeBasePath } = require('./deployment-config.js');
+const { normalizeBasePath } = require('./public-url.js');
 
-const { parseArgs, resolveServerOptions } = require('./server-options.js');
+const { APP_ROOT } = require('./command-options.js');
+const { resolveServerOptions } = require('./server-options.js');
 
 function printHelpAndExit() {
   const message = `
@@ -22,9 +23,9 @@ Usage:
   node js/server.js [--dir PATH] [--port PORT] [--local|--network] [--request-log] [--write-mode=MODE] [--allowed-origin=ORIGIN]
 
 Options:
-  ${CONFIG_FILENAME}  从服务目录读取默认配置
+  ${CONFIG_FILENAME}  从运行目录读取默认配置
   ${LOCAL_CONFIG_FILENAME}  本机覆盖配置，命令行参数优先
-  --dir PATH    Directory to serve (default: 项目根目录，TRAVEL_RUNTIME_DIR 可覆盖)
+  --dir PATH    数据、缓存与配置目录（默认项目根目录，TRAVEL_RUNTIME_DIR 可覆盖）
   --port PORT   Starting port (default: 9000)
   --local       Bind to 127.0.0.1 only (default)
   --network     Bind to 0.0.0.0 for LAN access
@@ -35,7 +36,7 @@ Options:
 
 Authentication:
   On first local write, create and confirm the 6-digit password in the browser.
-  Run npm run auth:set only to repair or forcibly reset a damaged password configuration.
+  容器首次设密和强制重置使用 npm run auth:set。
 
 Examples:
   node js/server.js
@@ -70,10 +71,10 @@ function createHandler(rootDir, options = {}) {
   const generateMediaPreview = (options.generateMediaPreviews ?? config.mediaPreviews.enabled)
     ? createMediaPreviewGenerator(rootDir, undefined, config.mediaPreviews) : null;
   if (options.lifecycle) options.lifecycle.closeMediaPreviews = generateMediaPreview?.close;
-  const serveAsset = createAssetHandler(rootDir, { basePath, generateMediaPreview });
+  const serveAsset = createAssetHandler(rootDir, { appRoot: options.appRoot, basePath, generateMediaPreview });
   const recordApi = createRecordApi(rootDir, {
     writeMode,
-    allowedOrigins: options.allowedOrigins ?? (config.server.publicOrigin && writeMode === 'remote'
+    allowedOrigins: options.allowedOrigins ?? (options.writeMode === 'remote' && config.server.publicOrigin
       ? [config.server.publicOrigin] : config.server.allowedOrigins),
     basePath
   });
@@ -134,12 +135,12 @@ async function listenWithRetries(rootDir, port, bindAll, options = {}) {
   return new Promise((resolve, reject) => {
     const tryListen = () => {
       const lifecycle = { stopping: false, pending: new Set() };
-      const handler = createHandler(rootDir, { ...options, runtimeConfig: config, lifecycle });
+      const handler = createHandler(rootDir, { appRoot: APP_ROOT, ...options, runtimeConfig: config, lifecycle });
       const server = http.createServer((req, res) => {
         if (options.requestLog && (req.method === 'GET' || req.method === 'POST')) {
-          const target = req.url.split('?', 1)[0];
-          const pathname = target.startsWith('/') ? target : URL.parse(target)?.pathname || '/';
-          res.once('finish', () => console.log(`[HTTP] ${req.method} ${pathname} ${res.statusCode}`));
+          // 仅记录固定的路由类别，避免正文、附件名或查询参数进入日志。
+          const route = /^\/(?:api|assets|css|js|data|\.cache|healthz|readyz)(?=[/?]|$)/.exec(req.url)?.[0] || '/';
+          res.once('finish', () => console.log(`[HTTP] ${req.method} ${route} ${res.statusCode}`));
         }
         if (lifecycle.stopping) {
           res.writeHead(503, { Connection: 'close', 'Cache-Control': 'no-store' });
@@ -201,6 +202,7 @@ function stopServer(server, timeoutMs = 120_000) {
 }
 
 async function main() {
+  process.umask(0o077);
   const argv = process.argv.slice(2);
   if (argv.includes('--help') || argv.includes('-h')) return printHelpAndExit();
   const { root: rootDir, config, requestLog } = resolveServerOptions(argv);
@@ -225,12 +227,8 @@ async function main() {
   console.log(`Bind: ${args.local ? '127.0.0.1 (--local)' : '0.0.0.0 (--network)'}`);
   console.log(`Write mode: ${args.writeMode}`);
   console.log(`请求日志：${args.requestLog ? '开启（GET / POST）' : '关闭'}`);
-  if (args.writeMode === 'remote') console.log(`Allowed origins: ${args.allowedOrigins.join(', ')}`);
-  console.log('Authentication: .secrets/auth.json (scrypt + server session)');
   if (!structure.authConfigured) {
-    console.warn(structure.secretsCreated
-      ? '未发现 .secrets，已自动创建该目录；首次执行写入操作时可在页面创建访问密码。'
-      : '尚未创建 .secrets/auth.json；首次执行写入操作时可在页面创建访问密码。');
+    console.warn('尚未设密。可在本机回环地址首次写入时设密，容器请在终端执行 npm run auth:set。');
   }
   console.log('-'.repeat(60));
   console.log(`Local: ${localhostUrl}`);
@@ -270,4 +268,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createHandler, ensureDataStructure, parseArgs, safeJoin, listenWithRetries, parseByteRange, stopServer };
+module.exports = { createHandler, ensureDataStructure, safeJoin, listenWithRetries, parseByteRange, stopServer };

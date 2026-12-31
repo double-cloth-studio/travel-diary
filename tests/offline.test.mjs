@@ -14,7 +14,7 @@ const dataJs = await readFile(new URL('../js/data.js', import.meta.url), 'utf8')
 
 test('离线启动只依赖 Node 和仓库内文件', () => {
     assert.equal(packageJson.scripts.start, 'node js/server.js');
-    assert.equal(packageJson.scripts.serve, 'node js/server.js');
+    assert.deepEqual(Object.keys(packageJson.scripts).filter(key => packageJson.scripts[key] === 'node js/server.js'), ['start']);
     assert.doesNotMatch(packageJson.scripts.start, /npm run|npx|pip|fetch|curl|countries|fonts/);
     assert.deepEqual(packageJson.dependencies || {}, {});
     assert.deepEqual(packageJson.devDependencies || {}, {});
