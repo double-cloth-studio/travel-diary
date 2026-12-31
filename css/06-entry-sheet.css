@@ -2769,7 +2769,12 @@ dialog.feedback-dialog-with-guide.entry-sheet { width: min(560px, calc(100% - 32
 .operation-progress [hidden] { display: none; }
 .operation-progress p { margin: 6px 0; color: var(--ink-soft); }
 .operation-progress .operation-progress-detail { margin-bottom: 0; font-variant-numeric: tabular-nums; }
-.operation-progress-track { position: relative; overflow: hidden; border-radius: 2px; }
+.operation-progress-track {
+    --progress-stripes: repeating-linear-gradient(110deg, #dfcdab 0 8px, #c3a377 8px 16px);
+    position: relative;
+    overflow: hidden;
+    border-radius: 2px;
+}
 .operation-progress progress {
     display: block;
     width: 100%;
@@ -2782,11 +2787,11 @@ dialog.feedback-dialog-with-guide.entry-sheet { width: min(560px, calc(100% - 32
 .operation-progress progress::-webkit-progress-bar { background: var(--paper-200); }
 .operation-progress progress::-webkit-progress-value { background: var(--green); }
 .operation-progress progress::-moz-progress-bar { background: var(--green); }
-.operation-progress progress:indeterminate { background: repeating-linear-gradient(110deg, #dfcdab 0 8px, #c3a377 8px 16px); }
+.operation-progress progress:indeterminate { background: var(--progress-stripes); }
 .operation-progress progress:indeterminate::-webkit-progress-bar { background: transparent; }
 .operation-progress progress:indeterminate::-moz-progress-bar { background: transparent; }
 
-/* 未知长度只移动一小段反光。交给浏览器后，静态斜纹配合明确说明。 */
+/* 网页等待时只移动一小段反光。浏览器接管后让斜纹循环右移一个周期，不模拟下载比例。 */
 @media (prefers-reduced-motion: no-preference) {
     .operation-progress:not([data-state]) .operation-progress-track:has(progress:indeterminate:not([hidden]))::after {
         content: "";
@@ -2795,6 +2800,16 @@ dialog.feedback-dialog-with-guide.entry-sheet { width: min(560px, calc(100% - 32
         background: linear-gradient(95deg, transparent, #80562b8c, transparent);
         animation: operationProgressPending 1800ms ease-in-out infinite;
     }
+    .operation-progress[data-state="browser-managed"] .operation-progress-track:has(progress:indeterminate:not([hidden]))::after {
+        content: "";
+        position: absolute;
+        inset: 0 0 0 -17px;
+        background: var(--progress-stripes);
+        animation: operationProgressDownload 720ms linear infinite;
+    }
+}
+@keyframes operationProgressDownload {
+    to { transform: translateX(17px); }
 }
 @keyframes operationProgressPending {
     from { transform: translateX(-100%); }

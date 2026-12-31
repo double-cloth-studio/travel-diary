@@ -197,6 +197,16 @@ test('弹窗和进度只移动小面积表面，关闭后遮罩不拦截输入',
     assert.match(entrySheetCss, /@keyframes operationProgressPending {\s*from { transform: translateX\(-100%\); }\s*to { transform: translateX\(320%\); }/);
 });
 
+test('浏览器接管下载后，仅在允许动态效果时循环移动可见的不定进度斜纹', () => {
+    const motion = entrySheetCss.match(/@media \(prefers-reduced-motion: no-preference\) \{[\s\S]*?\n\}/g).join('\n');
+    const selector = '.operation-progress[data-state="browser-managed"] .operation-progress-track:has(progress:indeterminate:not([hidden]))::after';
+    const stripes = motion.split(selector)[1]?.split('}')[0];
+    assert.ok(stripes);
+    assert.match(stripes, /background: var\(--progress-stripes\);/);
+    assert.match(stripes, /animation: operationProgressDownload \d+ms linear infinite;/);
+    assert.match(entrySheetCss, /@keyframes operationProgressDownload {\s*to { transform: translateX\(17px\); }/);
+});
+
 test('日记媒体列表显示压缩预览并懒加载，查看器保留原文件', () => {
     assert.match(appJs, /<img data-src="\$\{escapeHtml\(getMediaPreviewUrl\(item\.src\)\)\}" alt="\$\{escapeHtml\(item\.alt\)\}" loading="lazy" decoding="async">/);
     assert.doesNotMatch(appJs, /<video data-src=/);

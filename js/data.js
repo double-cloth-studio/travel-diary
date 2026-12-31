@@ -1,12 +1,12 @@
-import { buildFallbackTitle, escapeHtml, getMarkdownFileUrl } from './utils.js?v=4.0.5';
-import { isValidDateString } from './analytics.mjs?v=4.0.5';
-import { recordIdentity, validRecordIdentity } from './record-identity.mjs?v=4.0.5';
-import { example } from './example.mjs?v=4.0.5';
+import { buildFallbackTitle, escapeHtml, getMarkdownFileUrl } from './utils.js?v=4.0.6';
+import { isValidDateString } from './analytics.mjs?v=4.0.6';
+import { recordIdentity, validRecordIdentity } from './record-identity.mjs?v=4.0.6';
+import { example } from './example.mjs?v=4.0.6';
 import {
     configureCountryCatalog,
     getLocationSearchValues,
     normalizeTravelLocation
-} from './location.mjs?v=4.0.5';
+} from './location.mjs?v=4.0.6';
 
 const LOAD_TIMEOUT_MS = 20000;
 const MARKDOWN_CONCURRENCY = 8;
