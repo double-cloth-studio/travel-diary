@@ -166,6 +166,7 @@ test('静态入口只含公共前端与示例，拒绝真实内容、缓存、�
     assert.equal(avatar.headers.get('Content-Type'), 'image/webp');
     const avatarBytes = Buffer.from(await avatar.arrayBuffer());
     assert.equal(avatarBytes.toString('latin1', 0, 4), 'RIFF');
+    assert.equal(avatarBytes.readUInt32LE(4) + 8, avatarBytes.length, '头像文件长度应与 RIFF 头声明一致');
     assert.equal(avatarBytes.toString('latin1', 8, 12), 'WEBP');
     assert.deepEqual(avatarBytes, await readFile(new URL('../example/traveler.webp', import.meta.url)));
     const video = await fetch(url + 'example/sunrise.webm', { headers: { Range: 'bytes=0-3' } });
