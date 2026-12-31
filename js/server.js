@@ -7,6 +7,7 @@ const os = require('os');
 const { createRecordApi } = require('./record-store.js');
 const { createAssetHandler, safeJoin } = require('./asset-handler.js');
 const { STATIC_SECURITY_HEADERS, parseByteRange } = require('./http-response.js');
+const { listenOnFetchSafePort } = require('./http-listen.js');
 const { readAuthConfig } = require('./auth.js');
 const { createMediaPreviewGenerator } = require('./media-preview-generator.js');
 const { CONFIG_FILENAME, LOCAL_CONFIG_FILENAME, loadRuntimeConfig } = require('./runtime-config.js');
@@ -160,6 +161,11 @@ async function listenWithRetries(rootDir, port, bindAll, options = {}) {
       server.headersTimeout = 15_000;
       server.keepAliveTimeout = 5_000;
       server.maxHeadersCount = 100;
+
+      if (currentPort === 0) {
+        listenOnFetchSafePort(server, host).then(() => resolve({ server, port: server.address().port, structure }), reject);
+        return;
+      }
 
       server.on('error', (error) => {
         if (error.code === 'EADDRINUSE' || error.code === 'EACCES') {

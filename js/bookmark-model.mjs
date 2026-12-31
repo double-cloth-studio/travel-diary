@@ -1,4 +1,4 @@
-import { BOOK, BOOK_STEP, bookPosition, motionSample } from './book-model.mjs?v=4.1.1';
+import { BOOK, BOOK_STEP, bookPosition, motionSample } from './book-model.mjs?v=4.1.2';
 
 // 短签视为一端受夹的悬臂。加强缝边、布身和缀件折算到固定边，铆钉与压印不单独运动。
 // 单位依次为 m、kg、kg、N·m/rad、阻尼比和 N。角度以压向纸面为正。

@@ -210,6 +210,24 @@ test('请求日志默认关闭，可显式开启且最后一个日志参数生�
     assert.equal(parse(['--no-request-log', '--request-log']).requestLog, true);
 });
 
+test('系统分配到 Fetch 禁用端口时重新监听，返回实际可访问的端口', async t => {
+    const address = http.Server.prototype.address;
+    let blocked = true;
+    t.mock.method(http.Server.prototype, 'address', function () {
+        const actual = address.call(this);
+        if (!actual || !blocked) return actual;
+        blocked = false;
+        return { ...actual, port: 6000 };
+    });
+    const result = await listenWithRetries(root, 0, false);
+    t.after(() => new Promise(resolve => result.server.close(resolve)));
+    assert.equal(blocked, false);
+    assert.equal(result.port, result.server.address().port);
+    assert.notEqual(result.port, 6000);
+    const response = await fetch('http://127.0.0.1:' + result.port + '/healthz');
+    assert.equal(await response.text(), 'ok\n');
+});
+
 test('连续受限端口超过 100 个时仍能启动并响应请求', async t => {
     const listen = http.Server.prototype.listen;
     const attempted = [];

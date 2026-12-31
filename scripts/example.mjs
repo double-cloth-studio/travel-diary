@@ -8,6 +8,7 @@ import { parseArgs } from 'node:util';
 import { browserAssets, root } from './browser-assets.js';
 import { createFontCache, fontStyles } from './build-fonts.mjs';
 import { createAssetHandler } from '../js/asset-handler.js';
+import { listenOnFetchSafePort } from '../js/http-listen.js';
 import { createExampleDiary } from '../js/example-diary.mjs';
 
 const publicFiles = [
@@ -89,8 +90,11 @@ export async function serveExample(site, port = 9001) {
             res.end();
         });
     });
-    server.listen(port, '127.0.0.1');
-    await once(server, 'listening');
+    if (port === 0) await listenOnFetchSafePort(server);
+    else {
+        server.listen(port, '127.0.0.1');
+        await once(server, 'listening');
+    }
     return server;
 }
 

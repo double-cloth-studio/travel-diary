@@ -6,6 +6,7 @@ const childProcess = require('node:child_process');
 const { randomBytes } = require('node:crypto');
 const { createAssetHandler } = require('../js/asset-handler.js');
 const { readBody } = require('../js/http-body.js');
+const { listenOnFetchSafePort } = require('../js/http-listen.js');
 const { findBrowser } = require('../js/browser-path.js');
 const { parseDirectoryArgs } = require('../js/command-options.js');
 const { createMediaPreviewStore, sourceForPreview } = require('../js/media-preview-store.js');
@@ -189,14 +190,14 @@ async function buildMediaPreviews(root, options = {}) {
     });
     const cancel = () => rejectDone(new Error('已取消缩略图生成。'));
     try {
-        await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+        const base = await listenOnFetchSafePort(server);
         options.signal?.throwIfAborted();
         options.signal?.addEventListener('abort', cancel, { once: true });
         process.once('SIGINT', cancel);
         process.once('SIGTERM', cancel);
         heartbeat();
         browser = childProcess.spawn(browserPath, ['--headless', '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
-            `--user-data-dir=${profile}`, `http://127.0.0.1:${server.address().port}${session}`], { windowsHide: true, stdio: 'ignore' });
+            `--user-data-dir=${profile}`, base + session], { windowsHide: true, stdio: 'ignore' });
         browser.once('error', rejectDone);
         browser.once('exit', (code, signal) => rejectDone(new Error(`浏览器提前退出（${signal ?? code}）。`)));
         return await done;

@@ -1,5 +1,5 @@
-import { recordFilePaths } from './record-backup.mjs?v=4.1.1';
-import { recordIdentity, matchRecord } from './record-identity.mjs?v=4.1.1';
+import { recordFilePaths } from './record-backup.mjs?v=4.1.2';
+import { recordIdentity, matchRecord } from './record-identity.mjs?v=4.1.2';
 
 export function recycleRecordLabel(record) {
     return [record.date, record.country, record.admin_area, record.locality].filter(Boolean).join(' · ') || '日记';
