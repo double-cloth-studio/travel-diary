@@ -34,7 +34,7 @@ async function acquireDataLock(root, { startup = false } = {}) {
         handle = null;
         try {
             await owned.close();
-            finish(root, preserve);
+            await finish(root, preserve);
         } finally {
             await fs.unlink(lockFile).catch(error => { if (error.code !== 'ENOENT') throw error; });
         }

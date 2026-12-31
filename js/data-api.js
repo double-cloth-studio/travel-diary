@@ -185,10 +185,6 @@ async function handleDataRequest(root, req, res, requestUrl, send, access) {
             finishImport(['CURRENT_PASSWORD_INVALID', 'BACKUP_PASSWORD_INVALID'].includes(error.code) ? 'failure' : 'error');
         }
         if (res.headersSent) { res.destroy(error); return; }
-        if (error.code === 'DATA_ROLLBACK_INCOMPLETE') {
-            send(500, { code: error.code, error: '未能完全还原原目录。请停止写入，保留现场并按维护指南核对恢复副本。' });
-            return;
-        }
         send(error.status || 500, {
             error: error.status < 500 ? error.message : '全部数据操作失败，请检查目录权限、磁盘空间和备份文件。',
             ...(error.code ? { code: error.code } : {}),

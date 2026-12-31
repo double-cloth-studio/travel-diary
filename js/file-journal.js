@@ -2,6 +2,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { withDatabase, commitChanges } = require('./database.js');
 const { checkedDirectory } = require('./data-path.js');
+const { failure } = require('./data-error.js');
 
 const active = new Set();
 
@@ -37,10 +38,36 @@ function commitFiles(root) {
     commitChanges(root, () => {});
 }
 
-function finish(root, preserve = false) {
-    if (!active.has(path.resolve(root))) return;
-    if (!preserve) withDatabase(root, db => db.exec('DELETE FROM file_operation'));
-    active.delete(path.resolve(root));
+// NTFS 可能让替换文件继承同名原件的创建时间。设备和文件编号仍须一致，
+// 且继承的时间必须来自同一事务中先移走的原件。
+function matchesTarget(step, current, steps) {
+    if (current === step.identity) return true;
+    if (process.platform !== 'win32' || !current || !step.source) return false;
+    const [dev, ino] = step.identity.split(':');
+    return steps.some(old => old.seq < step.seq && old.source === step.target
+        && current === [dev, ino, old.identity.split(':')[2]].join(':'));
+}
+
+async function finish(root, preserve = false) {
+    if (!active.delete(path.resolve(root)) || preserve) return;
+    const pending = withDatabase(root, db => {
+        const steps = db.prepare('SELECT * FROM file_operation WHERE committed=0 ORDER BY seq DESC').all();
+        if (!steps.length) db.exec('DELETE FROM file_operation');
+        return steps;
+    });
+    if (!pending.length) return;
+
+    // 业务回滚可能仅完成了一部分。仍在目标位置的文件连同其创建步骤交给启动恢复。
+    const remaining = [];
+    const moved = new Set();
+    for (const step of pending) {
+        if (!moved.has(step.identity) && !matchesTarget(step, await identity(path.join(root, step.target)), pending)) continue;
+        remaining.push(step.seq);
+        if (step.source) moved.add(step.identity);
+    }
+    withDatabase(root, db => db.prepare('DELETE FROM file_operation WHERE seq NOT IN (SELECT value FROM json_each(?))')
+        .run(JSON.stringify(remaining)));
+    if (remaining.length) throw failure(500, '未能完全还原文件，请停止写入并按维护指南检查恢复结果。', 'DATA_ROLLBACK_INCOMPLETE');
 }
 
 // 崩溃后在独占锁内逆序恢复。身份冲突保留现场，新增文件移入隔离目录，绝不删除不明原件。
@@ -70,12 +97,20 @@ async function recover(root) {
         if (source && await identity(source) === step.identity) return;
         const current = await identity(target);
         if (!source && !current) return;
-        if (current !== step.identity || (source && await identity(source))) throw new Error('文件身份冲突，停止自动恢复。');
-        if (source) await fs.rename(target, source);
-        else {
-            const dir = await fs.mkdtemp(path.join(root, '.diary/recovered-'));
-            await fs.rename(target, path.join(dir, path.basename(target)));
+        if (!matchesTarget(step, current, steps) || (source && await identity(source))) throw new Error('文件身份冲突，停止自动恢复。');
+        if (source) {
+            if (current === step.identity || !steps.some(old => old.seq < step.seq && !old.source
+                && old.target === step.source && old.identity === step.identity)) {
+                await fs.rename(target, source);
+                return;
+            }
+            // 临时文件已继承旧时间，改回临时名也未必恢复原时间。先登记现址再直接隔离，
+            // 即使中途停机，下一次启动也能按新建文件继续处理。
+            withDatabase(root, db => db.prepare('UPDATE file_operation SET source=NULL, identity=? WHERE seq=?')
+                .run(current, step.seq));
         }
+        const dir = await fs.mkdtemp(path.join(root, '.diary/recovered-'));
+        await fs.rename(target, path.join(dir, path.basename(target)));
     }
     // 每一步撤回后单独确认，恢复过程中再次退出也能从剩余步骤继续。
     for (const step of steps) {

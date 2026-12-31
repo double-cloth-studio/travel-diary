@@ -1,4 +1,4 @@
-import { example } from './example.mjs?v=4.0.6';
+import { example } from './example.mjs?v=4.0.7';
 
 export function escapeHtml(text) {
     const value = String(text);

@@ -12,6 +12,9 @@ function createRecordApi(root, options = {}) {
     const checkAccess = createWriterAuth(root, options);
     return async (req, res) => {
         const send = (status, value, headers = {}) => {
+            if (value.code === 'DATA_ROLLBACK_INCOMPLETE') {
+                value = { ...value, error: '未能完全还原文件。请停止写入，保留现场并按维护指南核对恢复副本。' };
+            }
             res.writeHead(status, {
                 'Content-Type': 'application/json; charset=utf-8',
                 'Cache-Control': 'no-store',

@@ -9,6 +9,8 @@ import { createHash } from 'node:crypto';
 import { loadRecords, withDatabase, changeRecords, replaceRecords, revision, checkDatabase } from '../js/database.js';
 import { ensureDataStructure, listenWithRetries, stopServer } from '../js/server.js';
 import { acquireDataLock } from '../js/data-lock.js';
+import { deleteRecord, saveProfile } from '../js/record-write.js';
+import { failCommit } from './helpers/database.mjs';
 import { captureRecycle, readRecycleBin } from '../js/recycle-bin.js';
 import { exportDataArchive, importDataArchive } from '../js/data-archive.js';
 import { createZipBlob, readZipSource } from '../js/zip-stream.mjs';
@@ -146,6 +148,59 @@ for (const committed of [false, true]) test(`子进程在 SQLite 提交${committ
         assert.equal(loadRecords(root)[0].locality, committed ? '新地点' : '苏州');
         assert.equal(withDatabase(root, db => db.prepare('SELECT count(*) AS n FROM file_operation').get().n), 0);
     }
+});
+
+test('批量删除撤回中断时禁止继续写入，重启只还原尚未归位的原件', async t => {
+    const { root } = await sampleSite(t);
+    const name = path.join(root, records[1].desc_md);
+    const rename = fs.rename;
+    const fault = t.mock.method(fs, 'rename', async (from, to) => {
+        if (from.endsWith('.bak') && to === name) throw new Error('模拟正文被占用');
+        return rename(from, to);
+    });
+    let checks = 0;
+    await assert.rejects(deleteRecord(root, { paths: records.map(record => record.desc_md) }, () => {
+        if (++checks === 2) throw new Error('模拟授权失效');
+    }), { code: 'DATA_ROLLBACK_INCOMPLETE' });
+    fault.mock.restore();
+    await assert.rejects(fs.stat(name), { code: 'ENOENT' });
+    await assert.rejects(acquireDataLock(root), { status: 409 });
+    await ensureDataStructure(root);
+    assert.deepEqual(loadRecords(root), records);
+    for (const record of records) {
+        assert.equal(await fs.readFile(path.join(root, record.desc_md), 'utf8'), '\uFEFF# 正文\r\n\r\n旅途\r\n');
+    }
+    assert.deepEqual(await fs.readFile(path.join(root, 'data/photos/lake/1.jpg')), Buffer.from([0, 255, 128, 1]));
+    assert.deepEqual(await readBackupState(root), baseline);
+    await (await acquireDataLock(root))();
+});
+
+test('署名替换后提交与回滚均失败，重启逆序撤回替换并隔离新文件', async t => {
+    const { root, put } = await fixture(t);
+    await ensureDataStructure(root);
+    const name = 'data/profile/owner-name.txt';
+    const file = path.join(root, name);
+    await put(name, '旧署名');
+    const reset = failCommit(root);
+    const rename = fs.rename;
+    const fault = t.mock.method(fs, 'rename', async (from, to) => {
+        if (from.endsWith('.bak') && to === file) throw new Error('模拟署名还原失败');
+        return rename(from, to);
+    });
+    await assert.rejects(saveProfile(root, { name: '新署名' }), { code: 'DATA_ROLLBACK_INCOMPLETE' });
+    fault.mock.restore();
+    reset();
+    assert.equal(await fs.readFile(file, 'utf8'), '新署名');
+    await assert.rejects(acquireDataLock(root), { status: 409 });
+    await ensureDataStructure(root);
+    assert.equal(await fs.readFile(file, 'utf8'), '旧署名');
+    assert.deepEqual((await fs.readdir(path.dirname(file))).sort(), ['owner-name.txt', 'profile-picture.png']);
+    const recovered = (await fs.readdir(path.join(root, '.diary'))).find(name => name.startsWith('recovered-'));
+    const directory = path.join(root, '.diary', recovered);
+    const [saved] = await fs.readdir(directory);
+    assert.equal((await fs.readFile(path.join(directory, saved), 'utf8')).trim(), '新署名');
+    await saveProfile(root, { name: '重试成功' });
+    assert.equal(await fs.readFile(file, 'utf8'), '重试成功');
 });
 
 test('恢复途中第二次中断，只继续余下的撤回步骤', async t => {
