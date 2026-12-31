@@ -149,7 +149,10 @@ for (const committed of [false, true]) test(`子进程在 SQLite 提交${committ
 });
 
 test('恢复途中第二次中断，只继续余下的撤回步骤', async t => {
-    const { root, put } = await fixture(t);
+    const { base, root: site, put } = await fixture(t);
+    // 用目录别名复现 Windows 临时路径与启动时解析出的真实路径不同的情况。
+    const root = path.join(base, 'alias');
+    await fs.symlink(site, root, process.platform === 'win32' ? 'junction' : 'dir');
     await ensureDataStructure(root);
     const name = 'data/profile/owner-name.txt';
     await put(name, '旧署名');
@@ -165,16 +168,20 @@ test('恢复途中第二次中断，只继续余下的撤回步骤', async t => 
             process.exit(0);
         })();
     `, root, file]);
+    const restoreFile = path.join(await fs.realpath(root), name);
     const rename = fs.rename;
     const fault = t.mock.method(fs, 'rename', async (from, to) => {
-        if (to === file) throw new Error('恢复中断');
+        if (from === restoreFile + '.bak' && to === restoreFile) throw new Error('恢复中断');
         return rename(from, to);
     });
     await assert.rejects(ensureDataStructure(root), /恢复中断/);
     fault.mock.restore();
+    await assert.rejects(fs.stat(file), { code: 'ENOENT' });
+    assert.equal(await fs.readFile(file + '.bak', 'utf8'), '旧署名');
     assert.equal(withDatabase(root, db => db.prepare('SELECT count(*) AS n FROM file_operation').get().n), 1);
     await ensureDataStructure(root);
     assert.equal(await fs.readFile(file, 'utf8'), '旧署名');
+    assert.equal(withDatabase(root, db => db.prepare('SELECT count(*) AS n FROM file_operation').get().n), 0);
 });
 
 test('启动拒绝未来版本、丢失的数据库和辅助文件链接，保留原件并释放锁', async t => {

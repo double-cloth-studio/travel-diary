@@ -1,5 +1,5 @@
-import { MAXIMUM_PROFILE_SOURCE_BYTES } from './file-limits.mjs?v=4.0.1';
-import { uploadWithProgress } from './operation-progress.js?v=4.0.1';
+import { MAXIMUM_PROFILE_SOURCE_BYTES } from './file-limits.mjs?v=4.0.2';
+import { uploadWithProgress } from './operation-progress.js?v=4.0.2';
 const MAXIMUM_EDGE = 1024;
 const SUPPORTED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
 

@@ -4,7 +4,7 @@
 
 `data/` 保存使用者的个人内容，`assets/` 保存共享资源；按用途分类，头像属于个人资料，页面背景属于设计资产。
 
-`example/` 只放公开的演示素材。`traveler.webp` 是示例头像，按行程命名的 WebP 明信片和 `sunrise.webm` 由 `js/example-diary.mjs` 引用。补充示例时请使用可公开分发的素材，不要引用个人目录或其缓存。
+`example/` 只放公开的演示素材。示例扉页和手机页眉共用[小马旅行者头像](../example/traveler.webp)，按行程命名的 WebP 明信片和 `sunrise.webm` 由 `js/example-diary.mjs` 引用。补充示例时请使用可公开分发的素材，不要引用个人目录或其缓存。
 
 ```text
 .diary/
