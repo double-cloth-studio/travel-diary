@@ -14,6 +14,7 @@ help() {
   up / down           启动 / 停止服务，保留所有卷
   status / logs       查看状态 / 跟踪最近日志
   exec [-T] 命令 [参数] 在应用运行目录执行命令，-T 用于非交互脚本
+  migrate             停服并备份，演练后迁移旧站索引到 SQLite
   backup              短暂停写，生成并校验宿主机备份
   verify 备份名称      校验完整备份
   restore 备份名称     两次确认、停机、备份当前状态后恢复
@@ -72,7 +73,7 @@ set_config() {
     return 1
 }
 case "$command" in
-    init|up|down|backup|restore|update|rollback)
+    init|up|down|backup|migrate|restore|update|rollback)
         exec 9>.travel-deployment.lock
         flock -n 9 || fail '另一项部署维护正在进行，请稍后重试。'
         ;;
@@ -213,6 +214,14 @@ case "$command" in
         if [[ "${1:-}" == -T ]]; then exec_options=(-T); shift; fi
         [[ $# -gt 0 ]] || fail '用法 bash scripts/deploy.sh exec [-T] 命令 [参数]'
         dc exec "${exec_options[@]}" -w /var/lib/travel-diary app "$@"
+        ;;
+    migrate)
+        dc stop app
+        prepare_backups
+        migration="sqlite-$(new_backup_name)"
+        dc --profile maintenance run --rm --no-deps --pull never -T maintenance \
+            node /opt/travel-diary/scripts/migrate-sqlite.js --dir /var/lib/travel-diary "/backups/$migration"
+        echo "迁移检查完成，核对 $backup_dir/$migration 后使用 up 启动新版。"
         ;;
     backup)
         running=false; if app_running; then running=true; fi

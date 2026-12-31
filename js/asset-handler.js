@@ -25,7 +25,7 @@ function isPublicAsset(rootDir, filePath) {
 
 function isPrivateStaticPath(relativePath) {
   const parts = relativePath.replace(/\\/g, '/').split('/').filter(Boolean);
-  return parts.some(part => part.startsWith('.') || /\.(?:zip|bak|tmp|key|pem|pfx|p12|log)$/i.test(part))
+  return parts.some(part => part.startsWith('.') || /^travel_data\.json$/i.test(part) || /\.(?:zip|bak|tmp|key|pem|pfx|p12|log|(?:sqlite3?|db)(?:-.*)?)$/i.test(part))
     || parts.some(part => [CONFIG_FILENAME, LOCAL_CONFIG_FILENAME].includes(part.toLowerCase()))
     || ['backups', 'deploy', 'logs', 'dist', 'build', 'output', 'tmp', 'temp', 'node_modules', '_site', 'coverage'].includes(parts[0]?.toLowerCase());
 }
@@ -168,6 +168,11 @@ function createAssetHandler(rootDir, { basePath = '/', generateMediaPreview = nu
         stats = await fs.promises.stat(targetPath);
       }
       if (!isWithinRoot(rootDir, targetPath) || isPrivateStaticPath(path.relative(rootDir, targetPath))) {
+        res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Forbidden');
+        return;
+      }
+      if (stats.nlink > 1 && stats.isFile()) {
         res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
         res.end('Forbidden');
         return;

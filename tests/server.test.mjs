@@ -1,9 +1,10 @@
+import { seed, snapshot } from './helpers/database.mjs';
 import { before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { once } from 'node:events';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, stat, writeFile, symlink, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, stat, writeFile, symlink, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createHandler, ensureDataStructure, parseArgs, safeJoin, listenWithRetries } from '../js/server.js';
@@ -71,14 +72,14 @@ test('缺少 data 时创建可用的最小目录结构且不覆盖已有索引',
     await mkdir(emptyRoot);
     assert.deepEqual(await ensureDataStructure(emptyRoot), { authConfigured: false, secretsCreated: true });
     assert.equal((await stat(path.join(emptyRoot, '.secrets'))).isDirectory(), true);
-    assert.equal(await readFile(path.join(emptyRoot, 'data/travel_data.json'), 'utf8'), '[]\n');
+    assert.equal(snapshot(emptyRoot), '[]');
     assert.ok((await stat(path.join(emptyRoot, 'data/profile/profile-picture.png'))).size > 0);
     for (const directory of ['travel-diary', 'photos', 'videos', 'profile']) {
         assert.equal((await stat(path.join(emptyRoot, 'data', directory))).isDirectory(), true);
     }
-    await writeFile(path.join(emptyRoot, 'data/travel_data.json'), '[{"date":"2026-11-13","kept":true}]\n');
+    seed(emptyRoot, [{"date":"2026-11-13","kept":true,"desc_md":"data/travel-diary/2026/2026-11-13-a.md"}]);
     assert.deepEqual(await ensureDataStructure(emptyRoot), { authConfigured: false, secretsCreated: false });
-    assert.equal(await readFile(path.join(emptyRoot, 'data/travel_data.json'), 'utf8'), '[{"date":"2026-11-13","kept":true}]\n');
+    assert.equal(snapshot(emptyRoot), '[{"date":"2026-11-13","kept":true,"desc_md":"data/travel-diary/2026/2026-11-13-a.md"}]');
 });
 
 test('监听复用本次初始化状态，remote 模式在监听前检查认证配置', async () => {

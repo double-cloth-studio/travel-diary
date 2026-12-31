@@ -1,3 +1,4 @@
+import { seed, loadRecords, snapshot, failCommit, withDatabase } from './helpers/database.mjs';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -22,7 +23,7 @@ let base;
 let token;
 let cookie;
 const countries = [{ code: 'CN', name_zh: '中国' }, { code: 'SG', name_zh: '新加坡' }];
-const original = { date: '2024-01-01', custom: '保留已有未知字段', desc_md: 'original.md' };
+const original = { date: '2024-01-01', custom: '保留已有未知字段', desc_md: 'data/travel-diary/2024/2024-01-01-original.md' };
 const draft = (id = 'a', input = {}) => ({
     format: DRAFT_FORMAT,
     requestId: id.repeat(32),
@@ -74,7 +75,7 @@ before(async () => {
     await fs.mkdir(path.join(root, 'data'));
     await fs.mkdir(path.join(root, 'assets/catalogs'), { recursive: true });
     await fs.writeFile(path.join(root, 'assets/catalogs/countries.json'), JSON.stringify({ countries }));
-    await fs.writeFile(path.join(root, 'data/travel_data.json'), JSON.stringify([original]));
+    seed(root, [original]);
     await installAuth(root);
     server = http.createServer(createHandler(root));
     base = await listenOnFetchSafePort(server);
@@ -96,7 +97,7 @@ async function sendRecord(url, options) {
     return fetch(url, { ...options, headers: { ...options.headers, 'X-Travel-Media-Confirmation': result.confirmation } });
 }
 
-const readIndex = async () => JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'), 'utf8'));
+const readIndex = async () => loadRecords(root);
 const post = (value, headers = {}) => sendRecord(`${base}/api/travel-records`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Travel-Token': token, Cookie: cookie, Origin: base, ...headers }, body: JSON.stringify(value)
 });
@@ -201,13 +202,9 @@ test('跨日记确认后可共用同名同内容媒体，提交失败保留共�
     first.uploads = [{ id: 'c'.repeat(32), name: 'SHARED.PNG', data: bytes.toString('base64') }];
     const created = (await (await post(first)).json()).record;
     const second = { ...first, requestId: 'd'.repeat(32), input: { ...first.input, date: '2041-01-02' } };
-    const rename = fs.rename;
-    fs.rename = async (source, target) => {
-        if (target === path.join(root, 'data/travel_data.json')) throw new Error('模拟共享文件提交失败');
-        return rename(source, target);
-    };
+    const resetFailure = failCommit(root);
     try { assert.equal((await post(second)).status, 500); }
-    finally { fs.rename = rename; }
+    finally { resetFailure(); }
     assert.deepEqual(await fs.readFile(path.join(root, created.photo_folder, 'SHARED.PNG')), bytes);
     assert.equal((await post(second)).status, 201);
     const third = { ...second, requestId: 'e'.repeat(32), input: { ...second.input, date: '2041-01-03' },
@@ -398,7 +395,7 @@ test('同一路径重建的日记不能被旧窗口修改，兼容旧标识和�
     const legacy = index.find(item => item.desc_md === record.desc_md);
     assert.deepEqual(legacy, replacement);
     delete legacy.record_id;
-    await fs.writeFile(path.join(root, 'data/travel_data.json'), JSON.stringify(index));
+    seed(root, index);
     await fs.writeFile(file, '\uFEFF' + markdown);
     const current = { record: legacy, markdown };
     const updated = await put(record.desc_md, changed, {}, current);
@@ -415,14 +412,13 @@ test('写索引期间原正文被外部修改，同路径、迁移和只改元�
     const value = draft('c', { locality: '外部编辑检查', date: '2044-06-19' });
     const record = (await (await post(value)).json()).record;
     const file = path.join(root, record.desc_md);
-    const index = path.join(root, 'data/travel_data.json');
-    const previous = await fs.readFile(index, 'utf8');
-    const open = fs.open;
+    const previous = snapshot(root);
+    const readFile = fs.readFile;
     let external;
-    t.mock.method(fs, 'open', async (target, ...args) => {
-        const handle = await open(target, ...args);
-        if (external && path.basename(target).startsWith('.travel-write-')) await fs.writeFile(file, external);
-        return handle;
+    t.mock.method(fs, 'readFile', async (target, ...args) => {
+        const bytes = await readFile(target, ...args);
+        if (external && target === file) await fs.writeFile(file, external);
+        return bytes;
     });
     for (const fields of [{ body: '新正文' }, { date: '2044-06-20' }, { trip_id: 'june' }]) {
         const expected = { record, markdown: await fs.readFile(file, 'utf8') };
@@ -432,9 +428,9 @@ test('写索引期间原正文被外部修改，同路径、迁移和只改元�
         assert.equal(response.status, 409);
         assert.match((await response.json()).error, /正文/);
         assert.equal(await fs.readFile(file, 'utf8'), external);
-        assert.equal(await fs.readFile(index, 'utf8'), previous);
+        assert.equal(snapshot(root), previous);
         assert.deepEqual(await fs.readdir(path.dirname(file)), [path.basename(file)]);
-        assert.equal((await fs.readdir(path.dirname(index))).some(name => name.startsWith('.travel-write-')), false);
+        assert.equal(withDatabase(root, db => db.prepare('SELECT count(*) AS n FROM file_operation').get().n), 0);
     }
     external = null;
     const expected = { record, markdown: await fs.readFile(file, 'utf8') };
@@ -444,7 +440,7 @@ test('写索引期间原正文被外部修改，同路径、迁移和只改元�
     assert.equal((await put(record.desc_md, moved, {}, expected)).status, 409);
     assert.equal(await fs.readFile(occupied, 'utf8'), '其他日记');
     assert.equal(await fs.readFile(file, 'utf8'), expected.markdown);
-    assert.equal(await fs.readFile(index, 'utf8'), previous);
+    assert.equal(snapshot(root), previous);
     const retry = { ...value, input: { ...value.input, body: '重新打开后确认保存' } };
     assert.equal((await put(record.desc_md, retry, {}, expected)).status, 200);
     assert.match(await fs.readFile(file, 'utf8'), /重新打开后确认保存/);
@@ -496,7 +492,7 @@ test('字段校验支持闰年、空行政区和草稿往返，拒绝无效日�
     assert.throws(() => readDraft({ ...draft(), format: 'unknown' }));
 });
 
-test('保存真正写入 JSON 与 Markdown，保留旧数据，重试不重复新增', async () => {
+test('保存真正写入 SQLite 与 Markdown，保留旧数据，重试不重复新增', async () => {
     const previousCount = (await readIndex()).length;
     const response = await post(draft());
     assert.equal(response.status, 201);
@@ -551,22 +547,21 @@ test('修改正文各阶段失败均保留原正文和索引，并允许重试',
     const value = draft('a', { locality: '回滚测试', date: '2028-01-02' });
     const created = (await (await post(value)).json()).record;
     const diaryFile = path.join(root, created.desc_md);
-    const indexFile = path.join(root, 'data/travel_data.json');
-    const previous = await fs.readFile(indexFile, 'utf8');
+    const previous = snapshot(root);
     const markdown = await fs.readFile(diaryFile, 'utf8');
     const edited = { ...value, input: { ...value.input, body: '修改的正文' } };
     const rename = fs.rename;
     for (const stage of ['backup', 'replace', 'index']) {
+        const resetFailure = stage === 'index' ? failCommit(root) : null;
         fs.rename = async (from, to) => {
             if ((stage === 'backup' && from === diaryFile)
-                || (stage === 'replace' && from.endsWith('.tmp') && to === diaryFile)
-                || (stage === 'index' && to === indexFile)) throw new Error(`模拟 ${stage} 失败`);
+                || (stage === 'replace' && from.endsWith('.tmp') && to === diaryFile)) throw new Error(`模拟 ${stage} 失败`);
             return rename(from, to);
         };
         try { assert.equal((await put(created.desc_md, edited)).status, 500); }
-        finally { fs.rename = rename; }
+        finally { fs.rename = rename; resetFailure?.(); }
         assert.equal(await fs.readFile(diaryFile, 'utf8'), markdown);
-        assert.equal(await fs.readFile(indexFile, 'utf8'), previous);
+        assert.equal(snapshot(root), previous);
         assert.deepEqual(await fs.readdir(path.dirname(diaryFile)), [path.basename(diaryFile)]);
     }
     assert.equal((await put(created.desc_md, edited)).status, 200);
@@ -659,10 +654,9 @@ test('上传与已有照片可以合并，索引提交失败会清理新照片�
     const newPng = Buffer.concat([Buffer.from(png, 'base64'), Buffer.from('new')]).toString('base64');
     const value = { ...draft('5', { photo_folder: 'data/photos/legacy', photos: ['old.png'] }), uploads: [{ id: '6'.repeat(32), name: 'new.png', data: newPng }] };
     const previous = await readIndex();
-    const rename = fs.rename;
-    fs.rename = async () => { throw new Error('模拟提交失败'); };
+    const resetFailure = failCommit(root);
     try { assert.equal((await post(value)).status, 500); }
-    finally { fs.rename = rename; }
+    finally { resetFailure(); }
     assert.deepEqual(await readIndex(), previous);
     const record = prepareRecord(value, countries).record;
     await assert.rejects(fs.stat(path.join(root, record.photo_folder)), { code: 'ENOENT' });
@@ -738,7 +732,7 @@ test('同名目的地按国家和行政区区分，旧版省市字段也参与�
     legacy.city = legacy.locality;
     delete legacy.admin_area;
     delete legacy.locality;
-    await fs.writeFile(path.join(root, 'data/travel_data.json'), JSON.stringify(records));
+    seed(root, records);
     for (const [id, input] of [['e', { admin_area: '辽宁省' }], ['f', { country_code: 'SG' }]]) {
         const response = await post(draft(id, { ...first.input, ...input }));
         assert.equal(response.status, 201);
@@ -773,13 +767,9 @@ test('修改为同音目的地会分配独立路径，索引提交失败回滚�
     const existing = (await (await post(value)).json()).record;
     const edited = { ...value, input: { ...value.input, locality: '宿州市', admin_area: '安徽省' } };
     const previous = await readIndex();
-    const rename = fs.rename;
-    fs.rename = async (from, to) => {
-        if (to === path.join(root, 'data/travel_data.json')) throw new Error('模拟索引提交失败');
-        return rename(from, to);
-    };
+    const resetFailure = failCommit(root);
     try { assert.equal((await put(existing.desc_md, edited)).status, 500); }
-    finally { fs.rename = rename; }
+    finally { resetFailure(); }
     assert.deepEqual(await readIndex(), previous);
     const response = await put(existing.desc_md, edited);
     assert.equal(response.status, 200);
@@ -790,16 +780,11 @@ test('修改为同音目的地会分配独立路径，索引提交失败回滚�
 });
 
 test('索引替换失败会回滚新日记、释放锁并保留索引原文', async () => {
-    const indexFile = path.join(root, 'data/travel_data.json');
-    const previous = await fs.readFile(indexFile, 'utf8');
-    const rename = fs.rename;
-    fs.rename = async (from, to) => {
-        if (to === indexFile) throw Object.assign(new Error('模拟磁盘写入失败'), { code: 'EACCES' });
-        return rename(from, to);
-    };
+    const previous = snapshot(root);
+    const resetFailure = failCommit(root);
     try { assert.equal((await post(draft('d'))).status, 500); }
-    finally { fs.rename = rename; }
-    assert.equal(await fs.readFile(indexFile, 'utf8'), previous);
+    finally { resetFailure(); }
+    assert.equal(snapshot(root), previous);
     await assert.rejects(fs.stat(path.join(root, prepareRecord(draft('d'), countries).record.desc_md)), { code: 'ENOENT' });
     assert.equal((await fs.readdir(path.join(root, 'data'))).some(name => name.startsWith('.travel-write')), false);
     assert.equal((await post(draft('d'))).status, 201);
@@ -812,8 +797,8 @@ test('拒绝覆盖已有 Markdown、异常索引和带链接的数据目录', as
     await fs.writeFile(diaryFile, '已有正文');
     assert.equal((await post(value)).status, 409);
     assert.equal(await fs.readFile(diaryFile, 'utf8'), '已有正文');
-    const indexFile = path.join(root, 'data/travel_data.json');
-    const previous = await fs.readFile(indexFile, 'utf8');
+    const indexFile = path.join(root, '.diary/diary.sqlite');
+    const previous = await fs.readFile(indexFile);
     await fs.writeFile(indexFile, '{broken');
     assert.equal((await post(draft('f'))).status, 500);
     assert.equal(await fs.readFile(indexFile, 'utf8'), '{broken');
@@ -821,7 +806,7 @@ test('拒绝覆盖已有 Markdown、异常索引和带链接的数据目录', as
     const linkedDir = path.join(root, 'data/travel-diary/2027');
     await fs.symlink(path.join(root, 'assets'), linkedDir, process.platform === 'win32' ? 'junction' : 'dir');
     assert.equal((await post(draft('f', { date: '2027-01-01' }))).status, 403);
-    assert.equal(await fs.readFile(indexFile, 'utf8'), previous);
+    assert.deepEqual(await fs.readFile(indexFile), previous);
 });
 
 test('修改目的地会同步搬迁正文与媒体目录并清理旧目录', async () => {
@@ -1032,13 +1017,13 @@ test('同步移动照片与视频并移除列表中的文件，后续写入失�
     edited.input.desc_md = created.desc_md;
     const rename = fs.rename;
     for (const stage of ['media', 'index']) {
+        const resetFailure = stage === 'index' ? failCommit(root) : null;
         fs.rename = async (from, to) => {
-            if ((stage === 'media' && from === path.join(root, input.video_folder, 'keep.mp4'))
-                || (stage === 'index' && to === path.join(root, 'data/travel_data.json'))) throw new Error(`模拟 ${stage} 提交失败`);
+            if ((stage === 'media' && from === path.join(root, input.video_folder, 'keep.mp4'))) throw new Error(`模拟 ${stage} 提交失败`);
             return rename(from, to);
         };
         try { assert.equal((await put(created.desc_md, edited)).status, 500); }
-        finally { fs.rename = rename; }
+        finally { fs.rename = rename; resetFailure?.(); }
         assert.deepEqual(await readIndex(), previous);
         for (const [folder, names] of [[input.photo_folder, input.photos], [input.video_folder, input.videos]]) {
             assert.deepEqual((await fs.readdir(path.join(root, folder))).sort(), [...names].sort());

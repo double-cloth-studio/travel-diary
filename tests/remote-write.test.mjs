@@ -1,3 +1,4 @@
+import { seed, loadRecords } from './helpers/database.mjs';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -98,7 +99,7 @@ before(async () => {
     await fs.mkdir(path.join(root, 'assets/catalogs'), { recursive: true });
     await fs.mkdir(path.join(root, 'data'), { recursive: true });
     await fs.writeFile(path.join(root, 'assets/catalogs/countries.json'), JSON.stringify({ countries }));
-    await fs.writeFile(path.join(root, 'data/travel_data.json'), '[]');
+    seed(root, []);
     await installAuth(root);
     server = http.createServer(createHandler(root, { writeMode: 'remote', allowedOrigins: [httpsOrigin] }));
     server.listen(0, '127.0.0.1');
@@ -154,7 +155,7 @@ test('remote 模式仍要求 mutation 令牌，并支持新增、修改与删除
     const deletedResponse = await mutate('DELETE', { desc_md: updated.desc_md });
     assert.equal(deletedResponse.status, 200, deletedResponse.body.toString('utf8'));
     assert.equal(json(deletedResponse).deleted, true);
-    assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'), 'utf8')), []);
+    assert.deepEqual(loadRecords(root), []);
 });
 
 test('remote 模式通过会话与令牌更新头像，并拒绝无效图片', async () => {
@@ -231,7 +232,7 @@ test('remote 模式可通过登录会话和令牌导出、导入完整备份', a
     assert.equal((await readZipSource(exported.body)).some(entry => entry.name === created.desc_md), true);
     assert.equal((await readZipSource(exported.body)).some(entry => entry.name === '.secrets/auth.json'), true);
 
-    await fs.writeFile(path.join(root, 'data/travel_data.json'), '[]');
+    seed(root, []);
     const missingToken = await request({
         pathname: '/api/travel-data',
         method: 'POST',
@@ -254,5 +255,5 @@ test('remote 模式可通过登录会话和令牌导出、导入完整备份', a
     });
     assert.equal(imported.status, 200);
     assert.equal(json(imported).imported, true);
-    assert.equal(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'), 'utf8')).some(record => record.desc_md === created.desc_md), true);
+    assert.equal(loadRecords(root).some(record => record.desc_md === created.desc_md), true);
 });

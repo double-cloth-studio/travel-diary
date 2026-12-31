@@ -1,3 +1,4 @@
+import { seed, snapshot } from './helpers/database.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -16,7 +17,7 @@ const { createAuthConfig } = require('../js/auth.js');
 async function fixture(t, { configured = true, authSource } = {}) {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'travel-diary-auth-'));
     await fs.mkdir(path.join(root, 'data'));
-    await fs.writeFile(path.join(root, 'data/travel_data.json'), '[]');
+    seed(root, []);
     if (authSource !== undefined) {
         await fs.mkdir(path.join(root, '.secrets'));
         await fs.writeFile(path.join(root, '.secrets/auth.json'), authSource);
@@ -193,7 +194,7 @@ test('正常未登录探测不产生 HTTP 错误，但匿名写入仍拒绝且�
         assert.equal(response.status, 401);
         assert.equal((await response.json()).code, 'AUTH_REQUIRED');
     }
-    assert.equal(await fs.readFile(path.join(root, 'data/travel_data.json'), 'utf8'), '[]');
+    assert.equal(snapshot(root), '[]');
 });
 
 test('登录使用慢哈希验证，并在连续失败后限速', async t => {
@@ -353,7 +354,7 @@ test('JSON 上传期间注销后，记录写入、资料保存和备份选择均
     await fs.mkdir(path.join(root, 'data/profile'));
     await fs.writeFile(path.join(root, 'data/profile/owner-name.txt'), '原署名');
     await fs.writeFile(path.join(root, desc_md), markdown);
-    await fs.writeFile(path.join(root, 'data/travel_data.json'), index);
+    seed(root, JSON.parse(index));
     const draft = { format: DRAFT_FORMAT, requestId: 'a'.repeat(32), uploads: [], input: {
         date: record.date, country: record.country, country_code: record.country_code, admin_area: '', admin_area_type: '',
         locality: record.locality, locality_type: '', trip_id: '', title: '新标题', body: '新正文',
@@ -395,7 +396,7 @@ test('JSON 上传期间注销后，记录写入、资料保存和备份选择均
         assert.equal((await fetch(`${base}/api/travel-auth`, { method: 'DELETE', headers: { Cookie: cookie, Origin: base } })).status, 200);
         upload.end(body.slice(body.length >> 1));
         assert.equal(await responsePromise, 401, `${method} ${route}`);
-        assert.equal(await fs.readFile(path.join(root, 'data/travel_data.json'), 'utf8'), index);
+        assert.equal(snapshot(root), index);
         assert.equal(await fs.readFile(path.join(root, desc_md), 'utf8'), markdown);
         assert.equal(await fs.readFile(path.join(root, 'data/profile/owner-name.txt'), 'utf8'), '原署名');
         assert.equal((await fs.readdir(root)).includes('.travel-data.lock'), false);

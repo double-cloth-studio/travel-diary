@@ -1,3 +1,4 @@
+import { seed, loadRecords, snapshot } from './helpers/database.mjs';
 import { identifyRecords } from '../js/record-identity.mjs';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,7 +23,7 @@ const record = { date: '2026-09-11', country: '中国', country_code: 'CN', admi
 before(async () => {
     root = await fs.mkdtemp(path.join(os.tmpdir(), 'travel-diary-archive-api-'));
     await fs.mkdir(path.join(root, 'data/travel-diary/2026'), { recursive: true });
-    await fs.writeFile(path.join(root, 'data/travel_data.json'), JSON.stringify([record]));
+    seed(root, [record]);
     await fs.writeFile(path.join(root, record.desc_md), '# 苏州\n');
     await installAuth(root);
     server = http.createServer(createHandler(root));
@@ -53,7 +54,7 @@ test('登录会话与写入令牌共同保护导入，成功后失效全部旧�
     const { cookie, token } = await login(base);
     const exported = await fetch(`${base}/api/travel-data`, { headers: { Cookie: cookie } });
     const archive = new Uint8Array(await exported.arrayBuffer());
-    await fs.writeFile(path.join(root, 'data/travel_data.json'), '[]');
+    seed(root, []);
 
     const noSession = await fetch(`${base}/api/travel-data`, {
         method: 'POST', headers: { 'Content-Type': 'application/zip', 'X-Travel-Token': token, Origin: base }, body: archive
@@ -72,7 +73,7 @@ test('登录会话与写入令牌共同保护导入，成功后失效全部旧�
     });
     assert.equal(imported.status, 200);
     assert.equal((await imported.json()).imported, true);
-    assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'), 'utf8')), identifyRecords([record]));
+    assert.deepEqual(loadRecords(root), identifyRecords([record]));
     const capability = await fetch(`${base}/api/travel-records`, { headers: { Cookie: cookie } });
     assert.equal(capability.status, 200);
     const capabilityBody = await capability.json();
@@ -141,7 +142,7 @@ test('导入复用当前会话但仍校验不同的备份密码，失败不覆�
         { name: '.secrets/auth.json', data: JSON.stringify(backupConfig) }
     ]);
     const { cookie, token } = await login(base);
-    const originalData = await fs.readFile(path.join(root, 'data/travel_data.json'));
+    const originalData = snapshot(root);
     const originalAuth = await fs.readFile(path.join(root, '.secrets/auth.json'));
     const importWith = (currentPassword, password) => fetch(`${base}/api/travel-data`, {
         method: 'POST', body: archive,
@@ -160,7 +161,7 @@ test('导入复用当前会话但仍校验不同的备份密码，失败不覆�
         const response = await importWith(currentPassword, password);
         assert.equal(response.status, 403);
         assert.equal((await response.json()).code, code);
-        assert.deepEqual(await fs.readFile(path.join(root, 'data/travel_data.json')), originalData);
+        assert.deepEqual(snapshot(root), originalData);
         assert.deepEqual(await fs.readFile(path.join(root, '.secrets/auth.json')), originalAuth);
         assert.equal((await fs.readdir(root)).some(name => name.startsWith('.travel-')), false);
     }
@@ -209,7 +210,7 @@ test('备份密码失败 5 次后限速，重新登录不能绕过', async t => 
 test('清空全部数据要求会话与写入令牌，并保留访问密码', async () => {
     await fs.mkdir(path.join(root, 'data/travel-diary/2026'), { recursive: true });
     await fs.mkdir(path.join(root, 'data/photos/temporary'), { recursive: true });
-    await fs.writeFile(path.join(root, 'data/travel_data.json'), JSON.stringify([record]));
+    seed(root, [record]);
     await fs.writeFile(path.join(root, record.desc_md), '# 苏州\n');
     await fs.writeFile(path.join(root, 'data/photos/temporary/photo.png'), 'photo');
     const authBefore = await fs.readFile(path.join(root, '.secrets/auth.json'));
@@ -224,7 +225,7 @@ test('清空全部数据要求会话与写入令牌，并保留访问密码', as
     });
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { cleared: true, authPreserved: true });
-    assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'), 'utf8')), []);
+    assert.deepEqual(loadRecords(root), []);
     await assert.rejects(fs.access(path.join(root, record.desc_md)));
     await assert.rejects(fs.access(path.join(root, 'data/photos/temporary/photo.png')));
     assert.deepEqual(await fs.readFile(path.join(root, '.secrets/auth.json')), authBefore);

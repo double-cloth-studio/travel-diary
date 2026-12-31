@@ -1,3 +1,4 @@
+import { seed, loadRecords, snapshot, failCommit } from './helpers/database.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -30,7 +31,8 @@ async function fixture(t) {
         assert.ok(path.basename(root).startsWith('travel-recycle-test-'));
         await fs.rm(root, { recursive: true, force: true });
     });
-    for (const [name, value] of [[note.desc_md, '# 标题\n\n原正文'], [other.desc_md, '# 另一篇'], ['data/photos/trip/shared.png', 'shared'], ['data/photos/trip/unique.png', 'unique'], ['data/travel_data.json', JSON.stringify([note, other])], ['assets/catalogs/countries.json', JSON.stringify({ countries: [{ code: 'CN', name_zh: '中国' }] })]]) await write(root, name, value);
+    for (const [name, value] of [[note.desc_md, '# 标题\n\n原正文'], [other.desc_md, '# 另一篇'], ['data/photos/trip/shared.png', 'shared'], ['data/photos/trip/unique.png', 'unique'], ['assets/catalogs/countries.json', JSON.stringify({ countries: [{ code: 'CN', name_zh: '中国' }] })]]) await write(root, name, value);
+    seed(root, [note, other]);
     await installAuth(root);
     return root;
 }
@@ -66,23 +68,26 @@ test('展示关联独立留存，正文改名后仍可定位日记且恢复不�
     const root = await fixture(t);
     const id = await captureRecycle(root, { kind: 'version', title: '编辑前正文', displayRecords: [note], files: [{ path: note.desc_md }] });
     const current = { ...note, desc_md: 'data/travel-diary/2026/2026-11-03-new.md', locality: '新地点' };
-    await write(root, 'data/travel_data.json', JSON.stringify([current, other]));
+    seed(root, [current, other]);
     const item = (await readRecycleBin(root)).items.find(item => item.id === id);
     assert.deepEqual(item.records, []);
     assert.deepEqual(item.displayRecords, [note]);
     assert.deepEqual(item.mediaReferences, []);
     await action(root, id);
-    assert.equal(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json')))[0].locality, '新地点');
+    assert.equal(loadRecords(root)[0].locality, '新地点');
 });
 
 test('整站回收从归档索引提取展示信息，旧清单和无效索引仍可列出', async t => {
     const root = await fixture(t);
     const id = await captureRecycle(root, { kind: 'snapshot', title: '整站历史' });
-    await write(root, 'data/travel_data.json', '[]');
+    seed(root, []);
     let report = await readRecycleBin(root);
     assert.deepEqual(report.items[0].records, []);
     assert.deepEqual(report.items[0].displayRecords, [note, other]);
-    await write(root, `.cache/recycle-bin/${id}/data/travel_data.json`, '{');
+    const manifest = `.cache/recycle-bin/${id}/manifest.json`;
+    const invalid = JSON.parse(await fs.readFile(path.join(root, manifest)));
+    delete invalid.displayRecords;
+    await write(root, manifest, JSON.stringify(invalid));
     report = await readRecycleBin(root);
     assert.equal(report.items.length, 1);
     assert.equal(report.items[0].displayRecords, undefined);
@@ -101,7 +106,7 @@ test('删除日记将正文和独占媒体移入回收站，共用媒体保留�
     for (const name of [note.desc_md, 'data/photos/trip/unique.png']) await assert.rejects(fs.stat(path.join(root, name)), { code: 'ENOENT' });
     assert.equal(await fs.readFile(path.join(root, 'data/photos/trip/shared.png'), 'utf8'), 'shared');
     await action(root, item.id);
-    assert.equal(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'))).length, 2);
+    assert.equal(loadRecords(root).length, 2);
     assert.equal(await fs.readFile(path.join(root, note.desc_md), 'utf8'), '# 标题\n\n原正文');
     assert.equal(await fs.readFile(path.join(root, 'data/photos/trip/unique.png'), 'utf8'), 'unique');
     assert.equal((await readRecycleBin(root)).items.length, 0);
@@ -121,7 +126,7 @@ test('保存时移除真实媒体先留存回收站，恢复不会覆盖冲突�
     await fs.unlink(path.join(root, item.files[0].path));
     await action(root, item.id);
     assert.equal(await fs.readFile(path.join(root, item.files[0].path), 'utf8'), 'unique');
-    const restored = JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'))).find(record => record.desc_md === note.desc_md);
+    const restored = loadRecords(root).find(record => record.desc_md === note.desc_md);
     assert.deepEqual(restored.photos, ['shared.png', 'unique.png']);
 });
 
@@ -225,15 +230,15 @@ test('媒体恢复只合并附件引用，保留后续修改，重复引用不�
     const root = await fixture(t);
     const id = await captureRecycle(root, { title: '移除的附件', mediaReferences: [note], files: [{ path: 'data/photos/trip/unique.png' }] });
     await fs.unlink(path.join(root, 'data/photos/trip/unique.png'));
-    await write(root, 'data/travel_data.json', JSON.stringify([{ ...note, locality: '后续目的地', photos: ['shared.png', 'later.png'], trip_id: 'later' }, other]));
+    seed(root, [{ ...note, locality: '后续目的地', photos: ['shared.png', 'later.png'], trip_id: 'later' }, other]);
     await action(root, id);
-    const records = JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json')));
+    const records = loadRecords(root);
     assert.equal(records[0].locality, '后续目的地');
     assert.equal(records[0].trip_id, 'later');
     assert.deepEqual(records[0].photos, ['shared.png', 'unique.png', 'later.png']);
     const again = await captureRecycle(root, { title: '重复附件', mediaReferences: [note], files: [{ path: 'data/photos/trip/unique.png' }] });
     await action(root, again);
-    assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json')))[0].photos, records[0].photos);
+    assert.deepEqual(loadRecords(root)[0].photos, records[0].photos);
 });
 
 test('移除共用图片也保留日记关联，恢复不影响其他日记', async t => {
@@ -244,7 +249,7 @@ test('移除共用图片也保留日记关联，恢复不影响其他日记', as
     const item = (await readRecycleBin(root)).items.find(item => item.title === '编辑日记时移除的媒体');
     assert.deepEqual(item.files.map(file => file.path), ['data/photos/trip/shared.png']);
     await action(root, item.id);
-    const records = JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json')));
+    const records = loadRecords(root);
     assert.deepEqual(records[0].photos, note.photos);
     assert.deepEqual(records[1].photos, other.photos);
 });
@@ -255,19 +260,15 @@ test('恢复附件提交索引失败时撤回文件，关联日记缺失或目�
     const id = await captureRecycle(root, { title: '移除的附件', mediaReferences: [note], files: [{ path: name }] });
     await fs.unlink(path.join(root, name));
     const records = [{ ...note, photos: ['shared.png'] }, other];
-    await write(root, 'data/travel_data.json', JSON.stringify(records));
-    const rename = fs.rename;
-    const mocked = t.mock.method(fs, 'rename', async (source, target) => {
-        if (target === path.join(root, 'data/travel_data.json')) throw new Error('模拟引用提交失败');
-        return rename(source, target);
-    });
+    seed(root, records);
+    const resetFailure = failCommit(root, '模拟引用提交失败');
     try { await assert.rejects(action(root, id), /引用提交失败/); }
-    finally { mocked.mock.restore(); }
+    finally { resetFailure(); }
     await assert.rejects(fs.stat(path.join(root, name)), { code: 'ENOENT' });
-    assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'))), records);
-    await write(root, 'data/travel_data.json', JSON.stringify([{ ...records[0], photo_folder: 'data/photos/new' }, other]));
+    assert.deepEqual(loadRecords(root), records);
+    seed(root, [{ ...records[0], photo_folder: 'data/photos/new' }, other]);
     await assert.rejects(action(root, id), /目录已改变/);
-    await write(root, 'data/travel_data.json', JSON.stringify([other]));
+    seed(root, [other]);
     await assert.rejects(action(root, id), /请先恢复日记/);
     assert.equal((await readRecycleBin(root)).items[0].id, id);
 });
@@ -276,17 +277,17 @@ test('旧媒体必须选择原日记，指定后同时恢复图片、视频引�
     const root = await fixture(t);
     await write(root, 'data/videos/trip/old.mp4', 'video');
     const id = await captureRecycle(root, { title: '编辑日记时移除的媒体', files: [{ path: 'data/photos/trip/unique.png' }, { path: 'data/videos/trip/old.mp4' }] });
-    await write(root, 'data/travel_data.json', JSON.stringify([{ ...note, photos: ['shared.png'] }, other]));
+    seed(root, [{ ...note, photos: ['shared.png'] }, other]);
     await assert.rejects(action(root, id), /选择恢复到哪篇日记/);
     await manageRecycleBin(root, { id, action: 'restore', revision: (await readRecycleBin(root)).revision, targetDescMd: note.desc_md });
-    const restored = JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json')))[0];
+    const restored = loadRecords(root)[0];
     assert.ok(restored.photos.includes('unique.png'));
     assert.deepEqual(restored.videos, ['old.mp4']);
     assert.equal(restored.video_folder, 'data/videos/trip');
     const unused = await captureRecycle(root, { title: '清理的媒体', files: [{ path: 'data/videos/trip/old.mp4' }] });
-    const before = await fs.readFile(path.join(root, 'data/travel_data.json'), 'utf8');
+    const before = snapshot(root);
     await action(root, unused);
-    assert.equal(await fs.readFile(path.join(root, 'data/travel_data.json'), 'utf8'), before);
+    assert.equal(snapshot(root), before);
 });
 
 test('清理的附件可恢复到不同目录的日记，预览与提交使用相同目标并保留现有附件', async t => {
@@ -306,7 +307,7 @@ test('清理的附件可恢复到不同目录的日记，预览与提交使用�
     assert.deepEqual(preview.changes[0].comparison.media, [destination]);
     await assert.rejects(fs.stat(path.join(root, destination)), { code: 'ENOENT' });
     await manageRecycleBin(root, { action: 'restore-selected', revision: report.revision, selections: [{ id, targetDescMd: note.desc_md, previewToken: preview.previewToken }] });
-    const records = JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json')));
+    const records = loadRecords(root);
     assert.deepEqual(new Set(records[0].photos), new Set([...note.photos, 'recovered.png']));
     assert.deepEqual(records[1], { ...other, record_id: `legacy:${other.desc_md}` });
     assert.equal(await fs.readFile(path.join(root, destination), 'utf8'), 'recovered');
@@ -324,22 +325,18 @@ test('跨目录恢复在提交失败时撤回目标文件；同名来源及非�
     await fs.unlink(path.join(root, source));
     const report = await readRecycleBin(root);
     const preview = await manageRecycleBin(root, { action: 'preview', id, targetDescMd: note.desc_md, revision: report.revision });
-    const before = await fs.readFile(path.join(root, 'data/travel_data.json'));
-    const writeFile = fs.writeFile;
-    const failure = t.mock.method(fs, 'writeFile', async (target, ...args) => {
-        if (target === path.join(root, 'data/travel_data.json')) throw new Error('模拟跨目录提交失败');
-        return writeFile(target, ...args);
-    });
+    const before = snapshot(root);
+    const resetFailure = failCommit(root, '模拟跨目录提交失败');
     try { await assert.rejects(manageRecycleBin(root, { action: 'restore-selected', revision: report.revision, selections: [{ id, targetDescMd: note.desc_md, previewToken: preview.previewToken }] }), /跨目录提交失败/); }
-    finally { failure.mock.restore(); }
-    assert.deepEqual(await fs.readFile(path.join(root, 'data/travel_data.json')), before);
+    finally { resetFailure(); }
+    assert.deepEqual(snapshot(root), before);
     await assert.rejects(fs.stat(path.join(root, 'data/photos/trip/new.png')), { code: 'ENOENT' });
     assert.ok((await readRecycleBin(root)).items.some(item => item.id === id));
     await write(root, 'data/photos/one/same.png', 'one');
     await write(root, 'data/photos/two/same.png', 'two');
     const duplicate = await captureRecycle(root, { title: '多目录媒体', files: [{ path: 'data/photos/one/same.png' }, { path: 'data/photos/two/same.png' }] });
     await assert.rejects(manageRecycleBin(root, { action: 'preview', id: duplicate, revision: (await readRecycleBin(root)).revision, targetDescMd: note.desc_md }), /同名文件/);
-    await write(root, 'data/travel_data.json', JSON.stringify([{ ...note, photo_folder: 'data/photos/../outside' }, other]));
+    seed(root, [{ ...note, photo_folder: 'data/photos/../outside' }, other]);
     await assert.rejects(manageRecycleBin(root, { action: 'preview', id, revision: (await readRecycleBin(root)).revision, targetDescMd: note.desc_md }), /路径无效/);
 });
 
@@ -367,18 +364,14 @@ test('回收文件预览需登录，只读取清单内文件，支持视频范�
 test('删除提交失败时恢复正文和媒体，不遗留回收项目或数据锁', async t => {
     const root = await fixture(t);
     const { base, headers } = await api(t, root);
-    const rename = fs.rename;
-    const mocked = t.mock.method(fs, 'rename', async (source, target) => {
-        if (target === path.join(root, 'data/travel_data.json')) throw new Error('模拟索引提交失败');
-        return rename(source, target);
-    });
+    const resetFailure = failCommit(root, '模拟索引提交失败');
     try {
         assert.equal((await fetch(`${base}/api/travel-records`, { method: 'DELETE', headers, body: JSON.stringify({ desc_md: note.desc_md }) })).status, 500);
-    } finally { mocked.mock.restore(); }
+    } finally { resetFailure(); }
     assert.equal((await readRecycleBin(root)).items.length, 0);
     assert.equal(await fs.readFile(path.join(root, note.desc_md), 'utf8'), '# 标题\n\n原正文');
     assert.equal(await fs.readFile(path.join(root, 'data/photos/trip/unique.png'), 'utf8'), 'unique');
-    assert.equal(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'))).length, 2);
+    assert.equal(loadRecords(root).length, 2);
     await assert.rejects(fs.stat(path.join(root, '.travel-data.lock')), { code: 'ENOENT' });
 });
 
@@ -391,13 +384,13 @@ test('清空可恢复整站数据，恢复后只保留旧回收项目', async t 
     let report = await readRecycleBin(root);
     const snapshot = report.items.find(item => item.kind === 'snapshot');
     assert.equal(report.items.length, 2);
-    assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'))), []);
+    assert.deepEqual(loadRecords(root), []);
     await write(root, 'data/profile/owner-name.txt', '清空后新署名');
     await action(root, snapshot.id);
     assert.equal(await fs.readFile(path.join(root, 'data/profile/owner-name.txt'), 'utf8'), '原署名');
     report = await readRecycleBin(root);
     assert.deepEqual(report.items.map(item => item.id), [oldId]);
-    assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'))), [note, other]);
+    assert.deepEqual(loadRecords(root), [note, other]);
     assert.deepEqual(await fs.readFile(path.join(root, '.secrets/auth.json')), auth);
 });
 
@@ -475,19 +468,27 @@ test('导入替换前的数据可从回收站恢复，导入失败不产生可�
     const item = (await readRecycleBin(root)).items[0];
     assert.equal(item.title, '导入全部数据前的数据');
     await action(root, item.id);
-    assert.equal(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'))).length, 2);
+    assert.equal(loadRecords(root).length, 2);
     const count = (await readRecycleBin(root)).items.length;
     await assert.rejects(importDataArchive(root, await createZipBlob([{ name: 'data/travel_data.json', data: 'invalid' }])));
     assert.equal((await readRecycleBin(root)).items.length, count);
 });
 
-test('旧媒体回收区自动迁入 .cache，清缓存保留回收项目，永久删除只删除指定项目', async t => {
+test('旧媒体回收区在导入时迁入 .cache，清缓存保留回收项目，永久删除只删除指定项目', async t => {
     const root = await fixture(t);
     const id = 'a'.repeat(32);
     const file = 'data/photos/old.png';
     await write(root, `data/media-trash/${id}/${file}`, 'old');
     await write(root, `data/media-trash/${id}/manifest.json`, JSON.stringify({ createdAt: '2026-01-01', files: [{ path: file }] }));
     await write(root, '.cache/media-previews/cache.jpg', 'preview');
+    const { acquireDataLock } = await import('../js/data-lock.js');
+    const { importTrash } = await import('../js/backup-compat.js');
+    const { commitFiles } = await import('../js/file-journal.js');
+    const release = await acquireDataLock(root);
+    try {
+        await importTrash(root);
+        commitFiles(root);
+    } finally { await release(); }
     let report = await readRecycleBin(root);
     assert.equal(report.items[0].id, id);
     await assert.rejects(fs.stat(path.join(root, 'data/media-trash')), { code: 'ENOENT' });
@@ -513,9 +514,9 @@ test('旧版本恢复后回收站为空，其他文件保留', async t => {
 
 test('清空回收站删除所有类型项目，保留当前数据、密码及其他缓存，空站可重复清空', async t => {
     const root = await fixture(t);
-    const current = await fs.readFile(path.join(root, 'data/travel_data.json'));
+    const current = snapshot(root);
     const auth = await fs.readFile(path.join(root, '.secrets/auth.json'));
-    await write(root, '.cache/backup-state.json', 'backup-state');
+    await write(root, '.cache/derived.txt', '缓存数据');
     for (const kind of ['files', 'record', 'version', 'snapshot']) {
         await captureRecycle(root, { kind, title: kind, records: kind === 'record' ? [note] : [], files: [{ path: note.desc_md }] });
     }
@@ -525,11 +526,11 @@ test('清空回收站删除所有类型项目，保留当前数据、密码及�
     assert.deepEqual(cleared.items, []);
     assert.equal(cleared.totalBytes, 0);
     assert.deepEqual(await fs.readdir(path.join(root, '.cache/recycle-bin')), []);
-    assert.deepEqual(await fs.readFile(path.join(root, 'data/travel_data.json')), current);
+    assert.deepEqual(snapshot(root), current);
     assert.deepEqual(await fs.readFile(path.join(root, '.secrets/auth.json')), auth);
     assert.equal(await fs.readFile(path.join(root, note.desc_md), 'utf8'), '# 标题\n\n原正文');
     assert.equal(await fs.readFile(path.join(root, 'data/photos/trip/shared.png'), 'utf8'), 'shared');
-    assert.equal(await fs.readFile(path.join(root, '.cache/backup-state.json'), 'utf8'), 'backup-state');
+    assert.equal(await fs.readFile(path.join(root, '.cache/derived.txt'), 'utf8'), '缓存数据');
     assert.deepEqual((await manageRecycleBin(root, { action: 'clear', revision: cleared.revision })).items, []);
     await assert.rejects(fs.stat(path.join(root, '.travel-data.lock')), { code: 'ENOENT' });
 });
@@ -564,13 +565,13 @@ test('清空 API 要求登录和写入令牌，成功返回空回收站', async 
 
 test('清除所选内容仅删除指定批次，保留未选内容和当前数据', async t => {
     const root = await fixture(t);
-    const current = await fs.readFile(path.join(root, 'data/travel_data.json'));
+    const current = snapshot(root);
     const ids = [];
     for (const title of ['选中一', '保留', '选中二']) ids.push(await captureRecycle(root, { title, files: [{ path: note.desc_md }] }));
     const report = await readRecycleBin(root);
     const result = await manageRecycleBin(root, { action: 'purge-selected', ids: [ids[0], ids[2]], revision: report.revision });
     assert.deepEqual(result.items.map(item => item.id), [ids[1]]);
-    assert.deepEqual(await fs.readFile(path.join(root, 'data/travel_data.json')), current);
+    assert.deepEqual(snapshot(root), current);
     assert.equal(await fs.readFile(path.join(root, note.desc_md), 'utf8'), '# 标题\n\n原正文');
     for (const id of [ids[0], ids[2]]) await assert.rejects(fs.stat(path.join(root, '.cache/recycle-bin', id)), { code: 'ENOENT' });
     assert.equal(await fs.readFile(path.join(root, '.cache/recycle-bin', ids[1], note.desc_md), 'utf8'), '# 标题\n\n原正文');
@@ -695,11 +696,11 @@ test('首次正文预览只读取被恢复的正文，无关媒体和其他日�
 test('恢复改名日记时相同正文按字节比较，继续保留正文改名的信息变化', async t => {
     const root = await fixture(t);
     const original = { ...note, record_id: `r-${'a'.repeat(32)}` };
-    await write(root, 'data/travel_data.json', JSON.stringify([original, other]));
+    seed(root, [original, other]);
     const id = await captureRecycle(root, { kind: 'record', title: '原日记', records: [original], files: [{ path: original.desc_md }] });
     const renamed = { ...original, desc_md: 'data/travel-diary/2026/renamed.md' };
     await write(root, renamed.desc_md, '# 标题\n\n原正文');
-    await write(root, 'data/travel_data.json', JSON.stringify([renamed, other]));
+    seed(root, [renamed, other]);
     const plan = await preview(root, id);
     assert.equal(plan.changes.length, 1);
     assert.equal(plan.changes[0].comparison.markdownChanged, false);
@@ -738,7 +739,7 @@ test('恢复预览的整个异步读取过程持有数据锁', async t => {
     const reading = new Promise(resolve => { entered = resolve; });
     const gate = new Promise(resolve => { resume = resolve; });
     const mocked = t.mock.method(fs, 'readFile', async (target, ...args) => {
-        if (target === path.join(root, 'data/travel_data.json') && ++count === 2) {
+        if (target.endsWith('manifest.json') && ++count === 1) {
             entered();
             await gate;
         }
@@ -757,7 +758,7 @@ test('同一日记冲突先预览字段、正文和附件，确认恢复后回�
     const id = await captureRecycle(root, { kind: 'record', title: '旧日记', records: [note], files: [note.desc_md, 'data/photos/trip/unique.png'].map(path => ({ path })) });
     await write(root, note.desc_md, '# 新标题\n\n新正文');
     await write(root, 'data/photos/trip/unique.png', 'new-photo');
-    await write(root, 'data/travel_data.json', JSON.stringify([{ ...note, locality: '新地点' }, other]));
+    seed(root, [{ ...note, locality: '新地点' }, other]);
     const plan = await preview(root, id);
     const change = plan.changes.find(change => change.record.desc_md === note.desc_md).comparison;
     assert.equal(change.status, 'changed');
@@ -768,7 +769,7 @@ test('同一日记冲突先预览字段、正文和附件，确认恢复后回�
     assert.equal(await fs.readFile(path.join(root, note.desc_md), 'utf8'), '# 新标题\n\n新正文');
     assert.equal((await readRecycleBin(root)).items.length, 1);
     await confirmRestore(root, id, plan);
-    const records = JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json')));
+    const records = loadRecords(root);
     assert.equal(records.length, 2);
     assert.equal(records[0].locality, note.locality);
     assert.equal(records[1].desc_md, other.desc_md);
@@ -782,7 +783,7 @@ test('附件恢复预览真实的合并结果，保留后续字段与附件并�
     const name = 'data/photos/trip/unique.png';
     const id = await captureRecycle(root, { title: '旧附件', mediaReferences: [note], files: [{ path: name }] });
     await write(root, name, 'newer');
-    await write(root, 'data/travel_data.json', JSON.stringify([{ ...note, locality: '后续地点', photos: ['shared.png', 'later.png'] }, other]));
+    seed(root, [{ ...note, locality: '后续地点', photos: ['shared.png', 'later.png'] }, other]);
     const plan = await preview(root, id);
     const change = plan.changes.find(change => change.record.desc_md === note.desc_md);
     assert.deepEqual(change.comparison.fields, ['photos']);
@@ -790,7 +791,7 @@ test('附件恢复预览真实的合并结果，保留后续字段与附件并�
     assert.deepEqual(change.comparison.media, [name]);
     assert.deepEqual(change.record.photos, ['shared.png', 'unique.png', 'later.png']);
     await confirmRestore(root, id, plan);
-    const record = JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json')))[0];
+    const record = loadRecords(root)[0];
     assert.equal(record.locality, '后续地点');
     assert.deepEqual(record.photos, change.record.photos);
 });
@@ -799,11 +800,12 @@ test('预览后正文、同大小媒体、索引、无引用文件变化或恢�
     const root = await fixture(t);
     const name = 'data/photos/trip/unique.png';
     const id = await captureRecycle(root, { title: '旧文件', files: [{ path: name }] });
-    for (const [target, value] of [[note.desc_md, '# 后续修改'], [name, 'UNIQUE'], ['data/travel_data.json', JSON.stringify([{ ...note, trip_id: 'later' }, other])], ['data/profile/owner-name.txt', '新署名']]) {
+    for (const [target, value] of [[note.desc_md, '# 后续修改'], [name, 'UNIQUE'], [null, [{ ...note, trip_id: 'later' }, other]], ['data/profile/owner-name.txt', '新署名']]) {
         const plan = await preview(root, id);
-        await write(root, target, value);
+        if (target) await write(root, target, value); else seed(root, value);
         await assert.rejects(confirmRestore(root, id, plan), /预览后内容已变化/);
-        assert.equal(await fs.readFile(path.join(root, target), 'utf8'), value);
+        if (target) assert.equal(await fs.readFile(path.join(root, target), 'utf8'), value);
+        else assert.deepEqual(loadRecords(root), value);
     }
     const plan = await preview(root, id);
     await assert.rejects(confirmRestore(root, id, plan, other.desc_md), /预览后内容已变化/);
@@ -816,16 +818,16 @@ test('整站恢复预览包含日记移除、个人资料和无引用文件变�
     const id = await captureRecycle(root, { kind: 'snapshot', title: '旧整站' });
     const added = { ...other, date: '2026-11-05', desc_md: 'data/travel-diary/2026/2026-11-05-new.md' };
     await write(root, added.desc_md, '# 后新增日记');
-    await write(root, 'data/travel_data.json', JSON.stringify([note, other, added]));
+    seed(root, [note, other, added]);
     await write(root, 'data/profile/owner-name.txt', '新署名');
     await write(root, 'data/photos/orphan.png', 'orphan');
     const plan = await preview(root, id);
     assert.equal(plan.changes.find(change => change.record.desc_md === added.desc_md).comparison.status, 'removed');
     assert.equal(plan.changes.find(change => change.record.desc_md === 'data/profile/owner-name.txt').comparison.markdown, '旧署名');
     assert.equal(plan.changes.find(change => change.record.desc_md === 'data/photos/orphan.png').comparison.status, 'removed');
-    assert.equal(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'))).length, 3);
+    assert.equal(loadRecords(root).length, 3);
     await confirmRestore(root, id, plan);
-    assert.equal(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'))).length, 2);
+    assert.equal(loadRecords(root).length, 2);
     assert.equal(await fs.readFile(path.join(root, 'data/profile/owner-name.txt'), 'utf8'), '旧署名');
     await assert.rejects(fs.stat(path.join(root, 'data/photos/orphan.png')), { code: 'ENOENT' });
 });
@@ -845,10 +847,10 @@ test('旧正文与未引用文件复用恢复差异，正文缺失的其他日�
     await write(root, name, 'new');
     const filePlan = await preview(root, fileId);
     assert.deepEqual(filePlan.changes[0].comparison.media, [name]);
-    const index = await fs.readFile(path.join(root, 'data/travel_data.json'));
+    const index = snapshot(root);
     await confirmRestore(root, fileId, filePlan);
     assert.equal(await fs.readFile(path.join(root, name), 'utf8'), 'old');
-    assert.deepEqual(await fs.readFile(path.join(root, 'data/travel_data.json')), index);
+    assert.deepEqual(snapshot(root), index);
 });
 
 test('恢复预览保留空文件的存在状态及附件两侧的字节数', async t => {
@@ -876,15 +878,11 @@ test('确认冲突恢复时索引提交失败，撤回附件覆盖并保留原�
     const name = 'data/photos/trip/unique.png';
     const id = await captureRecycle(root, { title: '旧附件', mediaReferences: [note], files: [{ path: name }] });
     await write(root, name, 'current');
-    await write(root, 'data/travel_data.json', JSON.stringify([{ ...note, photos: ['shared.png'] }, other]));
+    seed(root, [{ ...note, photos: ['shared.png'] }, other]);
     const plan = await preview(root, id);
-    const writeFile = fs.writeFile;
-    const mocked = t.mock.method(fs, 'writeFile', async (target, ...args) => {
-        if (target === path.join(root, 'data/travel_data.json')) throw new Error('模拟索引提交失败');
-        return writeFile(target, ...args);
-    });
+    const resetFailure = failCommit(root, '模拟索引提交失败');
     try { await assert.rejects(confirmRestore(root, id, plan), /索引提交失败/); }
-    finally { mocked.mock.restore(); }
+    finally { resetFailure(); }
     assert.equal(await fs.readFile(path.join(root, name), 'utf8'), 'current');
     assert.deepEqual((await readRecycleBin(root)).items.map(item => item.id), [id]);
     await assert.rejects(fs.stat(path.join(root, '.travel-data.lock')), { code: 'ENOENT' });
@@ -969,9 +967,9 @@ test('选择恢复一次合并多份同篇附件，保留后续日记内容且�
         ids.push(await captureRecycle(root, { title: name, mediaReferences: [saved], files: [{ path: name }] }));
         await fs.unlink(path.join(root, name));
     }
-    await write(root, 'data/travel_data.json', JSON.stringify([{ ...note, locality: '后续地点', photos: ['shared.png'] }, other]));
+    seed(root, [{ ...note, locality: '后续地点', photos: ['shared.png'] }, other]);
     const result = await selectedRestore(root, await selectionsFor(root, ids));
-    const restored = JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json')))[0];
+    const restored = loadRecords(root)[0];
     assert.deepEqual(restored.photos, saved.photos);
     assert.equal(restored.locality, '后续地点');
     for (const name of names) assert.ok((await fs.stat(path.join(root, name))).isFile());
@@ -986,19 +984,19 @@ test('批量恢复共用锁内当前文件清单，提交后的回收站报告�
         await write(root, name, '# 新正文');
     }
     const selections = await selectionsFor(root, ids);
-    const { readdir, readFile } = fs;
+    const { readdir, open } = fs;
     let scans = 0;
     let checked = false;
     t.mock.method(fs, 'readdir', async (directory, options) => {
         if (directory === path.join(root, 'data')) scans++;
         return readdir(directory, options);
     });
-    t.mock.method(fs, 'readFile', async (file, options) => {
-        if (file === path.join(root, 'data/travel_data.json') && scans) {
+    t.mock.method(fs, 'open', async (file, ...args) => {
+        if (scans && args[0] === 'wx' && file.startsWith(path.join(root, 'data') + path.sep)) {
             assert.ok((await fs.stat(path.join(root, '.travel-data.lock'))).isFile());
             checked = true;
         }
-        return readFile(file, options);
+        return open(file, ...args);
     });
     assert.deepEqual((await selectedRestore(root, selections)).items, []);
     assert.equal(scans, 1);
@@ -1059,7 +1057,7 @@ test('同篇固定标识的正文改名后禁止同时恢复两份历史正文',
     const first = await captureRecycle(root, { kind: 'version', title: '旧路径正文', displayRecords: [original], files: [{ path: original.desc_md }] });
     await write(root, current.desc_md, '# 改名后正文');
     const second = await captureRecycle(root, { kind: 'version', title: '新路径正文', displayRecords: [current], files: [{ path: current.desc_md }] });
-    await write(root, 'data/travel_data.json', JSON.stringify([current, other]));
+    seed(root, [current, other]);
     await write(root, current.desc_md, '# 最新正文');
     await assert.rejects(selectedRestore(root, await selectionsFor(root, [first, second])), /同一篇日记每次只能恢复一个版本/);
     assert.equal(await fs.readFile(path.join(root, current.desc_md), 'utf8'), '# 最新正文');
@@ -1081,18 +1079,14 @@ test('选择恢复提交失败时整批撤回文件与索引，保留全部原�
         ids.push(await captureRecycle(root, { title: name, mediaReferences: name.endsWith('.png') ? [note] : [], files: [{ path: name }] }));
         await write(root, name, '当前文件');
     }
-    await write(root, 'data/travel_data.json', JSON.stringify([{ ...note, photos: ['shared.png'] }, other]));
-    const before = await fs.readFile(path.join(root, 'data/travel_data.json'), 'utf8');
+    seed(root, [{ ...note, photos: ['shared.png'] }, other]);
+    const before = snapshot(root);
     const selections = await selectionsFor(root, ids);
-    const writeFile = fs.writeFile;
-    const mocked = t.mock.method(fs, 'writeFile', async (target, ...args) => {
-        if (target === path.join(root, 'data/travel_data.json')) throw new Error('模拟整批索引提交失败');
-        return writeFile(target, ...args);
-    });
+    const resetFailure = failCommit(root, '模拟整批索引提交失败');
     try { await assert.rejects(selectedRestore(root, selections), /索引提交失败/); }
-    finally { mocked.mock.restore(); }
+    finally { resetFailure(); }
     for (const name of [note.desc_md, 'data/photos/trip/unique.png']) assert.equal(await fs.readFile(path.join(root, name), 'utf8'), '当前文件');
-    assert.equal(await fs.readFile(path.join(root, 'data/travel_data.json'), 'utf8'), before);
+    assert.equal(snapshot(root), before);
     assert.deepEqual(new Set((await readRecycleBin(root)).items.map(item => item.id)), new Set(ids));
 });
 
@@ -1122,10 +1116,10 @@ test('选择恢复补回多篇删除日记，重复的相同文件仅写入一�
     const shared = 'data/photos/trip/shared.png';
     const ids = [];
     for (const record of [note, other]) ids.push(await captureRecycle(root, { kind: 'record', title: record.desc_md, records: [record], files: [{ path: record.desc_md }, { path: shared }] }));
-    await write(root, 'data/travel_data.json', '[]');
+    seed(root, []);
     for (const name of [note.desc_md, other.desc_md, shared]) await fs.unlink(path.join(root, name));
     const result = await selectedRestore(root, await selectionsFor(root, ids));
-    const restored = JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json')));
+    const restored = loadRecords(root);
     assert.deepEqual(restored.map(record => record.desc_md), [note.desc_md, other.desc_md]);
     assert.equal(await fs.readFile(path.join(root, shared), 'utf8'), 'shared');
     assert.ok(result.items.every(item => !ids.includes(item.id)));
@@ -1137,7 +1131,7 @@ test('整站回收可只合并一篇日记及部分附件，保留当前其他�
     await clearTravelData(root);
     const report = await readRecycleBin(root);
     const item = report.items.find(item => item.kind === 'snapshot');
-    await write(root, 'data/travel_data.json', JSON.stringify([other]));
+    seed(root, [other]);
     await write(root, other.desc_md, '# 后续内容');
     await write(root, 'data/profile/owner-name.txt', '后续署名');
     const parts = [`record:${note.desc_md}`, 'file:data/photos/trip/unique.png'];
@@ -1147,7 +1141,7 @@ test('整站回收可只合并一篇日记及部分附件，保留当前其他�
     assert.ok(!preview.changes.some(change => change.comparison.status === 'removed'));
     const result = await manageRecycleBin(root, { action: 'restore-selected', revision: report.revision,
         selections: [{ id: item.id, parts, previewToken: preview.previewToken }] });
-    const records = JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json')));
+    const records = loadRecords(root);
     assert.equal(records.length, 2);
     assert.deepEqual(records.find(record => record.desc_md === note.desc_md).photos, ['unique.png']);
     assert.equal(await fs.readFile(path.join(root, note.desc_md), 'utf8'), '# 标题\n\n原正文');
@@ -1161,7 +1155,7 @@ test('部分恢复仅正文或附件时保留后续信息，已删除日记自�
     const root = await fixture(t);
     const id = await captureRecycle(root, { kind: 'record', title: '删除的日记', records: [note],
         files: [{ path: note.desc_md }, { path: 'data/photos/trip/unique.png' }] });
-    await write(root, 'data/travel_data.json', JSON.stringify([{ ...note, locality: '后续地点', photos: ['later.png'] }, other]));
+    seed(root, [{ ...note, locality: '后续地点', photos: ['later.png'] }, other]);
     await write(root, note.desc_md, '# 后续正文');
     await fs.unlink(path.join(root, 'data/photos/trip/unique.png'));
     let report = await readRecycleBin(root);
@@ -1171,16 +1165,16 @@ test('部分恢复仅正文或附件时保留后续信息，已删除日记自�
         await manageRecycleBin(root, { action: 'restore-selected', revision: report.revision, selections: [{ id, parts, previewToken: preview.previewToken }] });
     };
     await restore(['file:data/photos/trip/unique.png']);
-    let current = JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'))).find(record => record.desc_md === note.desc_md);
+    let current = loadRecords(root).find(record => record.desc_md === note.desc_md);
     assert.equal(current.locality, '后续地点');
     assert.deepEqual(current.photos, ['later.png', 'unique.png']);
     assert.equal(await fs.readFile(path.join(root, note.desc_md), 'utf8'), '# 后续正文');
     await restore([`file:${note.desc_md}`]);
     assert.equal(await fs.readFile(path.join(root, note.desc_md), 'utf8'), '# 标题\n\n原正文');
-    await write(root, 'data/travel_data.json', JSON.stringify([other]));
+    seed(root, [other]);
     await fs.unlink(path.join(root, note.desc_md));
     await restore([`file:${note.desc_md}`]);
-    current = JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'))).find(record => record.desc_md === note.desc_md);
+    current = loadRecords(root).find(record => record.desc_md === note.desc_md);
     assert.ok(current);
     assert.deepEqual(current.photos, []);
 });
@@ -1214,7 +1208,7 @@ test('两份整站回收可选择不同日记合并，同篇版本仍在写入�
     await assert.rejects(manageRecycleBin(root, { action: 'restore-selected', revision: report.revision, selections: [one, conflict] }), /同一篇日记/);
     const two = await choose(second, other.desc_md);
     await manageRecycleBin(root, { action: 'restore-selected', revision: report.revision, selections: [one, two] });
-    assert.equal(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'))).length, 2);
+    assert.equal(loadRecords(root).length, 2);
     assert.ok((await readRecycleBin(root)).items.some(item => item.id === first));
     assert.ok((await readRecycleBin(root)).items.some(item => item.id === second));
 });
@@ -1223,7 +1217,7 @@ test('批量删除验证全部选择，分别回收日记并保留仍有引用�
     const root = await fixture(t);
     const third = { ...other, date: '2026-11-05', desc_md: 'data/travel-diary/2026/2026-11-05-third.md' };
     await write(root, third.desc_md, '# 保留日记');
-    await write(root, 'data/travel_data.json', JSON.stringify([note, other, third]));
+    seed(root, [note, other, third]);
     const { base, headers } = await api(t, root);
     const remove = payload => fetch(`${base}/api/travel-records`, { method: 'DELETE', headers, body: JSON.stringify(payload) });
     for (const paths of [[], [note.desc_md, note.desc_md], [note.desc_md, 'data/missing.md']]) {
@@ -1234,7 +1228,7 @@ test('批量删除验证全部选择，分别回收日记并保留仍有引用�
     assert.equal(stale.status, 409);
     const response = await remove({ paths: [note.desc_md, other.desc_md], expectedRecords: [note, other] });
     assert.equal(response.status, 200, await response.text());
-    assert.equal(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'))).length, 1);
+    assert.equal(loadRecords(root).length, 1);
     assert.equal(await fs.readFile(path.join(root, 'data/photos/trip/shared.png'), 'utf8'), 'shared');
     await assert.rejects(fs.stat(path.join(root, 'data/photos/trip/unique.png')), { code: 'ENOENT' });
     const report = await readRecycleBin(root);
@@ -1249,7 +1243,7 @@ test('单篇删除拒绝过期的索引或正文，允许重新核对后删除�
     const { base, headers } = await api(t, root);
     const remove = body => fetch(`${base}/api/travel-records`, { method: 'DELETE', headers,
         body: JSON.stringify({ desc_md: note.desc_md, expectedRecords: [note], ...body }) });
-    const original = await fs.readFile(path.join(root, 'data/travel_data.json'));
+    const original = snapshot(root);
     assert.equal((await remove({ expectedRecords: [{ ...note, locality: '旧地点' }] })).status, 409);
     assert.equal((await remove({ expectedMarkdown: true })).status, 400);
     assert.equal((await remove({ paths: [note.desc_md, other.desc_md], expectedMarkdown: '' })).status, 400);
@@ -1258,7 +1252,7 @@ test('单篇删除拒绝过期的索引或正文，允许重新核对后删除�
     assert.equal(await fs.readFile(path.join(root, note.desc_md), 'utf8'), '\uFEFF# 新正文');
     await fs.unlink(path.join(root, note.desc_md));
     assert.equal((await remove({ expectedMarkdown: '# 新正文' })).status, 409);
-    assert.deepEqual(await fs.readFile(path.join(root, 'data/travel_data.json')), original);
+    assert.deepEqual(snapshot(root), original);
     assert.equal(await fs.readFile(path.join(root, 'data/photos/trip/unique.png'), 'utf8'), 'unique');
     assert.equal((await readRecycleBin(root)).items.length, 0);
     await write(root, note.desc_md, '\uFEFF# 新正文');
@@ -1270,7 +1264,7 @@ test('单篇删除拒绝过期的索引或正文，允许重新核对后删除�
 test('批量删除留存期间正文或共享附件发生变化时保留外部版本，撤回整批操作', async t => {
     const root = await fixture(t);
     const { base, headers } = await api(t, root);
-    const original = await fs.readFile(path.join(root, 'data/travel_data.json'));
+    const original = snapshot(root);
     const remove = () => fetch(`${base}/api/travel-records`, { method: 'DELETE', headers,
         body: JSON.stringify({ paths: [note.desc_md, other.desc_md] }) });
     const copy = fs.copyFile;
@@ -1286,7 +1280,7 @@ test('批量删除留存期间正文或共享附件发生变化时保留外部�
         assert.equal(response.status, 409);
         assert.match((await response.json()).error, /回收站期间已变化/);
         assert.equal(await fs.readFile(file, 'utf8'), external);
-        assert.deepEqual(await fs.readFile(path.join(root, 'data/travel_data.json')), original);
+        assert.deepEqual(snapshot(root), original);
         assert.deepEqual((await fs.readdir(path.dirname(file))).filter(name => name.startsWith('.travel-')), []);
         assert.equal((await readRecycleBin(root)).items.length, 0);
     }
@@ -1307,7 +1301,7 @@ test('批量删除中途失败撤回所有正文、媒体和回收留存', async
             body: JSON.stringify({ paths: [note.desc_md, other.desc_md] }) });
         assert.equal(response.status, 500);
     } finally { mocked.mock.restore(); }
-    assert.equal(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'))).length, 2);
+    assert.equal(loadRecords(root).length, 2);
     assert.equal(await fs.readFile(path.join(root, note.desc_md), 'utf8'), '# 标题\n\n原正文');
     assert.equal(await fs.readFile(path.join(root, other.desc_md), 'utf8'), '# 另一篇');
     assert.equal(await fs.readFile(path.join(root, 'data/photos/trip/shared.png'), 'utf8'), 'shared');
@@ -1321,7 +1315,7 @@ test('部分恢复正文跟随固定标识的新路径，仅恢复信息时保�
     const saved = { ...note, record_id: `r-${'f'.repeat(32)}` };
     const id = await captureRecycle(root, { kind: 'record', title: '历史日记', records: [saved], files: [{ path: saved.desc_md }] });
     const current = { ...saved, desc_md: 'data/travel-diary/2026/renamed.md', locality: '后续地点', photos: ['later.png'] };
-    await write(root, 'data/travel_data.json', JSON.stringify([current, other]));
+    seed(root, [current, other]);
     await write(root, current.desc_md, '# 后续正文');
     await fs.unlink(path.join(root, saved.desc_md));
     const restore = async parts => {
@@ -1331,7 +1325,7 @@ test('部分恢复正文跟随固定标识的新路径，仅恢复信息时保�
         return preview;
     };
     await restore([`record:${saved.desc_md}`]);
-    let record = JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'))).find(record => record.record_id === saved.record_id);
+    let record = loadRecords(root).find(record => record.record_id === saved.record_id);
     assert.equal(record.desc_md, current.desc_md);
     assert.equal(record.locality, saved.locality);
     assert.deepEqual(record.photos, ['later.png']);
@@ -1347,7 +1341,7 @@ test('部分恢复正文跟随固定标识的新路径，仅恢复信息时保�
 test('按日记选择整站恢复可找回正文和全部附件，未选日记、资料及原回收批次保留', async t => {
     const root = await fixture(t);
     const id = await captureRecycle(root, { kind: 'snapshot', title: '清空前的全部数据' });
-    await write(root, 'data/travel_data.json', JSON.stringify([{ ...other, locality: '后续地点', photos: [] }]));
+    seed(root, [{ ...other, locality: '后续地点', photos: [] }]);
     await write(root, other.desc_md, '# 保留后续正文');
     await write(root, 'data/profile/owner-name.txt', '后续署名');
     await fs.unlink(path.join(root, note.desc_md));
@@ -1359,7 +1353,7 @@ test('按日记选择整站恢复可找回正文和全部附件，未选日记�
     await assert.rejects(manageRecycleBin(root, { action: 'restore-selected', revision: report.revision,
         selections: [{ id, parts: [`diary:${other.desc_md}`], previewToken: preview.previewToken }] }));
     await manageRecycleBin(root, { action: 'restore-selected', revision: report.revision, selections: [{ id, parts, previewToken: preview.previewToken }] });
-    const records = JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json')));
+    const records = loadRecords(root);
     const restored = records.find(record => record.desc_md === note.desc_md);
     assert.deepEqual(restored.photos, note.photos);
     assert.equal(records.find(record => record.desc_md === other.desc_md).locality, '后续地点');
@@ -1383,7 +1377,7 @@ test('整站批次单独或混合恢复个人资料后只保留原批次', async
     await write(root, avatar, '后续头像');
     await write(root, note.desc_md, '# 后续正文');
     const index = JSON.stringify([{ ...note, locality: '后续地点' }, other]);
-    await write(root, 'data/travel_data.json', index);
+    seed(root, JSON.parse(index));
     const restore = async parts => {
         const report = await readRecycleBin(root);
         const preview = await manageRecycleBin(root, { action: 'preview', id, parts, revision: report.revision });
@@ -1396,13 +1390,13 @@ test('整站批次单独或混合恢复个人资料后只保留原批次', async
     assert.equal(await fs.readFile(path.join(root, owner), 'utf8'), '原署名');
     assert.equal(await fs.readFile(path.join(root, avatar), 'utf8'), '原头像');
     assert.equal(await fs.readFile(path.join(root, note.desc_md), 'utf8'), '# 后续正文');
-    assert.equal(await fs.readFile(path.join(root, 'data/travel_data.json'), 'utf8'), index);
+    assert.equal(snapshot(root), index);
     assert.deepEqual((await readRecycleBin(root)).items.map(item => item.id), [id]);
     await write(root, owner, '再次修改');
     await restore(['profile', `diary:${note.desc_md}`]);
     assert.equal(await fs.readFile(path.join(root, owner), 'utf8'), '原署名');
     assert.equal(await fs.readFile(path.join(root, note.desc_md), 'utf8'), '# 标题\n\n原正文');
-    assert.equal(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json')))[0].locality, note.locality);
+    assert.equal(loadRecords(root)[0].locality, note.locality);
     assert.deepEqual((await readRecycleBin(root)).items.map(item => item.id), [id]);
 });
 
@@ -1475,10 +1469,18 @@ test('资料恢复失败还原待移除的署名，跨批次恢复与移除同�
     const report = await readRecycleBin(root);
     const preview = await manageRecycleBin(root, { action: 'preview', id, parts: ['profile'], revision: report.revision });
     const selection = { id, parts: ['profile'], previewToken: preview.previewToken };
-    const originalCopy = fs.copyFile;
-    const mocked = t.mock.method(fs, 'copyFile', async (source, destination, ...args) => {
-        if (destination === path.join(root, avatar)) throw new Error('模拟资料写入失败');
-        return originalCopy(source, destination, ...args);
+    const originalOpen = fs.open;
+    const mocked = t.mock.method(fs, 'open', async (destination, ...args) => {
+        const handle = await originalOpen(destination, ...args);
+        if (destination === path.join(root, avatar) && args[0] === 'wx') {
+            t.mock.method(handle, 'writeFile', async data => {
+                for await (const chunk of data) {
+                    await handle.write(chunk);
+                    throw new Error('模拟资料写入失败');
+                }
+            });
+        }
+        return handle;
     });
     try {
         await assert.rejects(manageRecycleBin(root, { action: 'restore-selected', revision: report.revision, selections: [selection] }), /模拟资料写入失败/);
@@ -1510,7 +1512,7 @@ test('索引独立恢复通过认证 API 回退全部元数据，保留实际文
     const id = await captureRecycle(root, { kind: 'snapshot', title: '索引历史' });
     const added = { ...other, date: '2026-11-05', desc_md: 'data/travel-diary/2026/new.md' };
     const current = [{ ...note, title: '后续标题', photos: [] }, added];
-    await write(root, 'data/travel_data.json', JSON.stringify(current));
+    seed(root, current);
     await write(root, note.desc_md, '# 后续正文');
     await write(root, added.desc_md, '# 新增正文');
     await write(root, 'data/profile/owner-name.txt', '后续署名');
@@ -1522,15 +1524,15 @@ test('索引独立恢复通过认证 API 回退全部元数据，保留实际文
         body: JSON.stringify({ ...payload, action: 'preview' }) });
     assert.equal(response.status, 200);
     const preview = await response.json();
-    assert.deepEqual(preview.savedPaths, ['data/travel_data.json']);
+    assert.deepEqual(preview.savedPaths, ['@diary.json']);
     assert.ok(preview.changes.some(change => change.comparison.status === 'added'));
     assert.ok(preview.changes.some(change => change.comparison.status === 'removed'));
     assert.ok(preview.changes.every(change => !change.comparison.markdownChanged && !change.comparison.media.length));
-    assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'))), current);
+    assert.deepEqual(loadRecords(root), current);
     const restored = await fetch(`${base}/api/travel-data?mode=recycle-bin`, { method: 'POST', headers,
         body: JSON.stringify({ action: 'restore-selected', revision, selections: [{ ...payload, previewToken: preview.previewToken }] }) });
     assert.equal(restored.status, 200);
-    assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'))), [note, other]);
+    assert.deepEqual(loadRecords(root), [note, other]);
     for (const [name, value] of [[note.desc_md, '# 后续正文'], [added.desc_md, '# 新增正文'], ['data/profile/owner-name.txt', '后续署名'], ['data/photos/trip/unique.png', '后续图片']]) {
         assert.equal(await fs.readFile(path.join(root, name), 'utf8'), value);
     }
@@ -1546,7 +1548,7 @@ test('索引可与同批次日记及个人资料一起恢复，正文与附件�
     await write(root, 'data/photos/trip/unique.png', '后续图片');
     await write(root, other.desc_md, '# 另一篇后续正文');
     await write(root, 'data/profile/owner-name.txt', '后续署名');
-    await write(root, 'data/travel_data.json', JSON.stringify([{ ...note, title: '后续标题' }, other]));
+    seed(root, [{ ...note, title: '后续标题' }, other]);
     const parts = ['index', 'profile', `diary:${note.desc_md}`];
     const report = await readRecycleBin(root);
     const preview = await manageRecycleBin(root, { action: 'preview', id, parts, revision: report.revision });
@@ -1554,7 +1556,7 @@ test('索引可与同批次日记及个人资料一起恢复，正文与附件�
     assert.equal(change.comparison.markdownChanged, true);
     assert.ok(change.comparison.media.includes('data/photos/trip/unique.png'));
     await manageRecycleBin(root, { action: 'restore-selected', revision: report.revision, selections: [{ id, parts, previewToken: preview.previewToken }] });
-    assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'))), [note, other]);
+    assert.deepEqual(loadRecords(root), [note, other]);
     assert.equal(await fs.readFile(path.join(root, note.desc_md), 'utf8'), '# 标题\n\n原正文');
     assert.equal(await fs.readFile(path.join(root, other.desc_md), 'utf8'), '# 另一篇后续正文');
     assert.equal(await fs.readFile(path.join(root, 'data/profile/owner-name.txt'), 'utf8'), '旧署名');
@@ -1567,7 +1569,7 @@ test('索引恢复校验范围和批次冲突，写入失败撤回索引及资�
     const id = await captureRecycle(root, { kind: 'snapshot', title: '历史索引' });
     const second = await captureRecycle(root, { kind: 'snapshot', title: '另一批次' });
     const current = JSON.stringify([{ ...note, title: '后续标题' }, other]);
-    await write(root, 'data/travel_data.json', current);
+    seed(root, JSON.parse(current));
     await write(root, 'data/profile/owner-name.txt', '后续署名');
     const parts = ['index', 'profile'];
     const report = await readRecycleBin(root);
@@ -1577,40 +1579,36 @@ test('索引恢复校验范围和批次冲突，写入失败撤回索引及资�
     await assert.rejects(restore([{ ...selection, parts: ['index'] }]), /预览后内容已变化/);
     const another = await manageRecycleBin(root, { action: 'preview', id: second, parts: ['profile'], revision: report.revision });
     await assert.rejects(restore([selection, { id: second, parts: ['profile'], previewToken: another.previewToken }]), /需要单独恢复/);
-    const originalWrite = fs.writeFile;
-    fs.writeFile = async (target, ...args) => {
-        if (target === path.join(root, 'data/travel_data.json')) throw new Error('模拟索引写入失败');
-        return originalWrite(target, ...args);
-    };
+    const resetFailure = failCommit(root, '模拟索引写入失败');
     try { await assert.rejects(restore([selection]), /模拟索引写入失败/); }
-    finally { fs.writeFile = originalWrite; }
-    assert.equal(await fs.readFile(path.join(root, 'data/travel_data.json'), 'utf8'), current);
+    finally { resetFailure(); }
+    assert.equal(snapshot(root), current);
     assert.equal(await fs.readFile(path.join(root, 'data/profile/owner-name.txt'), 'utf8'), '后续署名');
     assert.deepEqual((await readRecycleBin(root)).items.map(item => item.id).sort(), [id, second].sort());
     const fresh = await readRecycleBin(root);
     const retry = await manageRecycleBin(root, { action: 'preview', id, parts, revision: fresh.revision });
     await manageRecycleBin(root, { action: 'restore-selected', revision: fresh.revision, selections: [{ id, parts, previewToken: retry.previewToken }] });
-    assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'))), [note, other]);
+    assert.deepEqual(loadRecords(root), [note, other]);
 });
 
 test('仅索引顺序变化仍显示差异，空索引可选择恢复且保留正文文件', async t => {
     const root = await fixture(t);
     const sameDay = [{ ...note, title: '第一篇' }, { ...other, date: note.date, title: '第二篇' }];
-    await write(root, 'data/travel_data.json', JSON.stringify(sameDay));
+    seed(root, sameDay);
     const id = await captureRecycle(root, { kind: 'snapshot', title: '原顺序' });
-    await write(root, 'data/travel_data.json', JSON.stringify([...sameDay].reverse()));
+    seed(root, [...sameDay].reverse());
     let report = await readRecycleBin(root);
     const preview = await manageRecycleBin(root, { action: 'preview', id, parts: ['index'], revision: report.revision });
-    assert.deepEqual(preview.changes.map(change => change.record.desc_md), ['data/travel_data.json']);
+    assert.deepEqual(preview.changes.map(change => change.record.desc_md), ['@diary.json']);
     await manageRecycleBin(root, { action: 'restore-selected', revision: report.revision, selections: [{ id, parts: ['index'], previewToken: preview.previewToken }] });
-    assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'))), sameDay);
-    await write(root, 'data/travel_data.json', '[]');
+    assert.deepEqual(loadRecords(root), sameDay);
+    seed(root, []);
     const empty = await captureRecycle(root, { kind: 'snapshot', title: '空索引' });
-    await write(root, 'data/travel_data.json', JSON.stringify(sameDay));
+    seed(root, sameDay);
     report = await readRecycleBin(root);
     const cleared = await manageRecycleBin(root, { action: 'preview', id: empty, parts: ['index'], revision: report.revision });
     assert.ok(cleared.changes.every(change => !change.comparison.markdownChanged && !change.comparison.media.length));
     await manageRecycleBin(root, { action: 'restore-selected', revision: report.revision, selections: [{ id: empty, parts: ['index'], previewToken: cleared.previewToken }] });
-    assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'))), []);
+    assert.deepEqual(loadRecords(root), []);
     assert.equal(await fs.readFile(path.join(root, note.desc_md), 'utf8'), '# 标题\n\n原正文');
 });

@@ -1,3 +1,4 @@
+import { snapshot } from './helpers/database.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -88,7 +89,7 @@ test('健康接口不缓存、不泄漏内容，缺少数据返回未就绪，�
         assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
     }
     assert.equal((await fetch(`${base}/healthz`, { method: 'POST' })).status, 405);
-    await fs.unlink(path.join(root, 'data/travel_data.json'));
+    await fs.unlink(path.join(root, '.diary/diary.sqlite'));
     assert.equal((await fetch(`${base}/readyz`)).status, 503);
     assert.equal((await fetch(`${base}/healthz`)).status, 200);
     const stopping = stopServer(server, 1000);
@@ -163,7 +164,7 @@ test('损坏备份、链接和路径穿越在恢复当前数据前拒绝', async
     await backupBundle(root, directory);
     await fs.appendFile(path.join(directory, 'data.zip'), '损坏');
     await assert.rejects(restoreBundle(root, directory, { confirm: true, backupDirectory: path.join(base, 'before') }), /完整性校验失败/);
-    assert.equal(await fs.readFile(path.join(root, 'data/travel_data.json'), 'utf8'), '[]\n');
+    assert.equal(snapshot(root), '[]');
     await fs.symlink(path.join(root, 'data'), path.join(base, 'alias'), process.platform === 'win32' ? 'junction' : 'dir');
     await assert.rejects(backupBundle(root, path.join(base, 'alias/backup')), /运行目录之外/);
     const malicious = path.join(base, 'malicious');
@@ -177,7 +178,7 @@ test('损坏备份、链接和路径穿越在恢复当前数据前拒绝', async
     manifest.files['recycle-bin.zip'] = { bytes: zip.length, sha256: createHash('sha256').update(zip).digest('hex') };
     await fs.writeFile(path.join(malicious, 'manifest.json'), JSON.stringify(manifest));
     await assert.rejects(restoreBundle(root, malicious, { confirm: true, backupDirectory: path.join(base, 'before-malicious') }), /路径/);
-    assert.equal(await fs.readFile(path.join(root, 'data/travel_data.json'), 'utf8'), '[]\n');
+    assert.equal(snapshot(root), '[]');
 });
 
 test('恢复安装中途失败时回退已经替换的数据目录', async t => {

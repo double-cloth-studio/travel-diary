@@ -74,7 +74,7 @@ function transferFixture(t, records) {
     globalThis.fetch = async (url, options) => {
         requests.push({ url, options });
         if (options.method === 'DELETE') return Response.json({ deleted: true });
-        if (url.pathname === '/data/travel_data.json') return Response.json(records);
+        if (url.pathname === '/api/diary') return Response.json(records);
         return Response.json({ service: WRITER_SERVICE, authenticated: true, token: 'fixture', batchDelete: true });
     };
     const transfer = createRecordTransfer(() => {}, () => records.map(record => ({ ...record, descTitle: '页面标题' })));

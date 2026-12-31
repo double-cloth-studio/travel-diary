@@ -1,7 +1,8 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomBytes, createHash } = require('node:crypto');
-const { serializeRecords } = require('./record-order.js');
+const database = require('./database.js');
+const journal = require('./file-journal.js');
 const { failure } = require('./data-error.js');
 const { acquireDataLock } = require('./data-lock.js');
 const { digestSource, readMediaIndex } = require('./media-index.js');
@@ -20,10 +21,11 @@ async function checkedFile(file, sourceVersions) {
     }
 }
 
-async function writeSynced(file, content) {
+async function writeSynced(root, file, content) {
     const handle = await fs.open(file, 'wx');
     try {
         try {
+            await journal.created(root, file);
             await handle.writeFile(content);
             await handle.sync();
         } finally {
@@ -97,22 +99,25 @@ async function writeProfileFile(root, fileName, content, authorize) {
         try { profileRecycleId = await captureRecycle(root, { kind: 'version', title: fileName === 'profile-picture.png' ? '更换前的头像' : '修改前的署名', files: [{ path: `data/profile/${fileName}` }] }); }
         catch (error) { if (error.code !== 'ENOENT') throw error; }
         temporaryFile = path.join(profileDirectory, `.${fileName}-${suffix}.tmp`);
-        await writeSynced(temporaryFile, content);
+        await writeSynced(root, temporaryFile, content);
         const backup = path.join(profileDirectory, `.${fileName}-${suffix}.bak`);
         try {
-            await fs.rename(targetFile, backup);
+            await journal.move(root, targetFile, backup);
             backupFile = backup;
         } catch (error) { if (error.code !== 'ENOENT') throw error; }
+        let installed = false;
         try {
             await authorize?.();
-            await fs.rename(temporaryFile, targetFile);
+            await journal.move(root, temporaryFile, targetFile);
+            installed = true;
+            journal.commitFiles(root);
             temporaryFile = '';
             committed = true;
         } catch (error) {
             if (backupFile) {
                 await fs.rename(backupFile, targetFile);
                 backupFile = '';
-            }
+            } else if (installed) await fs.unlink(targetFile);
             throw error;
         }
         return { path: `data/profile/${fileName}` };
@@ -143,29 +148,20 @@ async function saveProfile(root, payload, authorize) {
     return saveProfilePicture(root, payload, authorize);
 }
 
-async function readWriteIndex(root) {
-    const dataDir = await checkedDirectory(root, 'data');
-    const indexFile = path.join(dataDir, 'travel_data.json');
-    await checkedFile(indexFile);
-    const previous = await fs.readFile(indexFile, 'utf8');
-    const records = JSON.parse(previous);
-    if (!Array.isArray(records)) throw failure(409, '旅行索引不是数组，请先修复 data/travel_data.json。');
-    return { dataDir, indexFile, previous, records };
+function placeCandidates(root, record) {
+    return database.withDatabase(root, db => db.prepare(`
+        SELECT date, desc_md, country_code, country, admin_area, locality, photo_folder, video_folder,
+            json_extract(extra,'$.province') AS province, json_extract(extra,'$.city') AS city
+        FROM diary WHERE desc_md LIKE ? OR photo_folder LIKE ? OR video_folder LIKE ?
+        ORDER BY date,ordinal`).all(record.desc_md.slice(0, -3) + '%',
+            record.photo_folder ? record.photo_folder + '%' : null, record.video_folder ? record.video_folder + '%' : null));
 }
 
-async function replaceIndex({ dataDir, indexFile, previous }, records, authorize, installMarkdown) {
-    let temporaryFile = path.join(dataDir, `.travel-write-${randomBytes(16).toString('hex')}.tmp`);
-    try {
-        await writeSynced(temporaryFile, serializeRecords(records));
-        await authorize?.();
-        await installMarkdown?.();
-        await checkedFile(indexFile);
-        if (await fs.readFile(indexFile, 'utf8') !== previous) throw failure(409, '旅行索引在保存期间被修改，请重试。');
-        await fs.rename(temporaryFile, indexFile);
-        temporaryFile = null;
-    } finally {
-        if (temporaryFile) await fs.unlink(temporaryFile).catch(() => {});
-    }
+function mediaOwners(root, name) {
+    const collation = process.platform === 'win32' ? ' COLLATE NOCASE' : '';
+    return database.withDatabase(root, db => db.prepare(`
+        SELECT d.desc_md, d.date, d.locality FROM attachment a JOIN diary d USING(record_id)
+        WHERE a.path=?${collation} ORDER BY d.date,d.ordinal`).all(name));
 }
 
 async function findMediaContent(root, name, folders, type) {
@@ -235,6 +231,7 @@ async function stageRecordMediaType(root, record, uploads, sourceMedia, options)
         const handle = await fs.open(mediaPath, 'wx');
         createdFiles.push(mediaPath);
         try {
+            await journal.created(root, mediaPath);
             if (content.chunks) {
                 for await (const chunk of content.chunks()) await handle.writeFile(chunk);
             } else await handle.writeFile(content);
@@ -306,6 +303,19 @@ function referencedMedia(root, records) {
     return referenced;
 }
 
+function sharedMedia(root, deleted, retained = []) {
+    const result = referencedMedia(root, retained);
+    const names = JSON.stringify(deleted.map(record => record.desc_md));
+    const collation = process.platform === 'win32' ? ' COLLATE NOCASE' : '';
+    database.withDatabase(root, db => {
+        const rows = db.prepare(`WITH removed AS (SELECT record_id FROM diary WHERE desc_md IN (SELECT value FROM json_each(?)))
+            SELECT DISTINCT a.path FROM attachment a WHERE a.record_id IN removed AND EXISTS
+            (SELECT 1 FROM attachment b WHERE b.path=a.path${collation} AND b.record_id NOT IN removed)`).all(names);
+        for (const { path: name } of rows) result.add(fileKey(path.resolve(root, name)));
+    });
+    return result;
+}
+
 async function stageUnusedMedia(root, previous, stillReferenced, { updated, sourceVersions } = {}) {
     const { isSafeAsciiFileName } = await import('./slug.mjs');
     const staged = [];
@@ -346,7 +356,7 @@ async function stageUnusedMedia(root, previous, stillReferenced, { updated, sour
                 try { await checkedFile(file, sourceVersions); }
                 catch (error) { if (error.code === 'ENOENT') continue; throw error; }
                 const backup = path.join(directory, `.travel-media-${randomBytes(16).toString('hex')}.bak`);
-                await fs.rename(file, backup);
+                await journal.move(root, file, backup);
                 staged.push({ file, backup });
             }
         }
@@ -398,7 +408,7 @@ async function readMediaContents(root, uploads, sourceMedia, label) {
     return sourceMedia.order ? sourceMedia.order.map(index => contents[index]) : contents;
 }
 
-async function rejectDuplicateUploads(root, prepared, records, existing, confirmation) {
+async function rejectDuplicateUploads(root, prepared, existing, confirmation) {
     const { uploads, sourcePhotos, sourceVideos, record } = prepared;
     if (!uploads.length) return;
     const { sourceOf } = await import('./zip-stream.mjs');
@@ -414,22 +424,13 @@ async function rejectDuplicateUploads(root, prepared, records, existing, confirm
     for (const source of [sourcePhotos, sourceVideos]) {
         for (const name of source.names) ownPaths.add(fileKey(`${source.folder}/${name}`));
     }
-    const owners = new Map();
-    for (const owner of records) {
-        for (const name of recordFilePaths([owner])) {
-            const key = fileKey(name);
-            const list = owners.get(key) || [];
-            list.push({ desc_md: owner.desc_md, date: owner.date, locality: owner.locality });
-            owners.set(key, list);
-        }
-    }
     const files = await readMediaIndex(root, new Set(uploads.map(media => media.size)));
     const duplicates = [];
     for (const file of files) {
-        const name = signatures.get(`${file.version[0]}:${file.digest}`);
+        const name = signatures.get(`${file.size}:${file.digest}`);
         if (!name) continue;
         if (ownPaths.has(fileKey(file.path))) reject(name);
-        duplicates.push({ name, path: file.path, records: owners.get(fileKey(file.path)) || [] });
+        duplicates.push({ name, path: file.path, records: mediaOwners(root, file.path) });
     }
     if (!duplicates.length) return;
     duplicates.sort((a, b) => a.path.localeCompare(b.path));
@@ -526,21 +527,20 @@ async function saveRecord(root, payload, authorize, confirmation) {
     let mediaStage;
     try {
         await authorize?.();
-        const snapshot = await readWriteIndex(root);
-        const { records } = snapshot;
+        const revision = database.revision(root);
         const { recordIdentity } = await import('./record-identity.mjs');
         const requestedId = `r-${createHash('sha256').update(`${payload.requestId}\0${record.desc_md}`).digest('hex').slice(0, 32)}`;
-        const saved = records.find(item => item.record_id === requestedId);
+        const [saved] = database.loadRecords(root, 'WHERE record_id=?', [requestedId]);
+        const records = placeCandidates(root, record);
         await resolvePlacePaths(root, prepared, payload.input, records, saved);
-        const existing = saved || records.find(item => item.desc_md === record.desc_md);
+        const existing = saved || database.loadRecords(root, 'WHERE desc_md=?', [record.desc_md])[0];
         record.record_id = existing ? recordIdentity(existing) : requestedId;
-        if (records.some(item => item !== existing && recordIdentity(item) === record.record_id)) throw failure(409, '记录固定标识已存在，请重新创建草稿。');
         const { canonical } = await import('./record-diff.mjs');
         if (existing && canonical({ ...existing, record_id: recordIdentity(existing) }) !== canonical(record)) {
             throw failure(409, '这份草稿已保存，但内容不同。请重新打开新增窗口创建另一条记录。');
         }
         const { MAXIMUM_RECORDS } = await import('./file-limits.mjs');
-        if (!existing && records.length >= MAXIMUM_RECORDS) {
+        if (!existing && database.withDatabase(root, db => db.prepare('SELECT count(*) AS n FROM diary').get().n) >= MAXIMUM_RECORDS) {
             throw failure(409, `日记已达 ${MAXIMUM_RECORDS} 篇上限，请先备份并整理现有记录。`, 'RECORD_LIMIT_REACHED');
         }
         const diaryDir = await checkedDirectory(root, 'data/travel-diary/' + record.date.slice(0, 4), true);
@@ -554,16 +554,17 @@ async function saveRecord(root, payload, authorize, confirmation) {
             await verifySavedMedia(root, record, videoContents, { label: '视频', folderField: 'video_folder', listField: 'videos' });
             return { record, alreadySaved: true };
         }
-        await rejectDuplicateUploads(root, prepared, records, null, confirmation);
+        await rejectDuplicateUploads(root, prepared, null, confirmation);
         mediaStage = await stageRecordMedia(root, record, uploads, sourcePhotos, sourceVideos);
         try {
-            await writeSynced(diaryFile, markdown);
+            await writeSynced(root, diaryFile, markdown);
             createdMarkdown = diaryFile;
         } catch (error) {
             if (error.code === 'EEXIST') throw failure(409, '目标日记文件已存在，未覆盖。请保留草稿并检查文件。');
             throw error;
         }
-        await replaceIndex(snapshot, [...records, record], authorize);
+        await authorize?.();
+        database.changeRecords(root, [], record, revision);
         createdMarkdown = null;
         mediaStage = null;
         return { record, alreadySaved: false };
@@ -607,16 +608,14 @@ async function updateRecord(root, payload, authorize, confirmation) {
     let committed = false;
     try {
         await authorize?.();
-        const snapshot = await readWriteIndex(root);
-        const { records } = snapshot;
-        const matches = records.map((item, index) => ({ item, index }))
-            .filter(({ item }) => item && item.desc_md === payload.originalDescMd);
-        if (matches.length !== 1) throw failure(409, matches.length ? '记录标识不唯一，无法安全修改。' : '原旅行记录已不存在，请刷新页面后重试。');
-
-        const { item: existing, index } = matches[0];
-        await resolvePlacePaths(root, prepared, payload.draft.input, records.filter((item, itemIndex) => itemIndex !== index), existing);
-        const conflicting = records.some((item, itemIndex) => itemIndex !== index && item?.desc_md === record.desc_md);
-        if (conflicting) throw failure(409, '目标正文路径已被另一条旅行记录使用。');
+        const revision = database.revision(root);
+        const [existing] = database.loadRecords(root, 'WHERE desc_md=?', [payload.originalDescMd]);
+        if (!existing) throw failure(409, '原旅行记录已不存在，请刷新页面后重试。');
+        const candidates = placeCandidates(root, record).filter(item => item.desc_md !== existing.desc_md);
+        await resolvePlacePaths(root, prepared, payload.draft.input, candidates, existing);
+        if (record.desc_md !== existing.desc_md && database.loadRecords(root, 'WHERE desc_md=?', [record.desc_md]).length) {
+            throw failure(409, '目标正文路径已被另一条旅行记录使用。');
+        }
         const recordFields = new Set([
             'date', 'country', 'country_code', 'admin_area', 'admin_area_type', 'locality',
             'locality_type', 'trip_id', 'desc_md', 'photo_folder', 'photos', 'video_folder', 'videos', 'media_order'
@@ -641,7 +640,7 @@ async function updateRecord(root, payload, authorize, confirmation) {
         const markdownChanged = comparableMarkdown !== markdown;
         if (canonical(existing) === canonical(updatedRecord) && !markdownChanged && !uploads.length) {
             if (syncMediaFiles) {
-                unusedMediaStage = await stageUnusedMedia(root, existing, referencedMedia(root, records), { updated: updatedRecord });
+                unusedMediaStage = await stageUnusedMedia(root, existing, referencedMedia(root, [existing]), { updated: updatedRecord });
                 await authorize?.();
                 committed = true;
                 await unusedMediaStage.commit();
@@ -653,51 +652,51 @@ async function updateRecord(root, payload, authorize, confirmation) {
             throw failure(409, '这条旅行记录已在其他窗口或文件中修改，未覆盖最新内容。请先导出草稿，再刷新页面并重新打开记录。');
         }
 
-        await rejectDuplicateUploads(root, prepared, records, existing, confirmation);
+        await rejectDuplicateUploads(root, prepared, existing, confirmation);
         if (markdownChanged || oldDiaryFile !== newDiaryFile) editRecycleId = await captureRecycle(root, { kind: 'version', title: '编辑前的日记正文', displayRecords: [existing], files: [{ path: existing.desc_md }] });
         mediaStage = await stageRecordMedia(root, record, uploads, sourcePhotos, sourceVideos, existing, syncMediaFiles);
-        const nextRecords = [...records];
-        nextRecords[index] = updatedRecord;
-        // 先暂存待删除或已搬迁的文件，索引提交失败时恢复原文件。
-        if (syncMediaFiles) unusedMediaStage = await stageUnusedMedia(root, existing, referencedMedia(root, nextRecords), { updated: updatedRecord });
+        if (syncMediaFiles) {
+            const retained = sharedMedia(root, [existing], [updatedRecord]);
+            unusedMediaStage = await stageUnusedMedia(root, existing, retained, { updated: updatedRecord });
+        }
         if (newDiaryFile === oldDiaryFile && markdownChanged) {
             temporaryMarkdown = path.join(path.dirname(newDiaryFile), `.travel-edit-${randomBytes(16).toString('hex')}.tmp`);
-            await writeSynced(temporaryMarkdown, markdown);
+            await writeSynced(root, temporaryMarkdown, markdown);
         }
 
-        // 复制附件和写临时索引可能很慢。等授权复核后再移走原件，并核对实际移走的版本。
-        await replaceIndex(snapshot, nextRecords, authorize, async () => {
-            if (newDiaryFile !== oldDiaryFile) {
-                // 先独占新路径，避免大小写不敏感的卷把同一文件当成两个回滚目标。
-                await resolveMarkdownFile(root, record.desc_md);
-                try {
-                    await writeSynced(newDiaryFile, markdownChanged ? markdown : oldMarkdown);
-                    createdMarkdown = newDiaryFile;
-                } catch (error) {
-                    if (error.code === 'EEXIST') throw failure(409, '目标日记文件已存在，未覆盖。请调整正文路径后重试。');
-                    throw error;
-                }
-                await authorize?.();
-            }
-            const conflict = () => failure(409, '日记正文在保存期间已变化，未覆盖。请保留草稿，刷新后重新打开记录。');
+        // 复制附件可能很慢，复核授权后再移走原件并检查实际版本。
+        await authorize?.();
+        if (newDiaryFile !== oldDiaryFile) {
+            // 先独占新路径，避免大小写不敏感的卷把同一文件当成两个回滚目标。
+            await resolveMarkdownFile(root, record.desc_md);
             try {
-                await ordinaryPath(root, payload.originalDescMd);
-                if (newDiaryFile !== oldDiaryFile || markdownChanged) {
-                    const backupPath = path.join(path.dirname(oldDiaryFile), `.travel-edit-${randomBytes(16).toString('hex')}.bak`);
-                    await fs.rename(oldDiaryFile, backupPath);
-                    backupMarkdown = backupPath;
-                    await checkedFile(backupMarkdown);
-                }
-                if (await fs.readFile(backupMarkdown || oldDiaryFile, 'utf8') !== oldMarkdown) throw conflict();
+                await writeSynced(root, newDiaryFile, markdownChanged ? markdown : oldMarkdown);
+                createdMarkdown = newDiaryFile;
             } catch (error) {
-                if (error.code === 'ENOENT') throw conflict();
+                if (error.code === 'EEXIST') throw failure(409, '目标日记文件已存在，未覆盖。请调整正文路径后重试。');
                 throw error;
             }
-            if (temporaryMarkdown) {
-                await fs.rename(temporaryMarkdown, newDiaryFile);
-                temporaryMarkdown = null;
+            await authorize?.();
+        }
+        const conflict = () => failure(409, '日记正文在保存期间已变化，未覆盖。请保留草稿，刷新后重新打开记录。');
+        try {
+            await ordinaryPath(root, payload.originalDescMd);
+            if (newDiaryFile !== oldDiaryFile || markdownChanged) {
+                const backupPath = path.join(path.dirname(oldDiaryFile), `.travel-edit-${randomBytes(16).toString('hex')}.bak`);
+                await journal.move(root, oldDiaryFile, backupPath);
+                backupMarkdown = backupPath;
+                await checkedFile(backupMarkdown);
             }
-        });
+            if (await fs.readFile(backupMarkdown || oldDiaryFile, 'utf8') !== oldMarkdown) throw conflict();
+        } catch (error) {
+            if (error.code === 'ENOENT') throw conflict();
+            throw error;
+        }
+        if (temporaryMarkdown) {
+            await journal.move(root, temporaryMarkdown, newDiaryFile);
+            temporaryMarkdown = null;
+        }
+        database.changeRecords(root, [existing.desc_md], updatedRecord, revision);
         committed = true;
         if (backupMarkdown) await fs.unlink(backupMarkdown).catch(() => {});
         backupMarkdown = null;
@@ -740,22 +739,15 @@ async function deleteRecord(root, payload, authorize) {
     let committed = false;
     try {
         await authorize?.();
-        const snapshot = await readWriteIndex(root);
-        const { records } = snapshot;
-        const requested = new Set(paths);
-        const matched = new Map();
-        const next = [];
-        for (const record of records) {
-            if (!requested.has(record?.desc_md)) next.push(record);
-            else if (matched.has(record.desc_md)) throw failure(409, '记录标识不唯一，无法安全删除。');
-            else matched.set(record.desc_md, record);
-        }
+        const revision = database.revision(root);
+        const records = database.loadRecords(root, 'WHERE desc_md IN (SELECT value FROM json_each(?))', [JSON.stringify(paths)]);
+        const matched = new Map(records.map(record => [record.desc_md, record]));
         if (matched.size !== paths.length) throw failure(409, '旅行记录已不存在，请刷新页面后重试。');
         const deleted = paths.map(name => matched.get(name));
         if (payload.expectedRecords !== undefined && JSON.stringify(deleted) !== JSON.stringify(payload.expectedRecords)) {
             throw failure(409, '所选日记在选择后已变化，请刷新后重新选择。');
         }
-        const retained = referencedMedia(root, next);
+        const retained = sharedMedia(root, deleted);
         const sourceVersions = new Map();
         const { recordFilePaths } = await import('./record-backup.mjs');
         // 全部留存成功后才移动文件，各篇日记分别留在回收站便于选择恢复。
@@ -769,7 +761,7 @@ async function deleteRecord(root, payload, authorize) {
                 const original = await resolveMarkdownFile(root, record.desc_md);
                 await checkedFile(original, sourceVersions);
                 const backup = path.join(path.dirname(original), `.travel-delete-${randomBytes(16).toString('hex')}.bak`);
-                await fs.rename(original, backup);
+                await journal.move(root, original, backup);
                 moved.push({ original, backup });
                 if (payload.expectedMarkdown !== undefined && !matchesMarkdown(await fs.readFile(backup, 'utf8'), payload.expectedMarkdown)) {
                     throw failure(409, '日记正文在阅读后已变化，请刷新后重新核对。');
@@ -779,7 +771,8 @@ async function deleteRecord(root, payload, authorize) {
                 if (payload.expectedMarkdown !== undefined) throw failure(409, '日记正文已不存在，请刷新后重新核对。');
             }
         }
-        await replaceIndex(snapshot, next, authorize);
+        await authorize?.();
+        database.changeRecords(root, paths, null, revision);
         committed = true;
         for (const stage of stages) await stage.commit();
         for (const file of moved) await fs.unlink(file.backup).catch(() => {});

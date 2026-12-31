@@ -5,13 +5,17 @@
 ## 访问边界
 
 - `npm run example` 和 GitHub Pages 只提供静态示例。预览服务仅接受 GET 和 HEAD，示例在浏览器内完成编辑，不调用以下接口。
-- `GET` 或 `HEAD /healthz` 检查服务响应，`/readyz` 另查索引可读、站点根目录可写和运行子目录权限。正常为 200，停止中或未就绪为 503。就绪探针不校验每一份日记内容。
+- `GET` 或 `HEAD /healthz` 检查服务响应，`/readyz` 另查 SQLite 版本、日记表可读、站点根目录可写和运行子目录权限。正常为 200，停止中或未就绪为 503。就绪探针不校验每一份日记内容。
 - 入口、`data/` 和预览可直接读取。限制阅读需保护整个站点。管理 API 先校验 Host 和来源，local 仅限本机，remote 仅限已配置的 HTTPS 来源。首次设密和登录需要 Origin。
 - 登录建立与 Host 关联的 `travel_session` 会话，Cookie 为 HttpOnly、SameSite=Strict，remote 加 Secure。路径为公开前缀下的 `/api`，服务端有效期最长 8 小时。退出、重启或换密后重新探测。不要持久化或记录密码、令牌和 Cookie。
 - 登录后管理请求携带会话，写入还需把能力响应的 `token` 放入 `X-Travel-Token`。设密、登录和退出走认证专用流程。服务会在关键提交点再次核验权限。
 - `/.cache/media-previews/` 下的预览支持 GET、HEAD，`?cached=1` 仅查询现有缓存。同源页面可用 PUT 回传至多 2 MiB 的 `image/jpeg`，使用读到的 ETag 作为 `If-Match`，只更新派生预览。
 
 静态资源的 GET 和 HEAD 支持条件请求。公共文本按请求协商 gzip，范围请求使用原始字节。压缩读取期间若文件持续变化，服务返回 503、`Retry-After: 1` 和 `Cache-Control: no-store`。客户端可在资源稳定后重试。字体接口的 ETag 对应实际响应字节。
+
+## 阅读
+
+`GET /api/diary` 公开返回同一数据库读事务内的记录数组，按 `date, ordinal` 升序，保留同日顺序和附件混排。`HEAD` 返回同样的长度，无正文。响应设置 `Cache-Control: no-store`。空站返回 `[]`，数据库缺失或损坏返回 503，其他方法返回 405。旧索引 URL 不再提供内容。数据库目录、辅助文件、链接别名和旧索引均禁止静态访问。静态示例不调用此接口。
 
 ## 会话、记录与个人资料
 

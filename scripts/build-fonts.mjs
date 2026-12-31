@@ -8,7 +8,7 @@ import { compressFont, subsetFont, readCmap, unicodeRanges } from './font-tools.
 import { parseDirectoryArgs } from '../js/command-options.js';
 
 const textExtensions = new Set(['.html', '.css', '.js', '.mjs', '.json', '.md']);
-const excludedDirs = new Set(['.git', '.github', '.secrets', '.cache', '.codex', '.playwright-cli', 'node_modules', '_site', 'dist', 'build', 'coverage', 'tmp', 'temp', 'output', 'test-results', 'playwright-report', 'logs', 'screenshots']);
+const excludedDirs = new Set(['.git', '.github', '.diary', '.secrets', '.cache', '.codex', '.playwright-cli', 'node_modules', '_site', 'dist', 'build', 'coverage', 'tmp', 'temp', 'output', 'test-results', 'playwright-report', 'logs', 'screenshots']);
 const commonUnicodeRanges = 'U+0000-00FF,U+2000-206F,U+3000-303F';
 const fontJobs = [
     { name: 'CormorantSC-Bold', family: 'Archive Seal', weight: 700 },

@@ -205,7 +205,7 @@ networks:
     assert.equal(canonical.headers.location, '/diary/?x=a%26b');
     assert.equal((await request('/diary')).headers.location, '/diary/');
     for (const route of ['/diary/', '/diary/js/app.js', '/diary/css/journal.css', '/diary/js/location.mjs',
-        '/diary/assets/catalogs/countries.json', '/diary/data/travel_data.json', '/diary/.cache/fonts/diary-kai-core.css']) {
+        '/diary/assets/catalogs/countries.json', '/diary/api/diary', '/diary/.cache/fonts/diary-kai-core.css']) {
         assert.equal((await request(route)).status, 200, route);
     }
     const fontCss = (await request('/diary/.cache/fonts/diary-kai-core.css')).body.toString();
@@ -322,12 +322,12 @@ networks:
     delete env.TRAVEL_BUILD;
     delete env.COMPOSE_FILE;
     await setConfig('TRAVEL_OFFLINE', '1');
-    assert.equal((await request('/diary/data/travel_data.json')).status, 200);
+    assert.equal((await request('/diary/api/diary')).status, 200);
     await deploy(['down']);
     await assertOtherApps();
     assert.equal((await gateway(['ps', '-q'])).output.trim(), gatewayIds);
     await deploy(['up']);
-    assert.equal(JSON.parse((await request('/diary/data/travel_data.json')).body).length, 1);
+    assert.equal(JSON.parse((await request('/diary/api/diary')).body).length, 1);
     const recreated = JSON.parse((await docker(['inspect', (await dc(['ps', '-q', 'app'])).output.trim()])).output)[0];
     assert.equal(recreated.Mounts.find(m => m.Destination === '/var/lib/travel-diary').Name, volume);
     await assertOtherApps();

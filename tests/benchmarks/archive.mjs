@@ -1,4 +1,6 @@
-// 只测导出预检和释放数据锁，排除网络、文件内容传输与创建测试数据的开销。
+// 使用临时站点，排除网络、文件内容传输与创建测试数据的开销。
+import { seed } from '../helpers/database.mjs';
+import { changeRecords, loadRecords, checkDatabase } from '../../js/database.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -35,12 +37,40 @@ async function measure(paths) {
     };
 }
 
+function measureDatabase() {
+    const records = Array.from({ length: 3000 }, (_, i) => ({
+        ...record, desc_md: `data/travel-diary/2026/day-${i}.md`,
+        photos: Array.from({ length: 5 }, (_, j) => `${i}-${j}.png`)
+    }));
+    seed(root, records);
+    const target = records[1500];
+    const read = () => loadRecords(root, 'WHERE desc_md=?', [target.desc_md]);
+    const measure = (operation, run) => {
+        const times = [];
+        for (let i = 0; i < 12; i++) {
+            const start = performance.now();
+            run(i);
+            if (i) times.push(performance.now() - start);
+        }
+        return { 操作: operation, '十一次中位数（毫秒）': times.sort((a, b) => a - b)[5].toFixed(2) };
+    };
+    console.log('SQLite 临时库，3,000 篇同日日记，15,000 个附件关系，含连接开销');
+    console.table([
+        measure('按路径读取一篇', read),
+        measure('单篇事务修改', i => changeRecords(root, [target.desc_md], { ...target, locality: '地点' + i })),
+        measure('读取整本目录', () => loadRecords(root))
+    ]);
+    assert.equal(checkDatabase(root), records.length);
+    assert.deepEqual(read(), [{ ...target, locality: '地点11' }]);
+    assert.deepEqual(loadRecords(root).map(item => item.desc_md), records.map(item => item.desc_md));
+}
+
 try {
     await installAuth(root);
     for (const folder of [record.photo_folder, 'data/photos/other', 'data/travel-diary/2026']) {
         await fs.mkdir(path.join(root, folder), { recursive: true });
     }
-    await fs.writeFile(path.join(root, 'data/travel_data.json'), JSON.stringify([record]));
+    seed(root, [record]);
     await fs.writeFile(path.join(root, record.desc_md), '# 苏州\n');
     await fs.writeFile(path.join(root, record.photo_folder, record.photos[0]), 'lake');
     for (let i = 0; i < 1000; i += 20) {
@@ -54,6 +84,7 @@ try {
         };
     }
     console.table([await measure([record.desc_md]), await measure(null)]);
+    measureDatabase();
 } finally {
     Object.assign(fs, { lstat, stat });
     await fs.rm(root, { recursive: true, force: true });

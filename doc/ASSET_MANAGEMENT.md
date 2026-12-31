@@ -7,8 +7,9 @@
 `example/` 只放公开的演示素材。`traveler.webp` 是示例头像，按行程命名的 WebP 明信片和 `sunrise.webm` 由 `js/example-diary.mjs` 引用。补充示例时请使用可公开分发的素材，不要引用个人目录或其缓存。
 
 ```text
+.diary/
+└── diary.sqlite           # 日记、附件关联、媒体指纹和备份基准
 data/
-├── travel_data.json       # 旅行索引
 ├── travel-diary/YYYY/     # Markdown 正文
 ├── photos/                # 原始旅行照片
 ├── videos/                # 原始旅行视频
@@ -16,9 +17,6 @@ data/
 .cache/
 ├── fonts/                 # 自动生成的 WOFF2、字体 CSS 及校验元数据
 ├── media-previews/        # 自动生成的压缩图片与视频封面
-├── media-index.json       # 媒体重复检测指纹
-├── record-signatures.json # 正文和媒体的文件版本及内容签名缓存
-├── backup-state.json      # 最近导出的记录比较基准
 └── recycle-bin/           # 可恢复的日记、媒体及整站快照，清理缓存时保留
 .secrets/
 └── auth.json              # 服务端认证哈希

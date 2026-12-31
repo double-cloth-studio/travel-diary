@@ -1,12 +1,12 @@
-import { buildFallbackTitle, escapeHtml, getMarkdownFileUrl } from './utils.js?v=2.2.38';
-import { isValidDateString } from './analytics.mjs?v=2.2.38';
-import { recordIdentity, validRecordIdentity } from './record-identity.mjs?v=2.2.38';
-import { example } from './example.mjs?v=2.2.38';
+import { buildFallbackTitle, escapeHtml, getMarkdownFileUrl } from './utils.js?v=3.0.0';
+import { isValidDateString } from './analytics.mjs?v=3.0.0';
+import { recordIdentity, validRecordIdentity } from './record-identity.mjs?v=3.0.0';
+import { example } from './example.mjs?v=3.0.0';
 import {
     configureCountryCatalog,
     getLocationSearchValues,
     normalizeTravelLocation
-} from './location.mjs?v=2.2.38';
+} from './location.mjs?v=3.0.0';
 
 const LOAD_TIMEOUT_MS = 20000;
 const MARKDOWN_CONCURRENCY = 8;
@@ -19,11 +19,9 @@ function fetchContent(url, signal) {
 
 async function loadIndex(cacheKey, signal) {
     if (example) return example.records();
-    const dataUrl = new URL('data/travel_data.json', window.location.href);
+    const dataUrl = new URL('api/diary', window.location.href);
     if (cacheKey) dataUrl.searchParams.set('refresh', cacheKey);
     const response = await fetchContent(dataUrl.href, signal);
-    // 首次使用或仅部署应用外壳时，缺少索引应当表现为空档案，而不是让整站失效。
-    if (response.status === 404) return [];
     if (!response.ok) throw new Error(`无法读取旅行索引（HTTP ${response.status}）。`);
     return response.json();
 }

@@ -1,16 +1,29 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { seed, loadRecords } from './helpers/database.mjs';
 import assert from 'node:assert/strict';
 import { access, readFile } from 'node:fs/promises';
 import { buildMarkdown } from '../js/record-input.mjs';
 
-const travelData = JSON.parse(await readFile(new URL('../data/travel_data.json', import.meta.url), 'utf8'));
+const root = await mkdtemp(path.join(tmpdir(), 'travel-content-'));
+after(() => rm(root, { recursive: true, force: true }));
+await mkdir(path.join(root, 'data/travel-diary/2026'), { recursive: true });
+const records = ['2026-03-01', '2026-01-03'].map(date => ({
+    date, country: '中国', country_code: 'CN', locality: '苏州', locality_type: '城市',
+    trip_id: 'suzhou', desc_md: `data/travel-diary/2026/${date}-suzhou.md`
+}));
+for (const record of records) await writeFile(path.join(root, record.desc_md), '# 河畔\n\n水面很静。\n');
+seed(root, records);
+const travelData = loadRecords(root);
 const countryCatalog = JSON.parse(await readFile(new URL('../assets/catalogs/countries.json', import.meta.url), 'utf8'));
 const countryCodes = new Set(countryCatalog.countries.map(country => country.code));
 
 test('日记索引按日期从早到晚排列', () => {
     for (let index = 1; index < travelData.length; index += 1) {
         assert.ok(travelData[index - 1].date <= travelData[index].date,
-            '日记索引未按日期升序排列，请运行 npm run data:sort 自动排序。');
+            '日记索引未按日期升序排列，请检查数据库。');
     }
 });
 
@@ -36,13 +49,13 @@ test('Markdown 日记按年份目录存放并由元数据引用', async () => {
         assert.equal('city' in record, false);
         assert.ok(record.desc_md.startsWith(expectedPrefix), `${record.desc_md} should start with ${expectedPrefix}`);
         assert.match(record.desc_md, /\.md$/);
-        await access(new URL(`../${record.desc_md}`, import.meta.url));
+        await access(path.join(root, record.desc_md));
     }
 });
 
 test('现有 Markdown 日记与新增记录生成格式一致', async () => {
     for (const record of travelData) {
-        const markdown = await readFile(new URL(`../${record.desc_md}`, import.meta.url), 'utf8');
+        const markdown = await readFile(path.join(root, record.desc_md), 'utf8');
         const normalized = markdown.replace(/\r\n?/g, '\n');
         const match = normalized.match(/^# ([^\n]*)(?:\n|$)/);
         assert.ok(match, record.desc_md);

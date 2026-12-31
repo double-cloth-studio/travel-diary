@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, readdir, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { ensureDataStructure } from '../js/data-init.js';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -18,7 +20,11 @@ test('离线启动只依赖 Node 和仓库内文件', () => {
     assert.deepEqual(packageJson.devDependencies || {}, {});
 });
 
-test('浏览器入口没有远程资源', async () => {
+test('浏览器入口没有远程资源', async t => {
+    // 私人头像不随源码分发，用空站点实际生成的默认头像验证延迟加载路径。
+    const site = await mkdtemp(resolve(tmpdir(), 'travel-offline-'));
+    t.after(() => rm(site, { recursive: true, force: true }));
+    await ensureDataStructure(site);
     const resourcePaths = Array.from(
         indexHtml.matchAll(/\b(?:src|href)="([^"]+)"/g),
         match => match[1]
@@ -28,7 +34,8 @@ test('浏览器入口没有远程资源', async () => {
 
     for (const resourcePath of resourcePaths) {
         assert.doesNotMatch(resourcePath, /^(?:https?:)?\/\//i);
-        await assertLocalFile(resolve(projectRoot, stripQueryAndHash(resourcePath)), resourcePath);
+        const root = resourcePath.startsWith('data/') ? site : projectRoot;
+        await assertLocalFile(resolve(root, stripQueryAndHash(resourcePath)), resourcePath);
     }
 });
 
@@ -77,7 +84,7 @@ test('TTF 源文件随项目分发，生成字体统一使用缓存', async () =
 });
 
 test('运行时数据请求只根据当前本地页面解析', () => {
-    assert.match(dataJs, /new URL\('data\/travel_data\.json', window\.location\.href\)/);
+    assert.match(dataJs, /new URL\('api\/diary', window\.location\.href\)/);
     assert.match(dataJs, /new URL\('assets\/catalogs\/countries\.json', window\.location\.href\)/);
     assert.match(dataJs, /const path = getMarkdownFileUrl\(markdownPath\);\s*if \(!path\) throw [^;]+;\s*const resolvedUrl = new URL\(path, window\.location\.href\)/);
     assert.match(dataJs, /export async function loadTravelData\(cacheKey = '', signal\)/);

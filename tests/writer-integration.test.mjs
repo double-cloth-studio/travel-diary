@@ -1,3 +1,4 @@
+import { seed } from './helpers/database.mjs';
 import { PassThrough } from 'node:stream';
 import inventory from '../js/record-inventory.js';
 import { isWriterRequestAllowed, readBody } from '../js/record-store.js';
@@ -221,7 +222,7 @@ test('延迟的旧回执不会回退新备份基准，多次 HEAD 不会挤掉�
     const { root, base, headers } = await site(t);
     const file = 'data/travel-diary/2026/2026-01-01-a.md';
     await mkdir(join(root, 'data/travel-diary/2026'));
-    await writeFile(join(root, 'data/travel_data.json'), JSON.stringify([{ date: '2026-01-01', desc_md: file }]));
+    seed(root, [{ date: '2026-01-01', desc_md: file }]);
     const url = base + '/api/travel-data';
     const get = async title => {
         await writeFile(join(root, file), title);
@@ -236,7 +237,7 @@ test('延迟的旧回执不会回退新备份基准，多次 HEAD 不会挤掉�
     };
     const first = await get('# 第一次');
     for (let i = 2; i <= 8; i++) await get('# 第' + i + '次');
-    const state = () => readFile(join(root, '.cache/backup-state.json'), 'utf8');
+    const state = async () => JSON.stringify(await (await import('../js/record-inventory.js')).readBackupState(root));
     const latest = await state();
     for (let i = 0; i < 2; i++) assert.equal((await fetch(url, { method: 'HEAD', headers })).status, 200);
     const confirm = () => fetch(url + '?mode=backup-complete', {

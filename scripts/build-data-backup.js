@@ -28,8 +28,8 @@ async function writeDataBackup(root, outputFile) {
     // 检查真实父目录，避免通过目录别名把备份写回个人数据或认证目录。
     outputFile = path.join(await resolveBackupDirectory(path.dirname(outputFile)), path.basename(outputFile));
     const relative = path.relative(root, outputFile);
-    if (['data', '.secrets', '.cache'].includes(relative.split(path.sep)[0].toLowerCase())) {
-        throw new Error('备份必须保存到 data、.secrets 和 .cache 之外，例如 dist 目录。');
+    if (['data', '.secrets', '.cache', '.diary'].includes(relative.split(path.sep)[0].toLowerCase())) {
+        throw new Error('备份必须保存到 data、.secrets、.cache 和 .diary 之外，例如 dist 目录。');
     }
     const archive = await exportDataArchive(root);
     const temporary = `${outputFile}.${randomBytes(16).toString('hex')}.tmp`;

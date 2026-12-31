@@ -1,5 +1,8 @@
 # 共享门户部署
 
+> 从 2.x 升级到 3.x 需要先完成[旧卷离线迁移](SQLITE.md)。新版入口遇到旧索引会拒绝启动。迁移前保留旧镜像、管理脚本与完整备份。切换后禁止直接用旧镜像回滚该卷。
+
+
 Travel Diary 继续独立保存数据、认证和备份。共享 Caddy 与 Portal 由单独的 Compose 项目管理，应用启动无需 Portal 管理后端。以下示例使用 `https://example.com:63445/diary/`，SakuraFrp 终止公网 TLS，转发 HTTP 到共享 Caddy。
 
 容器内运维使用 `bash scripts/deploy.sh exec npm run <脚本>`，与 `up`、`doctor` 共用 `.env` 和门户覆盖文件。例如 `bash scripts/deploy.sh exec npm run config:check` 会检查实际运行卷，避免原生 Compose 命令遗漏共享网络配置。

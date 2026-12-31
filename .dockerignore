@@ -25,6 +25,10 @@ scripts/**
 !scripts/deployment-backup.js
 !scripts/set-auth-password.js
 !scripts/sort-travel-data.js
+!scripts/migrate-sqlite.js
+!scripts/migration-files.js
+**/*.sqlite*
+**/*.db*
 !deploy/
 deploy/**
 !deploy/entrypoint.sh

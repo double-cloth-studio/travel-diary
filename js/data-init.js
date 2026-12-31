@@ -1,7 +1,9 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { sortTravelData } = require('./sort-travel-data.js');
-const { isWithinRoot } = require('./data-path.js');
+const { DATABASE, withDatabase } = require('./database.js');
+const { acquireStartupLock } = require('./data-lock.js');
+const { recover } = require('./file-journal.js');
+const { isWithinRoot, ordinaryPath } = require('./data-path.js');
 
 function defaultProfilePicture() {
   return Buffer.from(
@@ -12,6 +14,19 @@ function defaultProfilePicture() {
 
 async function ensureDataStructure(rootDir) {
   const resolvedRoot = await fs.realpath(rootDir);
+  const release = await acquireStartupLock(resolvedRoot);
+  try {
+    const exists = async name => fs.lstat(path.join(resolvedRoot, name)).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    if (await exists('data/travel_data.json')) throw new Error('检测到旧日记索引，请停服后执行 npm run data:migrate。');
+    if (!await exists(DATABASE) && (await exists('.diary') || (await exists('data/travel-diary')
+        && (await fs.readdir(await ordinaryPath(resolvedRoot, 'data/travel-diary', true))).length))) {
+      throw new Error('已有日记但数据库缺失，请恢复备份。');
+    }
+    withDatabase(resolvedRoot, () => {}, { initialize: true });
+    await recover(resolvedRoot);
+  } finally { await release(); }
   const directories = ['.secrets', '.cache', 'data', 'data/travel-diary', 'data/photos', 'data/videos', 'data/profile'];
   let secretsCreated = false;
 
@@ -36,11 +51,6 @@ async function ensureDataStructure(rootDir) {
   }
 
   const initialFiles = [
-    {
-      path: path.join(resolvedRoot, 'data', 'travel_data.json'),
-      content: Buffer.from('[]\n', 'utf8'),
-      label: 'data/travel_data.json'
-    },
     {
       path: path.join(resolvedRoot, 'data', 'profile', 'profile-picture.png'),
       content: defaultProfilePicture(),
@@ -69,8 +79,6 @@ async function ensureDataStructure(rootDir) {
       throw new Error(`${file.label} 必须是项目内的普通文件。`);
     }
   }
-
-  await sortTravelData(resolvedRoot);
 
   const authFile = path.join(resolvedRoot, '.secrets', 'auth.json');
   let authConfigured = false;

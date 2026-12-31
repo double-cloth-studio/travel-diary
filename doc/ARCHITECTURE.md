@@ -2,7 +2,7 @@
 
 ## 启动方式与依赖方向
 
-Travel Diary 的个人站点由一个 Node.js 进程提供页面、静态资源和管理 API。浏览器直接运行 ES modules，服务端使用 Node.js 内置模块。日记保存在文件系统，索引、预览、全文检索与装订位置均可从站点内容派生。
+Travel Diary 的个人站点由一个 Node.js 进程提供页面、静态资源和管理 API。浏览器直接运行 ES modules，服务端使用 Node.js 内置模块。[SQLite](SQLITE.md) 是个人站点唯一的业务索引。正文和媒体留在文件系统，预览、全文检索与装订位置可重新生成。
 
 | 模式 | 入口 | 运行边界 |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ Travel Diary 的个人站点由一个 Node.js 进程提供页面、静态资源�
 | `index.html`、`css/`、`js/` | 页面入口、分层样式、浏览器模块及服务代码 |
 | `assets/` | 公共字体、纹理、插画、目录数据和 WASM |
 | `example/` | 仅用于示例手账的头像、明信片和短片 |
-| `data/travel_data.json`、`data/travel-diary/` | 日期索引、日记元数据和 Markdown 正文 |
+| `.diary/diary.sqlite`、`data/travel-diary/` | 日期索引、日记元数据和 Markdown 正文 |
 | `data/` 下的媒体与 `data/profile/` | 原附件、署名和头像，随数据备份 |
 | `.secrets/` | 认证配置，由写入服务及授权备份管理 |
 | `.cache/recycle-bin/` | 可恢复的个人内容，随部署备份迁移 |
@@ -52,7 +52,7 @@ Travel Diary 的个人站点由一个 Node.js 进程提供页面、静态资源�
 
 ### 从文件到阅读顺序
 
-1. `data.js` 加载索引和国家目录，检查日期、正文路径类型及记录标识。正文最多八路并发，同一路径在本批只请求一次。加载信号可终止已过期的批次。
+1. `data.js` 并行加载 `GET /api/diary` 的一致性快照和国家目录，检查日期、正文路径类型及记录标识。正文最多八路并发，同一路径在本批只请求一次。加载信号可终止已过期的批次。
 2. `location.mjs` 统一国家、行政区和目的地。`record-identity.mjs` 处理稳定标识，`ledger-index.mjs` 保留旧地址映射。记录模型用 `sourceRecord` 保留原始索引项，供编辑与删除时复核快照。字段约定见[元数据与手工维护](CONTENT_GUIDE.md#元数据与手工维护)。
 3. 列表加载提取标题与搜索文字，进入日记才用 `recordBodyHtml` 排版正文。编辑预览和单篇重试共用同一套受限 Markdown 转换与转义。单篇正文失效不阻断其他记录，重试成功后同步更新所属区域的搜索文本。
 4. `travel-model.js` 在独立数组上按日期稳定排序。`visits.mjs` 按首次出现顺序分组，档案、行程、统计和装订共享同一组记录对象。模型的倒序按日期组反转，同日保持索引顺序。目录按日期排序时，同日再按地点中文名称排序。`analytics.mjs` 提供概览及未筛选统计快照。
@@ -106,6 +106,9 @@ Travel Diary 的个人站点由一个 Node.js 进程提供页面、静态资源�
 `media-preview.mjs` 管理缩略图加载、预取和释放，`media-original.mjs` 独立管理原图。服务端的 `media-preview-store.js` 核对原件指纹、预览尺寸和格式，`media-preview-generator.js` 合并相同预览请求。后端浏览器无法生成时允许前端按原件版本回传 JPEG，写入前复核版本。缓存故障不改变原件。
 
 ## 编辑与存储
+
+`database.js` 使用 Node.js 内置 `DatabaseSync`。短连接在同步事务内读取记录与附件，文件流、授权检查和媒体哈希均在事务外执行。`data-lock.js` 保护同一站点的复合写入。`file-journal.js` 在移动前持久化源文件身份，记录变更和提交标记在一个事务中提交。重启时先恢复未完成操作，再接受请求。[表结构与故障边界](SQLITE.md)
+
 
 | 边界 | 实现 |
 | --- | --- |

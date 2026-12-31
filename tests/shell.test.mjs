@@ -1234,7 +1234,7 @@ test('手机年份、页码和小印章在深色纸纹上保持可读', () => {
     assert.match(journalCss, /\.ledger-year-label\s*\{[^}]*color:\s*var\(--ink-soft\)/);
 });
 
-test('不存在的媒体引用显示可定位到 travel_data.json 字段的错误', () => {
+test('不存在的媒体引用显示可定位到日记字段的错误', () => {
     assert.match(appJs, /document\.addEventListener\('error', handleMediaLoadError, true\)/);
     assert.match(appJs, /data-media-name="\$\{escapeHtml\(item\.name\)\}"/);
     assert.match(appJs, /class="photo-sleeve-media-error" role="status" hidden/);

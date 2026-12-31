@@ -1,16 +1,15 @@
 const fs = require('node:fs/promises');
-const path = require('node:path');
-const { randomBytes } = require('node:crypto');
+const { loadRecords, withDatabase, transaction } = require('./database.js');
 const { fileSource, fileVersion } = require('./file-stream.js');
 const { failure } = require('./data-error.js');
 const { ordinaryPath } = require('./data-path.js');
 
-async function readRecords(root, { partialExport = false } = {}) {
+async function readRecords(root, { partialExport = false, paths } = {}) {
     const { identifyRecords } = await import('./record-identity.mjs');
     const { MAXIMUM_RECORDS } = await import('./file-limits.mjs');
-    const file = await ordinaryPath(root, 'data/travel_data.json');
-    const records = JSON.parse(await fs.readFile(file, 'utf8'));
-    if (!Array.isArray(records)) throw new Error('旅行索引无效。');
+    const records = Array.isArray(paths)
+        ? loadRecords(root, 'WHERE desc_md IN (SELECT value FROM json_each(?))', [JSON.stringify(paths)])
+        : loadRecords(root);
     // 老站可能已经超限，仍允许选择部分日记分批导出，打包时单独检查每批数量。
     if (!partialExport && records.length > MAXIMUM_RECORDS) {
         throw failure(409, `当前日记超过 ${MAXIMUM_RECORDS} 篇，请先分批导出部分记录并整理索引。`, 'RECORD_LIMIT_REACHED');
@@ -18,33 +17,21 @@ async function readRecords(root, { partialExport = false } = {}) {
     return identifyRecords(records);
 }
 
-async function readFileSignatures(root) {
-    try {
-        const file = await ordinaryPath(root, '.cache/record-signatures.json');
-        const value = JSON.parse(await fs.readFile(file, 'utf8'));
-        if (value?.version !== 1 || !Array.isArray(value.files)) return new Map();
-        return new Map(value.files.filter(item => item && typeof item.path === 'string'
-            && typeof item.version === 'string' && typeof item.signature === 'string' && /^\d+:\d+$/.test(item.signature))
-            .map(item => [item.path, item]));
-    } catch (error) { if (error.code === 'ENOENT' || error instanceof SyntaxError) return new Map(); throw error; }
+function readFileSignatures(root, names) {
+    return withDatabase(root, db => new Map(db.prepare('SELECT * FROM signature WHERE path IN (SELECT value FROM json_each(?))').all(JSON.stringify(names))
+        .filter(row => /^\d+:\d+$/.test(row.signature)).map(row => [row.path, row])));
 }
 
-async function rememberFileSignatures(root, entries, signatures, records, previous = null) {
-    const files = previous || await readFileSignatures(root);
-    for (const { name, data } of entries) {
-        if (data.fileVersion && signatures[name]) {
-            files.set(name, { path: name, version: data.fileVersion, signature: signatures[name] });
+function rememberFileSignatures(root, entries, signatures) {
+    withDatabase(root, db => transaction(db, () => {
+        const save = db.prepare(`INSERT INTO signature VALUES(?,?,?) ON CONFLICT(path) DO UPDATE
+            SET version=excluded.version, signature=excluded.signature
+            WHERE version<>excluded.version OR signature<>excluded.signature`);
+        for (const { name, data } of entries) {
+            if (data.fileVersion && signatures[name]) save.run(name, data.fileVersion, signatures[name]);
         }
-    }
-    const { recordFilePaths } = await import('./record-backup.mjs');
-    const referenced = recordFilePaths(records);
-    await fs.mkdir(path.join(root, '.cache'), { recursive: true });
-    await ordinaryPath(root, '.cache', true);
-    const temporary = path.join(root, '.cache', `record-signatures-${randomBytes(16).toString('hex')}.tmp`);
-    try {
-        await fs.writeFile(temporary, JSON.stringify({ version: 1, files: [...files.values()].filter(file => referenced.has(file.path)) }), { flag: 'wx' });
-        await fs.rename(temporary, path.join(root, '.cache/record-signatures.json'));
-    } finally { await fs.unlink(temporary).catch(() => {}); }
+        db.exec('DELETE FROM signature WHERE path NOT IN (SELECT path FROM attachment UNION SELECT desc_md FROM diary)');
+    }));
 }
 
 async function inventory(root, { backedUp, signal } = {}) {
@@ -55,10 +42,10 @@ async function inventory(root, { backedUp, signal } = {}) {
     // 新增记录必定需要导出，首次备份及未备份的记录无需读取附件。
     const checked = backedUp ? records.filter(record => backedUp[record.record_id]) : records;
     if (!checked.length) return { records, signatures: {}, fingerprints: {} };
-    const previous = await readFileSignatures(root);
     const entries = [];
     const signatures = {};
     const names = [...recordFilePaths(checked)];
+    const previous = readFileSignatures(root, names);
     let next = 0;
     const workers = await Promise.allSettled(Array.from({ length: Math.min(8, names.length) }, async () => {
         while (next < names.length) {
@@ -84,40 +71,27 @@ async function inventory(root, { backedUp, signal } = {}) {
     if (failed) throw failed.reason;
     const result = await describeRecords(checked, entries, { signal, signatures });
     signal?.throwIfAborted();
-    // 签名缓存可重建，缓存写入失败不影响本次检查结果。
-    await rememberFileSignatures(root, entries, result.signatures, records, previous).catch(() => {});
+    rememberFileSignatures(root, entries, result.signatures);
     return { ...result, records };
 }
 
 async function readBackupState(root) {
-    try {
-        const file = await ordinaryPath(root, '.cache/backup-state.json');
-        const value = JSON.parse(await fs.readFile(file, 'utf8'));
-        if (!value || !value.records || typeof value.records !== 'object' || Array.isArray(value.records)) {
-            throw new Error('备份比较基准损坏，请清除缓存后重新备份。');
-        }
-        return value;
-    } catch (error) { if (error.code === 'ENOENT') return { records: {} }; throw error; }
+    return withDatabase(root, db => {
+        const confirmedAt = db.prepare('SELECT confirmed_at FROM state').get().confirmed_at;
+        const records = Object.fromEntries(db.prepare('SELECT * FROM backed_up').all().map(row => [row.record_id, row.fingerprint]));
+        return confirmedAt ? { records, confirmedAt } : { records };
+    });
 }
 
-async function rememberBackup(root, snapshot, { entries = [], signatures = {} } = {}) {
-    const state = await readBackupState(root);
-    await fs.mkdir(path.join(root, '.cache'), { recursive: true });
-    await ordinaryPath(root, '.cache', true);
-    const records = await readRecords(root, { partialExport: true });
-    const next = { records: {}, confirmedAt: new Date().toISOString() };
-    for (const record of records) {
-        const fingerprint = snapshot[record.record_id] || state.records[record.record_id];
-        if (fingerprint) next.records[record.record_id] = fingerprint;
-    }
-    const temporary = path.join(root, '.cache', `backup-state-${randomBytes(16).toString('hex')}.tmp`);
-    try {
-        await fs.writeFile(temporary, JSON.stringify(next), { flag: 'wx' });
-        await fs.rename(temporary, path.join(root, '.cache/backup-state.json'));
-    } finally { await fs.unlink(temporary).catch(() => {}); }
-    // 复用导出流已经计算的 CRC，避免下一次检查再次读取全部媒体。
-    if (entries.length) await rememberFileSignatures(root, entries, signatures, records).catch(() => {});
-    return next;
+async function rememberBackup(root, snapshot, { entries = [], signatures = {}, confirmedAt = new Date().toISOString() } = {}) {
+    withDatabase(root, db => transaction(db, () => {
+        const save = db.prepare('INSERT OR REPLACE INTO backed_up SELECT record_id, ? FROM diary WHERE record_id=?');
+        for (const [id, fingerprint] of Object.entries(snapshot)) save.run(fingerprint, id);
+        db.exec('DELETE FROM backed_up WHERE record_id NOT IN (SELECT record_id FROM diary)');
+        db.prepare('UPDATE state SET confirmed_at=?').run(confirmedAt);
+    }));
+    if (entries.length) rememberFileSignatures(root, entries, signatures);
+    return readBackupState(root);
 }
 
 module.exports = { ordinaryPath, readRecords, inventory, readBackupState, rememberBackup };

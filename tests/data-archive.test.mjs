@@ -1,3 +1,4 @@
+import { failCommit, seed, loadRecords, snapshot } from './helpers/database.mjs';
 import { identifyRecords } from '../js/record-identity.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -32,7 +33,7 @@ async function fixture(t, prefix = 'travel-diary-archive-') {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
     t.after(async () => fs.rm(root, { recursive: true, force: true }));
     await fs.mkdir(path.join(root, 'data'), { recursive: true });
-    await fs.writeFile(path.join(root, 'data/travel_data.json'), '[]');
+    seed(root, []);
     await installAuth(root);
     return root;
 }
@@ -47,7 +48,7 @@ test('无行政区和无媒体的最小记录可从备份恢复，异常可选�
     const result = await importDataArchive(root, makeArchive(record));
     assert.equal(result.authPreserved, true);
     assert.equal(result.missingMediaReferences, 0);
-    assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'), 'utf8')), identifyRecords([record]));
+    assert.deepEqual(loadRecords(root), identifyRecords([record]));
     for (const fields of [{ admin_area: [] }, { photos: 'lake.png' }, { photo_folder: 1 }]) {
         await assert.rejects(importDataArchive(root, makeArchive({ ...record, ...fields })), /字段无效|列表无效/);
     }
@@ -57,7 +58,7 @@ test('导出时自动创建缺失的 .secrets 并提示设置访问密码', asyn
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'travel-diary-archive-no-secrets-'));
     t.after(async () => fs.rm(root, { recursive: true, force: true }));
     await fs.mkdir(path.join(root, 'data'), { recursive: true });
-    await fs.writeFile(path.join(root, 'data/travel_data.json'), '[]');
+    seed(root, []);
     await assert.rejects(exportDataArchive(root), error => error.code === 'AUTH_NOT_CONFIGURED' && error.status === 503);
     assert.equal((await fs.stat(path.join(root, '.secrets'))).isDirectory(), true);
 });
@@ -88,7 +89,7 @@ test('完整 ZIP 包含 data 与认证配置，并可恢复访问密码', async 
     await fs.mkdir(path.join(root, 'data/photos/suzhou'), { recursive: true });
     await fs.mkdir(path.join(root, 'data/videos/suzhou'), { recursive: true });
     const record = { date: '2026-09-11', country: '中国', country_code: 'CN', admin_area: '江苏省', locality: '苏州市', desc_md: 'data/travel-diary/2026/2026-09-11-suzhou.md', photo_folder: 'data/photos/suzhou', photos: ['lake.png'], video_folder: 'data/videos/suzhou', videos: ['walk.mp4'] };
-    await fs.writeFile(path.join(root, 'data/travel_data.json'), JSON.stringify([record]));
+    seed(root, [record]);
     await fs.writeFile(path.join(root, record.desc_md), '# 苏州\n');
     await fs.writeFile(path.join(root, record.photo_folder, record.photos[0]), Buffer.from([1, 2, 3]));
     await fs.writeFile(path.join(root, record.video_folder, record.videos[0]), Buffer.from([4, 5, 6]));
@@ -104,10 +105,10 @@ test('完整 ZIP 包含 data 与认证配置，并可恢复访问密码', async 
         'data/travel_data.json',
         'data/videos/suzhou/walk.mp4'
     ]);
-    await fs.writeFile(path.join(root, 'data/travel_data.json'), '[]');
+    seed(root, []);
     const result = await importDataArchive(root, archive, { requireProductionAuth: true, backupPassword: AUTH_PASSWORD });
     assert.deepEqual(result, { files: 5, authPreserved: false, missingMediaReferences: 0 });
-    assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'), 'utf8')), identifyRecords([record]));
+    assert.deepEqual(loadRecords(root), identifyRecords([record]));
     assert.deepEqual(await fs.readFile(path.join(root, record.photo_folder, record.photos[0])), Buffer.from([1, 2, 3]));
     assert.deepEqual(await fs.readFile(path.join(root, record.video_folder, record.videos[0])), Buffer.from([4, 5, 6]));
     assert.equal(JSON.parse(await fs.readFile(path.join(root, '.secrets/auth.json'), 'utf8')).hash, AUTH_CONFIG.hash);
@@ -171,6 +172,7 @@ test('导入回滚持续失败时保留可恢复副本，报告独立错误且�
         return rename(from, to);
     });
     await assert.rejects(importDataArchive(root, archive), { code: 'DATA_ROLLBACK_INCOMPLETE', status: 500 });
+    await assert.rejects(clearTravelData(root), /未完成的文件操作/);
     const backup = (await fs.readdir(root)).find(name => name.startsWith('.travel-data-backup-'));
     assert.ok(backup);
     assert.equal(await fs.readFile(path.join(root, backup, 'local.txt'), 'utf8'), '原站内容');
@@ -208,17 +210,17 @@ test('Windows 逐文件清空失败会撤回已落盘的新内容并还原原目
     await fs.writeFile(path.join(data, 'local.txt'), '原站内容');
     const rename = fs.rename;
     let moved = 0;
+    failCommit(root);
     t.mock.method(fs, 'rename', async (from, to) => {
         if (from === data) throw Object.assign(new Error('模拟占用'), { code: 'EBUSY' });
-        if (from.includes('.travel-data-clear-') && to.startsWith(data + path.sep) && ++moved === 2) {
-            throw Object.assign(new Error('清空中断'), { code: 'EIO' });
-        }
+        if (from.includes('.travel-data-clear-') && to.startsWith(data + path.sep)) moved++;
         return rename(from, to);
     });
-    await assert.rejects(clearTravelData(root), { code: 'EIO' });
-    assert.equal(moved, 2);
+    await assert.rejects(clearTravelData(root), /模拟索引提交失败/);
+    assert.equal(moved, 1);
+    await assert.rejects(fs.stat(path.join(data, 'profile/profile-picture.png')), { code: 'ENOENT' });
     assert.equal(await fs.readFile(path.join(data, 'local.txt'), 'utf8'), '原站内容');
-    assert.equal(await fs.readFile(path.join(data, 'travel_data.json'), 'utf8'), '[]');
+    assert.equal(snapshot(root), '[]');
     assert.deepEqual(await fs.readdir(path.join(root, '.cache/recycle-bin')), []);
     assert.equal((await fs.readdir(root)).some(name => name.startsWith('.travel-')), false);
 });
@@ -291,11 +293,11 @@ test('清空全部数据会重建空目录与默认头像并保留认证配置',
     await fs.writeFile(path.join(root, 'data/photos/suzhou/photo.png'), 'photo');
     await fs.writeFile(path.join(root, 'data/videos/suzhou/video.mp4'), 'video');
     await fs.writeFile(path.join(root, 'data/profile/profile-picture.png'), 'custom');
-    await fs.writeFile(path.join(root, 'data/travel_data.json'), '[{"kept":false}]');
+    seed(root, [{ date: '2026-01-01', desc_md: 'data/travel-diary/2026/diary.md', kept: false }]);
     const authBefore = await fs.readFile(path.join(root, '.secrets/auth.json'));
 
     assert.deepEqual(await clearTravelData(root), { authPreserved: true });
-    assert.equal(await fs.readFile(path.join(root, 'data/travel_data.json'), 'utf8'), '[]\n');
+    assert.equal(snapshot(root), '[]');
     for (const directory of ['travel-diary', 'photos', 'videos', 'profile']) {
         assert.equal((await fs.stat(path.join(root, 'data', directory))).isDirectory(), true);
     }
@@ -317,7 +319,7 @@ test('Windows 中文件仍被页面读取时也能清空全部数据', { skip: p
 
     assert.deepEqual(await clearTravelData(root), { authPreserved: true });
     await assert.rejects(fs.access(photo));
-    assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'), 'utf8')), []);
+    assert.deepEqual(loadRecords(root), []);
     assert.equal((await fs.readdir(root)).some(name => name.startsWith('.travel-')), false);
 });
 
@@ -347,7 +349,7 @@ test('导入拒绝越界路径、缺失正文及伪造认证路径', async t => 
         { name: 'data/travel_data.json', data: '[]' },
         { name: '.SECRETS/auth.json', data: JSON.stringify(AUTH_CONFIG) }
     ])), /认证配置路径无效/);
-    assert.equal(await fs.readFile(path.join(root, 'data/travel_data.json'), 'utf8'), '[]');
+    assert.equal(snapshot(root), '[]');
 });
 
 test('导入保留缺少图片或视频附件的旅行记录并报告缺失引用', async t => {
@@ -366,7 +368,7 @@ test('导入保留缺少图片或视频附件的旅行记录并报告缺失引�
     const result = await importDataArchive(root, archive);
 
     assert.deepEqual(result, { files: 2, authPreserved: true, missingMediaReferences: 2 });
-    assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'), 'utf8')), identifyRecords([record]));
+    assert.deepEqual(loadRecords(root), identifyRecords([record]));
 });
 
 test('导入仍拒绝不安全的媒体文件名', async t => {
@@ -405,7 +407,7 @@ test('备份导入与记录保存使用相同日期校验，支持低年份与�
             { name: record.desc_md, data: '# 测试\n' }
         ]);
         await importDataArchive(root, archive);
-        assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'), 'utf8')), identifyRecords([record]));
+        assert.deepEqual(loadRecords(root), identifyRecords([record]));
     }
 });
 
@@ -428,7 +430,7 @@ test('导入在写入前拒绝无效字段、路径大小写冲突、文件目�
             ...names.map(name => ({ name, data: 'x' }))
         ]);
         await assert.rejects(importDataArchive(root, archive), error => error.status === 400);
-        assert.equal(await fs.readFile(path.join(root, 'data/travel_data.json'), 'utf8'), '[]');
+        assert.equal(snapshot(root), '[]');
     }
 });
 
@@ -448,7 +450,7 @@ test('命令行备份拒绝覆盖数据、认证及缓存目录，失败后不�
     }
     await fs.symlink(path.join(root, 'data'), path.join(root, 'data-alias'), process.platform === 'win32' ? 'junction' : 'dir');
     await assert.rejects(writeDataBackup(root, path.join(root, 'data-alias/nested/backup.zip')), /备份/);
-    assert.equal(await fs.readFile(path.join(root, 'data/travel_data.json'), 'utf8'), '[]');
+    assert.equal(snapshot(root), '[]');
     const blockedOutput = path.join(root, 'blocked.zip');
     await fs.mkdir(blockedOutput);
     await assert.rejects(writeDataBackup(root, blockedOutput));

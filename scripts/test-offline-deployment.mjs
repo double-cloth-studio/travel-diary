@@ -100,7 +100,7 @@ async function request(route, { method = 'GET', body, headers = {}, https = true
     }
 }
 async function checkData() {
-    const response = await request('/data/travel_data.json');
+    const response = await request('/api/diary');
     assert.equal(response.status, 200);
     const records = JSON.parse(response.body);
     assert.equal(records.length, 1);

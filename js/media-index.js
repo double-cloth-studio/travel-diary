@@ -1,8 +1,9 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { createHash, randomBytes } = require('node:crypto');
-const { ordinaryPath } = require('./record-inventory.js');
-const { fileSource } = require('./file-stream.js');
+const { createHash } = require('node:crypto');
+const { ordinaryPath } = require('./data-path.js');
+const { withDatabase, transaction } = require('./database.js');
+const { fileVersion, fileSource } = require('./file-stream.js');
 
 async function digestSource(source) {
     const hash = createHash('sha256');
@@ -10,31 +11,11 @@ async function digestSource(source) {
     return hash.digest('hex');
 }
 
-function fileVersion(stat) {
-    return [stat.size, stat.mtimeMs, stat.ctimeMs, stat.birthtimeMs, stat.dev, stat.ino];
-}
-
-function sameVersion(first, second) {
-    return first.length === second.length && first.every((value, index) => value === second[index]);
-}
-
-// 调用方持有统一数据锁。只为本批大小相同的候选读取内容，其余文件保留元数据。
+// 未引用原件也可由外部工具添加。只重算同尺寸且身份已变化的候选。
 async function readMediaIndex(root, sizes) {
-    await fs.mkdir(path.join(root, '.cache')).catch(error => { if (error.code !== 'EEXIST') throw error; });
-    await ordinaryPath(root, '.cache', true);
-    let previous = new Map();
-    let previousContents;
-    try {
-        const file = await ordinaryPath(root, '.cache/media-index.json');
-        previousContents = await fs.readFile(file, 'utf8');
-        const value = JSON.parse(previousContents);
-        if (value?.version === 1 && Array.isArray(value.files)) {
-            previous = new Map(value.files.filter(item => item && typeof item.path === 'string'
-                && Array.isArray(item.version) && /^[a-f0-9]{64}$/.test(item.digest)).map(item => [item.path, item]));
-        }
-    } catch (error) {
-        if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
-    }
+    const previous = withDatabase(root, db => new Map(db.prepare('SELECT * FROM media WHERE size IS NOT NULL').all()
+        .map(row => [row.path, row])));
+    const changed = [];
     const files = [];
     async function walk(folder) {
         let directory;
@@ -47,28 +28,36 @@ async function readMediaIndex(root, sizes) {
                 await walk(name);
                 continue;
             }
-            const file = await ordinaryPath(root, name);
-            const version = fileVersion(await fs.stat(file));
+            const file = path.join(directory, entry.name);
+            const stat = await fs.lstat(file, { bigint: true });
+            if (!stat.isFile()) throw Object.assign(new Error('媒体必须为普通文件。'), { status: 403 });
+            const version = fileVersion(stat);
+            const size = Number(stat.size);
             const cached = previous.get(name);
-            let digest = cached && sameVersion(cached.version, version) ? cached.digest : null;
-            if (!digest && sizes.has(version[0])) {
-                digest = await digestSource(await fileSource(file));
-                if (!sameVersion(fileVersion(await fs.stat(file)), version)) {
+            previous.delete(name);
+            let digest = cached?.version === version ? cached.sha256 : null;
+            if (!digest && sizes.has(size)) {
+                await ordinaryPath(root, name);
+                digest = await digestSource(await fileSource(file, stat));
+                if (fileVersion(await fs.stat(file, { bigint: true })) !== version) {
                     throw Object.assign(new Error('媒体在检测期间发生变化，请重试。'), { status: 409 });
                 }
             }
-            files.push({ path: name, version, digest });
+            const item = { path: name, size, version, digest };
+            if (cached?.version !== version || cached.sha256 !== digest) changed.push(item);
+            files.push(item);
         }
     }
     await walk('data/photos');
     await walk('data/videos');
-    const contents = JSON.stringify({ version: 1, files });
-    if (contents === previousContents) return files;
-    const temporary = path.join(root, '.cache', `media-index-${randomBytes(16).toString('hex')}.tmp`);
-    try {
-        await fs.writeFile(temporary, contents, { flag: 'wx' });
-        await fs.rename(temporary, path.join(root, '.cache/media-index.json'));
-    } finally { await fs.unlink(temporary).catch(() => {}); }
+    if (changed.length || previous.size) withDatabase(root, db => transaction(db, () => {
+        const save = db.prepare(`INSERT INTO media VALUES(?,?,?,?) ON CONFLICT(path) DO UPDATE
+            SET size=excluded.size, version=excluded.version, sha256=excluded.sha256`);
+        for (const item of changed) save.run(item.path, item.size, item.version, item.digest);
+        const reset = db.prepare('UPDATE media SET size=NULL,version=NULL,sha256=NULL WHERE path=?');
+        for (const name of previous.keys()) reset.run(name);
+        db.exec('DELETE FROM media WHERE size IS NULL AND NOT EXISTS (SELECT 1 FROM attachment a WHERE a.path=media.path)');
+    }));
     return files;
 }
 

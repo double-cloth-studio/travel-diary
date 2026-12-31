@@ -74,14 +74,14 @@ test('前端数据、认证和缩略图 URL 保留部署前缀，页面查询与
             requests.push(url);
             return { ok: true, status: 200, json: async () => url.pathname.endsWith('countries.json')
                 ? { countries: [{ code: 'CN', name_zh: '中国' }] }
-                : url.pathname.endsWith('travel_data.json') ? []
+                : url.pathname.endsWith('api/diary') ? []
                     : { service: 'travel-diary-writer-v1', authenticated: true, token: 'test-token' } };
         };
         await loadTravelData('a&b');
         await probeWriterService();
         await authenticateWriter(AUTH_PASSWORD);
         assert.deepEqual(requests.map(url => url.pathname), [
-            `${basePath}data/travel_data.json`, `${basePath}assets/catalogs/countries.json`,
+            `${basePath}api/diary`, `${basePath}assets/catalogs/countries.json`,
             `${basePath}api/travel-records`, `${basePath}api/travel-auth`
         ]);
         assert.equal(new URL(getMediaPreviewUrl('data/photos/trip/a%20b.png'), href).pathname,

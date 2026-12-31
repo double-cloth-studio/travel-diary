@@ -1,3 +1,4 @@
+import { seed, loadRecords, snapshot } from './helpers/database.mjs';
 import { identifyRecords } from '../js/record-identity.mjs';
 import { MAXIMUM_RECORDS } from '../js/file-limits.mjs';
 import { DRAFT_FORMAT } from '../js/record-input.mjs';
@@ -28,7 +29,6 @@ async function fixture(t, records = [first, second]) {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'travel-record-backup-'));
     t.after(() => fs.rm(root, { recursive: true, force: true }));
     const files = [
-        { name: 'data/travel_data.json', data: JSON.stringify(records) },
         ...records.map(item => ({ name: item.desc_md, data: `# ${item.locality}\n正文` })),
         { name: 'data/photos/trip/lake.png', data: 'photo' },
         { name: 'data/videos/trip/walk.mp4', data: 'video' },
@@ -39,6 +39,7 @@ async function fixture(t, records = [first, second]) {
         await fs.mkdir(path.dirname(path.join(root, file.name)), { recursive: true });
         await fs.writeFile(path.join(root, file.name), file.data);
     }
+    seed(root, records);
     await installAuth(root);
     return root;
 }
@@ -66,11 +67,10 @@ test('日记达到备份上限时允许幂等重试，阻止新增或恢复超�
     const { captureRecycle } = require('../js/recycle-bin.js');
     const { rememberBackup, readBackupState } = require('../js/record-inventory.js');
     const root = await fixture(t, [first]);
-    const index = path.join(root, 'data/travel_data.json');
     const records = Array.from({ length: MAXIMUM_RECORDS - 1 }, (_, i) => ({
         date: first.date, desc_md: `data/travel-diary/2026/2026-11-03-${i}.md`
     }));
-    await fs.writeFile(index, JSON.stringify(records));
+    seed(root, records);
     await fs.mkdir(path.join(root, 'assets/catalogs'), { recursive: true });
     await fs.writeFile(path.join(root, 'assets/catalogs/countries.json'), JSON.stringify({ countries: [{ code: 'CN', name_zh: '中国' }] }));
     const draft = {
@@ -81,7 +81,7 @@ test('日记达到备份上限时允许幂等重试，阻止新增或恢复超�
     const result = await saveRecord(root, draft);
     assert.equal(result.alreadySaved, false);
     assert.equal((await saveRecord(root, draft)).alreadySaved, true);
-    const full = JSON.parse(await fs.readFile(index));
+    const full = loadRecords(root);
     assert.equal(full.length, MAXIMUM_RECORDS);
     assert.equal(selectBackupRecords(full, full.map(item => item.desc_md)).length, MAXIMUM_RECORDS);
     await assert.rejects(saveRecord(root, { ...draft, input: { ...draft.input, date: '2026-11-05' } }), {
@@ -90,10 +90,10 @@ test('日记达到备份上限时允许幂等重试，阻止新增或恢复超�
     const id = await captureRecycle(root, { kind: 'record', title: '留存', records: [second], files: [] });
     const report = await readRecycleBin(root);
     await assert.rejects(manageRecycleBin(root, { id, action: 'restore', revision: report.revision }), /恢复后日记将超过/);
-    assert.deepEqual(JSON.parse(await fs.readFile(index)), full);
+    assert.deepEqual(loadRecords(root), full);
 
     const oversized = [...full, first];
-    await fs.writeFile(index, JSON.stringify(oversized));
+    seed(root, oversized);
     assert.throws(() => selectBackupRecords(oversized, oversized.map(item => item.desc_md)));
     await assert.rejects(exportDataArchive(root), { status: 409, code: 'RECORD_LIMIT_REACHED' });
     const archive = await exportDataArchive(root, [first.desc_md]);
@@ -176,7 +176,7 @@ test('增量合并更新所选并新增记录，保留其他日记、个人资�
         assert.equal(result.merged, true);
         assert.equal(result.addedRecords, retry ? 0 : 1);
         assert.equal(result.updatedRecords, retry ? 2 : 1);
-        const records = JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json')));
+        const records = loadRecords(root);
         assert.equal(records.length, 3);
         assert.equal(records[0].trip_id, 'updated');
         assert.deepEqual(records[1], identifyRecords([second])[0]);
@@ -191,8 +191,7 @@ test('增量合并更新所选并新增记录，保留其他日记、个人资�
 test('部分导入暂存后未选日记或独立文件发生变化，拒绝用旧副本替换目录', async t => {
     const root = await fixture(t);
     const archive = await selectedArchive([{ ...first, trip_id: 'updated' }]);
-    const index = path.join(root, 'data/travel_data.json');
-    const previous = await fs.readFile(index, 'utf8');
+    const previous = snapshot(root);
     const unselected = path.join(root, second.desc_md);
     const orphan = path.join(root, 'data/photos/orphan.png');
     const added = path.join(root, 'data/photos/later.png');
@@ -212,7 +211,7 @@ test('部分导入暂存后未选日记或独立文件发生变化，拒绝用�
             }
         }), { status: 409 });
         assert.equal(edited, true);
-        assert.equal(await fs.readFile(index, 'utf8'), previous);
+        assert.equal(snapshot(root), previous);
         assert.equal(await fs.readFile(unselected, 'utf8'), external);
         assert.equal(await fs.readFile(path.join(root, first.desc_md), 'utf8'), '# first\n正文');
         assert.equal((await fs.readdir(root)).some(name => name.startsWith('.travel-')), false);
@@ -240,16 +239,16 @@ test('部分导入只留存被覆盖日记，恢复时保留之后修改的其�
     await importDataArchive(root, archive, { mergeRecords: true });
     await importDataArchive(root, await selectedArchive([record('fourth')]), { mergeRecords: true });
     assert.equal((await readRecycleBin(root)).items.length, 1);
-    const records = JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json')));
+    const records = loadRecords(root);
     records[1].trip_id = 'later-change';
-    await fs.writeFile(path.join(root, 'data/travel_data.json'), JSON.stringify(records));
+    seed(root, records);
     await fs.writeFile(path.join(root, second.desc_md), '# 后来修改的另一篇');
     await fs.writeFile(path.join(root, 'data/profile/owner-name.txt'), '后来修改的署名');
     report = await readRecycleBin(root);
     const preview = await manageRecycleBin(root, { action: 'preview', id: item.id, revision: report.revision });
     assert.deepEqual(preview.changes.map(change => change.record.desc_md), [first.desc_md]);
     await manageRecycleBin(root, { action: 'restore-selected', revision: report.revision, selections: [{ id: item.id, previewToken: preview.previewToken }] });
-    const restored = JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json')));
+    const restored = loadRecords(root);
     assert.deepEqual(restored[0], identifyRecords([first])[0]);
     assert.equal(restored.length, 4);
     assert.equal(restored[1].trip_id, 'later-change');
@@ -267,14 +266,14 @@ test('同批新旧身份不能同时覆盖同一篇现有日记，非法备份�
     await assert.rejects(importDataArchive(root, conflicting, { mergeRecords: true }), { status: 409 });
     const invalid = await createZipBlob([{ name: RECORD_BACKUP_PATH, data: 'null' }]);
     await assert.rejects(importDataArchive(root, invalid, { mergeRecords: true }), { status: 400 });
-    assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'))), [current]);
+    assert.deepEqual(loadRecords(root), [current]);
     assert.equal((await readRecycleBin(root)).items.length, 0);
     await assert.rejects(fs.stat(path.join(root, '.travel-data.lock')), { code: 'ENOENT' });
 });
 
 test('部分导入安装失败时撤回所选日记的回收留存，不遗留数据锁', async t => {
     const root = await fixture(t);
-    const before = await fs.readFile(path.join(root, 'data/travel_data.json'));
+    const before = snapshot(root);
     const rename = fs.rename;
     const mocked = t.mock.method(fs, 'rename', async (source, target) => {
         if (source.includes('.travel-data-import-') && target === path.join(root, 'data')) throw new Error('模拟部分导入安装失败');
@@ -282,14 +281,14 @@ test('部分导入安装失败时撤回所选日记的回收留存，不遗留�
     });
     try { await assert.rejects(importDataArchive(root, await selectedArchive([first]), { mergeRecords: true }), /安装失败/); }
     finally { mocked.mock.restore(); }
-    assert.deepEqual(await fs.readFile(path.join(root, 'data/travel_data.json')), before);
+    assert.deepEqual(snapshot(root), before);
     assert.equal((await readRecycleBin(root)).items.length, 0);
     await assert.rejects(fs.stat(path.join(root, '.travel-data.lock')), { code: 'ENOENT' });
 });
 
 test('共享媒体冲突、跨目录大小写冲突及损坏 CRC 都不修改现有数据', async t => {
     const root = await fixture(t);
-    const before = await fs.readFile(path.join(root, 'data/travel_data.json'));
+    const before = snapshot(root);
     const entries = await readZipSource(await selectedArchive([first]));
     const changedMedia = await createZipBlob(entries.map(entry => entry.name.endsWith('lake.png') ? { ...entry, data: 'changed' } : entry));
     await assert.rejects(importDataArchive(root, changedMedia, { mergeRecords: true }), /未选中的记录共用/);
@@ -308,7 +307,7 @@ test('共享媒体冲突、跨目录大小写冲突及损坏 CRC 都不修改现
     const bytes = Buffer.from(await selectedArchive([first]));
     bytes[bytes.indexOf(Buffer.from('photo'))] ^= 1;
     await assert.rejects(importDataArchive(root, bytes, { mergeRecords: true }), /校验失败/);
-    assert.deepEqual(await fs.readFile(path.join(root, 'data/travel_data.json')), before);
+    assert.deepEqual(snapshot(root), before);
     assert.equal(await fs.readFile(path.join(root, 'data/photos/trip/lake.png'), 'utf8'), 'photo');
     assert.equal((await fs.readdir(root)).some(name => name.startsWith('.travel-')), false);
 });
@@ -405,7 +404,7 @@ test('密码预校验要求会话及令牌，不修改数据，正式导入仍�
     const verify = (extra = {}, auth = AUTH_CONFIG) => fetch(`${base}/api/travel-data?mode=verify-backup`, {
         method: 'POST', headers: { ...headers, ...extra }, body: JSON.stringify({ auth })
     });
-    const before = await fs.readFile(path.join(root, 'data/travel_data.json'));
+    const before = snapshot(root);
     assert.equal((await verify({ Cookie: '' })).status, 401);
     assert.equal((await verify({ 'X-Travel-Token': '' })).status, 403);
     assert.equal((await verify({ 'X-Travel-Current-Password': '000000' })).status, 403);
@@ -416,13 +415,13 @@ test('密码预校验要求会话及令牌，不修改数据，正式导入仍�
     assert.equal(mismatch.status, 403);
     assert.equal((await mismatch.json()).code, 'BACKUP_PASSWORD_INVALID');
     assert.equal((await verify({ 'X-Travel-Backup-Password': '590247' }, differentConfig)).status, 200);
-    assert.deepEqual(await fs.readFile(path.join(root, 'data/travel_data.json')), before);
+    assert.deepEqual(snapshot(root), before);
     const archive = await exported(root, [first.desc_md]);
     const upload = backupPassword => fetch(`${base}/api/travel-data?mode=merge`, { method: 'POST', headers: {
         ...headers, 'Content-Type': 'application/zip', 'X-Travel-Backup-Password': backupPassword
     }, body: archive });
     assert.equal((await upload('590247')).status, 403, '预校验成功不能代替 ZIP 内认证校验');
-    assert.deepEqual(await fs.readFile(path.join(root, 'data/travel_data.json')), before);
+    assert.deepEqual(snapshot(root), before);
     assert.equal((await upload(AUTH_PASSWORD)).status, 200);
 });
 

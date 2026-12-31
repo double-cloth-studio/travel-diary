@@ -1,6 +1,6 @@
 # Travel Diary
 
-**一本可以自己托管的旅行手账。** 用 Markdown 记录每天的见闻，把照片和短片放回拍摄地，再沿着行程翻阅。日记、附件和索引都是本地文件，可以直接备份、迁移和检查。
+**一本可以自己托管的旅行手账。** 用 Markdown 记录每天的见闻，把照片和短片放回拍摄地，再沿着行程翻阅。SQLite 管理日记目录与附件关系，Markdown、照片和视频按原文件保存。
 
 [本机启动](#方式一-在本机运行-nodejs) · [服务器部署](#方式二-在-linux-上部署-docker-compose) · [运维命令](#服务器运维命令) · [备份与恢复](#备份与恢复) · [文档](doc/README.md)
 
@@ -11,11 +11,13 @@
 - **在书页间阅读**　桌面显示双页，手机使用连续纸面。点页角或从纸边向内拖动，键盘可用左右方向键。手机底栏显示页码，点「页首」回到篇首。系统开启减少动态效果时直接切换。
 - **管理自己的资料**　按篇或按行程导出，比较后合并记录，检查未引用媒体，从回收站恢复误删内容。
 
-浏览器直接加载 HTML、CSS 和 ES modules。服务使用 Node.js 内置模块，**零 npm 依赖**，无需前端构建、数据库或 CDN。字体、地点目录和字体处理所需的 WASM 随项目分发。
+浏览器直接加载 HTML、CSS 和 ES modules。服务使用 Node.js 内置模块，**零 npm 依赖**，使用内置 `node:sqlite`，无需前端构建、独立数据库服务或 CDN。字体、地点目录和字体处理所需的 WASM 随项目分发。
 
 > **访问密码保护写入。** 能打开站点的人也能阅读日记、个人资料和媒体。保存私人旅行记录时，请将整个站点置于可信网络或带访问控制的网关之后。
 
 ## 方式一 在本机运行 Node.js
+
+**从 2.x 升级请先停写并备份。** 先在旧版保存站点外完整副本，再更新代码。旧仓库曾跟踪 `data/`，直接检出新版可能移除旧文件。使用 `npm run data:migrate -- --dir /path/to/site /secure/new-backup` 进行备份、隔离演练与正式切换。详见[迁移与回退](doc/SQLITE.md)。旧程序不可直接打开新数据卷。
 
 准备 Node.js 24 和现代浏览器。在源码仓库根目录执行以下命令即可启动个人手账。
 
@@ -72,7 +74,7 @@ npm start -- --local --write-mode=remote --allowed-origin=https://diary.example.
 | `mediaPreviews.browserPath` | `""` | 自动查找浏览器，可填写可执行文件或所在目录 |
 | `mediaPreviews.progressTimeoutMs` | `70000` | 后端浏览器无进度的最长等待时间，单位为毫秒 |
 
-服务、认证、配置检查、数据归档、排序、缓存、字体及媒体命令共用运行目录。`--dir` 优先于 `TRAVEL_RUNTIME_DIR`，缺省使用程序所在的项目根目录。相对目录从调用命令的位置解析。[配置说明与排障](doc/MAINTENANCE.md)
+服务、认证、配置检查、数据归档、数据库维护、缓存、字体及媒体命令共用运行目录。`--dir` 优先于 `TRAVEL_RUNTIME_DIR`，缺省使用程序所在的项目根目录。相对目录从调用命令的位置解析。[配置说明与排障](doc/MAINTENANCE.md)
 
 ## 方式二 在 Linux 上部署 Docker Compose
 
@@ -132,6 +134,7 @@ bash scripts/deploy.sh doctor
 | 日志 | `bash scripts/deploy.sh logs` | 最近 100 行并持续跟踪，`Ctrl+C` 退出 |
 | 诊断 | `bash scripts/deploy.sh doctor` | 检查配置、网络、卷权限和站点入口 |
 | 容器命令 | `bash scripts/deploy.sh exec npm run config:check` | 在运行卷执行，自动沿用当前部署模式 |
+| 旧卷迁移 | `bash scripts/deploy.sh migrate` | 使用新版维护镜像，停服、备份并演练，成功后用 `up` 启动新版 |
 | 备份 | `bash scripts/deploy.sh backup` | 暂停应用，备份并校验，成功后恢复原运行状态 |
 | 校验 | `bash scripts/deploy.sh verify travel-diary-备份名` | 检查清单、文件长度、SHA-256 和 ZIP CRC |
 | 恢复 | `bash scripts/deploy.sh restore travel-diary-备份名` | 两次确认后先备份现状，再恢复数据、认证和回收站 |
@@ -159,7 +162,7 @@ bash scripts/deploy.sh exec -T npm run fonts:core
 | 需要保留的内容 | 操作 | 恢复范围 |
 | --- | --- | --- |
 | 指定日记或行程 | 扉页「导出部分记录」或行程详情导出 | 比较后合并所选记录，保留站点密码和个人资料 |
-| 整本手账 | 扉页「导出全部数据」或 `npm run data:archive` | 完整 ZIP 包含 `data/` 和认证配置。全部导入会替换现有数据和密码 |
+| 整本手账 | 扉页「导出全部数据」或 `npm run data:archive` | 完整 ZIP 包含导出的索引、`data/` 和认证配置。全部导入会替换现有数据和密码 |
 | 站点迁移与灾备 | 部署脚本 `backup` 或下方迁移工具 | 同时保留数据、认证和回收站。单独保存 `.env`、证书及网关配置 |
 
 **备份包含敏感资料。** 部分记录 ZIP 也包含密码哈希。将备份存放在站点之外并限制读取权限。恢复前核对目标和可用空间，恢复认证配置后使用备份时的密码登录。镜像回滚和恢复日记是两个独立操作。
@@ -169,8 +172,8 @@ bash scripts/deploy.sh exec -T npm run fonts:core
 | `npm run auth:set` | 交互设置或强制重置访问密码 |
 | `npm run data:archive` | 默认输出 `dist/travel-diary-data.zip` |
 | `npm run data:archive -- /secure/diary.zip` | 自定义 ZIP 路径。相对输出路径以运行目录为基准 |
-| `npm run data:sort -- --check` | 只检查日期顺序，乱序时返回非零退出码 |
-| `npm run data:sort` | 按日期升序整理索引，保留同日记录的相对顺序 |
+| `npm run data:sort -- --check` | 检查数据库完整性与外键，失败返回非零退出码 |
+| `npm run data:sort` | 检查并重建日记表索引。读取按日期及同日序号排序 |
 
 迁移完整站点时，先停止写入端，确认站点已有有效密码。以下命令在源码根目录执行，备份目标使用站点之外的新目录。
 

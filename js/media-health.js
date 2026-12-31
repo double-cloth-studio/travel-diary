@@ -1,4 +1,5 @@
-const { serializeRecords } = require('./record-order.js');
+const { replaceRecords } = require('./database.js');
+const journal = require('./file-journal.js');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHash, randomBytes } = require('node:crypto');
@@ -86,13 +87,8 @@ async function manageMedia(root, payload, authorize) {
                 }
                 if (Array.isArray(record.media_order)) record.media_order = record.media_order.filter(key => !removedOrderKeys.has(key));
             }
-            const temporary = path.join(root, `data/.media-references-${randomBytes(16).toString('hex')}.tmp`);
-            try {
-                await fs.writeFile(temporary, serializeRecords(records), { flag: 'wx' });
-                await ordinaryPath(root, 'data/travel_data.json');
-                await authorize?.();
-                await fs.rename(temporary, path.join(root, 'data/travel_data.json'));
-            } finally { await fs.unlink(temporary).catch(() => {}); }
+            await authorize?.();
+            replaceRecords(root, records);
             return await scanMedia(root);
         }
         if (payload.action !== 'trash' || !Array.isArray(payload.paths) || !payload.paths.length || new Set(payload.paths).size !== payload.paths.length) throw failure('请选择未引用的媒体文件。');
@@ -106,10 +102,11 @@ async function manageMedia(root, payload, authorize) {
             for (const file of files) {
                 const source = await ordinaryPath(root, file.path);
                 const temporary = `${source}.travel-trash-${randomBytes(16).toString('hex')}.bak`;
-                await fs.rename(source, temporary);
+                await journal.move(root, source, temporary);
                 moved.push({ source, temporary });
             }
             await authorize?.();
+            journal.commitFiles(root);
         } catch (error) {
             for (const file of moved.reverse()) await fs.rename(file.temporary, file.source);
             await discardRecycle(root, recycleId);

@@ -8,6 +8,9 @@ const { resolveBackupDirectory } = require('./build-data-backup.js');
 const { acquireDataLock, exportDataArchive, importDataArchive } = require('../js/data-archive.js');
 const { fileSource, writeSource } = require('../js/file-stream.js');
 const { ensureDataStructure } = require('../js/data-init.js');
+const { DATABASE, withDatabase, loadRecords, replaceRecords } = require('../js/database.js');
+const journal = require('../js/file-journal.js');
+const { readBackupState, rememberBackup } = require('../js/record-inventory.js');
 
 const ARCHIVES = ['data.zip', 'recycle-bin.zip'];
 
@@ -74,7 +77,8 @@ async function backupBundle(root, directory) {
         try { await ordinaryDirectory(path.join(root, '.cache')); }
         catch (error) { if (error.code !== 'ENOENT') throw error; }
         const entries = await recycleEntries(root);
-        entries.unshift({ name: '.recycle-backup.json', data: Buffer.from('{"version":1}\n') });
+        const baseline = await readBackupState(root);
+        entries.unshift({ name: '.recycle-backup.json', data: Buffer.from(JSON.stringify({ version: 2, baseline })) });
         files['recycle-bin.zip'] = await writeArchive(path.join(directory, 'recycle-bin.zip'), createZipStream(entries));
     } finally { await archive.release(); }
     await verifyArchives(directory, files);
@@ -137,23 +141,39 @@ async function restoreBundle(root, directory, { confirm = false, backupDirectory
         await fs.rm(path.join(stage, '.cache'), { recursive: true, force: true });
         await fs.mkdir(path.join(stage, '.cache/recycle-bin'), { recursive: true, mode: 0o700 });
         for (const entry of await readZipSource(await fileSource(path.join(directory, 'recycle-bin.zip')))) {
-            if (entry.name === '.recycle-backup.json') continue;
+            if (entry.name === '.recycle-backup.json') {
+                const meta = JSON.parse(Buffer.from(await readSourceText(entry.data)).toString('utf8'));
+                if (meta.version === 2 && meta.baseline?.confirmedAt) {
+                    await rememberBackup(stage, meta.baseline.records, { confirmedAt: meta.baseline.confirmedAt });
+                } else if (![1, 2].includes(meta.version)) throw new Error('回收站备份版本无效。');
+                continue;
+            }
             if (!entry.name.startsWith('.cache/recycle-bin/') || /[\\:\x00-\x1f]/.test(entry.name)
                 || entry.name.split('/').some(part => !part || part === '.' || part === '..')) throw new Error('回收站备份路径无效。');
             const target = path.join(stage, ...entry.name.split('/'));
             await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
             await writeSource(target, entry.data);
         }
+        for (const plan of await require('./migrate-sqlite.js').recyclePlans(stage)) {
+            await fs.writeFile(path.join(stage, plan.name), JSON.stringify(plan.manifest));
+            await fs.unlink(path.join(stage, plan.index));
+        }
         await fs.mkdir(rollback, { mode: 0o700 });
+        // 原库持续保存文件事务日志。目录安装完成后一次提交日记、关联与备份基准。
+        await fs.mkdir(path.join(rollback, '.diary'), { mode: 0o700 });
+        withDatabase(root, db => db.prepare('VACUUM INTO ?').run(path.join(rollback, DATABASE)));
+        const records = loadRecords(stage);
+        const baseline = await readBackupState(stage);
         for (const name of ['data', '.secrets', '.cache']) {
             try {
                 await ordinaryDirectory(path.join(root, name));
-                await fs.rename(path.join(root, name), path.join(rollback, name));
+                await journal.move(root, path.join(root, name), path.join(rollback, name));
                 moved.push(name);
             } catch (error) { if (error.code !== 'ENOENT') throw error; }
-            await fs.rename(path.join(stage, name), path.join(root, name));
+            await journal.move(root, path.join(stage, name), path.join(root, name));
             installed.push(name);
         }
+        replaceRecords(root, records, undefined, baseline);
         return { rollback, backupDirectory };
     } catch (error) {
         try {
@@ -167,7 +187,7 @@ async function restoreBundle(root, directory, { confirm = false, backupDirectory
     } finally {
         try {
             if (!rollbackFailed) await fs.rm(stage, { recursive: true, force: true });
-        } finally { await release(); }
+        } finally { await release({ preserve: rollbackFailed }); }
     }
 }
 

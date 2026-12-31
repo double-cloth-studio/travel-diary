@@ -63,7 +63,7 @@ async function countCachedPrefix(root, items, log, onProgress) {
 
 async function collectPreviewItems(root, options, log) {
     const items = options.previews ? previewItems(options.previews)
-        : collectMedia(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json'), 'utf8')));
+        : collectMedia(require('../js/database.js').loadRecords(root));
     try {
         if (!options.previews && (await fs.stat(path.join(root, 'data/profile/profile-picture.png'))).isFile()) {
             items.push({ source: '/data/profile/profile-picture.png', preview: '/.cache/media-previews/profile/profile-picture.png.jpg', kind: 'image' });

@@ -1402,7 +1402,7 @@ test('媒体引用错误指出文件、索引字段与实际路径', () => {
     globalThis.window = { location: { href: 'https://diary.example/' } };
     assert.equal(
         app.formatMediaReferenceError({ kind: 'image', name: 'missing.jpg', src: 'data/photos/test/missing.jpg' }),
-        '图片文件“missing.jpg”不存在或无法读取。请检查 travel_data.json 中 photo_folder 与 photos 的引用（当前路径：data/photos/test/missing.jpg）。'
+        '图片文件“missing.jpg”不存在或无法读取。请检查日记中 photo_folder 与 photos 的引用（当前路径：data/photos/test/missing.jpg）。'
     );
     assert.match(
         app.formatMediaReferenceError({ kind: 'video', name: 'missing.mp4', src: 'data/videos/test/missing.mp4' }),
@@ -4182,7 +4182,7 @@ test('并发刷新按发起顺序保留最新正文与署名，加载失败仍�
         const url = new URL(address);
         if (url.pathname.endsWith('owner-name.txt')) return new Response(url.searchParams.get('v'));
         if (url.pathname.endsWith('countries.json')) return Response.json({ countries: [] });
-        if (url.pathname.endsWith('travel_data.json')) {
+        if (url.pathname.endsWith('api/diary')) {
             if (url.searchParams.get('refresh') === 'bad') return new Response('', { status: 503 });
             return Response.json([{ date: '2026-01-01', desc_md: 'data/test.md' }]);
         }

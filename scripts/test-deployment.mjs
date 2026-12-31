@@ -157,7 +157,7 @@ try {
     await dc(['up', '-d', '--wait', '--wait-timeout', '120']);
     await dc(['up', '-d', '--no-build', '--force-recreate', '--wait', '--wait-timeout', '120', 'app']);
     await api(`
-        assert.equal(JSON.parse(await fs.readFile(root+'/data/travel_data.json')).length,1);
+        assert.equal((await (await fetch(url+'/api/diary',{headers})).json()).length,1);
         assert.equal(await fs.readFile(root+'/.cache/recycle-bin/synthetic/fixture.txt','utf8'),'virtual recycle data');
         assert.deepEqual(JSON.parse(await fs.readFile(root+'/.secrets/auth.json')),${JSON.stringify(AUTH_CONFIG)});
         assert.equal((await fetch(url+'/.cache/media-previews/profile/profile-picture.png.jpg',{headers})).status,200);
@@ -175,7 +175,7 @@ try {
     await ops('verify', '/backups/travel-diary-original');
     await dc(['up', '-d', '--no-build', '--wait', '--wait-timeout', '120']);
     await api(`
-        assert.equal(JSON.parse(await fs.readFile(root+'/data/travel_data.json')).length,1);
+        assert.equal((await (await fetch(url+'/api/diary',{headers})).json()).length,1);
         assert.equal(await fs.readFile(root+'/.cache/recycle-bin/synthetic/fixture.txt','utf8'),'virtual recycle data');
         assert.equal((await fs.stat(root+'/.secrets/auth.json')).mode&511,384);
         await assert.rejects(fs.access(root+'/data/profile/owner-name.txt'));
@@ -194,7 +194,7 @@ try {
         const rolledBack = await execute(['scripts/deploy.sh', 'rollback'], '', { program: 'bash' });
         for (const tag of rolledBack.output.match(/travel-diary:rollback-\d{8}T\d{6}Z-\d+/g) || []) rollbackTags.add(tag);
         await api(`
-            assert.equal(JSON.parse(await fs.readFile(root+'/data/travel_data.json')).length,1);
+            assert.equal((await (await fetch(url+'/api/diary',{headers})).json()).length,1);
             assert.equal(await fs.readFile(root+'/.cache/recycle-bin/synthetic/fixture.txt','utf8'),'virtual recycle data');
             assert.deepEqual(JSON.parse(await fs.readFile(root+'/.secrets/auth.json')),${JSON.stringify(AUTH_CONFIG)});
         `);
@@ -241,7 +241,7 @@ try {
         const previous = await execute([serverScript, 'rollback'], '', { program: 'bash' });
         for (const tag of previous.output.match(/travel-diary:rollback-\d{8}T\d{6}Z-\d+/g) || []) rollbackTags.add(tag);
         await api(`
-            assert.equal(JSON.parse(await fs.readFile(root+'/data/travel_data.json')).length,1);
+            assert.equal((await (await fetch(url+'/api/diary',{headers})).json()).length,1);
             assert.equal(await fs.readFile(root+'/.cache/recycle-bin/synthetic/fixture.txt','utf8'),'virtual recycle data');
             assert.deepEqual(JSON.parse(await fs.readFile(root+'/.secrets/auth.json')),${JSON.stringify(AUTH_CONFIG)});
         `);

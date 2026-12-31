@@ -1,5 +1,5 @@
-import { recordFilePaths } from './record-backup.mjs?v=2.2.38';
-import { recordIdentity, matchRecord } from './record-identity.mjs?v=2.2.38';
+import { recordFilePaths } from './record-backup.mjs?v=3.0.0';
+import { recordIdentity, matchRecord } from './record-identity.mjs?v=3.0.0';
 
 export function recycleRecordLabel(record) {
     return [record.date, record.country, record.admin_area, record.locality].filter(Boolean).join(' · ') || '日记';
@@ -8,7 +8,7 @@ export function recycleRecordLabel(record) {
 export function recycleFileType(path, mediaKind = () => '') {
     const kind = mediaKind(path);
     if (path.startsWith('data/profile/')) return '个人资料';
-    if (path === 'data/travel_data.json') return '日记索引';
+    if (path === '@diary.json') return '日记索引';
     if (kind === 'image' || path.startsWith('data/photos/')) return '图片';
     if (kind === 'video' || path.startsWith('data/videos/')) return '视频';
     if (/\.md$/i.test(path)) return '正文';
@@ -17,7 +17,7 @@ export function recycleFileType(path, mediaKind = () => '') {
 
 // 信息与文件分别选择，共用文件只出现一次，索引由所选日记合并生成。
 export function recyclePartGroups(item) {
-    const full = item.kind === 'snapshot' || item.files.some(file => file.path === 'data/travel_data.json');
+    const full = item.kind === 'snapshot' || item.files.some(file => file.path === '@diary.json');
     const records = new Map([...(item.records || []), ...(item.mediaReferences || []), ...(item.displayRecords || [])]
         .filter(record => record?.desc_md).map(record => [record.desc_md, record]));
     const metadata = new Set((full ? item.displayRecords || [] : item.records || []).map(record => record.desc_md));
@@ -32,7 +32,7 @@ export function recyclePartGroups(item) {
         }
     }
     for (const file of item.files) {
-        if (file.path === 'data/travel_data.json') continue;
+        if (file.path === '@diary.json') continue;
         const owners = ownersByPath.get(file.path) || [];
         const key = owners.length === 1 ? owners[0].desc_md : owners.length > 1 ? 'shared' : recycleFileType(file.path);
         if (!groups.has(key)) groups.set(key, { key, label: owners.length > 1 ? '共用内容' : key, parts: [] });
@@ -62,7 +62,7 @@ export function recycleSelectionGroups(item) {
     const parts = item.files.filter(file => file.path.startsWith('data/profile/'))
         .map(file => ({ key: `file:${file.path}`, file }));
     if (parts.length || item.kind === 'snapshot') groups.push({ key: 'profile', label: '个人资料', parts });
-    const index = item.files.find(file => file.path === 'data/travel_data.json');
+    const index = item.files.find(file => file.path === '@diary.json');
     if (index) groups.push({ key: 'index', label: '日记索引', parts: [{ key: `file:${index.path}`, file: index }] });
     return groups;
 }
@@ -77,9 +77,9 @@ export function selectRecycleParts(item, parts, currentRecords = []) {
         selectedDiaries = new Set(parts.flatMap(key => choices.get(key).record ? [choices.get(key).record.desc_md] : []));
         parts = [...new Set(parts.flatMap(key => choices.get(key).parts.map(part => part.key)))];
         // 整份索引已包含全部元数据，同时勾选日记时只补回其归档文件。
-        if (parts.includes('file:data/travel_data.json')) {
+        if (parts.includes('file:@diary.json')) {
             const keys = new Set(parts);
-            return { ...item, kind: 'version', records: [], mediaReferences: [], displayRecords: [],
+            return { ...item, kind: 'version', records: [], mediaReferences: [],
                 files: item.files.filter(file => keys.has(`file:${file.path}`)) };
         }
     }
@@ -97,7 +97,7 @@ export function selectRecycleParts(item, parts, currentRecords = []) {
     const bodyTargets = new Map();
     const candidates = new Map([...(item.records || []), ...(item.mediaReferences || []), ...(item.displayRecords || [])]
         .filter(record => record?.desc_md).map(record => [record.desc_md, record]));
-    const full = item.kind === 'snapshot' || item.files.some(file => file.path === 'data/travel_data.json');
+    const full = item.kind === 'snapshot' || item.files.some(file => file.path === '@diary.json');
     for (const saved of candidates.values()) {
         if (selectedDiaries && !selectedDiaries.has(saved.desc_md)) continue;
         const group = groups.find(group => group.record?.desc_md === saved.desc_md);

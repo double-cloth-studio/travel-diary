@@ -1,3 +1,4 @@
+import { seed, loadRecords, snapshot, failCommit, withDatabase } from './helpers/database.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -9,7 +10,7 @@ import { identifyRecords, recordIdentity, matchRecord } from '../js/record-ident
 import { describeRecords, compareBackup } from '../js/record-diff.mjs';
 import { recordBackupEntries } from '../js/record-backup.mjs';
 import { createZipBlob, readZipSource } from '../js/zip-stream.mjs';
-import { installAuth, login, AUTH_PASSWORD } from './helpers/auth.mjs';
+import { installAuth, login } from './helpers/auth.mjs';
 import { listenOnFetchSafePort } from './helpers/http.mjs';
 import { loadBrowserModule } from './helpers/browser-modules.mjs';
 import { normalizeTravelLocation } from '../js/location.mjs';
@@ -28,13 +29,14 @@ const second = record('second');
 async function fixture(t) {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'travel-record-management-'));
     t.after(() => fs.rm(root, { recursive: true, force: true }));
-    const entries = [{ name: 'data/travel_data.json', data: JSON.stringify([first, second]) },
+    const entries = [
         { name: first.desc_md, data: '# 第一篇\n\n当前正文' }, { name: second.desc_md, data: '# 第二篇\n\n相同正文' },
         { name: 'data/photos/trip/shared.png', data: 'shared' }, { name: 'data/photos/unused.png', data: 'unused' }];
     for (const file of entries) {
         await fs.mkdir(path.dirname(path.join(root, file.name)), { recursive: true });
         await fs.writeFile(path.join(root, file.name), file.data);
     }
+    seed(root, [first, second]);
     await installAuth(root);
     return root;
 }
@@ -56,13 +58,10 @@ test('固定标识不随路径变化，兼容旧备份并拒绝重复标识及�
 
 test('导出准备读取索引失败时释放数据锁，不阻塞后续写入', async t => {
     const root = await fixture(t);
-    const original = fs.readFile;
-    const mocked = t.mock.method(fs, 'readFile', function (file, options) {
-        if (file.endsWith('travel_data.json')) throw new Error('模拟读取索引失败');
-        return original.call(this, file, options);
-    });
-    try { await assert.rejects(exportDataArchive(root), /模拟读取索引失败/); }
-    finally { mocked.mock.restore(); }
+    const file = path.join(root, '.diary/diary.sqlite');
+    await fs.rename(file, file + '.offline');
+    try { await assert.rejects(exportDataArchive(root), /数据库缺失/); }
+    finally { await fs.rename(file + '.offline', file); }
     await assert.rejects(fs.stat(path.join(root, '.travel-data.lock')), { code: 'ENOENT' });
     const exported = await exportDataArchive(root);
     await exported.release();
@@ -120,7 +119,7 @@ test('文件签名缓存复用未变化内容，同大小改写、缺失及恢�
     assert.deepEqual((await inventory(root)).fingerprints, initial.fingerprints);
     assert.deepEqual(reads, ['data/photos/trip/shared.png']);
 
-    await fs.writeFile(path.join(root, '.cache/record-signatures.json'), '{');
+    withDatabase(root, db => db.exec("UPDATE signature SET signature='broken'"));
     reads.length = 0;
     assert.deepEqual((await inventory(root)).fingerprints, initial.fingerprints);
     assert.equal(reads.length, 3, '损坏的可重建缓存重新读取内容');
@@ -146,7 +145,7 @@ test('导出复用打包签名填充缓存，增量检查跳过未备份记录�
     assert.equal(checked.records.length, 2);
     assert.deepEqual(checked.fingerprints, exported.snapshot);
     assert.deepEqual(reads, [], '刚导出后检查无需重新读取媒体和正文');
-    await fs.writeFile(path.join(root, 'data/travel_data.json'), JSON.stringify([{ ...first, trip_id: 'changed' }, second]));
+    seed(root, [{ ...first, trip_id: 'changed' }, second]);
     assert.notDeepEqual((await inventory(root, { backedUp: backup.records })).fingerprints, exported.snapshot);
     assert.deepEqual(reads, [], '元数据修改只重算记录指纹');
     const fresh = await inventory(root, { backedUp: {} });
@@ -201,9 +200,9 @@ test('备份传输期间取消会停止媒体读取，不生成快照且可释�
 
 test('完整及部分备份准备不扫描附件，单次读取生成相同指纹并保留缺失引用', async t => {
     const root = await fixture(t);
-    await fs.writeFile(path.join(root, 'data/travel_data.json'), JSON.stringify([
+    seed(root, [
         { ...first, photos: [...first.photos, 'missing.png'] }, second
-    ]));
+    ]);
     const expected = await inventory(root);
     const nativeFs = require('node:fs');
     const original = nativeFs.createReadStream;
@@ -268,7 +267,7 @@ test('新增记录持久保存固定标识，修改日期及路径后标识和�
     const changed = (await update.json()).record;
     assert.equal(changed.record_id, created.record_id);
     assert.notEqual(changed.desc_md, created.desc_md);
-    const saved = JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json')));
+    const saved = loadRecords(root);
     assert.equal(saved.find(record => record.record_id === created.record_id).desc_md, changed.desc_md);
 });
 
@@ -279,19 +278,19 @@ test('固定标识合并改名记录及其旧备份不新增重复记录，身�
     const result = await importDataArchive(root, await archive([moved], files), { mergeRecords: true });
     assert.equal(result.updatedRecords, 1);
     assert.equal(result.addedRecords, 0);
-    let records = JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json')));
+    let records = loadRecords(root);
     assert.equal(records.length, 2);
     assert.deepEqual(records.map(record => record.date), [second.date, moved.date]);
     assert.equal(records[1].record_id, recordIdentity(first));
     await assert.rejects(fs.stat(path.join(root, first.desc_md)), { code: 'ENOENT' });
     // 没有固定标识的老备份仍可按最初正文路径派生的身份找到改名后的记录。
     await importDataArchive(root, await archive([first], [{ name: first.desc_md, data: '# 老备份正文' }, files[1]]), { mergeRecords: true });
-    records = JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json')));
+    records = loadRecords(root);
     assert.equal(records.length, 2);
     assert.equal(records.find(record => record.record_id === recordIdentity(first)).desc_md, first.desc_md);
-    const before = await fs.readFile(path.join(root, 'data/travel_data.json'));
+    const before = snapshot(root);
     await assert.rejects(importDataArchive(root, await archive([{ ...moved, desc_md: second.desc_md, date: second.date }], [{ name: second.desc_md, data: '# 冲突' }, files[1]]), { mergeRecords: true }), /不同记录/);
-    assert.deepEqual(await fs.readFile(path.join(root, 'data/travel_data.json')), before);
+    assert.deepEqual(snapshot(root), before);
 });
 
 test('差异预览后正文或媒体变化时合并返回冲突，重新预览后才能采用备份', async t => {
@@ -312,7 +311,7 @@ test('差异预览后正文或媒体变化时合并返回冲突，重新预览�
 
 test('体检准确列出空间、缺失与共享引用，仅未引用媒体可回收、恢复与永久清理', async t => {
     const root = await fixture(t);
-    await fs.writeFile(path.join(root, 'data/travel_data.json'), JSON.stringify([first, { ...second, photos: ['shared.png', 'missing.png'] }]));
+    seed(root, [first, { ...second, photos: ['shared.png', 'missing.png'] }]);
     let report = await scanMedia(root);
     assert.equal(report.files.length, 2);
     assert.equal(report.totalBytes, 12);
@@ -345,7 +344,7 @@ test('共用路径校验拒绝在链接目录下建子目录，媒体体检按�
     await assert.rejects(checkedDirectory(root, 'data/photos/../child', true), { status: 403 });
     await assert.rejects(fs.stat(path.join(target, 'child')), { code: 'ENOENT' });
     await fs.unlink(alias);
-    await fs.writeFile(path.join(root, 'data/travel_data.json'), JSON.stringify([{ ...first, photos: ['SHARED.png'] }]));
+    seed(root, [{ ...first, photos: ['SHARED.png'] }]);
     const report = await scanMedia(root);
     const shared = report.files.find(file => file.path === 'data/photos/trip/shared.png');
     assert.equal(shared.records.length, process.platform === 'win32' ? 1 : 0);
@@ -396,11 +395,11 @@ test('删除缺失文件引用更新所有关联日记，保留其他媒体、�
         { ...second, photos: ['shared.png', 'missing.png'], video_folder: 'data/videos/trip', videos: ['missing.mp4', 'other.mp4'] },
         { ...record('third'), photo_folder: 'data/photos/other', photos: ['missing.png'] }
     ]);
-    await fs.writeFile(path.join(root, 'data/travel_data.json'), JSON.stringify(records));
+    seed(root, records);
     const beforeBody = await fs.readFile(path.join(root, first.desc_md));
     let report = await scanMedia(root);
     report = await manageMedia(root, { action: 'remove-missing', revision: report.revision, paths: ['data/photos/trip/missing.png', 'data/videos/trip/missing.mp4'] });
-    const saved = JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json')));
+    const saved = loadRecords(root);
     assert.deepEqual(saved, [
         { ...records[0], photos: ['shared.png'], videos: [], media_order: ['photo:shared.png'] },
         { ...records[1], photos: ['shared.png'], videos: ['other.mp4'] },
@@ -415,40 +414,34 @@ test('删除缺失文件引用更新所有关联日记，保留其他媒体、�
 
 test('删除引用拒绝无效、现有或不再缺失的路径，过期报告不会覆盖日记变更', async t => {
     const root = await fixture(t);
-    const index = path.join(root, 'data/travel_data.json');
     const records = [{ ...first, photos: ['missing.png', 'shared.png'] }, second];
-    await fs.writeFile(index, JSON.stringify(records));
-    const before = await fs.readFile(index);
+    seed(root, records);
+    const before = snapshot(root);
     let report = await scanMedia(root);
     for (const paths of [undefined, [], ['data/photos/trip/missing.png', 'data/photos/trip/missing.png'], [null], ['../escape'], ['data/photos/trip/shared.png'], ['data/photos/unused.png'], ['data/photos/trip/missing.png', 'data/photos/trip/shared.png']]) {
         await assert.rejects(manageMedia(root, { action: 'remove-missing', revision: report.revision, paths }), /请选择|已存在或不再被引用/);
-        assert.deepEqual(await fs.readFile(index), before);
+        assert.deepEqual(snapshot(root), before);
     }
-    await fs.writeFile(index, JSON.stringify([{ ...records[0], trip_id: 'updated' }, second]));
+    seed(root, [{ ...records[0], trip_id: 'updated' }, second]);
     await assert.rejects(manageMedia(root, { action: 'remove-missing', revision: report.revision, paths: ['data/photos/trip/missing.png'] }), /已变化/);
     report = await scanMedia(root);
     await fs.writeFile(path.join(root, 'data/photos/trip/missing.png'), 'restored');
     await assert.rejects(manageMedia(root, { action: 'remove-missing', revision: report.revision, paths: ['data/photos/trip/missing.png'] }), /已变化/);
     report = await scanMedia(root);
     await assert.rejects(manageMedia(root, { action: 'remove-missing', revision: report.revision, paths: ['data/photos/trip/missing.png'] }), /已存在或不再被引用/);
-    assert.equal(JSON.parse(await fs.readFile(index))[0].trip_id, 'updated');
+    assert.equal(loadRecords(root)[0].trip_id, 'updated');
     await assert.rejects(fs.stat(path.join(root, '.travel-data.lock')), { code: 'ENOENT' });
 });
 
 test('删除引用提交失败保留原索引并清理临时文件，之后可以重试', async t => {
     const root = await fixture(t);
-    const index = path.join(root, 'data/travel_data.json');
-    await fs.writeFile(index, JSON.stringify([{ ...first, photos: ['missing.png'] }, second]));
-    const before = await fs.readFile(index);
+    seed(root, [{ ...first, photos: ['missing.png'] }, second]);
+    const before = snapshot(root);
     const report = await scanMedia(root);
-    const rename = fs.rename;
-    const mocked = t.mock.method(fs, 'rename', async (from, to) => {
-        if (to === index) throw new Error('模拟索引提交失败');
-        return rename(from, to);
-    });
+    const resetFailure = failCommit(root, '模拟索引提交失败');
     try { await assert.rejects(manageMedia(root, { action: 'remove-missing', revision: report.revision, paths: ['data/photos/trip/missing.png'] }), /模拟索引提交失败/); }
-    finally { mocked.mock.restore(); }
-    assert.deepEqual(await fs.readFile(index), before);
+    finally { resetFailure(); }
+    assert.deepEqual(snapshot(root), before);
     assert.equal((await fs.readdir(path.join(root, 'data'))).some(name => name.startsWith('.media-references-')), false);
     const updated = await manageMedia(root, { action: 'remove-missing', revision: report.revision, paths: ['data/photos/trip/missing.png'] });
     assert.equal(updated.missing.length, 0);
@@ -456,7 +449,7 @@ test('删除引用提交失败保留原索引并清理临时文件，之后可�
 
 test('删除缺失引用接口要求会话和令牌，认证后返回更新的检查报告', async t => {
     const root = await fixture(t);
-    await fs.writeFile(path.join(root, 'data/travel_data.json'), JSON.stringify([{ ...first, photos: ['missing.png'] }, second]));
+    seed(root, [{ ...first, photos: ['missing.png'] }, second]);
     const server = http.createServer(createHandler(root));
     const base = await listenOnFetchSafePort(server);
     t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
@@ -472,7 +465,7 @@ test('删除缺失引用接口要求会话和令牌，认证后返回更新的�
     const response = await remove();
     assert.equal(response.status, 200);
     assert.equal((await response.json()).missing.length, 0);
-    assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, 'data/travel_data.json')))[0].photos, []);
+    assert.deepEqual(loadRecords(root)[0].photos, []);
 });
 
 test('回收文件被新增引用时禁止永久删除，回收清单损坏时停止操作', async t => {
@@ -480,7 +473,7 @@ test('回收文件被新增引用时禁止永久删除，回收清单损坏时�
     let report = await scanMedia(root);
     report = await manageMedia(root, { action: 'trash', revision: report.revision, paths: ['data/photos/unused.png'] });
     const batch = report.trash[0];
-    await fs.writeFile(path.join(root, 'data/travel_data.json'), JSON.stringify([{ ...first, photo_folder: 'data/photos', photos: ['unused.png'] }, second]));
+    seed(root, [{ ...first, photo_folder: 'data/photos', photos: ['unused.png'] }, second]);
     report = await scanMedia(root);
     await assert.rejects(manageMedia(root, { action: 'purge', revision: report.revision, id: batch.id }), /现在被记录引用/);
     assert.equal(await fs.readFile(path.join(root, '.cache/recycle-bin', batch.id, 'data/photos/unused.png'), 'utf8'), 'unused');

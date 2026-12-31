@@ -1,4 +1,5 @@
 const { ensureDataStructure } = require('./data-init.js');
+const { loadRecords, withDatabase } = require('./database.js');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -84,9 +85,9 @@ function createHandler(rootDir, options = {}) {
       else if (probe === '/readyz') {
         try {
           if (options.lifecycle?.stopping) throw new Error('正在停止');
-          await fs.promises.access(path.join(rootDir, 'data', 'travel_data.json'), fs.constants.R_OK);
+          withDatabase(rootDir, db => db.prepare('SELECT record_id FROM diary LIMIT 1').get());
           await fs.promises.access(rootDir, fs.constants.W_OK);
-          for (const directory of ['data', '.secrets', '.cache']) {
+          for (const directory of ['data', '.secrets', '.cache', '.diary']) {
             await fs.promises.access(path.join(rootDir, directory), fs.constants.R_OK | fs.constants.W_OK);
           }
         } catch { status = 503; }
@@ -94,6 +95,22 @@ function createHandler(rootDir, options = {}) {
       res.writeHead(status, { ...STATIC_SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8',
         'Cache-Control': 'no-store', ...(status === 405 ? { Allow: 'GET, HEAD' } : {}) });
       res.end(req.method === 'HEAD' ? undefined : status === 200 ? 'ok\n' : 'unavailable\n');
+      return;
+    }
+    if (probe === '/api/diary') {
+      const headers = { ...STATIC_SECURITY_HEADERS, 'Cache-Control': 'no-store', 'Content-Type': 'application/json; charset=utf-8' };
+      if (!['GET', 'HEAD'].includes(req.method)) {
+        res.writeHead(405, { ...headers, Allow: 'GET, HEAD' });
+        return res.end();
+      }
+      try {
+        const body = Buffer.from(JSON.stringify(loadRecords(rootDir)));
+        res.writeHead(200, { ...headers, 'Content-Length': body.length });
+        res.end(req.method === 'HEAD' ? undefined : body);
+      } catch {
+        res.writeHead(503, headers);
+        res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ error: '日记暂时不可用，请检查数据库。' }));
+      }
       return;
     }
     if (['/api/travel-auth', '/api/travel-auth/setup', '/api/travel-records', '/api/travel-data', '/api/travel-profile'].includes(probe)) {

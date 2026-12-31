@@ -1,3 +1,4 @@
+import { seed } from './helpers/database.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { access, mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
@@ -39,9 +40,9 @@ test('显式指定不存在的浏览器时明确报错，不自动下载工具',
 test('没有媒体时无需浏览器即可完成，不创建缓存或启动服务', async t => {
     const root = await temporarySite(t);
     await mkdir(path.join(root, 'data'));
-    await writeFile(path.join(root, 'data/travel_data.json'), '[]');
+    seed(root, []);
     assert.deepEqual(await buildMediaPreviews(root, { browser: 'missing' }), { generated: 0, cached: 0, failed: 0 });
-    await writeFile(path.join(root, 'data/travel_data.json'), JSON.stringify([{ photo_folder: 'data/photos/trip', photos: ['missing.png'] }]));
+    seed(root, [{ date: '2026-01-01', desc_md: 'data/travel-diary/2026/2026-01-01-a.md', photo_folder: 'data/photos/trip', photos: ['missing.png'] }]);
     const messages = [];
     assert.deepEqual(await buildMediaPreviews(root, { browser: 'missing', skipMissing: true, log: message => messages.push(message) }), { generated: 0, cached: 0, failed: 0 });
     assert.match(messages[0], /跳过未随项目提供的原文件/);

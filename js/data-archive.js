@@ -1,8 +1,10 @@
+const database = require('./database.js');
+const journal = require('./file-journal.js');
 const { defaultProfilePicture } = require('./data-init.js');
 const { serializeRecords } = require('./record-order.js');
 const { failure, archiveFailure } = require('./data-error.js');
 const { acquireDataLock } = require('./data-lock.js');
-const { captureRecycle, discardRecycle, migrateLegacyTrash } = require('./recycle-bin.js');
+const { captureRecycle, discardRecycle } = require('./recycle-bin.js');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomBytes } = require('node:crypto');
@@ -12,10 +14,13 @@ const { fileSource, fileVersion, writeSource } = require('./file-stream.js');
 const { digestSource } = require('./media-index.js');
 const { AUTH_RELATIVE_PATH, readAuthConfig, validateAuthConfig, verifyBackupAccess } = require('./auth.js');
 
+const { importTrash } = require('./backup-compat.js');
+
 const MAXIMUM_RECORD_FIELD_LENGTH = 200;
 
 function safeArchivePath(name) {
     if (name === AUTH_RELATIVE_PATH) return true;
+    if (/\.(?:sqlite3?|db)(?:-.*)?$/i.test(name)) return false;
     if (!name.startsWith('data/') || /[\u0000-\u001f\u007f:<>"|?*]/.test(name) || name.includes('\\')) return false;
     const parts = name.split('/');
     return parts.length > 1 && parts.every(part => part && part !== '.' && part !== '..'
@@ -69,6 +74,7 @@ async function visitFiles(directory, visit, signal, selected, prefix = 'data') {
     for (const item of await fs.readdir(directory, { withFileTypes: true })) {
         signal?.throwIfAborted();
         const archivePath = `${prefix}/${item.name}`;
+        if (archivePath.toLowerCase() === 'data/travel_data.json') throw failure(409, '运行目录存在旧索引，请停止写入并核对迁移状态。');
         if (selected && !selected.has(archivePath)) continue;
         const filePath = path.join(directory, item.name);
         const stat = await fs.lstat(filePath, { bigint: true });
@@ -143,17 +149,13 @@ async function exportDataArchive(root, selectedPaths = null, { signal } = {}) {
         const dataDir = path.join(root, 'data');
         const stat = await fs.lstat(dataDir);
         if (stat.isSymbolicLink() || !stat.isDirectory()) throw failure(403, 'data 必须是项目内的普通目录。');
-        await migrateLegacyTrash(root);
         let entries;
         if (selectedPaths === null) {
             entries = await collectFiles(dataDir, signal);
-            if (!entries.length) throw failure(400, 'data 目录为空，无法导出。');
         }
-        const recordsWithIds = await require('./record-inventory.js').readRecords(root, { partialExport: selectedPaths !== null });
+        const recordsWithIds = await require('./record-inventory.js').readRecords(root, { partialExport: selectedPaths !== null, paths: selectedPaths });
         if (selectedPaths === null) {
-            const index = entries.find(entry => entry.name === 'data/travel_data.json');
-            if (!index) throw failure(400, '备份缺少 data/travel_data.json。');
-            index.data = Buffer.from(serializeRecords(recordsWithIds));
+            entries.push({ name: 'data/travel_data.json', data: Buffer.from(serializeRecords(recordsWithIds)) });
         } else {
             try {
                 entries = await collectSelectedFiles(root, recordsWithIds, selectedPaths, signal);
@@ -315,7 +317,7 @@ async function validateImportedRecords(entries, signal) {
 async function mergeRecordEntries(root, incoming, current) {
     const { readBackupRecords, recordFilePaths } = await import('./record-backup.mjs');
     const { sourceOf } = await import('./zip-stream.mjs');
-    const records = await readBackupRecords(current);
+    const records = database.loadRecords(root);
     const { createRecordMatcher, recordIdentity } = await import('./record-identity.mjs');
     const matchRecord = createRecordMatcher(records);
     const selected = await readBackupRecords(incoming);
@@ -383,6 +385,7 @@ async function mergeRecordEntries(root, incoming, current) {
 
 async function importDataArchive(root, archive, options = {}) {
     const release = await acquireDataLock(root);
+    let preserve = false;
     const id = randomBytes(16).toString('hex');
     const stageRoot = path.join(root, `.travel-data-import-${id}`);
     const stageData = path.join(stageRoot, 'data');
@@ -437,7 +440,7 @@ async function importDataArchive(root, archive, options = {}) {
         } else {
             await readAuthConfig(root, { requireProduction: options.requireProductionAuth === true });
         }
-        await migrateLegacyTrash(root);
+        const revision = database.revision(root);
         let mergeResult;
         let versions;
         if (options.mergeRecords) {
@@ -454,14 +457,14 @@ async function importDataArchive(root, archive, options = {}) {
         // 所有恢复都保存固定标识，旧备份也能在后续改名后识别为同一记录。
         const indexEntry = entries.find(entry => entry.name === 'data/travel_data.json');
         const { identifyRecords } = await import('./record-identity.mjs');
-        indexEntry.data = Buffer.from(serializeRecords(identifyRecords(parseJsonFile(indexEntry.data, indexEntry.name))));
+        const records = identifyRecords(parseJsonFile(indexEntry.data, indexEntry.name));
         entries = entries.filter(entry => entry.name !== 'data/record-merge.json');
         const stageSecrets = path.join(stageRoot, '.secrets');
         const currentSecrets = path.join(root, '.secrets');
         const backupSecrets = path.join(root, `.travel-secrets-backup-${id}`);
         await fs.mkdir(stageData, { recursive: true });
         for (const entry of entries) {
-            if (entry.name === AUTH_RELATIVE_PATH) continue;
+            if (entry.name === AUTH_RELATIVE_PATH || entry === indexEntry) continue;
             const target = path.join(stageData, ...entry.name.slice('data/'.length).split('/'));
             await fs.mkdir(path.dirname(target), { recursive: true });
             try { await writeSource(target, entry.data); }
@@ -498,18 +501,23 @@ async function importDataArchive(root, archive, options = {}) {
         await options.authorize?.();
         const directories = [{ current: currentData, backup: backupData, stage: stageData }];
         if (authEntry) directories.push({ current: currentSecrets, backup: backupSecrets, stage: stageSecrets });
-        await installDirectories(directories, () => migrateLegacyTrash(root));
+        await installDirectories(directories, async () => {
+            const undo = await importTrash(root);
+            try { database.replaceRecords(root, records, revision); }
+            catch (error) { await undo(); throw error; }
+        });
         await fs.rm(backupData, { recursive: true, force: true }).catch(() => {});
         await fs.rm(backupSecrets, { recursive: true, force: true }).catch(() => {});
         return { files: entries.length, authPreserved: !authEntry, ...validation,
             ...(mergeResult ? { merged: true, addedRecords: mergeResult.addedRecords, updatedRecords: mergeResult.updatedRecords } : {}) };
     } catch (error) {
-        if (recycleId && error.code !== 'DATA_ROLLBACK_INCOMPLETE') await discardRecycle(root, recycleId);
+        preserve = error.code === 'DATA_ROLLBACK_INCOMPLETE';
+        if (recycleId && !preserve) await discardRecycle(root, recycleId);
         throw error;
     } finally {
         try {
-            await fs.rm(stageRoot, { recursive: true, force: true }).catch(() => {});
-        } finally { await release(); }
+            if (!preserve) await fs.rm(stageRoot, { recursive: true, force: true }).catch(() => {});
+        } finally { await release({ preserve }); }
     }
 }
 
@@ -532,7 +540,7 @@ async function collectMovableEntries(directory, relativePath = '') {
     return { directories, leaves };
 }
 
-async function moveDirectoryContents(sourceRoot, targetRoot) {
+async function moveDirectoryContents(sourceRoot, targetRoot, rollback = false) {
     const { directories, leaves } = await collectMovableEntries(sourceRoot);
     const movedLeaves = [];
     await fs.mkdir(targetRoot, { recursive: true });
@@ -541,7 +549,10 @@ async function moveDirectoryContents(sourceRoot, targetRoot) {
             await fs.mkdir(path.join(targetRoot, directory), { recursive: true });
         }
         for (const leaf of leaves) {
-            await fs.rename(path.join(sourceRoot, leaf), path.join(targetRoot, leaf));
+            const source = path.join(sourceRoot, leaf);
+            const target = path.join(targetRoot, leaf);
+            if (rollback) await restoreMove(source, target);
+            else await journal.move(path.dirname(targetRoot), source, target);
             movedLeaves.push(leaf);
         }
         for (const directory of [...directories].sort((a, b) => b.length - a.length)) {
@@ -587,7 +598,7 @@ async function installDirectories(directories, finalize) {
     try {
         for (const { current, backup, stage, allowFiles } of directories) {
             let byFile = false;
-            try { await fs.rename(current, backup); }
+            try { await journal.move(path.dirname(current), current, backup); }
             catch (error) {
                 if (!allowFiles || !isWindowsRenameContention(error)) throw error;
                 // Windows 读取媒体时可能拒绝移动父目录，清空操作可回退到逐文件搬移。
@@ -597,7 +608,7 @@ async function installDirectories(directories, finalize) {
             const entry = { current, backup, stage, byFile, installed: false };
             moved.push(entry);
             if (byFile) await moveDirectoryContents(stage, current);
-            else await fs.rename(stage, current);
+            else await journal.move(path.dirname(current), stage, current);
             entry.installed = true;
         }
         await finalize?.();
@@ -607,8 +618,8 @@ async function installDirectories(directories, finalize) {
         for (const { current, backup, stage, byFile, installed } of moved.reverse()) {
             try {
                 if (byFile) {
-                    if (installed) await moveDirectoryContents(current, stage);
-                    await moveDirectoryContents(backup, current);
+                    if (installed) await moveDirectoryContents(current, stage, true);
+                    await moveDirectoryContents(backup, current, true);
                     await fs.rmdir(backup);
                 } else {
                     if (installed) await restoreMove(current, stage);
@@ -623,6 +634,7 @@ async function installDirectories(directories, finalize) {
 
 async function clearTravelData(root, authorize) {
     const release = await acquireDataLock(root);
+    let preserve = false;
     const id = randomBytes(16).toString('hex');
     const stageRoot = path.join(root, `.travel-data-clear-${id}`);
     const stageData = path.join(stageRoot, 'data');
@@ -643,25 +655,26 @@ async function clearTravelData(root, authorize) {
             fs.mkdir(path.join(stageData, 'profile'), { recursive: true })
         ]);
         await Promise.all([
-            fs.writeFile(path.join(stageData, 'travel_data.json'), '[]\n', { flag: 'wx' }),
             fs.writeFile(path.join(stageData, 'profile', 'profile-picture.png'), defaultProfilePicture(), { flag: 'wx' })
         ]);
 
-        await migrateLegacyTrash(root);
+        const revision = database.revision(root);
         const versions = await dataVersions(root);
         recycleId = await captureRecycle(root, { kind: 'snapshot', title: '清空前的全部数据' });
         await checkDataVersions(root, versions);
         await authorize?.();
-        await installDirectories([{ current: currentData, backup: backupData, stage: stageData, allowFiles: true }]);
+        await installDirectories([{ current: currentData, backup: backupData, stage: stageData, allowFiles: true }],
+            () => database.replaceRecords(root, [], revision));
         await fs.rm(backupData, { recursive: true, force: true }).catch(() => {});
         return { authPreserved: true };
     } catch (error) {
-        if (recycleId && error.code !== 'DATA_ROLLBACK_INCOMPLETE') await discardRecycle(root, recycleId);
+        preserve = error.code === 'DATA_ROLLBACK_INCOMPLETE';
+        if (recycleId && !preserve) await discardRecycle(root, recycleId);
         throw error;
     } finally {
         try {
-            await fs.rm(stageRoot, { recursive: true, force: true }).catch(() => {});
-        } finally { await release(); }
+            if (!preserve) await fs.rm(stageRoot, { recursive: true, force: true }).catch(() => {});
+        } finally { await release({ preserve }); }
     }
 }
 

@@ -1,7 +1,7 @@
-import { escapeHtml } from './utils.js?v=2.2.38';
-import { parseMarkdown } from './data.js?v=2.2.38';
-import { createMediaFileLink, showMediaFilePreviewError } from './media-file-link.js?v=2.2.38';
-import { createMediaPreview, getMediaPreviewBlob, observeMediaVisibility, isMediaPreviewVisible } from './media-preview.mjs?v=2.2.38';
+import { escapeHtml } from './utils.js?v=3.0.0';
+import { parseMarkdown } from './data.js?v=3.0.0';
+import { createMediaFileLink, showMediaFilePreviewError } from './media-file-link.js?v=3.0.0';
+import { createMediaPreview, getMediaPreviewBlob, observeMediaVisibility, isMediaPreviewVisible } from './media-preview.mjs?v=3.0.0';
 import { sourceOf, readSourceText } from './zip-stream.mjs';
 
 const MAXIMUM_TEXT_PREVIEW_BYTES = 16 * 1024 * 1024;
@@ -152,7 +152,7 @@ export function createContentPreviewScope() {
                     if (disposed) return;
                     if (!text.trim()) content.innerHTML = `<p class="content-preview-empty">${text.length ? '文件仅含空白字符' : '空文件'}</p>`;
                     else if (/\.md$/i.test(name)) content.innerHTML = markdownPreview(text);
-                    else if (name === 'data/travel_data.json') {
+                    else if (name === 'data/travel_data.json' || name === '@diary.json') {
                         const records = JSON.parse(text);
                         if (!Array.isArray(records)) throw new Error('日记目录格式无效。');
                         content.innerHTML = records.length ? `<ul class="content-record-list">${records.map(record => `<li><strong>${escapeHtml([record.date, record.locality].filter(Boolean).join(' · ') || '未命名日记')}</strong><small>${escapeHtml([record.country, record.admin_area, record.trip_id].filter(Boolean).join(' · '))}</small><small>${(record.photos || []).length} 张图片 · ${(record.videos || []).length} 个视频</small></li>`).join('')}</ul>` : '<p class="content-preview-empty">日记目录为空</p>';

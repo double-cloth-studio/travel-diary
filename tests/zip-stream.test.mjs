@@ -1,3 +1,4 @@
+import { seed, snapshot } from './helpers/database.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -25,7 +26,7 @@ async function fixture(t) {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'travel-diary-stream-'));
     t.after(() => fs.rm(root, { recursive: true, force: true }));
     await fs.mkdir(path.join(root, 'data'));
-    await fs.writeFile(path.join(root, 'data/travel_data.json'), '[]');
+    seed(root, []);
     await installAuth(root);
     return root;
 }
@@ -207,8 +208,8 @@ test('流式导入拒绝损坏 CRC，保持原数据和认证并清理暂存目�
     const second = archive.indexOf(Buffer.from('data/videos/video.mp4'));
     archive[second + 'data/videos/video.mp4'.length + 20] ^= 255;
     await assert.rejects(importDataArchive(root, archive), /校验失败/);
-    assert.equal(await fs.readFile(path.join(root, 'data/travel_data.json'), 'utf8'), '[]');
-    assert.deepEqual((await fs.readdir(root)).sort(), ['.secrets', 'data']);
+    assert.equal(snapshot(root), '[]');
+    assert.deepEqual((await fs.readdir(root)).sort(), ['.diary', '.secrets', 'data']);
 });
 
 test('临时上传超限和断线后删除文件，成功上传可随机读取与清理', async t => {
@@ -219,7 +220,7 @@ test('临时上传超限和断线后删除文件，成功上传可随机读取�
     await assert.rejects(receiveArchive(root, Readable.from([Buffer.from('abcd')]), 3), error => error.status === 413);
     async function* interrupted() { yield Buffer.from('abc'); throw new Error('连接中断'); }
     await assert.rejects(receiveArchive(root, Readable.from(interrupted()), 10), /连接中断/);
-    assert.deepEqual((await fs.readdir(root)).sort(), ['.secrets', 'data']);
+    assert.deepEqual((await fs.readdir(root)).sort(), ['.diary', '.secrets', 'data']);
 });
 
 test('没有 Content-Length 的 HTTP 上传超限时仍可返回 413 并清理文件', async t => {
@@ -274,7 +275,7 @@ test('HTTP 上传连接半开或主动断开时清理临时文件，保留数据
             if (!disconnect) assert.equal(error.status, 408);
             else assert.match(error.message, /aborted|premature|reset/i);
             assert.equal((await fs.readdir(root)).some(name => name.startsWith('.travel-upload-')), false);
-            assert.equal(await fs.readFile(path.join(root, 'data/travel_data.json'), 'utf8'), '[]');
+            assert.equal(snapshot(root), '[]');
         } finally {
             server.closeAllConnections();
             await new Promise(resolve => server.close(resolve));

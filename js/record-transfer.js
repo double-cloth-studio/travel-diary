@@ -1,18 +1,18 @@
-import { escapeHtml, getMediaFileUrl } from './utils.js?v=2.2.38';
-import { bindManagementSearch } from './management-dialog.js?v=2.2.38';
-import { createPasswordGate } from './record-password.js?v=2.2.38';
-import { detectWriterCapability, probeWriterService } from './writer-capability.js?v=2.2.38';
-import { createOperationProgress, downloadWithProgress, uploadWithProgress } from './operation-progress.js?v=2.2.38';
+import { escapeHtml, getMediaFileUrl } from './utils.js?v=3.0.0';
+import { bindManagementSearch } from './management-dialog.js?v=3.0.0';
+import { createPasswordGate } from './record-password.js?v=3.0.0';
+import { detectWriterCapability, probeWriterService } from './writer-capability.js?v=3.0.0';
+import { createOperationProgress, downloadWithProgress, uploadWithProgress } from './operation-progress.js?v=3.0.0';
 import { readZipSource, createZipBlob, readSourceText, sourceOf } from './zip-stream.mjs';
-import { readBackupRecords, selectBackupRecords, recordBackupEntries, sortBackupRecords } from './record-backup.mjs?v=2.2.38';
-import { verifyBackupPassword } from './backup-password.js?v=2.2.38';
-import { MAXIMUM_ARCHIVE_BYTES, MAXIMUM_RECORDS } from './file-limits.mjs?v=2.2.38';
-import { compareBackup, fileSignature } from './record-diff.mjs?v=2.2.38';
-import { recordIdentity } from './record-identity.mjs?v=2.2.38';
-import { createContentPreviewScope } from './content-preview.js?v=2.2.38';
-import { confirmFeedback } from './feedback-dialog.js?v=2.2.38';
+import { readBackupRecords, selectBackupRecords, recordBackupEntries, sortBackupRecords } from './record-backup.mjs?v=3.0.0';
+import { verifyBackupPassword } from './backup-password.js?v=3.0.0';
+import { MAXIMUM_ARCHIVE_BYTES, MAXIMUM_RECORDS } from './file-limits.mjs?v=3.0.0';
+import { compareBackup, fileSignature } from './record-diff.mjs?v=3.0.0';
+import { recordIdentity } from './record-identity.mjs?v=3.0.0';
+import { createContentPreviewScope } from './content-preview.js?v=3.0.0';
+import { confirmFeedback } from './feedback-dialog.js?v=3.0.0';
 
-import { renderRecordDifference, loadDifferenceMedia } from './record-diff-view.js?v=2.2.38';
+import { renderRecordDifference, loadDifferenceMedia } from './record-diff-view.js?v=3.0.0';
 
 
 export function createRecordTransfer(onImported, getRecords, { isDeleteActive = () => true, onDeleteClose = () => {}, onExportClose = () => {} } = {}) {
@@ -401,7 +401,7 @@ export function createRecordTransfer(onImported, getRecords, { isDeleteActive = 
         trigger = document.activeElement;
         pendingList = new AbortController();
         const { signal } = pendingList;
-        const response = await fetch(new URL('data/travel_data.json', window.location.href), {
+        const response = await fetch(new URL('api/diary', window.location.href), {
             cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(20000)])
         });
         const current = await response.json();

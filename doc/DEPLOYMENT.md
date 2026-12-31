@@ -1,5 +1,8 @@
 # Linux 服务器部署
 
+> 从 2.x 升级到 3.x 需要先完成[旧卷离线迁移](SQLITE.md)。新版入口遇到旧索引会拒绝启动。迁移前保留旧镜像、管理脚本与完整备份。切换后禁止直接用旧镜像回滚该卷。
+
+
 默认 `TRAVEL_DEPLOYMENT_MODE=standalone`，保持自带 Caddy、根路径和自动 HTTPS。通过单一隧道及共享网关部署到 `/diary/` 时，按门户指南启用可选覆盖文件，沿用原数据卷与 Compose 项目名。[门户部署、迁移与网关配置](PORTAL_DEPLOYMENT.md)
 
 ## 支持环境

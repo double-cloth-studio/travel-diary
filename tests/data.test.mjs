@@ -83,11 +83,14 @@ test('数据入口拒绝损坏的记录与无效日期，并过滤异常照片�
     assert.deepEqual(await loadTravelData(), []);
 });
 
-test('旅行索引不存在时按首次使用的空档案加载', async (t) => {
+test('首次使用读取空档案，接口不存在时报告错误', async (t) => {
+    let available = true;
     mockRequests(t, async url => url.includes('countries.json')
         ? Response.json({ countries: [] })
-        : new Response('', { status: 404 }));
+        : available ? Response.json([]) : new Response('', { status: 404 }));
     assert.deepEqual(await loadTravelData(), []);
+    available = false;
+    await assert.rejects(loadTravelData(), /HTTP 404/);
 });
 
 test('重复的固定标识和旧版正文身份在创建页面路由前被拒绝', async t => {

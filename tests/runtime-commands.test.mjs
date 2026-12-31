@@ -1,3 +1,4 @@
+import { seed, loadRecords } from './helpers/database.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -50,13 +51,16 @@ test('从无关工作目录检查配置、排序和备份，均操作环境变�
     const config = JSON.parse(checked.stdout.slice(checked.stdout.indexOf('{')));
     assert.equal(config.root, root);
     assert.equal(config.server.port, 9123);
-    const index = path.join(root, 'data/travel_data.json');
-    await writeFile(index, '[{"date":"2026-02-01"},{"date":"2026-01-01"}]');
+    const index = path.join(root, '.diary/diary.sqlite');
+    const original = await readFile(index);
+    await writeFile(index, 'broken');
     await assert.rejects(execute(process.execPath, [script('sort-travel-data.js'), '--check'], options), error => error.code === 1);
+    await writeFile(index, original);
+    seed(root, [{ date: '2026-02-01', desc_md: 'data/travel-diary/2026/b.md' },
+        { date: '2026-01-01', desc_md: 'data/travel-diary/2026/a.md' }]);
     await execute(process.execPath, [script('sort-travel-data.js')], options);
-    assert.equal(JSON.parse(await readFile(index, 'utf8'))[0].date, '2026-01-01');
-    // 完整导出需要合法的日记记录，这里用空索引检验目录与参数契约。
-    await writeFile(index, '[]');
+    assert.equal(loadRecords(root)[0].date, '2026-01-01');
+    seed(root);
     await execute(process.execPath, [script('build-data-backup.js'), 'dist/check.zip'], options);
     assert.ok((await stat(path.join(root, 'dist/check.zip'))).size > 0);
     await assert.rejects(stat(path.join(cwd, 'dist')), { code: 'ENOENT' });

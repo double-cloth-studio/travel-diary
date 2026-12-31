@@ -1,3 +1,4 @@
+import { seed } from './helpers/database.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -375,9 +376,9 @@ test('同版本并发请求只读一份元数据和预览，后续读取仍复�
 test('批量预热全部命中时不用查找或启动浏览器，源文件变化后恢复正常生成流程', async t => {
     const root = await fixture(t);
     const store = createMediaPreviewStore(root);
-    await writeFile(path.join(root, 'data/travel_data.json'), JSON.stringify([
-        { photo_folder: 'data/photos/trip', photos: ['missing.png', 'image.png'] }
-    ]));
+    seed(root, [
+        { date: '2026-01-01', desc_md: 'data/travel-diary/2026/2026-01-01-a.md', photo_folder: 'data/photos/trip', photos: ['missing.png', 'image.png'] }
+    ]);
     const { etag } = await store.get(previewPath);
     await store.put(previewPath, jpeg, etag);
     const completed = [];
