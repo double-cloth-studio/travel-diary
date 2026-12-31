@@ -2,7 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadBrowserModule } from './helpers/browser-modules.mjs';
 
-const { escapeHtml, getMediaFileUrl, formatFileSize } = await loadBrowserModule(new URL('../js/utils.js', import.meta.url));
+const { escapeHtml, getMediaFileUrl, getMarkdownFileUrl, formatFileSize } = await loadBrowserModule(new URL('../js/utils.js', import.meta.url));
+
+test('常规文件路径与逐段编码一致，特殊字符、点段与空段不会绕过校验', () => {
+    for (const name of ['foo-2/a_b.v1', '照片 1', 'a%2F#b?', '.a', 'a..b', '...', "a!~'()"]) {
+        const encoded = name.split('/').map(encodeURIComponent).join('/');
+        assert.equal(getMediaFileUrl('data/photos/' + name + '.png'), 'data/photos/' + encoded + '.png');
+        assert.equal(getMarkdownFileUrl('data/' + name + '.md'), 'data/' + encoded + '.md');
+    }
+    for (const part of ['', '.', '..', 'x//y', 'x/../y', 'x/./y', 'a\rb']) {
+        assert.equal(getMediaFileUrl('data/photos/' + part + '/x.jpg'), '');
+        assert.equal(getMarkdownFileUrl('data/' + part + '/x.md'), '');
+    }
+});
 
 test('转义日记和附件名称的五类特殊字符，保留普通文字和数字', () => {
     assert.equal(escapeHtml('渔港 · 第三站'), '渔港 · 第三站');

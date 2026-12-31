@@ -326,6 +326,26 @@ test('拒绝超大、非 JPEG 和过大尺寸的缓存，拒绝链接目录', as
     await assert.rejects(store.put(previewPath, jpeg, ''), { status: 403 });
 });
 
+test('原媒体、预览与元数据都必须是独立文件，拒绝读写有硬链接的文件', async t => {
+    for (const relative of ['data/photos/trip/image.png', previewPath, previewPath + '.json']) {
+        const root = await fixture(t);
+        const store = createMediaPreviewStore(root);
+        const { etag } = await store.get(previewPath);
+        await store.put(previewPath, jpeg, etag);
+        const file = path.join(root, relative);
+        const alias = path.join(root, 'alias');
+        const original = await readFile(file);
+        await fs.link(file, alias);
+        await assert.rejects(store.get(previewPath), { status: 403 });
+        await assert.rejects(store.put(previewPath, jpeg, etag), { status: 403 });
+        assert.deepEqual(await readFile(alias), original);
+        await fs.unlink(alias);
+        const current = await store.get(previewPath);
+        await store.put(previewPath, jpeg, current.etag);
+        assert.deepEqual((await store.get(previewPath)).image, jpeg);
+    }
+});
+
 test('损坏的预览与元数据视为缓存未命中，修复后可以继续读取', async t => {
     const root = await fixture(t);
     const store = createMediaPreviewStore(root);

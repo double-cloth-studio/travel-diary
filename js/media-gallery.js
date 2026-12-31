@@ -1,6 +1,6 @@
-import { orderMedia } from './media-order.mjs?v=4.1.6';
-import { getMediaFileUrl } from './utils.js?v=4.1.6';
-import { example } from './example.mjs?v=4.1.6';
+import { orderMedia } from './media-order.mjs?v=4.1.7';
+import { getMediaFileUrl } from './utils.js?v=4.1.7';
+import { example } from './example.mjs?v=4.1.7';
 
 export function getRecordMedia(record) {
     const items = [];
@@ -8,8 +8,10 @@ export function getRecordMedia(record) {
         if (!folder || !Array.isArray(names)) return;
         for (const name of names) {
             const src = getMediaFileUrl(`${folder}/${name}`);
-            if (src) items.push({ type, kind, name, src, alt: `${record.title} · ${name}`,
-                ...(example && { blob: example.blob(src) }) });
+            if (!src) continue;
+            const item = { type, kind, name, src, alt: `${record.title} · ${name}` };
+            if (example) item.blob = example.blob(src);
+            items.push(item);
         }
     }
     append(record.photo_folder, record.photos, 'photo', 'image');

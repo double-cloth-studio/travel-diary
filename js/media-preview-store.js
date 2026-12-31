@@ -36,8 +36,8 @@ async function safePath(root, relative, createParents = false) {
             if (createParents && !isParent && error.code === 'ENOENT') return { file: current };
             throw error;
         }
-        if (stat.isSymbolicLink() || (isParent && !stat.isDirectory()) || (!isParent && !stat.isFile())) {
-            throw failure(403, '媒体路径必须是项目内的普通文件。');
+        if (stat.isSymbolicLink() || (isParent ? !stat.isDirectory() : !stat.isFile() || stat.nlink !== 1)) {
+            throw failure(403, '媒体路径必须是站点内的独立普通文件。');
         }
     }
     return { file: current, stat };
@@ -73,9 +73,12 @@ async function readPreview(root, urlPath, signature) {
     try {
         const metadata = await safePath(root, `${urlPath.slice(1)}.json`);
         if (metadata.stat.size > MAXIMUM_METADATA_BYTES) return null;
-        const saved = JSON.parse(await fs.readFile(metadata.file, 'utf8'));
+        const [text, destination] = await Promise.all([
+            fs.readFile(metadata.file, 'utf8'),
+            safePath(root, urlPath.slice(1))
+        ]);
+        const saved = JSON.parse(text);
         if (saved?.signature !== signature) return null;
-        const destination = await safePath(root, urlPath.slice(1));
         if (destination.stat.size > MAXIMUM_PREVIEW_BYTES) return null;
         const image = await fs.readFile(destination.file);
         // 兼容旧缓存。新缓存用摘要辨别跨进程写入交错或只损坏了压缩数据的 JPEG。

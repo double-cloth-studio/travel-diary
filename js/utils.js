@@ -1,4 +1,4 @@
-import { example } from './example.mjs?v=4.1.6';
+import { example } from './example.mjs?v=4.1.7';
 
 export function escapeHtml(text) {
     const value = String(text);
@@ -12,6 +12,8 @@ export function escapeHtml(text) {
 }
 
 function encodeDataPath(path) {
+    // 常规文件名无需编码。每段以字母、数字、下划线或连字符开头，排除空段、点段和转义字符。
+    if (/^[A-Za-z0-9_-][A-Za-z0-9._-]*(?:\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$/.test(path)) return path;
     const parts = path.split('/');
     if (/[\\\u0000-\u001f\u007f]/.test(path) || !parts.every(part => part && part !== '.' && part !== '..')) return '';
     try {
