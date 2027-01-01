@@ -402,6 +402,48 @@ test('快速滚动只推迟媒体显示，停止 100 毫秒后当前窗口自动
     assert.equal(frames.size, 0);
 });
 
+test('只在当前相册滚动结束时提前放行，同批缩略图复用短暂的绘制时间', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { sleeve, page, listeners, tick, advance, frames } = virtualSleeveFixture(t);
+    let wait;
+    const { dispose } = mountVirtualPhotoSleeve(sleeve, {
+        media: Array.from({ length: 100 }, () => ({})), grouped: false,
+        renderItem: (_item, index) => `<img data-index="${index}">`,
+        mountMedia: (_image, beforeDisplay) => { wait = beforeDisplay; }, releaseMedia() {}
+    });
+    listeners.get('scroll')({ target: page });
+    page.scrollTop = 700;
+    listeners.get('scroll')({ target: page });
+    let displayed = false;
+    const first = wait().then(() => { displayed = true; });
+    listeners.get('scrollend')({ target: { contains: () => false } });
+    tick();
+    await Promise.resolve();
+    assert.equal(displayed, false);
+    listeners.get('scrollend')({ target: page });
+    tick();
+    await first;
+    advance(2);
+    const sameBatch = wait();
+    assert.equal(frames.size, 0);
+    await sameBatch;
+    advance(3);
+    const nextBatch = wait();
+    assert.equal(frames.size, 1);
+    tick();
+    await nextBatch;
+    page.scrollTop = 1900;
+    listeners.get('scroll')({ target: page });
+    const duringScroll = wait().then(() => { displayed = false; });
+    tick();
+    await Promise.resolve();
+    assert.equal(displayed, true, '再次快速滚动时上一批的显示时段立即结束');
+    dispose();
+    await duringScroll;
+    assert.equal(listeners.has('scrollend'), false);
+    assert.equal(frames.size, 0);
+});
+
 test('缩略图显示按帧合批，连续滚动不阻塞解码，卸载解除待显示任务', async t => {
     const { sleeve, page, frames, listeners, tick } = virtualSleeveFixture(t);
     let beforeDisplay;

@@ -47,6 +47,30 @@ test('相册缩略图保持占位，收到 Blob 后仍等解码完成才显示',
     app.releasePhotoSleeveMedia(image);
 });
 
+test('重新进入日记时，已解码的相纸复用缓存，等新节点解码后直接显示', async t => {
+    const read = t.mock.method(globalThis, 'fetch', async () => new Response(new Blob(['preview']), {
+        headers: { 'Content-Type': 'image/jpeg' }
+    }));
+    const first = fixture();
+    const second = fixture();
+    for (const { button } of [first, second]) button.dataset.mediaSrc = 'data/photos/trip/remount.jpg';
+    first.image.decode = async () => {};
+    await app.loadPhotoSleeveMedia(first.image, false);
+    assert.deepEqual(first.classes, new Set(['is-media-ready']));
+    app.releasePhotoSleeveMedia(first.image);
+    const decoding = Promise.withResolvers();
+    second.image.decode = () => decoding.promise;
+    const ready = app.loadPhotoSleeveMedia(second.image, false);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(second.classes.size, 0);
+    assert.equal(second.image.src, first.image.src);
+    decoding.resolve();
+    await ready;
+    assert.deepEqual(second.classes, new Set(['is-media-ready', 'is-media-restored']));
+    assert.equal(read.mock.callCount(), 1);
+    app.releasePhotoSleeveMedia(second.image);
+});
+
 test('翻页折返只接回同一位置、来源和类型的已解码预览，不重发请求或重新显影', async t => {
     t.mock.method(globalThis, 'fetch', async () => new Response(new Blob(['preview']), {
         headers: { 'Content-Type': 'image/jpeg' }

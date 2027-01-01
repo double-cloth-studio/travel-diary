@@ -237,6 +237,40 @@ test('重新挂载缩略图复用 Blob URL，清空缓存后重新读取，同�
     assert.equal(calls.length, 2);
 });
 
+test('只有同一份已解码的缩略图可快速回显，预读、失败、替换和清空均不沿用旧状态', async t => {
+    const preview = await previewModule(t, { fetch: async (_url, options) => {
+        if (options?.method === 'HEAD') return new Response(null, { headers: { ETag: '"1"' } });
+        if (options?.method === 'PUT') return new Response(null, { status: 204 });
+        return imageResponse();
+    } });
+    const source = 'data/photos/trip/return.jpg';
+    const decoded = () => preview.isMediaPreviewDecoded(source, 'image');
+    const wait = Promise.withResolvers();
+    const image = Object.assign(new EventTarget(), { isConnected: true, naturalWidth: 640, decode: () => wait.promise });
+    await preview.prefetchMediaPreview(source, 'image');
+    assert.equal(decoded(), false);
+    const load = preview.loadMediaPreview(image, source, 'image');
+    await tick();
+    assert.equal(decoded(), false);
+    wait.resolve();
+    await load;
+    assert.ok(decoded());
+    assert.equal(preview.isMediaPreviewDecoded(source, 'video'), false);
+    image.dispatchEvent(new Event('error'));
+    assert.equal(decoded(), false);
+    await preview.loadMediaPreview(image, source, 'image');
+    image.dispatchEvent(new Event('load'));
+    preview.releaseMediaPreview(image);
+    assert.ok(decoded());
+    await preview.saveMediaPreview(source, new Blob(['替换'], { type: 'image/jpeg' }));
+    assert.equal(decoded(), false);
+    await preview.loadMediaPreview(image, source, 'image');
+    image.dispatchEvent(new Event('load'));
+    assert.ok(decoded());
+    preview.clearMediaPreviewCache();
+    assert.equal(decoded(), false);
+});
+
 test('排队期间离开视口的预览不发请求，另一个可见使用者仍可共享同一路径', async t => {
     const calls = [], finish = [];
     const preview = await previewModule(t, { fetch: async url => {

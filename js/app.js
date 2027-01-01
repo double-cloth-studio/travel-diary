@@ -1,41 +1,41 @@
-import { example } from './example.mjs?v=4.1.12';
-import { buildMediaGallery, getRecordMedia } from './media-gallery.js?v=4.1.12';
-import { deriveTravelModel, formatDateRange, getTodayDate } from './travel-model.js?v=4.1.12';
-import { loadTravelData, loadTravelRecords, recordBodyHtml } from './data.js?v=4.1.12';
-import { createPasswordChangeDialog, createPasswordGate } from './record-password.js?v=4.1.12';
-import { detectWriterCapability } from './writer-capability.js?v=4.1.12';
-import { createRecordDeleteDialog } from './record-delete-dialog.js?v=4.1.12';
-import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=4.1.12';
-import { prepareProfilePicture, uploadProfilePicture } from './profile-picture.js?v=4.1.12';
-import { DEFAULT_OWNER_NAME, loadOwnerName, saveOwnerName } from './profile-owner.js?v=4.1.12';
-import { createOwnerNameDialog } from './profile-owner-dialog.js?v=4.1.12';
-import { createOperationProgress, downloadWithProgress, saveBlobDownload } from './operation-progress.js?v=4.1.12';
-import { compareLedgerRecords, resolveLedgerLocations, resolvePlace } from './ledger-index.mjs?v=4.1.12';
-import { buildRecordSetSnapshot } from './analytics.mjs?v=4.1.12';
-import { buildFallbackTitle, escapeHtml } from './utils.js?v=4.1.12';
-import { createMediaPreview, getMediaPreviewUrl, getCachedVideoPoster, loadMediaPreview, releaseMediaPreview, saveMediaPreview, clearMediaPreviewCache, observeMediaVisibility, isMediaPreviewVisible, prefetchMediaPreview, useLocalPreviews } from './media-preview.mjs?v=4.1.12';
-import { loadOriginalImage, releaseOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=4.1.12';
-import { BOOK, bookPosition, sampleCover } from './book-model.mjs?v=4.1.12';
-import { createCoverMotion, createCoverScene, createCoverView, holdCover, installBookDimensions, liftClasp, mountCoverPages, setBookSection } from './book-cover.mjs?v=4.1.12';
-import { createBookmarkPress, prepareChapterTabs, updateChapterTabs } from './bookmarks.mjs?v=4.1.12';
-import { createBookDrag, completesSwipe } from './book-drag.mjs?v=4.1.12';
+import { example } from './example.mjs?v=4.1.13';
+import { buildMediaGallery, getRecordMedia } from './media-gallery.js?v=4.1.13';
+import { deriveTravelModel, formatDateRange, getTodayDate } from './travel-model.js?v=4.1.13';
+import { loadTravelData, loadTravelRecords, recordBodyHtml } from './data.js?v=4.1.13';
+import { createPasswordChangeDialog, createPasswordGate } from './record-password.js?v=4.1.13';
+import { detectWriterCapability } from './writer-capability.js?v=4.1.13';
+import { createRecordDeleteDialog } from './record-delete-dialog.js?v=4.1.13';
+import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=4.1.13';
+import { prepareProfilePicture, uploadProfilePicture } from './profile-picture.js?v=4.1.13';
+import { DEFAULT_OWNER_NAME, loadOwnerName, saveOwnerName } from './profile-owner.js?v=4.1.13';
+import { createOwnerNameDialog } from './profile-owner-dialog.js?v=4.1.13';
+import { createOperationProgress, downloadWithProgress, saveBlobDownload } from './operation-progress.js?v=4.1.13';
+import { compareLedgerRecords, resolveLedgerLocations, resolvePlace } from './ledger-index.mjs?v=4.1.13';
+import { buildRecordSetSnapshot } from './analytics.mjs?v=4.1.13';
+import { buildFallbackTitle, escapeHtml } from './utils.js?v=4.1.13';
+import { createMediaPreview, getMediaPreviewUrl, getCachedVideoPoster, loadMediaPreview, releaseMediaPreview, saveMediaPreview, clearMediaPreviewCache, observeMediaVisibility, isMediaPreviewVisible, isMediaPreviewDecoded, prefetchMediaPreview, useLocalPreviews } from './media-preview.mjs?v=4.1.13';
+import { loadOriginalImage, releaseOriginalImage, clearOriginalImageCache } from './media-original.mjs?v=4.1.13';
+import { BOOK, bookPosition, sampleCover } from './book-model.mjs?v=4.1.13';
+import { createCoverMotion, createCoverScene, createCoverView, holdCover, installBookDimensions, liftClasp, mountCoverPages, setBookSection } from './book-cover.mjs?v=4.1.13';
+import { createBookmarkPress, prepareChapterTabs, updateChapterTabs } from './bookmarks.mjs?v=4.1.13';
+import { createBookDrag, completesSwipe } from './book-drag.mjs?v=4.1.13';
 import {
     createTransitionBook, findStackBoundary, prepareTransitionClone, restoreYearBookmarks, waitForVisibleAssets
-} from './book-snapshot.mjs?v=4.1.12';
-import { createPageBudget, createTurnPlayback } from './book-motion.mjs?v=4.1.12';
-import { bindRibbon } from './book-ribbon.mjs?v=4.1.12';
-import { supportsPaperMesh } from './book-mesh.mjs?v=4.1.12';
-import { mountDesktopTurn, mountMobileTurn } from './book-pages.mjs?v=4.1.12';
-import { createPageTurn } from './page-turn.mjs?v=4.1.12';
-import { createPaper } from './paper-model.mjs?v=4.1.12';
-import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=4.1.12';
-import { enhanceCustomSelects } from './custom-select.js?v=4.1.12';
-import { countDistinctVisits, getVisitKey } from './visits.mjs?v=4.1.12';
+} from './book-snapshot.mjs?v=4.1.13';
+import { createPageBudget, createTurnPlayback } from './book-motion.mjs?v=4.1.13';
+import { bindRibbon } from './book-ribbon.mjs?v=4.1.13';
+import { supportsPaperMesh } from './book-mesh.mjs?v=4.1.13';
+import { mountDesktopTurn, mountMobileTurn } from './book-pages.mjs?v=4.1.13';
+import { createPageTurn } from './page-turn.mjs?v=4.1.13';
+import { createPaper } from './paper-model.mjs?v=4.1.13';
+import { mountVirtualPhotoSleeve } from './photo-sleeve-virtual.mjs?v=4.1.13';
+import { enhanceCustomSelects } from './custom-select.js?v=4.1.13';
+import { countDistinctVisits, getVisitKey } from './visits.mjs?v=4.1.13';
 import {
     formatLocationText,
     getAdminAreaFilterLabel,
     isDomesticLocation
-} from './location.mjs?v=4.1.12';
+} from './location.mjs?v=4.1.13';
 import {
     constrainPhotoViewerTranslate,
     getInitialPhotoScale as calculateInitialPhotoScale,
@@ -44,7 +44,7 @@ import {
     getPhotoViewerBounds as calculatePhotoViewerBounds,
     getPhotoViewerRenderMetrics,
     getPhotoViewerZoomTranslate
-} from './photo-viewer-transform.mjs?v=4.1.12';
+} from './photo-viewer-transform.mjs?v=4.1.13';
 
 const DEFAULT_LEDGER_SORT = 'desc';
 const LEDGER_VIEW_STORAGE_KEY = 'travel-diary-ledger-view';
@@ -138,6 +138,7 @@ let mountedPhotoSleeves = [];
 const observedPhotoSleeves = new Set();
 const PHOTO_ROTATION_ANIMATION_MS = 220;
 const PHOTO_VIEWER_LOADING_DELAY_MS = 500;
+const VIEWER_SAMPLE_SIZE = 32;
 let photoViewerState = null;
 let photoViewerDialog = null;
 let photoViewerTrigger = null;
@@ -214,7 +215,7 @@ function loadJournalFonts(href) {
 }
 
 async function initApp() {
-    loadJournalFonts(new URL('../.cache/fonts/diary-kai-core.css?v=4.1.12', import.meta.url));
+    loadJournalFonts(new URL('../.cache/fonts/diary-kai-core.css?v=4.1.13', import.meta.url));
     cacheRefs();
     resizeBinding = installBookDimensions(document.documentElement, refs.spread?.parentElement, refs.spine,
         deriveTravelModel([]).book.fitted);
@@ -237,7 +238,7 @@ async function initApp() {
         const message = '正在打开日记编辑器…';
         refs.status.textContent = message;
         try {
-            const editor = await import('./record-editor.js?v=4.1.12');
+            const editor = await import('./record-editor.js?v=4.1.13');
             if (route !== activeRoute) return;
             initializeEditors(editor);
         } catch (error) {
@@ -372,9 +373,9 @@ async function initApp() {
 
 // 读取日记无需下载归档、差异预览和回收站代码。只在实际请求的工具上建立窗口。
 const storageImports = {
-    transfer: suffix => import('./data-transfer.js?v=4.1.12' + suffix),
-    media: suffix => import('./media-manager.js?v=4.1.12' + suffix),
-    recycle: suffix => import('./recycle-manager.js?v=4.1.12' + suffix)
+    transfer: suffix => import('./data-transfer.js?v=4.1.13' + suffix),
+    media: suffix => import('./media-manager.js?v=4.1.13' + suffix),
+    recycle: suffix => import('./recycle-manager.js?v=4.1.13' + suffix)
 };
 const storageLoads = new Map();
 let pendingStorageAction;
@@ -519,7 +520,7 @@ function enableDesktopBookView() {
             button.setAttribute('aria-busy', 'true');
             try {
                 // 浏览器会记住加载失败的模块地址，手动重试时才换一个请求地址。
-                const source = './book-view.mjs?v=4.1.12';
+                const source = './book-view.mjs?v=4.1.13';
                 const { createBookView } = await import(retries ? `${source}&retry=${retries}` : source);
                 bookView = createBookView(refs, button, prefersReducedMotion);
                 if (retries) {
@@ -2762,7 +2763,13 @@ function snapshotViewerVideo(view) {
 }
 
 function renderPhotoViewer(previewImage) {
-    const still = snapshotViewerVideo(photoViewerState?.view);
+    const root = getPhotoViewerRoot();
+    if (!photoViewerState || !root) return;
+    const photo = photoViewerState.photos[photoViewerState.index];
+    const isVideo = photo.kind === 'video';
+    const switchingVideo = isVideo && photoViewerState.view?.media.matches('video');
+    // 连续看视频时直接用下一项的封面，不让过渡画布继续持有上一段的解码画面。
+    const still = switchingVideo ? null : snapshotViewerVideo(photoViewerState.view);
     releasePhotoViewerMedia();
     const previousPreview = document.querySelector('.photo-viewer-preview');
     const previousImage = document.querySelector('[data-photo-viewer-image]');
@@ -2771,13 +2778,6 @@ function renderPhotoViewer(previewImage) {
     const previousFrame = document.querySelector('[data-photo-viewer-previous]')
         || (previousImage?.complete && previousImage.naturalWidth
             && frame && !frame.hidden && frame.style.visibility !== 'hidden' ? frame : still);
-    const root = getPhotoViewerRoot();
-    if (!photoViewerState || !root) {
-        return;
-    }
-
-    const photo = photoViewerState.photos[photoViewerState.index];
-    const isVideo = photo.kind === 'video';
     const position = `${photoViewerState.index + 1} / ${photoViewerState.photos.length}`;
     const navigationDisabled = photoViewerState.photos.length <= 1 ? ' disabled' : '';
 
@@ -2791,6 +2791,7 @@ function renderPhotoViewer(previewImage) {
                         <div class="photo-viewer-description">
                             <strong>${escapeHtml(photo.alt || photo.name || '旅行媒体')}</strong>
                             <span data-viewer-dimensions></span>
+                            ${isVideo ? '<button class="paper-button" type="button" data-video-action="reload">保留进度重新加载视频</button>' : ''}
                         </div>
                     </details>
                     <div class="photo-viewer-nav-group photo-viewer-control-group" aria-label="媒体切换">
@@ -2803,7 +2804,7 @@ function renderPhotoViewer(previewImage) {
                 <div class="photo-viewer-stage" data-photo-viewer-stage>
                     ${isVideo
                         ? `<div class="photo-viewer-media-frame" data-photo-viewer-frame style="visibility: hidden">
-                            <video class="photo-viewer-media video-viewer-video" data-photo-viewer-media data-video-viewer-video data-media-name="${escapeHtml(photo.name || '')}" src="${escapeHtml(photo.src)}" preload="metadata" playsinline aria-label="${escapeHtml(photo.alt)}"></video>
+                            <video class="photo-viewer-media video-viewer-video" data-photo-viewer-media data-video-viewer-video data-media-name="${escapeHtml(photo.name || '')}" preload="metadata" playsinline aria-label="${escapeHtml(photo.alt)}"></video>
                            </div>
                            <button class="video-viewer-big-play" type="button" data-video-action="toggle-play" aria-label="播放视频">${renderVideoPlaybackIcon()}</button>`
                         : `<div class="photo-viewer-media-frame photo-viewer-image-frame" data-photo-viewer-frame style="visibility: hidden">
@@ -2825,9 +2826,8 @@ function renderPhotoViewer(previewImage) {
     const viewer = root.querySelector('[data-photo-viewer]');
     if (viewer) {
         // 保留全屏宿主和舞台，切换时沿用当前背景，不回退到默认色。
-        const template = document.createElement('template');
-        template.innerHTML = viewerHtml;
-        const nextViewer = template.content;
+        const nextViewer = document.createElement('div');
+        nextViewer.innerHTML = viewerHtml;
         const stage = viewer.querySelector('[data-photo-viewer-stage]');
         stage.replaceChildren(...nextViewer.querySelector('[data-photo-viewer-stage]').childNodes);
         stage.classList.remove('is-media-error');
@@ -2882,7 +2882,7 @@ function renderPhotoViewer(previewImage) {
 
     if (isVideo) {
         syncVideoMoreControlsLayout();
-        prepareViewerVideo(view, photo.src, previewImage || photo.previewImage);
+        prepareViewerVideo(view, photo.src, previewImage || photo.previewImage, { switchingVideo });
         return;
     }
 
@@ -2916,8 +2916,10 @@ function schedulePhotoViewerLoading({ stage, media, controller }) {
     }, PHOTO_VIEWER_LOADING_DELAY_MS);
 }
 
-function prepareViewerVideo(view, source, previewImage) {
-    const { media: video, frame, controller: { signal } } = view;
+function prepareViewerVideo(view, source, previewImage, { switchingVideo, resume } = {}) {
+    const { media: video, frame } = view;
+    view.videoController = new AbortController();
+    const signal = AbortSignal.any([view.controller.signal, view.videoController.signal]);
     video.volume = photoViewerState.videoVolume;
     video.muted = photoViewerState.videoMuted;
     video.defaultPlaybackRate = photoViewerState.videoRate;
@@ -2946,11 +2948,15 @@ function prepareViewerVideo(view, source, previewImage) {
     const metadataReady = () => {
         if (!current()) return;
         frame.classList.remove('is-video-poster');
-        fitPhotoToStage();
+        const sameSize = resume && resume.width === video.videoWidth && resume.height === video.videoHeight;
+        fitPhotoToStage(Boolean(sameSize));
         syncVideoViewerControls();
         reveal();
     };
-    if (previewImage?.complete && previewImage.naturalWidth) {
+    if (resume?.time) {
+        // 保留进度时不显示片头封面，等定位到目标画面。
+        video.preload = 'auto';
+    } else if (previewImage?.complete && previewImage.naturalWidth) {
         showPoster(previewImage.currentSrc);
     } else {
         // 缓存缺失或损坏时仍可看原件，原视频的错误由查看器单独处理。
@@ -2980,6 +2986,29 @@ function prepareViewerVideo(view, source, previewImage) {
         });
     } else if (video.readyState >= 2) updateBackground();
     else video.addEventListener('loadeddata', updateBackground, { once: true, signal });
+
+    // 播放器挂到当前文档、事件和播放参数全部就位后才交给浏览器加载。
+    if (switchingVideo) {
+        watchViewerVideoStart(view, signal);
+        // 留出一次绘制让旧视频退出合成。用户立即点播放时仍在本次手势内启动。
+        let pending;
+        const cancel = () => {
+            cancelAnimationFrame(pending);
+            view.startVideo = null;
+        };
+        view.startVideo = () => {
+            cancel();
+            if (current()) video.src = source;
+        };
+        signal.addEventListener('abort', cancel, { once: true });
+        pending = requestAnimationFrame(() => { pending = requestAnimationFrame(view.startVideo); });
+    } else {
+        // 同址重建时浏览器仍可能复用上一段媒体缓冲。仅重载静态原件时换请求地址。
+        video.src = resume && /^(data\/videos|example)\//.test(source)
+            ? `${source}${source.includes('?') ? '&' : '?'}retry=${Date.now()}` : source;
+        if (resume?.time) video.currentTime = resume.time;
+        if (resume?.playing) playViewerVideo(video);
+    }
 }
 
 async function revealPhotoViewerImage(image) {
@@ -3043,36 +3072,40 @@ function clearPhotoViewerLoading() {
     if (notice) notice.hidden = true;
 }
 
+function readViewerPixels(media) {
+    try {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = VIEWER_SAMPLE_SIZE;
+        const context = canvas.getContext('2d', { willReadFrequently: true });
+        if (!context) return;
+        context.drawImage(media, 0, 0, canvas.width, canvas.height);
+        return context.getImageData(0, 0, canvas.width, canvas.height).data;
+    } catch {
+        // 浏览器不允许读取时，不能据此判断播放失败。
+    }
+}
+
 function updatePhotoViewerBackground(media) {
     if (media !== getViewerMedia()) return;
     const stage = media.closest('[data-photo-viewer-stage]');
     if (!stage) return;
-    try {
-        const canvas = document.createElement('canvas');
-        canvas.width = 32;
-        canvas.height = 32;
-        const context = canvas.getContext('2d', { willReadFrequently: true });
-        if (!context) return;
-        context.drawImage(media, 0, 0, canvas.width, canvas.height);
-        const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
-        // 部分浏览器的首帧暂不可读，仅对此情况短暂重试，不采样后续播放画面。
-        if (media.matches?.('[data-video-viewer-video]') && !pixels.some((value, index) => index % 4 === 3 && value)) return false;
-        const next = getPhotoViewerBackgroundColor(pixels, canvas.width, canvas.height);
-        const old = stage.style.getPropertyValue?.('--viewer-screen');
-        stage.style.setProperty('--viewer-screen', next);
-        // 底色跨越明暗时仅让旧衬纸淡出。新媒体始终不透明，避免逐帧重绘整块舞台。
-        if (old && old !== next && stage.animate && !prefersReducedMotion()) {
-            const backing = document.createElement('div');
-            backing.className = 'photo-viewer-backing';
-            backing.style.background = old;
-            stage.prepend(backing);
-            const transition = backing.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'ease-out' });
-            transition.onfinish = transition.oncancel = () => backing.remove();
-        }
-        return true;
-    } catch {
-        // 媒体不可读取像素时沿用当前底色，不影响查看和播放。
+    const pixels = readViewerPixels(media);
+    if (!pixels) return;
+    // 部分浏览器的首帧暂不可读，仅对此情况短暂重试，播放过程中不再改变背景。
+    if (media.matches?.('[data-video-viewer-video]') && !pixels.some((value, index) => index % 4 === 3 && value)) return false;
+    const next = getPhotoViewerBackgroundColor(pixels, VIEWER_SAMPLE_SIZE, VIEWER_SAMPLE_SIZE);
+    const old = stage.style.getPropertyValue?.('--viewer-screen');
+    stage.style.setProperty('--viewer-screen', next);
+    // 底色跨越明暗时仅让旧衬纸淡出。新媒体始终不透明，避免逐帧重绘整块舞台。
+    if (old && old !== next && stage.animate && !prefersReducedMotion()) {
+        const backing = document.createElement('div');
+        backing.className = 'photo-viewer-backing';
+        backing.style.background = old;
+        stage.prepend(backing);
+        const transition = backing.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'ease-out' });
+        transition.onfinish = transition.oncancel = () => backing.remove();
     }
+    return true;
 }
 
 function getPhotoViewerBackgroundColor(pixels, width, height) {
@@ -3124,16 +3157,22 @@ function releasePhotoViewerMedia() {
     cancelPhotoHandoff(view);
     const media = view.media;
     if (media.matches('video')) {
-        if (view.videoFrame !== undefined) media.cancelVideoFrameCallback?.(view.videoFrame);
-        window.clearTimeout(view.colorTimer);
-        media.pause();
-        media.removeAttribute('poster');
-        media.removeAttribute('src');
-        media.load();
+        releaseViewerVideo(view);
     } else {
         releaseOriginalImage(media);
         if (view.frame.style.visibility === 'hidden') media.removeAttribute('src');
     }
+}
+
+function releaseViewerVideo(view) {
+    const { media } = view;
+    view.videoController?.abort();
+    if (view.videoFrame !== undefined) media.cancelVideoFrameCallback?.(view.videoFrame);
+    window.clearTimeout(view.colorTimer);
+    media.pause();
+    media.removeAttribute('poster');
+    media.removeAttribute('src');
+    media.load();
 }
 
 function closePhotoViewerDialog() {
@@ -3356,18 +3395,81 @@ function getViewerVideo() {
     return getPhotoViewerRoot()?.querySelector('[data-video-viewer-video]') || null;
 }
 
+function playViewerVideo(video) {
+    photoViewerState?.view?.startVideo?.();
+    void video.play().catch(error => {
+        // 首帧前立即暂停会让 play() 被浏览器取消，不能误报解码失败。
+        if (video !== getViewerVideo() || (error?.name === 'AbortError' && !video.error)) return;
+        showVideoPlaybackError();
+    });
+}
+
+function watchViewerVideoStart(view, signal) {
+    const video = view.media;
+    let firstBlank;
+    let sought = false;
+    const stop = () => video.removeEventListener('timeupdate', check);
+    const active = () => !signal.aborted && !sought && !document.hidden && !video.paused && !video.ended
+        && !video.seeking && !video.error && video.readyState >= 2 && video.currentTime < 2;
+    // 仅检查切换后起播的短时间。正常画面只读取一次，不能靠时钟前进或有声音判定画面正常。
+    const check = async () => {
+        if (video.currentTime < 0.2 || video.paused) return;
+        if (!active()) return stop();
+        if (firstBlank !== undefined && video.currentTime - firstBlank < 0.5) return;
+        const pixels = readViewerPixels(video);
+        if (!pixels || pixels.some((value, i) => i % 4 !== 3 && value > 1)) return stop();
+        if (firstBlank === undefined) {
+            firstBlank = video.currentTime;
+            return;
+        }
+        stop();
+        // 相隔半秒仍为空帧时，用原件生成的片头封面交叉检查，避免重载正常的黑场片头。
+        const quality = video.getVideoPlaybackQuality?.();
+        if (!quality || quality.totalVideoFrames > quality.droppedVideoFrames) {
+            if (!video.poster) return;
+            const poster = new Image();
+            poster.src = video.poster;
+            try { await poster.decode(); }
+            catch { return; }
+            if (!active()) return;
+            const cover = readViewerPixels(poster);
+            if (!cover?.some((value, i) => i % 4 !== 3 && value > 24)) return;
+        }
+        if (active()) reloadViewerVideo(view);
+    };
+    video.addEventListener('timeupdate', check, { signal });
+    video.addEventListener('seeking', () => { sought = true; stop(); }, { signal, once: true });
+}
+
+function reloadViewerVideo(view) {
+    const video = view.media;
+    const resume = {
+        time: video.currentTime, playing: !video.paused && !video.ended,
+        width: video.videoWidth, height: video.videoHeight
+    };
+    const photo = photoViewerState.photos[photoViewerState.index];
+    // 只替换播放器，保留全屏宿主、变换、控件和下载。新播放器不再自动重试。
+    releaseViewerVideo(view);
+    view.media = video.cloneNode(false);
+    video.replaceWith(view.media);
+    view.frame.style.visibility = 'hidden';
+    clearPhotoViewerLoading();
+    schedulePhotoViewerLoading(view);
+    prepareViewerVideo(view, photo.src, photo.previewImage, { resume });
+}
+
 function handleVideoViewerAction(action) {
     const video = getViewerVideo();
     if (!video) return;
     switch (action) {
         case 'toggle-play':
-            if (video.paused || video.ended) {
-                void video.play().catch(error => {
-                    // 首帧前立即暂停会让 play() 被浏览器取消，不能误报解码失败。
-                    if (video !== getViewerVideo() || (error?.name === 'AbortError' && !video.error)) return;
-                    showVideoPlaybackError();
-                });
-            } else video.pause();
+            if (video.paused || video.ended) playViewerVideo(video);
+            else video.pause();
+            break;
+        case 'reload':
+            photoViewerState.view.info.open = false;
+            photoViewerState.view.info.querySelector('summary').focus({ preventScroll: true });
+            reloadViewerVideo(photoViewerState.view);
             break;
         case 'rewind':
             video.currentTime = clamp(video.currentTime - 10, 0, Number.isFinite(video.duration) ? video.duration : video.currentTime);
@@ -3666,6 +3768,8 @@ function showViewerMediaError(media) {
     if (frame) frame.hidden = true;
     if (stage) stage.classList.add('is-media-error');
     if (controls) controls.hidden = true;
+    const reload = root?.querySelector('[data-video-action="reload"]');
+    if (reload) reload.hidden = true;
     const bigPlay = root?.querySelector('.video-viewer-big-play');
     if (bigPlay) bigPlay.hidden = true;
     if (notice) {
@@ -5576,11 +5680,16 @@ function mountPhotoSleeves() {
         mountedPhotoSleeves.push(mountVirtualPhotoSleeve(sleeve, {
             media, grouped, renderItem: renderPhotoSleeveItem, renderHeading: renderPhotoSleeveHeading,
             mountMedia: async (image, waitForDisplayFrame) => {
-                await waitForDisplayFrame(image);
-                if (!image.isConnected) return;
-                const button = image.closest('.photo-sleeve-button');
-                void prefetchMediaPreview(button.dataset.mediaSrc, button.dataset.mediaKind, () => image.isConnected);
-                observePageMedia(image, image, () => loadPhotoSleeveMedia(image, true, waitForDisplayFrame));
+                const { mediaSrc, mediaKind } = image.closest('.photo-sleeve-button').dataset;
+                const decoded = () => isMediaPreviewDecoded(mediaSrc, mediaKind);
+                if (!decoded()) {
+                    await waitForDisplayFrame(image);
+                    if (!image.isConnected) return;
+                    void prefetchMediaPreview(mediaSrc, mediaKind, () => image.isConnected);
+                }
+                // 命中时仍须通过可见性检查和两项解码队列。出队时重新确认，避免缓存已被替换。
+                const beforeDisplay = () => decoded() ? undefined : waitForDisplayFrame();
+                observePageMedia(image, image, () => loadPhotoSleeveMedia(image, true, beforeDisplay));
             },
             releaseMedia: releasePhotoSleeveMedia
         }));
@@ -5926,6 +6035,7 @@ function loadPhotoSleeveMedia(image, retry = true, beforeDisplay) {
         }
         // 视口检测已由调用方完成，主动解码不再等待浏览器的第二轮懒加载。
         image.loading = 'eager';
+        const restored = !beforeDisplay && isMediaPreviewDecoded(button.dataset.mediaSrc, button.dataset.mediaKind);
         const current = () => pageMediaLoads.get(image) === ready && image.isConnected;
         const load = repair => loadMediaPreview(image, button.dataset.mediaSrc, button.dataset.mediaKind,
             () => isMediaPreviewVisible(image), beforeDisplay, repair);
@@ -5940,7 +6050,9 @@ function loadPhotoSleeveMedia(image, retry = true, beforeDisplay) {
                 return load(error.name === 'EncodingError');
             })
             .then(() => {
-                if (current() && image.naturalWidth > 0) button.classList.add('is-media-ready');
+                if (!current() || !image.naturalWidth) return;
+                if (restored) button.classList.add('is-media-restored');
+                button.classList.add('is-media-ready');
             }, error => {
                 if (current() && error.name !== 'AbortError') showSleeveError(button);
                 throw error;

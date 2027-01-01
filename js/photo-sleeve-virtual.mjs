@@ -39,12 +39,15 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
     let displayTimer;
     let lastScrollPosition;
     let displayAfter = 0;
+    let displayUntil = 0;
     let scrollDirection = 0;
     const displayWaiters = new Map();
 
     function flushDisplay() {
         displayFrame = undefined;
         displayTimer = undefined;
+        // 已到达的缓存通常很快就能解码。给同批后续图片留 4 毫秒，不必每两张再等一帧。
+        displayUntil = performance.now() + 4;
         for (const resolve of displayWaiters.values()) resolve();
         displayWaiters.clear();
     }
@@ -60,7 +63,7 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
     }
 
     function waitForDisplayFrame(image) {
-        if (disposed) return Promise.resolve();
+        if (disposed || (!image && performance.now() < displayUntil)) return Promise.resolve();
         // 共用的两项解码队列按帧放行；快速掠过时先等待短暂空隙再处理当前窗口。
         return new Promise(resolve => {
             // 首次挂载按图片登记，可随虚拟行提前释放。解码队列的等待各自独立。
@@ -79,6 +82,7 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
             // 高速掠过时仍更新行窗口，仅将预读和纹理上传推迟到最后一次快速滚动后的短暂空隙。
             scrollDirection = Math.sign(position - lastScrollPosition);
             displayAfter = now + 100;
+            displayUntil = 0;
             cancelAnimationFrame(displayFrame);
             displayFrame = undefined;
             clearTimeout(displayTimer);
@@ -87,6 +91,15 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
         }
         lastScrollPosition = position;
         scheduleUpdate();
+    }
+
+    function handleScrollEnd(event) {
+        if (event.target !== document && !event.target.contains?.(sleeve)) return;
+        // 浏览器已确认滚动结束，无需继续等满 100 毫秒。没有该事件时保留原有定时器。
+        displayAfter = 0;
+        clearTimeout(displayTimer);
+        displayTimer = undefined;
+        scheduleDisplay();
     }
 
     function createRow(row) {
@@ -322,6 +335,7 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
     }
 
     addEventListener('scroll', handleScroll, { capture: true, passive: true });
+    addEventListener('scrollend', handleScrollEnd, true);
     addEventListener('resize', invalidateLayout);
     sleeve.addEventListener('keydown', handleKeydown);
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(scheduleUpdate) : null;
@@ -335,6 +349,7 @@ export function mountVirtualPhotoSleeve(sleeve, { media, grouped, renderItem, re
         cancelAnimationFrame(frame);
         observer?.disconnect();
         removeEventListener('scroll', handleScroll, true);
+        removeEventListener('scrollend', handleScrollEnd, true);
         cancelAnimationFrame(displayFrame);
         clearTimeout(displayTimer);
         flushDisplay();

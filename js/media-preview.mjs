@@ -28,6 +28,12 @@ let cacheGeneration = 0;
 const CACHE_NAME = 'travel-media-previews-canvas-v1';
 let retryGeneratorAt = 0;
 
+// 只有同一份缩略图已经成功解码，滚回和重筛时才可以省去新图的等待。
+export function isMediaPreviewDecoded(source, kind) {
+    const blob = previews.get(`${kind}:${source}`);
+    return previewUrls.get(blob)?.decoded === true;
+}
+
 function releasePreviewUrl(blob) {
     const entry = previewUrls.get(blob);
     if (!entry) return;
@@ -564,6 +570,7 @@ export function loadMediaPreview(image, source, kind, isNeeded = () => image.isC
                 // 虚拟列表在双项队列内解码，普通附件独立解码；两者都可取消且有超时保护。
                 try {
                     await waitForPreview(image.decode?.(), signal);
+                    if (image.naturalWidth > 0) entry.decoded = true;
                 } catch (error) {
                     // decode() 可能比原生 error 事件更早失败。下次可见重试需要重新读取字节。
                     if (error.name !== 'AbortError' && !signal.aborted) discardPreview(`${kind}:${source}`, blob);
