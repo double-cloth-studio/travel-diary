@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { resolveObjectURL } from 'node:buffer';
 
 let moduleId = 0;
 async function previewModule(t, overrides = {}) {
@@ -13,6 +14,66 @@ async function previewModule(t, overrides = {}) {
 const imageResponse = () => new Response(new Blob(['thumbnail'], { type: 'image/jpeg' }), { headers: { 'Content-Type': 'image/jpeg' } });
 const hostResponse = () => new Response(null, { headers: { 'X-Travel-Media-Cache': 'disk-v1' } });
 const tick = () => new Promise(resolve => setImmediate(resolve));
+
+test('查看器按视频路径复用封面，未命中只查询缓存，不另开播放器或读取原件', async t => {
+    const reads = [];
+    const preview = await previewModule(t, {
+        Image: class { async decode() {} },
+        fetch: async url => {
+            reads.push(url);
+            return url.includes('missing') ? new Response(null, { status: 204 }) : imageResponse();
+        }
+    });
+    const source = 'data/videos/trip/a.mp4';
+    const first = new AbortController();
+    const second = new AbortController();
+    const warming = preview.prefetchMediaPreview(source, 'video', () => true);
+    const url = await preview.getCachedVideoPoster(source, first.signal);
+    await warming;
+    const next = await preview.getCachedVideoPoster(source, second.signal);
+    first.abort();
+    assert.equal(resolveObjectURL(url), undefined);
+    assert.equal(await resolveObjectURL(next).text(), 'thumbnail');
+    assert.equal(await preview.getCachedVideoPoster('data/videos/trip/missing.mp4', second.signal), '');
+    assert.equal(await preview.getCachedVideoPoster('blob:upload', second.signal), '');
+    assert.deepEqual(reads, ['.cache/media-previews/videos/trip/a.mp4.jpg?cached=1',
+        '.cache/media-previews/videos/trip/missing.mp4.jpg?cached=1']);
+    second.abort();
+    assert.equal(resolveObjectURL(next), undefined);
+});
+
+test('封面解码被取消时立即释放地址，损坏时淘汰缓存，下次可重新读取', async t => {
+    let decoding;
+    let reads = 0;
+    const preview = await previewModule(t, {
+        fetch: async () => { reads++; return imageResponse(); },
+        Image: class {
+            decode() { return new Promise((resolve, reject) => decoding.resolve({ url: this.src, resolve, reject })); }
+        }
+    });
+    const start = async signal => {
+        decoding = Promise.withResolvers();
+        const result = preview.getCachedVideoPoster('data/videos/trip/a.mp4', signal);
+        return { result, ...await decoding.promise };
+    };
+    const first = new AbortController();
+    const request = await start(first.signal);
+    assert.ok(resolveObjectURL(request.url));
+    first.abort();
+    await assert.rejects(request.result, { name: 'AbortError' });
+    assert.equal(resolveObjectURL(request.url), undefined);
+    request.resolve();
+    const second = new AbortController();
+    const broken = await start(second.signal);
+    broken.reject(new DOMException('损坏', 'EncodingError'));
+    await assert.rejects(broken.result, { name: 'EncodingError' });
+    assert.equal(resolveObjectURL(broken.url), undefined);
+    const retry = await start(second.signal);
+    retry.resolve();
+    assert.equal(await retry.result, retry.url);
+    assert.equal(reads, 2);
+    second.abort();
+});
 
 test('缓存读取完成后仍等待显示调度，切页及离开视口的图片不会开始解码', async t => {
     const preview = await previewModule(t, { fetch: async () => imageResponse() });

@@ -1,5 +1,5 @@
-import { getMediaFileUrl } from './utils.js?v=4.1.11';
-import { createMediaFileLink } from './media-file-link.js?v=4.1.11';
+import { getMediaFileUrl } from './utils.js?v=4.1.12';
+import { createMediaFileLink } from './media-file-link.js?v=4.1.12';
 
 let feedbackDialog;
 let finishFeedback;

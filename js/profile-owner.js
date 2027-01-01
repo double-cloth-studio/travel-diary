@@ -1,4 +1,4 @@
-import { example } from './example.mjs?v=4.1.11';
+import { example } from './example.mjs?v=4.1.12';
 
 const OWNER_NAME_PATH = 'data/profile/owner-name.txt';
 

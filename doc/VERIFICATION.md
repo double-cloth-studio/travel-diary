@@ -26,7 +26,7 @@ git diff --check
 | 数据、目录与路由 | `node --test tests/data.test.mjs tests/ledger-index.test.mjs tests/app.test.mjs` |
 | 装订、卷页与手势 | `node --test tests/book*.test.mjs tests/paper-model.test.mjs tests/page-turn.test.mjs tests/shell.test.mjs` |
 | 编辑与附件 | `node --test tests/markdown-editor.test.mjs tests/media-reorder.test.mjs tests/operation-progress.test.mjs` |
-| 相册、原图与查看器 | `node --test tests/photo-sleeve-virtual.test.mjs tests/photo-sleeve-loading.test.mjs tests/media-original.test.mjs tests/photo-viewer-transform.test.mjs tests/shell.test.mjs` |
+| 相册、原图与查看器 | `node --test tests/photo-sleeve-virtual.test.mjs tests/photo-sleeve-loading.test.mjs tests/media-lazy-loading.test.mjs tests/media-original.test.mjs tests/photo-viewer-transform.test.mjs tests/video-viewer-*.test.mjs tests/shell.test.mjs` |
 | 会话、写入与冲突 | `node --test tests/writer-integration.test.mjs tests/record-store.test.mjs` |
 | 备份、导入与恢复 | `node --test tests/data-archive.test.mjs tests/record-backup.test.mjs tests/record-management.test.mjs tests/recycle-bin.test.mjs` |
 | 静态资源和缓存 | `node --test tests/assets-http.test.mjs tests/build-fonts.test.mjs tests/media-preview.test.mjs` |
@@ -73,6 +73,8 @@ git diff --check
 - 在隔离站点用合成记录验证并发。读取后分别更改标识、旧地点字段和正文，再从原页面修改或删除，核对冲突提示和磁盘内容。验证带 UTF-8 BOM 的正文、正文缺失时的删除，以及共享附件变更时的回滚。
 - 打开长相册，快速滚动再改变列数。检查可见锚点、离屏资源释放、查看器跨组切换、视频播放与键盘控制。打开示例 `#photos?all=1`，等字体就绪后滚到中段，在 390 × 844 与 390 × 744 之间反复切换。容器宽度不变时，`.photo-sleeve-virtual-content` 下不应插入新的 `.photo-sleeve-virtual-probe`。核对首个可见附件、行内偏移与焦点。
 - 在示例的同一篇日记中依次打开图片和视频。按[查看器规则](../DESIGN.md#照片袋与媒体查看器)测量 `.photo-viewer-stage.clientHeight`。无安全区且「更多」收起时，390 × 844 应为 740px，667 × 375 和 844 × 390 应分别为 323px 和 338px。有安全区时扣除上下占用。不同宽高比的素材按比例完整显示。
+- 在隔离站点连续放置横屏 WebM 和竖屏 MP4。先直接打开 MP4，再从上一段视频切换过去。让时长和尺寸先到，首帧延迟一秒。两种入口都应出现同一张封面。目标缩略图未挂载时也要验证。清除测试封面后，检查加载提示不遮挡播放键，首帧到达后提示消失，播放有画面且进度正常。
+- 将倍速改为 1.25×，在播放中用按钮切换，在暂停时用方向键来回切换，再快速切到图片。检查倍速、静音、旧视频停播和迟到的封面。让原件请求失败一次，检查「重新加载视频」能恢复播放，关闭后焦点回到最初的附件。
 - 展开「文件说明」核对题名、尺寸和大小。切换横竖屏，再展开「更多」、旋转、缩放、播放、拖动进度、进入和退出全屏。确认关闭键、倍速选择和下载可用，浮动进度位于画面内，「拿起书本」不会覆盖控件。跨回桌面再回到横屏时，紧凑工具默认收起。关闭后焦点回到原附件。
 - 在 320px 和 390px 竖屏下展开视频工具，检查时间位于进度条上方，画面工具和声音、文件操作分两排居中。切换到 667 × 375 横屏，两组应并排，按键保持原宽。选择 1.25 倍速、调音量并退出全屏，检查文字与下拉箭头。520 × 320 横屏同时显示四位数序号和带小时的时长时，读数不应覆盖播放或「更多」。
 - 用临时个人站点检查新增、编辑、删除、部分导出、媒体整理与回收站。确认首次进入工具才加载对应模块，加载期间离开不会弹出过期窗口。模拟一次模块请求失败并重试，确认仍经过认证。

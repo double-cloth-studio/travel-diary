@@ -266,6 +266,38 @@ export async function prefetchMediaPreview(source, kind, isNeeded) {
     catch { /* 可见时沿用正常加载与重试，不将预读失败显示为附件错误。 */ }
 }
 
+// 查看器已在读取原视频。只复用已有或正在生成的封面，不能再开一个播放器解码同一原件。
+export async function getCachedVideoPoster(source, signal) {
+    signal.throwIfAborted();
+    const key = `video:${source}`;
+    let blob = previews.get(key);
+    if (!blob && pending.has(key)) {
+        blob = await waitForPreview(pending.get(key).promise, signal);
+    } else if (!blob && !localBlob && getMediaPreviewUrl(source)) {
+        const cached = await waitForPreview(readCachedPreview(source, 'video', () => !signal.aborted), signal);
+        blob = cached.blob;
+    }
+    if (!blob) return '';
+    signal.throwIfAborted();
+    // 相册行可能已卸载，封面地址由当前查看器持有到切换或关闭。
+    const url = URL.createObjectURL(blob);
+    const release = () => URL.revokeObjectURL(url);
+    signal.addEventListener('abort', release, { once: true });
+    try {
+        const poster = new Image();
+        poster.src = url;
+        await waitForPreview(poster.decode(), signal);
+        return url;
+    } catch (error) {
+        if (!signal.aborted) {
+            signal.removeEventListener('abort', release);
+            release();
+            if (error.name === 'EncodingError') discardPreview(key, blob);
+        }
+        throw error;
+    }
+}
+
 // 列表缓存缺失、本地待上传文件和批量生成共用压缩逻辑。
 export async function createMediaPreview(source, kind, { width: limitWidth = 640, height: limitHeight = 640,
     fit = 'contain', quality = 0.78, signal, preferSoftware = false } = {}) {

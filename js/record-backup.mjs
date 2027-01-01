@@ -1,4 +1,4 @@
-import { MAXIMUM_RECORDS } from './file-limits.mjs?v=4.1.11';
+import { MAXIMUM_RECORDS } from './file-limits.mjs?v=4.1.12';
 
 export const FULL_DATABASE = 'diary.sqlite';
 export const SELECTION_DATABASE = 'selection.sqlite';
