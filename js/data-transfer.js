@@ -1,11 +1,11 @@
-import { createPasswordGate } from './record-password.js?v=4.1.13';
-import { detectWriterCapability } from './writer-capability.js?v=4.1.13';
-import { MAXIMUM_ARCHIVE_BYTES } from './file-limits.mjs?v=4.1.13';
-import { backupDatabase, SELECTION_DATABASE } from './record-backup.mjs?v=4.1.13';
+import { createPasswordGate } from './record-password.js?v=4.1.14';
+import { detectWriterCapability } from './writer-capability.js?v=4.1.14';
+import { MAXIMUM_ARCHIVE_BYTES } from './file-limits.mjs?v=4.1.14';
+import { backupDatabase, SELECTION_DATABASE } from './record-backup.mjs?v=4.1.14';
 import { readZipSource } from './zip-stream.mjs';
-import { createRecordTransfer } from './record-transfer.js?v=4.1.13';
-import { verifyBackupPassword } from './backup-password.js?v=4.1.13';
-import { createOperationProgress, downloadWithProgress, uploadWithProgress } from './operation-progress.js?v=4.1.13';
+import { createRecordTransfer } from './record-transfer.js?v=4.1.14';
+import { verifyBackupPassword } from './backup-password.js?v=4.1.14';
+import { createOperationProgress, downloadWithProgress, uploadWithProgress } from './operation-progress.js?v=4.1.14';
 
 function setStatus(message) {
     const output = document.querySelector('[data-data-transfer-status]');

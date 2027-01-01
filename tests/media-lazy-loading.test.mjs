@@ -75,6 +75,26 @@ test('封面解码被取消时立即释放地址，损坏时淘汰缓存，下�
     second.abort();
 });
 
+test('从图片切到视频直接复用列表已解码的封面，卸载行和清空缓存后仍持有到最后一个查看器关闭', async t => {
+    let reads = 0;
+    const preview = await previewModule(t, { fetch: async () => { reads++; return imageResponse(); } });
+    const source = 'data/videos/trip/next.mp4';
+    const image = Object.assign(new EventTarget(), { isConnected: true, naturalWidth: 360, async decode() {} });
+    await preview.loadMediaPreview(image, source, 'video');
+    image.dispatchEvent(new Event('load'));
+    const first = new AbortController();
+    const second = new AbortController();
+    assert.equal(await preview.getCachedVideoPoster(source, first.signal), image.src);
+    preview.releaseMediaPreview(image);
+    assert.equal(await preview.getCachedVideoPoster(source, second.signal), image.src);
+    assert.equal(reads, 1);
+    preview.clearMediaPreviewCache();
+    first.abort();
+    assert.equal(await resolveObjectURL(image.src).text(), 'thumbnail');
+    second.abort();
+    assert.equal(resolveObjectURL(image.src), undefined);
+});
+
 test('缓存读取完成后仍等待显示调度，切页及离开视口的图片不会开始解码', async t => {
     const preview = await previewModule(t, { fetch: async () => imageResponse() });
     let resume;

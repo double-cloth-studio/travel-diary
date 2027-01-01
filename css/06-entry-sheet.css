@@ -937,6 +937,17 @@ dialog.entry-sheet:not([open])::backdrop { pointer-events: none; }
     background: transparent;
 }
 
+.video-viewer-surface {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
+/* 第一帧绘制成功后才交接显示。原生播放器保留尺寸、交互与可访问名称。 */
+.video-viewer-surface + .video-viewer-video { opacity: 0; }
+
 /* 还没有原视频尺寸时，封面先完整铺在画面区内。 */
 .photo-viewer-media-frame.is-video-poster,
 .is-video-poster .video-viewer-video {

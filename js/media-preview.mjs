@@ -44,6 +44,11 @@ function releasePreviewUrl(blob) {
     }
 }
 
+function releasePreviewUser(blob, entry) {
+    entry.users--;
+    if (!entry.cached && !entry.users) releasePreviewUrl(blob);
+}
+
 function discardPreview(key, blob) {
     // 并发读取或保存后，同一路径可能已指向新版本。只释放确实失败或被淘汰的那一份。
     if (previews.get(key) !== blob) return;
@@ -285,6 +290,13 @@ export async function getCachedVideoPoster(source, signal) {
     }
     if (!blob) return '';
     signal.throwIfAborted();
+    // 已看过的封面沿用列表解码过的地址。查看器独立持有引用，虚拟行卸载或缓存淘汰不影响播放。
+    const entry = previewUrls.get(blob);
+    if (entry?.decoded) {
+        entry.users++;
+        signal.addEventListener('abort', () => releasePreviewUser(blob, entry), { once: true });
+        return entry.url;
+    }
     // 相册行可能已卸载，封面地址由当前查看器持有到切换或关闭。
     const url = URL.createObjectURL(blob);
     const release = () => URL.revokeObjectURL(url);
@@ -549,11 +561,7 @@ export function loadMediaPreview(image, source, kind, isNeeded = () => image.isC
                     released = true;
                     image.removeEventListener?.('load', release);
                     image.removeEventListener?.('error', failed);
-                    entry.users--;
-                    if (!entry.cached && !entry.users) {
-                        URL.revokeObjectURL(entry.url);
-                        previewUrls.delete(blob);
-                    }
+                    releasePreviewUser(blob, entry);
                 };
                 const failed = () => {
                     release();

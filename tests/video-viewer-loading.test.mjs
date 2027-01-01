@@ -95,6 +95,37 @@ test('从上一段视频切到未挂载的附件，只有时长时仍能显示�
     assert.equal(video.preload, 'metadata');
 });
 
+test('图片切到已有封面的视频立即撤下旧图，仅用封面取色，不回读 4K 视频帧', async t => {
+    const open = viewer(t);
+    const { paint } = mockAnimationFrames(t);
+    const decoded = Promise.withResolvers();
+    const samples = [];
+    globalThis.Image = class {
+        set src(url) { this.url = url; this.onload?.(); }
+        async decode() { decoded.resolve(); }
+    };
+    t.mock.method(globalThis, 'fetch', async () => new Response(new Blob(['封面'], { type: 'image/jpeg' })));
+    document.createElement = () => ({ getContext: () => ({
+        drawImage: media => samples.push(media),
+        getImageData: () => ({ data: new Uint8ClampedArray(32 * 32 * 4).fill(200) })
+    }) });
+    const { video, old } = open({ source: 'data/videos/switch.mp4', switchingVideo: true });
+    const stage = { style: { setProperty() {} } };
+    video.closest = () => stage;
+    old.animate = () => assert.fail('切到视频时不应等待旧图淡出');
+    await decoded.promise;
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(old.removed && video.poster);
+    assert.equal(video.src, undefined);
+    paint();
+    paint();
+    video.readyState = 4;
+    video.frameReady();
+    assert.equal(samples.length, 1);
+    assert.ok(samples[0] instanceof Image);
+    assert.equal(samples[0].url, video.poster);
+});
+
 test('只有元数据时不露出空播放器，缺封面时显示加载提示，首帧到达才撤掉提示', t => {
     const open = viewer(t);
     for (const event of ['loadeddata', 'canplay', 'frame']) {
@@ -146,8 +177,7 @@ test('切换、失败和重试隔离旧封面、帧回调与播放操作', async
     assert.equal(app.getViewerVideo(), retry.video);
 });
 
-function switchVideo(t, { source = 'data/videos/next.mp4', cover = 127, decode = async () => {} } = {}) {
-    const open = viewer(t);
+function mockAnimationFrames(t) {
     const previous = { requestAnimationFrame: globalThis.requestAnimationFrame, cancelAnimationFrame: globalThis.cancelAnimationFrame };
     const pending = new Set();
     globalThis.requestAnimationFrame = callback => { pending.add(callback); return callback; };
@@ -159,6 +189,12 @@ function switchVideo(t, { source = 'data/videos/next.mp4', cover = 127, decode =
             draw();
         }
     };
+    return { pending, paint };
+}
+
+function switchVideo(t, { source = 'data/videos/next.mp4', cover = 127, decode = async () => {} } = {}) {
+    const open = viewer(t);
+    const { pending, paint } = mockAnimationFrames(t);
     globalThis.Image = class { decode = decode; };
     const samples = [];
     document.createElement = tag => {
@@ -198,6 +234,129 @@ test('连续视频先画封面再接入新源，提前点播放保留本次手�
             assert.equal(video.src, action === '切走' ? undefined : 'data/videos/next.mp4');
         });
     }
+});
+
+function playingSurface(t, { waitForFrame = false } = {}) {
+    const state = switchVideo(t);
+    const { video, frame } = state;
+    const frames = [];
+    const surface = Object.assign(new EventTarget(), {
+        setAttribute() {},
+        getContext: () => ({
+            drawImage(source, x, y, width, height) {
+                assert.equal(source, video);
+                if (surface.failed) throw new Error('画面不可绘制');
+                frames.push([source.currentTime, width, height]);
+                surface.value = source.value;
+            }
+        }),
+        remove() { frame.surface = null; }
+    });
+    const createSample = document.createElement;
+    document.createElement = name => surface.className ? createSample(name) : surface;
+    frame.prepend = element => {
+        assert.ok(frames.length, '成功画出第一帧后才能接替原生视频');
+        frame.surface = element;
+    };
+    video.readyState = 4;
+    video.dispatchEvent(new Event('loadedmetadata'));
+    app.handleVideoViewerAction('toggle-play');
+    video.value = 110;
+    video.dispatchEvent(new Event('playing'));
+    assert.equal(frame.surface, undefined, 'playing 事件可能早于第一幅可绘制的画面');
+    if (!waitForFrame) video.frameReady();
+    return { ...state, frames, surface };
+}
+
+test('切换后用当前播放器的连续画面显示视频，暂停定位仍更新，关闭后旧帧不能重新挂载', t => {
+    const { video, frame, frames, surface, samples, advance } = playingSurface(t);
+    assert.equal(frame.surface, surface);
+    assert.deepEqual(frames, [[0, 360, 640]]);
+    // 检查的是实际显示的画面，不需要再次从原视频回读像素。
+    advance(0.3, 96);
+    assert.deepEqual(samples, [110]);
+    video.frameReady();
+    assert.deepEqual(frames.at(-1), [0.3, 360, 640]);
+    video.pause();
+    video.dispatchEvent(new Event('pause'));
+    assert.equal(video.cancelled, 0);
+    video.currentTime = 7;
+    video.style.width = '4800px';
+    video.dispatchEvent(new Event('seeked'));
+    assert.deepEqual(frames.at(-1), [7, 2160, 3840]);
+    app.releasePhotoViewerMedia();
+    video.frameReady();
+    assert.equal(frame.surface, null);
+    assert.equal(frames.length, 3);
+});
+
+test('起播尚未收到帧回调时立即跟随屏幕刷新，跳过重复帧，收到回调后只保留一条绘制链', t => {
+    const { video, frames, pending, paint, surface } = playingSurface(t, { waitForFrame: true });
+    let count = 1;
+    video.getVideoPlaybackQuality = () => ({ totalVideoFrames: count, droppedVideoFrames: 0 });
+    video.value = 0;
+    paint();
+    assert.equal(surface.value, 0);
+    video.currentTime = 0.01;
+    paint();
+    assert.equal(frames.length, 1);
+    count++;
+    video.value = 150;
+    video.currentTime = 0.02;
+    paint();
+    assert.equal(surface.value, 150);
+    video.currentTime = 0.04;
+    video.value = 175;
+    paint();
+    assert.equal(surface.value, 175, '浏览器分批上报帧数时仍按播放时间更新');
+    assert.equal(pending.size, 1);
+    video.frameReady();
+    assert.equal(pending.size, 0);
+    assert.equal(frames.length, 4);
+});
+
+test('视频帧回调停止但声音与时间仍前进时改用屏幕刷新，暂停与退出取消绘制', t => {
+    const { video, frames, pending, paint, advance } = playingSurface(t);
+    advance(0.7, 120);
+    assert.equal(pending.size, 1);
+    paint();
+    video.currentTime = 0.75;
+    paint();
+    assert.deepEqual(frames.map(([time]) => time), [0, 0.7, 0.75]);
+    video.pause();
+    video.dispatchEvent(new Event('pause'));
+    assert.equal(video.cancelled, 0);
+    assert.equal(pending.size, 0);
+    app.handleVideoViewerAction('toggle-play');
+    video.dispatchEvent(new Event('playing'));
+    assert.equal(pending.size, 1);
+    app.releasePhotoViewerMedia();
+    assert.equal(pending.size, 0);
+});
+
+test('绘制失败或丢失上下文后撤下画布，保留原生视频和播放进度', async t => {
+    for (const mode of ['绘制失败', '上下文丢失']) {
+        await t.test(mode, t => {
+            const { video, frame, surface } = playingSurface(t);
+            video.currentTime = 7;
+            if (mode === '上下文丢失') surface.dispatchEvent(new Event('contextlost'));
+            else surface.failed = true;
+            video.frameReady();
+            assert.equal(frame.surface, null);
+            assert.equal(app.getViewerVideo(), video);
+            assert.ok(!video.paused && video.currentTime === 7);
+        });
+    }
+});
+
+test('画布缩放后的黑场带轻微色差仍能恢复，真实暗景由亮度和封面共同保护', async t => {
+    const { video, advance } = switchVideo(t);
+    app.handleVideoViewerAction('toggle-play');
+    advance(0.21, 3);
+    advance(0.87, 1);
+    await Promise.resolve();
+    assert.notEqual(app.getViewerVideo(), video);
+    assert.equal(app.getViewerVideo().currentTime, 0.87);
 });
 
 test('视频进度正常但连续输出纯黑帧、片头封面有画面时，仅重建一次并从原时间续播', async t => {

@@ -1,8 +1,8 @@
-import { example } from './example.mjs?v=4.1.13';
-import { createMediaPreview, saveMediaPreview } from './media-preview.mjs?v=4.1.13';
-import { escapeHtml, getMediaFileUrl } from './utils.js?v=4.1.13';
-import { createMediaFileLink, mediaOrderIcon } from './media-file-link.js?v=4.1.13';
-import { markdownHighlightChange, splitMarkdown, previewHtml, previewToMarkdown } from './markdown-editor.js?v=4.1.13';
+import { example } from './example.mjs?v=4.1.14';
+import { createMediaPreview, saveMediaPreview } from './media-preview.mjs?v=4.1.14';
+import { escapeHtml, getMediaFileUrl } from './utils.js?v=4.1.14';
+import { createMediaFileLink, mediaOrderIcon } from './media-file-link.js?v=4.1.14';
+import { markdownHighlightChange, splitMarkdown, previewHtml, previewToMarkdown } from './markdown-editor.js?v=4.1.14';
 import {
     MAXIMUM_IMAGE_FILE_BYTES,
     MAXIMUM_MEDIA_BATCH_BYTES,
@@ -11,19 +11,19 @@ import {
     mediaBytes,
     readUploads,
     sameMediaContent
-} from './photo-uploads.mjs?v=4.1.13';
-import { DRAFT_FORMAT, RECORD_FIELDS, buildMarkdown, defaultMarkdownPath, prepareRecord, recordSlug } from './record-input.mjs?v=4.1.13';
-import { getRecordAutofill, getRecordOptions, suggestedMarkdownPath, suggestedTripId } from './record-suggestions.mjs?v=4.1.13';
-import { createDraftBlob, readRecordSource } from './draft-archive.mjs?v=4.1.13';
-import { fetchMediaTime, readMediaTime, sortMediaByTime } from './media-time.mjs?v=4.1.13';
-import { orderMedia } from './media-order.mjs?v=4.1.13';
-import { detectWriterCapability } from './writer-capability.js?v=4.1.13';
-import { createPasswordGate } from './record-password.js?v=4.1.13';
-import { enhanceCustomSelects, updateCustomSelectPlacement } from './custom-select.js?v=4.1.13';
-import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=4.1.13';
+} from './photo-uploads.mjs?v=4.1.14';
+import { DRAFT_FORMAT, RECORD_FIELDS, buildMarkdown, defaultMarkdownPath, prepareRecord, recordSlug } from './record-input.mjs?v=4.1.14';
+import { getRecordAutofill, getRecordOptions, suggestedMarkdownPath, suggestedTripId } from './record-suggestions.mjs?v=4.1.14';
+import { createDraftBlob, readRecordSource } from './draft-archive.mjs?v=4.1.14';
+import { fetchMediaTime, readMediaTime, sortMediaByTime } from './media-time.mjs?v=4.1.14';
+import { orderMedia } from './media-order.mjs?v=4.1.14';
+import { detectWriterCapability } from './writer-capability.js?v=4.1.14';
+import { createPasswordGate } from './record-password.js?v=4.1.14';
+import { enhanceCustomSelects, updateCustomSelectPlacement } from './custom-select.js?v=4.1.14';
+import { confirmFeedback, showFeedback } from './feedback-dialog.js?v=4.1.14';
 import { ByteSource, sourceOf } from './zip-stream.mjs';
-import { MAXIMUM_RECORD_ARCHIVE_BYTES, MAXIMUM_RECORD_MEDIA_ITEMS } from './file-limits.mjs?v=4.1.13';
-import { createOperationProgress, saveBlobDownload, uploadWithProgress } from './operation-progress.js?v=4.1.13';
+import { MAXIMUM_RECORD_ARCHIVE_BYTES, MAXIMUM_RECORD_MEDIA_ITEMS } from './file-limits.mjs?v=4.1.14';
+import { createOperationProgress, saveBlobDownload, uploadWithProgress } from './operation-progress.js?v=4.1.14';
 
 const POINTER_MOVE_TOLERANCE = 8;
 const PHOTO_PREVIEW_WIDTH = 320;
